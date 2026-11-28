@@ -1982,6 +1982,11 @@ function maxFilter(g, vals, r) {
   }
   return out;
 }
+// Speed: the per-cell sampling (temp, depth, color, currents) doesn't depend on the species, so it's kept and reused
+// when only the species changes; finished picks are kept per species too, so switching back is instant.
+let GID = 0;
+const gid = (o) => (o ? (o.__gid || (o.__gid = ++GID)) : 0);
+const FISH_IN = { key: '' }, FISH_OUT = new Map();
 function buildFish() {
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[S.species] || SPECIES.yellowfin, S.species);   // nudged by your logged catches
   if (!sst) return;
@@ -2001,21 +2006,36 @@ function buildFish() {
     const j0 = Math.max(0, Math.floor(Math.min(jy(bs), jy(bn)))), j1 = Math.min(g.ny - 1, Math.ceil(Math.max(jy(bs), jy(bn))));
     if (i1 - i0 >= 4 && j1 - j0 >= 4) g = { ...g, nx: i1 - i0 + 1, ny: j1 - j0 + 1, lat0: g.lat0 + j0 * g.dlat, lon0: g.lon0 + i0 * g.dlon };
   }
-  const n = g.nx * g.ny, T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
-  const dep = new Float32Array(n).fill(NaN), lchl = new Float32Array(n).fill(NaN), cur = new Float32Array(n).fill(NaN);
-  const Tsub = new Float32Array(n).fill(NaN), Tbot = new Float32Array(n).fill(NaN), lplk = new Float32Array(n).fill(NaN), clr = new Float32Array(n).fill(NaN);
+  const n = g.nx * g.ny;
   const fxS = sp.sub && S.data.fx_sub && (S.data.fx_sub.lev || 0) === sp.sub[0] ? S.data.fx_sub : null, fxB = sp.bot ? S.data.fx_bot : null;
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
+  const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
+  const outKey = [inKey, S.species, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth)].join('|');
+  const hit = FISH_OUT.get(outKey);
+  if (hit) {                                                    // same data, same species, same view: nothing to redo
+    S.data.fish = hit.fishGrid; S.fishT = hit.fishT; S.fishCur = hit.fishCur; S.fishX = hit.fishX; S.fishInfo = hit.fishInfo; S.fishSpots = hit.fishSpots;
+    renderSpots(); return;
+  }
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
-  let nh = 0, nw = 0;
-  for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+  if (FISH_IN.key !== inKey) {
+    const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
+    const dep = new Float32Array(n).fill(NaN), lchl = new Float32Array(n).fill(NaN), cur = new Float32Array(n).fill(NaN);
+    let nh = 0, nw = 0;
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
+      Td[k] = sample(sst, la, lo); dep[k] = sample(S.data.bathy, la, lo);
+      const h = S.date ? NaN : sample(S.data.goes, la, lo);
+      if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k];
+      if (dep[k] < 0) nw++;
+      const c = sample(S.data.chl, la, lo); if (c > 0) lchl[k] = Math.log10(c);
+      const cu = curAt(la, lo); if (cu) cur[k] = Math.hypot(cu[0], cu[1]) * 1.94384;
+    }
+    Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, lchl, cur, nh, nw, grads: null });
+  }
+  const { T, Td, hourly, dep, lchl, cur, nh, nw } = FISH_IN;
+  const Tsub = new Float32Array(n).fill(NaN), Tbot = new Float32Array(n).fill(NaN), lplk = new Float32Array(n).fill(NaN), clr = new Float32Array(n).fill(NaN);
+  if (fxS || fxB || fxP || fxC) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
     const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
-    Td[k] = sample(sst, la, lo); dep[k] = sample(S.data.bathy, la, lo);
-    const h = S.date ? NaN : sample(S.data.goes, la, lo);
-    if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k];
-    if (dep[k] < 0) nw++;
-    const c = sample(S.data.chl, la, lo); if (c > 0) lchl[k] = Math.log10(c);
-    const cu = curAt(la, lo); if (cu) cur[k] = Math.hypot(cu[0], cu[1]) * 1.94384;
     if (fxS && dep[k] < subE - 5) Tsub[k] = sample(fxS, la, lo);          // only where the water is deeper than that level
     if (fxB && dep[k] < 0) Tbot[k] = sample(fxB, la, lo);
     if (fxP) { const x = sample(fxP, la, lo); if (x > 0) lplk[k] = Math.log10(x); }
@@ -2101,6 +2121,8 @@ function buildFish() {
   S.fishCur = { ...g, v: cur };
   S.fishX = { ...g, sub: fxS ? Tsub : null, bot: fxB ? Tbot : null, plk: fxP ? lplk : null, clr: fxC ? clr : null, dep, sp };
   S.fishSpots = sp.inshore ? inshoreSpots(sp) : spots;
+  FISH_OUT.set(outKey, { fishGrid: S.data.fish, fishT: S.fishT, fishCur: S.fishCur, fishX: S.fishX, fishInfo: S.fishInfo, fishSpots: S.fishSpots });
+  if (FISH_OUT.size > 16) FISH_OUT.delete(FISH_OUT.keys().next().value);
   renderSpots();
 }
 function drawHotspots(ctx) {
@@ -2878,7 +2900,7 @@ async function refresh() {
     const fresh = (k) => { const pp = PRODUCTS[k]; return covers(S.data[k], pp.res, pp.cells) && (!pp.family || S.data[k].src === S.src[pp.family]); };
     if (!p.computed && !fresh(S.prod)) {
       let live = false;
-      const quick = map.getZoom() > 8 && !(p.zlev && S.zlev) && S.prod !== 'goes' && !(p.family && curSrc(p.family).comp);
+      const quick = !(p.zlev && S.zlev) && S.prod !== 'goes' && !(p.family && curSrc(p.family).comp);   // any zoom: a far jump draws the saved copy at once
       // the sharp copy on this device if there is one, else Breakline's coarser 10-minute copy
       (async () => { const h = await sharpGet(S.prod); return h ? h.g : quick ? preForView(S.prod, true) : null; })().then((g) => {
         if (!g || live || my !== loading) return;

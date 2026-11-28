@@ -39,7 +39,8 @@ GEBCO = "https://services2.arcgis.com/C8EMgrsFcRFL6LrL/ArcGIS/rest/services/Unde
 G_RANK1 = {"Bank", "Banks", "Canyon", "Canyons", "Seamount", "Seamounts", "Guyot", "Guyots", "Tablemount", "Ridge", "Plateau", "Reef", "Reefs", "Ground", "Shoal", "Shoals"}
 G_SKIP = {"Abyssal Plain", "Basin", "Fracture Zone", "Trench", "Plain", "Rise", "Seamount Province", "Salt Dome Province", "Discordance",
           "Continental Slope", "Slope", "Borderland", "Fan", "Deep", "Deeps", "Sill", "Saddle", "Gap", "Pingos", "Mounds", "Mud Volcano"}
-OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS = ["https://overpass.private.coffee/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+            "https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 
 
 def get_json(url, data=None, timeout=240):
