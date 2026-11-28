@@ -299,6 +299,9 @@ S.zlev = Math.min(ZLEV.length - 1, Math.max(0, store.get('zlev', 0) | 0));      
 const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drift : S.data[S.prod]);
 
 // ---------- Helpers ----------
+// Running inside the iOS / Android app (Capacitor). App Store and Play rules: no Stripe purchase buttons or price pitches in there.
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+if (NATIVE) document.documentElement.classList.add('native');
 const $ = (id) => document.getElementById(id);
 const status = (msg, err) => { const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err); };
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
@@ -4236,9 +4239,9 @@ function paintAcct() {
     const a = ACCT.access || {}, st = a.status;
     $('acctPlan').textContent = st === 'free' ? 'Free account' : st === 'pro' ? `Subscribed${a.renews ? ` · renews ${new Date(a.renews).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
       : st === 'trial' ? `Free trial · ${daysLeft(a.trial_ends)} day${daysLeft(a.trial_ends) === 1 ? '' : 's'} left` : st === 'expired' ? 'Trial ended' : '';
-    $('acctSubscribe').hidden = !(st === 'trial' || st === 'expired');
+    $('acctSubscribe').hidden = NATIVE || !(st === 'trial' || st === 'expired');
     $('acctSubscribe').textContent = `Subscribe · ${PRICE_TXT}`;
-    $('acctManage').hidden = st !== 'pro';
+    $('acctManage').hidden = NATIVE || st !== 'pro';
   }
   $('btnWpts').classList.toggle('signed', on);
 }
@@ -4370,6 +4373,11 @@ function gateMode(m) {
     paywall: ['Your free trial has ended', `Keep every chart, every layer and your saved spots for ${PRICE_TXT}. Cancel any time.`, `Subscribe · ${PRICE_TXT}`, ''],
   }[m];
   $('gTitle').textContent = T[0]; $('gSub').textContent = T[1]; $('gGo').textContent = T[2];
+  if (NATIVE) {                                   // store rules: no outside-purchase pitch inside the app
+    if (m === 'signup') $('gSub').textContent = '5 days free, no card needed. Your spots and settings follow you to every device.';
+    if (m === 'paywall') $('gSub').textContent = 'Your free trial has ended.';
+    $('gGo').hidden = m === 'paywall';
+  }
   $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked

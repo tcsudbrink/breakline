@@ -14,3 +14,5 @@ archive.py
 watchdog.py
 build_overlays.py
 build_bathy.py
+mobile/
+build_labels.py

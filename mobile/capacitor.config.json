@@ -1,0 +1,18 @@
+{
+  "appId": "com.breaklinefishing.app",
+  "appName": "Breakline",
+  "webDir": "www",
+  "server": {
+    "url": "https://www.breaklinefishing.com/app",
+    "cleartext": false,
+    "allowNavigation": ["breaklinefishing.com", "www.breaklinefishing.com", "*.supabase.co"],
+    "errorPath": "offline.html"
+  },
+  "backgroundColor": "#0b1622",
+  "ios": { "contentInset": "never", "limitsNavigationsToAppBoundDomains": false },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 700, "backgroundColor": "#0b1622", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#0b1622", "overlaysWebView": false }
+  }
+}
