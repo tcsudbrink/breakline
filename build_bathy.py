@@ -26,6 +26,11 @@ ZONES = {   # keep in sync with PRE_BOX in app.js and ZONES in prefetch.py
     "nsw": dict(s=-38.5, n=-28.0, w=148.5, e=155.5),
     "vic": dict(s=-44.5, n=-37.0, w=137.0, e=150.5),
     "wa": dict(s=-33.0, n=-20.0, w=111.0, e=116.5),
+    "cv": dict(s=13.5, n=18.0, w=-26.5, e=-21.5),
+    "azo": dict(s=35.5, n=41.0, w=-32.5, e=-24.0),
+    "can": dict(s=26.5, n=30.5, w=-19.0, e=-12.5),
+    "esp": dict(s=35.0, n=44.5, w=-10.0, e=5.0),
+    "sey": dict(s=-8.0, n=-2.0, w=52.0, e=58.0),
 }
 
 

@@ -31,6 +31,13 @@ const ZONES = {
   cancun: { label: 'Cancún, Isla Mujeres, Cozumel', view: [[19.9, -87.6], [22.3, -85.4]], home: 'Isla Mujeres', box: 'cancun' },
   puntacana: { label: 'Punta Cana / Cap Cana (DR)', view: [[17.5, -69.8], [19.4, -67.4]], home: 'Cap Cana', box: 'puntacana' },
   stlucia: { label: 'St. Lucia', view: [[13.3, -61.6], [14.5, -60.4]], home: 'Rodney Bay', box: 'stlucia' },
+  cv: { label: 'Cape Verde: Sal, Boa Vista, São Vicente, Santiago', view: [[14.6, -25.6], [17.4, -22.4]], home: 'Mindelo (São Vicente)', box: 'cv' },
+  azo: { label: 'Azores: Faial, Pico, São Miguel, Terceira', view: [[36.8, -31.5], [39.9, -24.8]], home: 'Horta (Faial)', box: 'azo' },
+  can: { label: 'Canary Islands: Gran Canaria, Tenerife, Lanzarote', view: [[27.4, -18.4], [29.6, -13.2]], home: 'Puerto Rico (Gran Canaria)', box: 'can' },
+  gib: { label: 'Southern Spain: Barbate, Tarifa, Strait of Gibraltar', view: [[35.6, -7.5], [37.4, -3.8]], home: 'Barbate', box: 'esp' },
+  bal: { label: 'Balearics: Mallorca, Menorca, Ibiza', view: [[38.4, 0.8], [40.3, 4.6]], home: 'Palma (Mallorca)', box: 'esp' },
+  cant: { label: 'Northern Spain: Bay of Biscay, Santander, Getaria', view: [[43.1, -6.2], [44.6, -1.5]], home: 'Santander', box: 'esp' },
+  sey: { label: 'Seychelles: Mahé, Praslin, Denis, Bird', view: [[-6.0, 54.2], [-3.0, 57.0]], home: 'Victoria (Mahé)', box: 'sey' },
   haw: { label: 'Hawaii: Kona, Oahu, Maui, Kauai', view: [[18.5, -160.5], [22.6, -154.5]], home: 'Kona (Honokohau Harbor)', box: 'haw' },
   cal: { label: 'Southern California & northern Baja', view: [[31.4, -121.0], [34.6, -116.8]], home: 'San Diego (Point Loma)', box: 'cal' },
   zaf: { label: 'South Africa: Cape Point, Struisbaai, KZN', view: [[-35.6, 17.0], [-28.0, 33.0]], home: 'Cape Town (V&A Waterfront)', box: 'zaf' },
@@ -45,6 +52,11 @@ const PRE_BOX = {
   east: { s: 23.0, n: 46.0, w: -98.0, e: -60.0 }, fl: { s: 20.0, n: 28.5, w: -85.0, e: -72.0 }, cr: { s: -1.0, n: 13.0, w: -96.0, e: -78.0 },
   cabo: { s: 21.0, n: 27.5, w: -117.0, e: -106.5 }, chiapas: { s: 11.5, n: 17.5, w: -98.0, e: -90.0 }, cancun: { s: 18.5, n: 23.5, w: -89.0, e: -84.0 },
   puntacana: { s: 16.5, n: 21.0, w: -71.5, e: -66.0 }, stlucia: { s: 11.5, n: 16.0, w: -63.0, e: -59.0 },
+  cv: { s: 13.5, n: 18.0, w: -26.5, e: -21.5 },
+  azo: { s: 35.5, n: 41.0, w: -32.5, e: -24.0 },
+  can: { s: 26.5, n: 30.5, w: -19.0, e: -12.5 },
+  esp: { s: 35.0, n: 44.5, w: -10.0, e: 5.0 },
+  sey: { s: -8.0, n: -2.0, w: 52.0, e: 58.0 },
   pr: { s: 16.5, n: 20.0, w: -68.5, e: -63.5 },
   haw: { s: 17.5, n: 23.5, w: -161.5, e: -153.5 },
   cal: { s: 29.5, n: 35.0, w: -122.0, e: -116.0 },
@@ -57,7 +69,7 @@ const PRE_BOX = {
   wa: { s: -33.0, n: -20.0, w: 111.0, e: 116.5 },
 };
 // Boxes the hourly satellite can't see (GOES-19/18 only cover the Americas): hourly temps aren't offered there
-const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa']);
+const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
 // older areas share big saved boxes (east, fl...), so their home-port lists group by the Jump-to view; new areas by their own box
 const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'se', 'fl', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
 const FATHOM = 1.8288;
@@ -93,6 +105,17 @@ const PORTS = [
   ['Piñas Bay', 7.570, -78.190], ['Pedasí', 7.530, -80.020],
   ['Isla Mujeres', 21.250, -86.740], ['Cancún (Puerto Juárez)', 21.180, -86.800], ['Cozumel', 20.510, -86.950], ['Puerto Aventuras', 20.500, -87.230],
   ['Cap Cana', 18.430, -68.400], ['Punta Cana (Marina)', 18.500, -68.370],
+  ['Horta (Faial)', 38.530, -28.623], ['Madalena (Pico)', 38.536, -28.530], ['Lajes do Pico', 38.394, -28.255], ['Angra do Heroísmo (Terceira)', 38.653, -27.217],
+  ['Ponta Delgada (São Miguel)', 37.737, -25.660], ['Vila do Porto (Santa Maria)', 36.943, -25.150],
+  ['Puerto Rico (Gran Canaria)', 27.784, -15.712], ['Puerto de Mogán', 27.816, -15.765], ['Las Palmas', 28.128, -15.425], ['Los Gigantes (Tenerife)', 28.245, -16.842],
+  ['Puerto Colón (Tenerife)', 28.078, -16.737], ['Puerto Calero (Lanzarote)', 28.917, -13.704], ['Morro Jable (Fuerteventura)', 28.048, -14.357], ['La Restinga (El Hierro)', 27.640, -17.981],
+  ['Barbate', 36.183, -5.927], ['Tarifa', 36.008, -5.604], ['Cádiz', 36.533, -6.288], ['Sotogrande', 36.288, -5.272], ['Puerto Banús', 36.484, -4.953], ['Málaga', 36.716, -4.416],
+  ['Palma (Mallorca)', 39.565, 2.635], ["Port d'Andratx (Mallorca)", 39.543, 2.388], ['Ciutadella (Menorca)', 40.003, 3.836], ['Ibiza', 38.910, 1.440],
+  ['Santander', 43.462, -3.795], ['Getxo (Bilbao)', 43.338, -3.016], ['Getaria', 43.305, -2.203], ['Gijón', 43.546, -5.668],
+  ['Victoria (Mahé)', -4.617, 55.455], ['Baie Sainte Anne (Praslin)', -4.340, 55.765], ['Denis Island', -3.805, 55.667], ['Bird Island', -3.721, 55.205],
+  ['Falmouth (Cape Cod)', 41.545, -70.615],
+  ['Mindelo (São Vicente)', 16.889, -24.990], ['Porto Novo (Santo Antão)', 17.019, -25.064], ['Palmeira (Sal)', 16.755, -22.981], ['Santa Maria (Sal)', 16.597, -22.905],
+  ['Sal Rei (Boa Vista)', 16.177, -22.918], ['Tarrafal (Santiago)', 15.278, -23.757], ['Praia (Santiago)', 14.912, -23.505],
   ['Rodney Bay', 14.080, -60.950], ['Marigot Bay', 13.970, -61.030], ['Vieux Fort', 13.730, -60.950],
   // Hawaii, Southern California, South & East Africa, Australia (v52)
   ['Honolulu (Kewalo Basin)', 21.290, -157.860], ['Waianae (Oahu)', 21.440, -158.190], ['Kona (Honokohau Harbor)', 19.670, -156.030], ['Lahaina (Maui)', 20.870, -156.680], ['Nawiliwili (Kauai)', 21.955, -159.350], ['San Diego (Point Loma)', 32.720, -117.235], ['Mission Bay', 32.760, -117.240], ['Oceanside', 33.205, -117.395], ['Dana Point', 33.460, -117.700], ['Newport Beach', 33.595, -117.880], ['Long Beach', 33.720, -118.180], ['Redondo Beach', 33.840, -118.400], ['Marina del Rey', 33.965, -118.460], ['Channel Islands Harbor (Oxnard)', 34.160, -119.225], ['Santa Barbara', 34.405, -119.690], ['Ensenada', 31.850, -116.630], ['Cape Town (V&A Waterfront)', -33.905, 18.420], ['Hout Bay', -34.050, 18.350], ["Simon's Town", -34.190, 18.435], ['Struisbaai', -34.810, 20.060], ['Mossel Bay', -34.180, 22.145], ['Gqeberha (Port Elizabeth)', -33.960, 25.630], ['Durban', -29.870, 31.030], ['Richards Bay', -28.800, 32.090], ['Sodwana Bay', -27.540, 32.680], ['Watamu', -3.360, 40.020], ['Malindi', -3.220, 40.120], ['Mombasa', -4.060, 39.680], ['Shimoni', -4.650, 39.380], ['Pemba Island', -5.060, 39.720], ['Zanzibar', -6.160, 39.190], ['Dar es Salaam', -6.820, 39.300], ['Vilanculos', -22.000, 35.320], ['Bazaruto', -21.600, 35.450], ['Tofo (Inhambane)', -23.850, 35.550], ['Maputo', -25.970, 32.570], ['Ponta do Ouro', -26.850, 32.900], ['Lizard Island', -14.670, 145.460], ['Port Douglas', -16.480, 145.465], ['Cairns', -16.920, 145.780], ['Townsville', -19.250, 146.820], ['Mooloolaba', -26.680, 153.120], ['Brisbane (Scarborough)', -27.200, 153.100], ['Gold Coast Seaway', -27.940, 153.430], ['Coffs Harbour', -30.300, 153.150], ['Port Macquarie', -31.430, 152.920], ['Port Stephens', -32.720, 152.100], ['Sydney (Rose Bay)', -33.870, 151.260], ['Wollongong', -34.420, 150.900], ['Ulladulla', -35.360, 150.475], ['Bermagui', -36.420, 150.070], ['Eden', -37.070, 149.910], ['Portland (Victoria)', -38.345, 141.610], ['Port Fairy', -38.390, 142.240], ['San Remo', -38.520, 145.370], ['St Helens (Tasmania)', -41.320, 148.280], ['Eaglehawk Neck (Tasmania)', -43.020, 147.930], ['Hobart', -42.880, 147.330], ['Exmouth', -21.955, 114.140], ['Coral Bay', -23.140, 113.770], ['Geraldton', -28.780, 114.610], ['Hillarys (Perth)', -31.820, 115.735], ['Fremantle', -32.060, 115.740],
@@ -1679,7 +1702,7 @@ async function loadComposite(fam, days, win, zone) {
 // zoomed in (or outside it), fetch full-resolution ETOPO for the view.
 // One file per zone: East Coast + Gulf, Florida/Bahamas, Pacific Costa Rica
 const BATHY2 = [];
-const bathy2Ready = Promise.all(['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa'].map((n) => Promise.all([fetch(`data/bathy_${n}.json`).then((r) => r.json()), fetch(`data/bathy_${n}.bin`).then((r) => r.arrayBuffer())])
+const bathy2Ready = Promise.all(['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey'].map((n) => Promise.all([fetch(`data/bathy_${n}.json`).then((r) => r.json()), fetch(`data/bathy_${n}.bin`).then((r) => r.arrayBuffer())])
   .then(([m, b]) => { BATHY2.push({ ...m, z: new Int16Array(b) }); }).catch((e) => console.warn('static bathy', n, e))));
 function bathyFromStatic(win) {
   const top = (b) => b.lat0 + (b.ny - 1) * b.dlat, right = (b) => b.lon0 + (b.nx - 1) * b.dlon;
@@ -1860,11 +1883,11 @@ function buildCurGrid() {
 const SPECIES = {
   yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [68, 72, 79, 84], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.2 } },
   bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [63, 66, 75, 80], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.2 } },
-  bluefin: { label: 'Bluefin tuna', ocean: 'atl', t: [52, 58, 68, 74], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
-  mahi: { label: 'Mahi', ocean: ['atl', 'haw', 'aus', 'ind'], t: [70, 74, 82, 86], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
-  white: { label: 'White marlin', ocean: 'atl', t: [68, 71, 78, 83], fm: 40, w: { brk: 0.35, chl: 0.25, bot: 0.25, eddy: 0.15 } },
-  blue: { label: 'Blue marlin', ocean: 'atl', t: [72, 75, 84, 88], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
-  sailA: { label: 'Sailfish', ocean: 'atl', t: [72, 75, 82, 86], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
+  bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [52, 58, 68, 74], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
+  mahi: { label: 'Mahi', ocean: ['atl', 'eatl', 'haw', 'aus', 'ind'], t: [70, 74, 82, 86], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
+  white: { label: 'White marlin', ocean: ['atl', 'eatl'], t: [68, 71, 78, 83], fm: 40, w: { brk: 0.35, chl: 0.25, bot: 0.25, eddy: 0.15 } },
+  blue: { label: 'Blue marlin', ocean: ['atl', 'eatl'], t: [72, 75, 84, 88], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
+  sailA: { label: 'Sailfish', ocean: ['atl', 'eatl'], t: [72, 75, 82, 86], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
   blackfin: { label: 'Blackfin tuna', ocean: 'atl', t: [68, 72, 80, 84], fm: 20, w: { brk: 0.35, chl: 0.2, bot: 0.35, eddy: 0.1 } },
   wahoo: { label: 'Wahoo', ocean: 'both', t: [70, 73, 80, 85], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
   // Eastern Pacific (Cabo, Mexico Pacific, Central America)
@@ -1877,14 +1900,14 @@ const SPECIES = {
   spear: { label: 'Shortbill spearfish', ocean: ['haw'], t: [72, 75, 82, 86], fm: 100, w: { brk: 0.35, chl: 0.15, bot: 0.3, eddy: 0.2 } },
   bluefinP: { label: 'Pacific bluefin', ocean: ['cal'], t: [59, 62, 68, 72], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
   yellowtail: { label: 'Yellowtail (kingfish)', ocean: ['cal', 'aus'], t: [59, 63, 70, 74], fm: 15, w: { brk: 0.25, chl: 0.25, bot: 0.45, eddy: 0.05 } },
-  albacore: { label: 'Albacore', ocean: ['cal', 'haw', 'aus', 'ind'], t: [58, 61, 66, 70], fm: 100, w: { brk: 0.45, chl: 0.25, bot: 0.1, eddy: 0.2 } },
+  albacore: { label: 'Albacore', ocean: ['cal', 'haw', 'aus', 'ind', 'eatl'], t: [58, 61, 66, 70], fm: 100, w: { brk: 0.45, chl: 0.25, bot: 0.1, eddy: 0.2 } },
   sbt: { label: 'Southern bluefin', ocean: ['aus'], t: [55, 59, 66, 70], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.25, eddy: 0.1 } },
   // Swordfish, two ways. Daytime: baits on the bottom in 250-400 fm, so it's nearly all bottom structure (walls, ledges,
   // canyon edges) and bottom temp; the surface barely matters. Night: drifting the shelf edge and canyons as they come up to feed.
   // fmBest = the depth they're fished in (scores taper outside it); surfW/botW = how much surface vs bottom temp counts;
   // structW = how much of the score structure carries (0.7 for everything else).
-  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 180, fmBest: [250, 400], surfW: 0.25, botW: 0.6, structW: 0.85, drop: true, w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0.1 } },
-  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
+  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 180, fmBest: [250, 400], surfW: 0.25, botW: 0.6, structW: 0.85, drop: true, w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0.1 } },
+  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [50, 58, 76, 84], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
@@ -1930,6 +1953,7 @@ async function loadFx(k, lev) {
 const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8 };
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
 function oceanAt(lat, lon) {
+  if (lat > 10 && lon > -35 && lon < 45) return 'eatl';   // Azores, Canaries, Cape Verde, Spain, the Mediterranean
   if (lon > 100) return 'aus';                      // Australia (east, south and west coasts)
   if (lon > 0) return 'ind';                        // Southern and East Africa
   if (lon < -150) return 'haw';                     // Hawaii
@@ -3547,8 +3571,9 @@ function autoHome() {
 const zs = $('zone');
 const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'se', 'fl']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
   ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun']],
+  ['Eastern Atlantic', ['azo', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
   ['Mexico & Central America (Pacific)', ['cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']],
-  ['Hawaii & California', ['haw', 'cal']], ['Africa', ['zaf', 'moz', 'ken']], ['Australia', ['qld', 'nsw', 'vic', 'wa']]];
+  ['Hawaii & California', ['haw', 'cal']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey']], ['Australia', ['qld', 'nsw', 'vic', 'wa']]];
 for (const [label, keys] of ZONE_GROUPS) {
   const og = document.createElement('optgroup'); og.label = label;
   for (const k of keys) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }

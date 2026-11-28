@@ -36,6 +36,11 @@ ZONES = {
     "cancun": dict(s=18.5, n=23.5, w=-89.0, e=-84.0),
     "puntacana": dict(s=16.5, n=21.0, w=-71.5, e=-66.0),
     "stlucia": dict(s=11.5, n=16.0, w=-63.0, e=-59.0),
+    "cv": dict(s=13.5, n=18.0, w=-26.5, e=-21.5),     # Cape Verde (GOES-19 still sees it, low on the horizon)
+    "azo": dict(s=35.5, n=41.0, w=-32.5, e=-24.0),
+    "can": dict(s=26.5, n=30.5, w=-19.0, e=-12.5),
+    "esp": dict(s=35.0, n=44.5, w=-10.0, e=5.0),
+    "sey": dict(s=-8.0, n=-2.0, w=52.0, e=58.0),
     "pr": dict(s=16.5, n=20.0, w=-68.5, e=-63.5),      # Puerto Rico, USVI, BVI
     # v52: Hawaii, Southern California, South & East Africa, Australia (keep in sync with build_bathy.py)
     "haw": dict(s=17.5, n=23.5, w=-161.5, e=-153.5),
@@ -51,7 +56,7 @@ ZONES = {
 # Which GOES satellite sees each zone hourly (none: outside the Americas, no hourly SST)
 GOES_SAT = {z: 19 for z in ZONES}
 GOES_SAT.update(haw=18, cal=18)
-for z in ("zaf", "ken", "moz", "qld", "nsw", "vic", "wa"):
+for z in ("zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"):
     GOES_SAT.pop(z)
 CELL = 0.04                                           # ~4 km: plenty for overview + thumbnails
 # (GOES-19 hourly covers every zone; NOAA-21's US sector reaches 142W-52W, 0-60N, so it covers them too)
@@ -83,9 +88,9 @@ SOURCES = {
 }
 LATEST = {"chl/dineof", "ssh/blend", "mld/ohc", "sss/smap", "cur/u", "cur/v"}
 LATEST_MAX_AGE_H = 3
-_FAR = {"haw", "cal", "zaf", "ken", "moz", "qld", "nsw", "vic", "wa"}
-NOT_IN = {"mld/ohc": {"cr", "cabo"} | _FAR,          # NOAA's mixed-layer product is North Atlantic + Gulf only
-          "chl/n21": _FAR - {"cal"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
+_FAR = {"haw", "cal", "zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"}
+NOT_IN = {"mld/ohc": {"cr", "cabo", "cv"} | _FAR,          # NOAA's mixed-layer product is North Atlantic + Gulf only
+          "chl/n21": (_FAR - {"cal"}) | {"cv"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
 MODELS = ("hycom", "rtofs")                           # ocean-model currents, see models.py
 MODEL_MAX_AGE_H = 3
 DAYS = {"sst": 4, "chl": 7}
