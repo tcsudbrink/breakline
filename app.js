@@ -1879,6 +1879,12 @@ const SPECIES = {
   yellowtail: { label: 'Yellowtail (kingfish)', ocean: ['cal', 'aus'], t: [59, 63, 70, 74], fm: 15, w: { brk: 0.25, chl: 0.25, bot: 0.45, eddy: 0.05 } },
   albacore: { label: 'Albacore', ocean: ['cal', 'haw', 'aus', 'ind'], t: [58, 61, 66, 70], fm: 100, w: { brk: 0.45, chl: 0.25, bot: 0.1, eddy: 0.2 } },
   sbt: { label: 'Southern bluefin', ocean: ['aus'], t: [55, 59, 66, 70], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.25, eddy: 0.1 } },
+  // Swordfish, two ways. Daytime: baits on the bottom in 250-400 fm, so it's nearly all bottom structure (walls, ledges,
+  // canyon edges) and bottom temp; the surface barely matters. Night: drifting the shelf edge and canyons as they come up to feed.
+  // fmBest = the depth they're fished in (scores taper outside it); surfW/botW = how much surface vs bottom temp counts;
+  // structW = how much of the score structure carries (0.7 for everything else).
+  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 180, fmBest: [250, 400], surfW: 0.25, botW: 0.6, structW: 0.85, drop: true, w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0.1 } },
+  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [50, 58, 76, 84], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
@@ -1899,6 +1905,7 @@ const DEEP = {
   wahoo: { sub: [2, [66, 70, 80, 84]], clr: 45 }, dorado: { clr: 45 }, striped: { sub: [2, [62, 66, 76, 80]], clr: 45 },
   blueP: { sub: [3, [70, 74, 84, 88]], clr: 55 }, black: { sub: [2, [70, 74, 84, 88]], clr: 40 }, sailP: { clr: 40 },
   spear: { sub: [3, [66, 70, 80, 84]], clr: 55 }, bluefinP: { sub: [3, [52, 56, 66, 70]], clr: 25 },
+  swordD: { bot: [40, 44, 56, 62] }, swordN: { sub: [4, [52, 56, 70, 76]] },
   yellowtail: { bot: [54, 58, 68, 72], clr: 20 }, albacore: { sub: [3, [54, 57, 64, 68]], clr: 40 }, sbt: { sub: [3, [50, 54, 64, 68]], clr: 25 },
 };
 for (const [k, v] of Object.entries(SPECIES)) Object.assign(v, DEEP[k] || (v.inshore ? { bot: v.t } : {}));
@@ -2011,7 +2018,7 @@ function buildFish() {
     const mixed = hourly[k - 1] !== hourly[k + 1] || hourly[k - g.nx] !== hourly[k + g.nx];
     gT[k] = mixed || !hourly[k] ? gD[k] : gH[k];
   }
-  const brk = maxFilter(g, gT, r), chlE = maxFilter(g, grad(lchl), r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), r);
+  const brk = maxFilter(g, gT, r), chlE = maxFilter(g, grad(lchl), r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), sp.drop ? Math.max(1, Math.round(1.5 / Math.abs(g.dlat * 60))) : r);   // deep drop: you need to be on the wall itself
   const eddy = sshUp ? maxFilter(g, grad(sshUp), r) : null;
   // plankton edges: the model sees under clouds, so it stands in for color where the satellite couldn't see
   const plkE = fxP ? maxFilter(g, grad(lplk), r) : null;
@@ -2020,19 +2027,21 @@ function buildFish() {
   const home = PORTS.find((x) => x[0] === S.home);
   for (let k = 0; k < n; k++) {
     if (!(dep[k] < 0) || T[k] !== T[k]) continue;
-    const fm = -dep[k] / FATHOM, tf0 = tempFit(T[k], sp.t);
+    const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW != null ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
     // the water the fish actually swims in: temp at their feeding depth, or on the bottom for bottom fish
     const sf = Tsub[k] === Tsub[k] ? tempFit(Tsub[k], sp.sub[1]) : NaN, bf = Tbot[k] === Tbot[k] ? tempFit(Tbot[k], sp.bot) : NaN;
-    const tf = tf0 * (sf === sf ? 0.55 + 0.45 * sf : 1) * (bf === bf ? 0.6 + 0.4 * bf : 1);
+    const tf = tf0 * (sf === sf ? 0.55 + 0.45 * sf : 1) * (bf === bf ? 1 - bw + bw * bf : 1);
     const pcC = chlE[k] === chlE[k] ? Math.min(1, chlE[k] / nc) : NaN, pp = plkE && plkE[k] === plkE[k] ? Math.min(1, plkE[k] / np) : 0;
     const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
     const struct = sp.w.brk * pb + sp.w.chl * pc + sp.w.bot * po + sp.w.eddy * pe;
-    let s = 100 * tf * (0.3 + 0.7 * struct);
+    const sw = sp.structW || 0.7;
+    let s = 100 * tf * (1 - sw + sw * struct);
     const cf = sp.clr && clr[k] === clr[k] ? Math.min(1, clr[k] / sp.clr) : NaN;
     if (cf === cf) s *= 0.75 + 0.25 * cf;                     // murky water costs pelagics up to a quarter of the score
     parts.set([pb, pc, po, pe, sf, bf, cf, pp], k * 8);
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; score[k] = s; continue; }
     if (fm < sp.fm) s *= 0.25;
+    if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
     // Edges of the Stream still score; the middle of it doesn't.
     const kt = cur[k];
@@ -2055,8 +2064,9 @@ function buildFish() {
     if (bf === bf) why.push(`${Tbot[k].toFixed(0)}°F on the bottom`);
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
     if (pb > 0.6) why.push('on a temp break'); if (pc > 0.6) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6) why.push('eddy edge');
-    if (clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
+    if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(`${Math.round(-dep[k] / FATHOM).toLocaleString()} fm`);
+    if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [sp.sub[1][1], sp.sub[1][2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]) } });
