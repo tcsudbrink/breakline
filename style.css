@@ -497,3 +497,12 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
   body.navigating #legend { display: none; }
 }
 #topLeft:has(#homePick:not([hidden])) { z-index: 1003; }
+
+#homePick { max-height: min(60vh, calc(100vh - 230px)); }
+#measureTxt { white-space: normal; text-align: center; }
+@media (max-width: 640px) {
+  #measureBar { top: 96px; left: 6px; right: 6px; transform: none; max-width: none; padding: 6px 8px; }
+  #measureBar button { padding: 7px 11px; font-size: 13px; }
+  .nv-btns button { padding: 9px 14px; font-size: 13px; }
+  #homeTop { padding: 8px 12px; font-size: 13px; }
+}

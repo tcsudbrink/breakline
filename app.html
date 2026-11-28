@@ -151,6 +151,16 @@
 
 <!-- Waypoints drawer -->
 <section id="wpts" class="panel" hidden>
+  <h3>Spots <span id="wCount"></span></h3>
+  <p class="hint">Tap the chart to read the water and save a spot.</p>
+  <ol id="wList"></ol>
+  <div class="row">
+    <button id="wGpx">Export GPX</button>
+    <label class="btnlike ghost">Import GPX<input id="wGpxIn" type="file" accept=".gpx,application/gpx+xml" hidden></label>
+    <button id="wClear" class="ghost">Clear all</button>
+  </div>
+  <h3>Routes <span id="rCount"></span></h3>
+  <ol id="rList"></ol>
   <div id="acct" hidden>
     <h3>Account</h3>
     <p class="acct-who">Signed in as <b id="acctWho"></b> · <span id="acctPlan">Free</span></p>
@@ -162,16 +172,6 @@
   <p class="hint">Saves the last 48 hours of every chart for your home port's area (temp, hourly scans, color, altimetry, currents, salinity, mixed layer) so the app works offshore. Find your water works too. Weather, tides and HF radar need signal.</p>
   <div class="row"><button id="offGo">Download for offshore</button></div>
   <p id="offMsg" class="hint"></p>
-  <h3>Spots <span id="wCount"></span></h3>
-  <p class="hint">Tap the chart to read the water and save a spot.</p>
-  <ol id="wList"></ol>
-  <div class="row">
-    <button id="wGpx">Export GPX</button>
-    <label class="btnlike ghost">Import GPX<input id="wGpxIn" type="file" accept=".gpx,application/gpx+xml" hidden></label>
-    <button id="wClear" class="ghost">Clear all</button>
-  </div>
-  <h3>Routes <span id="rCount"></span></h3>
-  <ol id="rList"></ol>
   <h3>Crew</h3>
   <p id="crewSignin" class="hint">Sign in to share spots and boat positions with the people you fish with.</p>
   <div id="crewBox" hidden>

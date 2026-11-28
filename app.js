@@ -3264,7 +3264,7 @@ map.on('moveend', () => { if (fillSpecies() && (S.prod === 'fish' || S.prod === 
 spSel.onchange = () => {
   S.species = spSel.value; store.set('species', S.species); store.set(`species_${spOcean}`, S.species); syncAnaSpecies(); queueHiDem();
   buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw();
-  if ((S.prod === 'fish' || S.prod === 'ana') && fxNeeded().length) refresh();
+  if ((S.prod === 'fish' || S.prod === 'ana') && fxNeeded().length) { status(`Updating picks for ${(SPECIES[S.species] || {}).label || 'this species'}…`); refresh(); }
 };
 syncAnaSpecies();
 $('anaSpecies').onchange = () => { spSel.value = $('anaSpecies').value; spSel.onchange(); };
@@ -3493,7 +3493,7 @@ const zMid = (k, la, lo) => { const [[s, w], [n, e]] = ZONES[k].view; return Mat
 const portZone = (p) => { const by = (ks) => ks.sort((a, b) => zMid(a, p[1], p[2]) - zMid(b, p[1], p[2]))[0]; const k = by(zonesAt(p[1], p[2], 0.15)) || by(zonesAt(p[1], p[2], 1)); return k ? zoneName(k) : ''; };
 function hpRender() {
   const q = fold(hpQ.value.trim()), c = map.getCenter(), dist = (p) => rangeBearing([c.lat, c.lng], [p[1], p[2]])[0];
-  const nm = (p) => { const d = dist(p); return d < 1 ? 'on the chart' : `${Math.round(d).toLocaleString()} nm away`; };
+  const nm = (p) => { const d = dist(p); return d < 1 ? 'mid-chart' : `${Math.round(d).toLocaleString()} nm from mid-chart`; };
   const row = (p, sub) => `<button type="button" class="hp-row${p[0] === S.home ? ' on' : ''}" data-p="${hesc(p[0])}"><b>${hesc(p[0])}</b><small>${sub}</small></button>`;
   if (q) {
     const hits = PORTS.filter((p) => fold(p[0]).includes(q) || fold(portZone(p)).includes(q))
@@ -3522,7 +3522,7 @@ $('hpNear').onclick = () => {
   if (!navigator.geolocation) { status('This device has no location service.', true); return; }
   $('hpNear').textContent = 'Finding you…';
   navigator.geolocation.getCurrentPosition((p) => { $('hpNear').textContent = 'Nearest port to me'; pick(p.coords.latitude, p.coords.longitude); },
-    () => { $('hpNear').textContent = 'Nearest port to me'; status('Can\'t get your location right now.', true); }, { timeout: 15000, maximumAge: 600000, enableHighAccuracy: false });
+    (e) => { $('hpNear').textContent = 'Nearest port to me'; if (e.code === 1) { hpOpen(false); showLocHelp(); } else status('Can\'t get a location fix right now. Try again outside or in a minute.', true); }, { timeout: 15000, maximumAge: 600000, enableHighAccuracy: false });
 };
 document.addEventListener('pointerdown', (e) => { if (!hpBox.hidden && !hpBox.contains(e.target) && !ht.contains(e.target)) hpOpen(false); });
 
@@ -3557,7 +3557,10 @@ for (const [label, keys] of ZONE_GROUPS) {
 zs.onchange = () => {
   const z = ZONES[zs.value]; if (!z) return;
   store.set('lastZone', zs.value);
-  setHome(portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home, { remember: false });
+  if (store.get('homeAuto', true)) {          // with auto-switch off, jumping around never moves your home port
+    const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home;
+    if (name !== S.home) { setHome(name, { remember: false }); const msg = `Home port: ${name} for ${zoneName(zs.value)}. Tap it to change.`; status(msg); setTimeout(() => { if ($('status').textContent === msg) status(''); }, 6000); }
+  }
   map.fitBounds(z.view); zs.value = '';
 };
 
