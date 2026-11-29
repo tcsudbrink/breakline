@@ -35,8 +35,15 @@ function message(first) {
   return { text, html };
 }
 
-export async function POST() {
+export async function POST(request) {
   if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY) return json({ error: 'not_configured' }, 503);
+  // ?preview=1 sends one sample (first name "Garrett") to our own inbox only, to see what customers get
+  if (new URL(request.url).searchParams.get('preview')) {
+    const { text, html } = message('Garrett');
+    await sendEmail({ to: ['info@breaklinefishing.com'], subject: '[Preview] Quick question about Breakline', html, text,
+      from: 'Tyler at Breakline <info@breaklinefishing.com>', reply_to: 'info@breaklinefishing.com' });
+    return json({ preview: 'sent to info@breaklinefishing.com' });
+  }
   const due = (await sbAdmin('rpc/trial_followups_due', { method: 'POST', body: '{}' })) || [];
   const sent = [], failed = [];
   for (const u of due.slice(0, 20)) {

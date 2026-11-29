@@ -4460,6 +4460,26 @@ if (SB_URL && SB_KEY) {
     await ACCT.sb.auth.signOut(); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); paintAcct();
   };
   $('acctSyncNow').onclick = () => syncAll();
+  // Permanently delete the account (cancels any subscription first): required by the App Store
+  $('acctDelete').onclick = async (e) => {
+    e.preventDefault();
+    const typed = prompt('This permanently deletes your Breakline account: your saved spots, routes, trips, catches, alerts and crews, on every device. '
+      + (ACCT.plan === 'pro' ? 'Your subscription is cancelled right away, with no refund for the rest of the year. ' : '')
+      + 'This can\'t be undone.\n\nType DELETE to confirm.');
+    if (typed == null) return;
+    if (typed.trim().toUpperCase() !== 'DELETE') { acctMsg('Not deleted. Type DELETE to confirm.', true); return; }
+    acctMsg('Deleting your account…');
+    try {
+      const { data } = await ACCT.sb.auth.getSession();
+      const r = await fetch('/api/delete-account', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Couldn't delete the account (${r.status}).`);
+      try { await ACCT.sb.auth.signOut({ scope: 'local' }); } catch (err) { /* the user is already gone */ }
+      try { localStorage.clear(); } catch (err) { /* private mode */ }
+      alert('Your Breakline account has been deleted.');
+      location.href = '/';
+    } catch (err) { acctMsg(err.message, true); }
+  };
   $('acctSubscribe').onclick = () => startCheckout($('acctSubscribe'), acctMsg);
   $('acctManage').onclick = async () => { $('acctManage').disabled = true; try { await payApi('/api/portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
   $('gPayOut').onclick = async (e) => { e.preventDefault(); await ACCT.sb.auth.signOut(); };
