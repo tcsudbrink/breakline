@@ -507,3 +507,6 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
   #homeTop { padding: 8px 12px; font-size: 13px; }
 }
 .native .gate-foot { display: none; }
+
+.gate-legal { font-size: 12px; color: #8fa3b5; margin: 8px 0 0; line-height: 1.45; }
+.gate-legal a, .gate-foot a { color: #9fc3e0; }

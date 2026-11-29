@@ -4378,7 +4378,7 @@ function gateMode(m) {
     if (m === 'paywall') $('gSub').textContent = 'Your free trial has ended.';
     $('gGo').hidden = m === 'paywall';
   }
-  $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = m !== 'signup';
+  $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gLegal').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked
     $('gPort').innerHTML = '<option value="">Home port…</option>' + ZONE_GROUPS.map(([label, keys]) => {

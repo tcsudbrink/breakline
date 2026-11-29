@@ -222,3 +222,23 @@ create table if not exists public.water_alerts (
 alter table public.water_alerts enable row level security;
 drop policy if exists "own alerts" on public.water_alerts;
 create policy "own alerts" on public.water_alerts for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+-- ---------- v42: ask people whose trial ended without paying why (api/trial-followup.js) ----------
+alter table public.profiles add column if not exists trial_followup_at timestamptz;
+-- Due: trial ended (5 days + 2 hours ago), signed up within the last 30 days, email confirmed, never subscribed,
+-- not on the free list, not asked yet. Server only.
+create or replace function public.trial_followups_due() returns table (id uuid, email text, first_name text)
+language sql security definer set search_path = public as $$
+  select p.id, coalesce(p.email, u.email), p.first_name
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  left join public.subscriptions s on s.user_id = p.id
+  where p.trial_followup_at is null
+    and u.created_at < now() - interval '5 days 2 hours'
+    and u.created_at > now() - interval '30 days'
+    and u.email_confirmed_at is not null
+    and s.stripe_subscription_id is null
+    and coalesce(s.status, '') not in ('active', 'trialing', 'past_due')
+    and not exists (select 1 from public.free_accounts f where lower(f.email) = lower(coalesce(p.email, u.email)))
+$$;
+revoke all on function public.trial_followups_due() from public, anon, authenticated;
+grant execute on function public.trial_followups_due() to service_role;

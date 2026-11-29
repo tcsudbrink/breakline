@@ -70,6 +70,11 @@ jobs:
         if: steps.fetch.outputs.changed == 'true'
         continue-on-error: true
         run: curl -s -m 70 -X POST https://www.breaklinefishing.com/api/check-alerts || true
+      # Ask anyone whose free trial just ended without subscribing why (once each; see api/trial-followup.js)
+      - name: Trial follow-ups
+        if: always()
+        continue-on-error: true
+        run: curl -s -m 60 -X POST https://www.breaklinefishing.com/api/trial-followup || true
       # Pre-load the CDN with NOAA tiles for the main fishing grounds (runs on Vercel's East Coast region; see api/warm.js)
       - name: Warm the tile cache
         if: always()
