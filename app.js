@@ -3435,12 +3435,13 @@ document.querySelectorAll('.prod').forEach((b) => {
 
 function togglePanel(id, btn) {
   const el = $(id), open = el.hidden;
-  ['layers', 'wpts', 'fwPanel'].forEach((x) => { $(x).hidden = true; });
-  ['btnLayers', 'btnWpts', 'btnFind'].forEach((x) => $(x).classList.remove('open'));
+  ['layers', 'wpts', 'fwPanel', 'settings'].forEach((x) => { $(x).hidden = true; });
+  ['btnLayers', 'btnWpts', 'btnFind', 'btnSettings'].forEach((x) => $(x).classList.remove('open'));
   el.hidden = !open; btn.classList.toggle('open', open);
 }
 $('btnLayers').onclick = () => togglePanel('layers', $('btnLayers'));
 $('btnWpts').onclick = () => togglePanel('wpts', $('btnWpts'));
+$('btnSettings').onclick = () => togglePanel('settings', $('btnSettings'));
 
 document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = !!S.ov[cb.dataset.ov];
@@ -4233,7 +4234,7 @@ function claimDevice(uid) {
 const acctMsg = (t, bad) => { const m = $('acctMsg'); m.textContent = t || ''; m.classList.toggle('bad', !!bad); };
 function paintAcct() {
   const on = !!ACCT.user;
-  $('acct').hidden = !on;
+  $('acct').hidden = !on; $('setSignin').hidden = on;
   if (on) {
     $('acctWho').textContent = ACCT.user.email || 'your account';
     const a = ACCT.access || {}, st = a.status;

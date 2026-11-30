@@ -64,6 +64,7 @@
   <button id="btnWpts" class="tool"><span class="ico">&#9670;</span><span>Spots</span></button>
   <button id="btnTrip" class="tool" title="Track my day"><span class="ico">&#9673;</span><span>Trip</span></button>
   <button id="btnFind" class="tool"><span class="ico">&#9678;</span><span>Find water</span></button>
+  <button id="btnSettings" class="tool" title="Settings: home inlet, lat/long or Loran, account"><span class="ico">&#9881;</span><span>Settings</span></button>
 </nav>
 
 <!-- Date strip -->
@@ -96,18 +97,6 @@
 
 <!-- Layers popover -->
 <section id="layers" class="panel" hidden>
-  <h3>Grid</h3>
-  <select id="gridMode">
-    <option value="ll">Lat / lon</option>
-    <option value="td">Loran TDs</option>
-    <option value="both">Both</option>
-    <option value="off">Off</option>
-  </select>
-  <div id="tdRow" class="row2">
-    <label class="lbl">TD pair</label>
-    <select id="tdPair"></select>
-  </div>
-
   <h3>Overlays</h3>
   <label><input type="checkbox" data-ov="breaks"> Temperature breaks</label>
   <div class="row2 indent"><span class="lbl">Sensitivity</span><input id="brkThr" type="range" min="0.1" max="1.5" step="0.05" title="Right = more breaks"><span id="brkVal" class="val"></span></div>
@@ -136,18 +125,45 @@
   <ol id="viewList" class="view-list"></ol>
   <div class="row"><button id="viewSave" class="ghost">Save this view</button><button id="printChart" class="ghost">Print chart</button></div>
 
+  <h3>Go to Loran TDs</h3>
+  <div class="row2"><input id="tdA" type="number" step="0.1" placeholder="TD 1"><input id="tdB" type="number" step="0.1" placeholder="TD 2"><button id="tdGo">Go</button></div>
+</section>
+
+<!-- Settings -->
+<section id="settings" class="panel" hidden>
   <h3>Home inlet</h3>
   <select id="homePort"></select>
   <p class="hint">Range and bearing in the readout are measured from here.</p>
 
-  <p class="hint"><a href="/guide" target="_blank" rel="noopener">How to use Breakline: tutorials for every feature &rarr;</a></p>
-  <h3>Go to Loran TDs</h3>
-  <div class="row2"><input id="tdA" type="number" step="0.1" placeholder="TD 1"><input id="tdB" type="number" step="0.1" placeholder="TD 2"><button id="tdGo">Go</button></div>
+  <h3>Positions &amp; grid</h3>
+  <p class="hint">How spots, the readout and the chart grid show positions.</p>
+  <select id="gridMode">
+    <option value="ll">Lat / long</option>
+    <option value="td">Loran TDs</option>
+    <option value="both">Both</option>
+    <option value="off">Off</option>
+  </select>
+  <div id="tdRow" class="row2">
+    <label class="lbl">TD pair</label>
+    <select id="tdPair"></select>
+  </div>
   <details>
-    <summary class="hint">Calibrate TDs</summary>
+    <summary class="hint">Calibrate Loran TDs</summary>
     <p class="hint">Computed TDs skip local land-path corrections. If your plotter reads a known spot differently, enter the difference (plotter minus Breakline).</p>
     <div class="row2"><input id="tdOffA" type="number" step="0.1" placeholder="Offset 1"><input id="tdOffB" type="number" step="0.1" placeholder="Offset 2"></div>
   </details>
+
+  <p id="setSignin" class="hint">Sign in to see your account and subscription.</p>
+  <div id="acct" hidden>
+    <h3>Account</h3>
+    <p class="acct-who">Signed in as <b id="acctWho"></b> · <span id="acctPlan">Free</span></p>
+    <div class="row"><span id="acctSync" class="hint">Synced</span><button id="acctSyncNow" class="ghost">Sync now</button><button id="acctOutBtn" class="ghost">Sign out</button></div>
+    <div class="row"><button id="acctSubscribe" hidden>Subscribe</button><button id="acctManage" class="ghost" hidden>Manage subscription</button></div>
+    <p id="acctMsg" class="hint"></p>
+    <p class="acct-del"><a href="#" id="acctDelete">Delete my account</a></p>
+  </div>
+
+  <p class="hint set-guide"><a href="/guide" target="_blank" rel="noopener">How to use Breakline: tutorials for every feature &rarr;</a></p>
 </section>
 
 <!-- Waypoints drawer -->
@@ -162,14 +178,6 @@
   </div>
   <h3>Routes <span id="rCount"></span></h3>
   <ol id="rList"></ol>
-  <div id="acct" hidden>
-    <h3>Account</h3>
-    <p class="acct-who">Signed in as <b id="acctWho"></b> · <span id="acctPlan">Free</span></p>
-    <div class="row"><span id="acctSync" class="hint">Synced</span><button id="acctSyncNow" class="ghost">Sync now</button><button id="acctOutBtn" class="ghost">Sign out</button></div>
-    <div class="row"><button id="acctSubscribe" hidden>Subscribe</button><button id="acctManage" class="ghost" hidden>Manage subscription</button></div>
-    <p id="acctMsg" class="hint"></p>
-    <p class="acct-del"><a href="#" id="acctDelete">Delete my account</a></p>
-  </div>
   <h3>Offshore, no signal</h3>
   <p class="hint">Saves the last 48 hours of every chart for your home port's area (temp, hourly scans, color, altimetry, currents, salinity, mixed layer) so the app works offshore. Find your water works too. Weather, tides and HF radar need signal.</p>
   <div class="row"><button id="offGo">Download for offshore</button></div>

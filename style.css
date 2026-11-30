@@ -68,6 +68,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   backdrop-filter: blur(6px); box-shadow: 0 8px 30px rgba(0,0,0,.4); }
 #layers { top: 56px; width: 300px; }
 #wpts { top: 56px; width: 300px; }
+#settings { top: 56px; width: 300px; }
 .panel h3 { margin: 4px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
 .panel h3 + label { margin-top: 0; }
 .panel label { display: flex; gap: 8px; align-items: center; padding: 5px 0; cursor: pointer; }
@@ -513,3 +514,7 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
 
 .acct-del { margin: 10px 0 0; font-size: 12.5px; }
 .acct-del a { color: #e08a8a; }
+
+#settings .set-guide { margin-top: 16px; }
+#settings details { margin-top: 6px; }
+#settings .set-guide a { color: #9fc3e0; }
