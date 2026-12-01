@@ -5838,8 +5838,6 @@ $('btnFind').onclick = () => {
   if (!$('fwPanel').hidden) { $('fishPanel').hidden = true; $('anaPanel').hidden = true; if (!S.fw.port) fwToUi(); }
 };
 $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classList.remove('open'); };
-})();
-
 // ---------- Usage + health for the daily recap (api/usage.js -> public.usage_events; api/daily-recap.js reads it) ----------
 // Logs which chart is open, the area being looked at (nearest port to the map center, 0.1° position), how long each
 // chart takes to load, error messages the user saw, and script errors. Active time = 1 tick per minute the app is in
@@ -5881,4 +5879,5 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   setTimeout(flush, 20e3);
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   addEventListener('pagehide', flush);
+})();
 })();
