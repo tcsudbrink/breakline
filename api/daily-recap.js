@@ -136,7 +136,8 @@ async function build(now, request) {
     const prods = [...p.prods.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => PROD[k] || k).join(', ') || '-';
     const sp = mine(spots, p.id).length, tr = mine(trips, p.id).length, fish = mine(catches, p.id).reduce((n, c) => n + (c.n || 1), 0);
     const did = [sp && `${sp} spot${sp > 1 ? 's' : ''} saved`, tr && `${tr} trip${tr > 1 ? 's' : ''}`, fish && `${fish} fish logged`].filter(Boolean).join(', ');
-    const seen = p.lastSeen ? fmtEt(p.lastSeen, { hour: 'numeric', minute: '2-digit' }) : '';
+    const seenDay = p.lastSeen && fmtEt(p.lastSeen, { year: 'numeric', month: 'numeric', day: 'numeric' }) !== fmtEt(now, { year: 'numeric', month: 'numeric', day: 'numeric' });
+    const seen = p.lastSeen ? `${seenDay ? 'yesterday ' : ''}${fmtEt(p.lastSeen, { hour: 'numeric', minute: '2-digit' })}` : '';
     return { i: i + 1, who: name(p.id), email: u.email, status: access(u).t, home: pr.home_port || '-', mins: p.mins, sessions: p.sessions, seen, areas, prods, plat: [...p.plats].join(', '), did };
   });
   const areaNames = new Set(ss.flatMap((s) => [...s.areas.keys()]));
@@ -174,16 +175,13 @@ async function build(now, request) {
     const runs = (await (await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/runs?per_page=100&created=%3E%3D${sinceIso.slice(0, 19)}Z`, gh)).json()).workflow_runs || [];
     const done = runs.filter((r) => r.status === 'completed'), failed = done.filter((r) => r.conclusion === 'failure');
     health.push({ k: 'Prefetch runs (24 h)', v: `${done.length} done, ${failed.length} failed`, bad: done.length < 60 || pct(failed.length, done.length) > 10, note: 'expect about 140' });
-    const issues = await (await fetch(`https://api.github.com/repos/${REPO}/issues?state=open&per_page=20`, gh)).json();
-    const stale = Array.isArray(issues) ? issues.filter((i) => !i.pull_request && /stale/i.test(i.title)) : [];
-    if (stale.length) health.push({ k: 'Watchdog', v: `open alert: ${stale[0].title}`, bad: true });
   } catch (e) { health.push({ k: 'Prefetch runs', v: 'could not check GitHub', bad: false }); }
   try {
     const { r, ms } = await timed(new URL('/app', request.url).toString(), { headers: { 'User-Agent': 'breakline-recap' } });
     health.push({ k: 'App page', v: `${r.status} in ${ms} ms`, bad: !r.ok || ms > 3000 });
   } catch (e) { health.push({ k: 'App page', v: 'did not answer', bad: true }); }
   if (loadMs.length) health.push({ k: 'Chart loads', v: `${loadMs.length}: median ${sec(quant(loadMs, 0.5))}, slowest 10% over ${sec(quant(loadMs, 0.9))}`, bad: quant(loadMs, 0.9) > 12000 });
-  if (opens.length) health.push({ k: 'App start', v: `median ${sec(quant(opens, 0.5))} to usable`, bad: quant(opens, 0.5) > 6000 });
+  if (opens.length) health.push({ k: 'App start', v: `median ${sec(quant(opens, 0.5))} until the app's code is running`, bad: quant(opens, 0.5) > 6000 });
 
   // ---- needs attention ----
   const flags = [];

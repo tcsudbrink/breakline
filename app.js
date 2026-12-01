@@ -5873,7 +5873,8 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     const t = performance.now(), prod = S.prod;
     try { return await orig.apply(this, a); } finally { const ms = Math.round(performance.now() - t); if (ms > 30) log('chart', { prod, ms }); }
   };
-  setTimeout(() => log('open', { ms: Math.round(performance.now()), msg: `${innerWidth}x${innerHeight}` }), 1500);
+  const t0 = Math.round(performance.now());   // page start -> app code running
+  setTimeout(() => log('open', { ms: t0, msg: `${innerWidth}x${innerHeight}` }), 1500);
   setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - lastTouch < 5 * 60e3) log('active'); }, 60e3);
   setInterval(flush, 120e3);
   setTimeout(flush, 20e3);
