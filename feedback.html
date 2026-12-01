@@ -24,7 +24,7 @@
   .fb textarea { min-height: 170px; resize: vertical; }
   .fb input:focus, .fb textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .fb .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .fb .two[hidden] { display: none; }
+  .fb [hidden] { display: none !important; }
   @media (max-width: 560px) { .fb .two { grid-template-columns: 1fr; } }
   .fb .hp { position: absolute; left: -9999px; }
   .fb button { justify-self: start; cursor: pointer; font: inherit; font-weight: 800; }
