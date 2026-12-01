@@ -68,7 +68,7 @@ async function run(request) {
 
 async function build(now, request) {
   const since = new Date(now - 864e5), sinceIso = since.toISOString();
-  const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback] = await Promise.all([
+  const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback, authAct] = await Promise.all([
     fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
     all('profiles?select=id,first_name,last_name,email,home_port'),
     all('subscriptions?select=user_id,plan,status,current_period_end,cancel_at_period_end'),
@@ -79,6 +79,8 @@ async function build(now, request) {
     all(`catches?select=user_id,species,n&caught_at=gte.${sinceIso}&deleted_at=is.null`),
     all('water_alerts?select=user_id,active'),
     all(`feedback?select=id,kind,message,email,created_at&created_at=gte.${sinceIso}&order=created_at.asc`),
+    // sign-in activity (schema v47): catches people on an older cached app that doesn't log usage
+    sbAdmin('rpc/auth_activity', { method: 'POST', body: JSON.stringify({ since: sinceIso }) }).catch(() => []),
   ]);
   const users = usersRes?.users || [];
   const prof = new Map(profiles.map((p) => [p.id, p])), sub = new Map(subs.map((s) => [s.user_id, s]));
@@ -119,7 +121,14 @@ async function build(now, request) {
     for (const [k, v] of s.prods) p.prods.set(k, (p.prods.get(k) || 0) + v);
     per.set(s.user, p);
   }
-  const top = [...per.values()].sort((a, b) => b.mins - a.mins || b.sessions - a.sessions).slice(0, 5);
+  const uaDevice = (ua) => (!ua ? '' : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : 'other');
+  for (const a of authAct || []) {
+    const p = per.get(a.user_id) || { id: a.user_id, mins: 0, sessions: 0, areas: new Map(), prods: new Map(), plats: new Set() };
+    p.lastSeen = a.last_seen; p.firstSeen = a.first_seen; if (!p.plats.size && a.device) p.plats.add(uaDevice(a.device));
+    per.set(a.user_id, p);
+  }
+  for (const id of [...per.keys()]) { const u = users.find((x) => x.id === id); if (!u || isOwn(u)) per.delete(id); }
+  const top = [...per.values()].sort((a, b) => b.mins - a.mins || b.sessions - a.sessions || String(b.lastSeen || '').localeCompare(String(a.lastSeen || ''))).slice(0, 5);
   const mine = (rows, uid) => rows.filter((r) => r.user_id === uid);
   const topRows = top.map((p, i) => {
     const u = users.find((x) => x.id === p.id) || {}, pr = prof.get(p.id) || {};
@@ -127,7 +136,8 @@ async function build(now, request) {
     const prods = [...p.prods.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => PROD[k] || k).join(', ') || '-';
     const sp = mine(spots, p.id).length, tr = mine(trips, p.id).length, fish = mine(catches, p.id).reduce((n, c) => n + (c.n || 1), 0);
     const did = [sp && `${sp} spot${sp > 1 ? 's' : ''} saved`, tr && `${tr} trip${tr > 1 ? 's' : ''}`, fish && `${fish} fish logged`].filter(Boolean).join(', ');
-    return { i: i + 1, who: name(p.id), email: u.email, status: access(u).t, home: pr.home_port || '-', mins: p.mins, sessions: p.sessions, areas, prods, plat: [...p.plats].join(', '), did };
+    const seen = p.lastSeen ? fmtEt(p.lastSeen, { hour: 'numeric', minute: '2-digit' }) : '';
+    return { i: i + 1, who: name(p.id), email: u.email, status: access(u).t, home: pr.home_port || '-', mins: p.mins, sessions: p.sessions, seen, areas, prods, plat: [...p.plats].join(', '), did };
   });
   const areaNames = new Set(ss.flatMap((s) => [...s.areas.keys()]));
   const areaRows = [...areaNames].map((a) => {
@@ -206,7 +216,7 @@ ${!usage.length ? '<p style="margin:12px 0 0;padding:10px 12px;background:#fff8e
 ${h2('Top 5 users')}
 ${topRows.length ? table(['', 'User', 'Active', 'Where they looked', 'Used', 'Status'], topRows.map((r) => [r.i,
     `<b>${esc(r.who)}</b><br><span style="font-size:12px;color:#777">${esc(r.email || '')}<br>Home: ${esc(r.home)} · ${esc(r.plat)}</span>`,
-    `${r.mins} min<br><span style="font-size:12px;color:#777">${r.sessions} session${r.sessions > 1 ? 's' : ''}</span>`,
+    r.mins || r.sessions ? `${r.mins} min<br><span style="font-size:12px;color:#777">${r.sessions} session${r.sessions === 1 ? '' : 's'}</span>` : `signed in<br><span style="font-size:12px;color:#777">last ${esc(r.seen)} · older app, time not tracked</span>`,
     esc(r.areas), `${esc(r.prods)}${r.did ? `<br><span style="font-size:12px;color:#777">${esc(r.did)}</span>` : ''}`, esc(r.status)])) : '<p style="margin:0;color:#777">No signed-in use in the last 24 hours.</p>'}
 ${h2('Where people are using it')}
 ${areaRows.length ? table(['Area (nearest port to the chart)', 'People', 'Active min'], areaRows.map((r) => [esc(r.a), r.people, r.mins])) : '<p style="margin:0;color:#777">Nothing logged yet.</p>'}

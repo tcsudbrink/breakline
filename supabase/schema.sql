@@ -289,3 +289,19 @@ select cron.schedule('breakline-daily-recap', '0 22,23 * * *',
 select cron.unschedule('breakline-prefetch-watch') where exists (select 1 from cron.job where jobname = 'breakline-prefetch-watch');
 select cron.schedule('breakline-prefetch-watch', '*/10 * * * *',
   $$select net.http_post(url := 'https://www.breaklinefishing.com/api/daily-recap?watch=1', body := '{}'::jsonb, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000)$$);
+-- v47: who was active, from Supabase sign-in activity (session refreshes happen about hourly while the app is open).
+-- Covers people still running an older cached app.js that doesn't log usage. Server only (api/daily-recap.js).
+create or replace function public.auth_activity(since timestamptz)
+returns table (user_id uuid, first_seen timestamptz, last_seen timestamptz, refreshes bigint, device text, ip text)
+language sql stable security definer set search_path = public, auth as $$
+  select s.user_id,
+    least(min(s.created_at), min(rt.created_at)) as first_seen,
+    greatest(max(coalesce(s.refreshed_at, s.updated_at, s.created_at)), max(rt.updated_at), max(rt.created_at)) as last_seen,
+    count(rt.id) as refreshes, max(s.user_agent) as device, max(host(s.ip)) as ip
+  from auth.sessions s
+  left join auth.refresh_tokens rt on rt.session_id = s.id and rt.created_at >= since
+  where greatest(coalesce(s.refreshed_at, s.updated_at, s.created_at), coalesce(rt.created_at, s.created_at)) >= since
+  group by s.user_id
+$$;
+revoke all on function public.auth_activity(timestamptz) from public, anon, authenticated;
+grant execute on function public.auth_activity(timestamptz) to service_role;
