@@ -112,6 +112,26 @@ async function build(now, request) {
     sessions.set(e.sid, s);
   }
   const ss = [...sessions.values()];
+  // Visits: one person's activity, split wherever there's a 30+ minute gap (so a phone left open in the background and
+  // picked up again later counts as a return visit). Length = active minutes in the visit (at least 1).
+  const sidUser = new Map(ss.map((s) => [s.sid, s.user]));
+  const byPerson = new Map();
+  for (const e of usage) { const k = sidUser.get(e.sid) || e.sid; (byPerson.get(k) || byPerson.set(k, []).get(k)).push(e); }
+  const visitsOf = new Map();
+  for (const [k, evs] of byPerson) {
+    const v = [];
+    let cur = null;
+    for (const e of evs) {   // already in time order
+      const t = Date.parse(e.at);
+      if (!cur || t - cur.last > 30 * 60e3) { cur = { start: t, last: t, mins: 0 }; v.push(cur); }
+      cur.last = t; if (e.kind === 'active') cur.mins++;
+    }
+    for (const x of v) x.mins = Math.max(1, x.mins);
+    visitsOf.set(k, v);
+  }
+  const allVisits = [...visitsOf.values()].flat();
+  const avgVisit = allVisits.length ? allVisits.reduce((n, v) => n + v.mins, 0) / allVisits.length : null;
+  const visitsPerPerson = visitsOf.size ? allVisits.length / visitsOf.size : null;
   const anon = ss.filter((s) => !s.user);
   const per = new Map();
   for (const s of ss.filter((x) => x.user)) {
@@ -138,7 +158,9 @@ async function build(now, request) {
     const did = [sp && `${sp} spot${sp > 1 ? 's' : ''} saved`, tr && `${tr} trip${tr > 1 ? 's' : ''}`, fish && `${fish} fish logged`].filter(Boolean).join(', ');
     const seenDay = p.lastSeen && fmtEt(p.lastSeen, { year: 'numeric', month: 'numeric', day: 'numeric' }) !== fmtEt(now, { year: 'numeric', month: 'numeric', day: 'numeric' });
     const seen = p.lastSeen ? `${seenDay ? 'yesterday ' : ''}${fmtEt(p.lastSeen, { hour: 'numeric', minute: '2-digit' })}` : '';
-    return { i: i + 1, who: name(p.id), email: u.email, status: access(u).t, home: pr.home_port || '-', mins: p.mins, sessions: p.sessions, seen, areas, prods, plat: [...p.plats].join(', '), did };
+    const vv = visitsOf.get(p.id) || [];
+    const avg = vv.length ? Math.round(vv.reduce((n, v) => n + v.mins, 0) / vv.length) : null;
+    return { i: i + 1, who: name(p.id), email: u.email, status: access(u).t, home: pr.home_port || '-', mins: p.mins, sessions: p.sessions, visits: vv.length, avg, seen, areas, prods, plat: [...p.plats].join(', '), did };
   });
   const areaNames = new Set(ss.flatMap((s) => [...s.areas.keys()]));
   const areaRows = [...areaNames].map((a) => {
@@ -196,7 +218,7 @@ async function build(now, request) {
 
   // ---- email ----
   const activeN = per.size, anonN = anon.length;
-  const subject = `Breakline daily: ${activeN} active user${activeN === 1 ? '' : 's'}, ${newUsers.length} new sign-up${newUsers.length === 1 ? '' : 's'}, ${flags.length ? `${flags.length} to look at` : 'all healthy'}`;
+  const subject = `Breakline daily: ${activeN} active user${activeN === 1 ? '' : 's'}${avgVisit != null ? ` (avg visit ${Math.round(avgVisit)} min)` : ''}, ${newUsers.length} new sign-up${newUsers.length === 1 ? '' : 's'}, ${flags.length ? `${flags.length} to look at` : 'all healthy'}`;
   const th = 'text-align:left;padding:6px 10px;border-bottom:2px solid #ddd;font-size:12px;color:#666;text-transform:uppercase;letter-spacing:.04em';
   const td = 'padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top';
   const table = (head, rows) => `<table style="border-collapse:collapse;width:100%;font-size:14px;margin:0 0 6px">${head ? `<tr>${head.map((h) => `<th style="${th}">${h}</th>`).join('')}</tr>` : ''}${rows.map((r) => `<tr>${r.map((c) => `<td style="${td}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
@@ -206,15 +228,15 @@ async function build(now, request) {
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;color:#1a1a1a;max-width:760px">
 <p style="margin:0 0 4px;font-size:12px;color:#888">${esc(fmtEt(since, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} to ${esc(fmtEt(now, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} ET</p>
 <h1 style="font-size:22px;margin:0 0 14px">Breakline daily recap</h1>
-<table style="border-collapse:separate;border-spacing:6px;margin:0 -6px"><tr>${stat(activeN, 'active users')}${stat(anonN, 'signed-out visits')}${stat(newUsers.length, 'new sign-ups')}${stat(ac.pro || 0, 'paying')}${stat(ac.trial || 0, 'in trial')}${stat(real.length, 'accounts')}</tr></table>
-<p style="font-size:12px;color:#888;margin:4px 0 0">Accounts: ${byAccess.map(([k, n]) => `${n} ${LABEL[k]}`).join(' · ')}. Your own and test (name+tag@) accounts are left out of the counts.</p>
+<table style="border-collapse:separate;border-spacing:6px;margin:0 -6px"><tr>${stat(activeN, 'active users')}${stat(avgVisit == null ? '-' : `${Math.round(avgVisit)} min`, 'avg visit')}${stat(visitsPerPerson == null ? '-' : visitsPerPerson.toFixed(1), 'visits per person')}${stat(anonN, 'signed-out visits')}${stat(newUsers.length, 'new sign-ups')}${stat(ac.pro || 0, 'paying')}${stat(ac.trial || 0, 'in trial')}${stat(real.length, 'accounts')}</tr></table>
+<p style="font-size:12px;color:#888;margin:4px 0 0">Accounts: ${byAccess.map(([k, n]) => `${n} ${LABEL[k]}`).join(' · ')}. Your own and test (name+tag@) accounts are left out of the counts. A visit is a stretch of use with no 30-minute gap; length counts minutes the app was in front and being touched.</p>
 ${h2(flags.length ? 'Needs attention' : 'Needs attention: nothing')}
 ${flags.length ? `<ul style="margin:0;padding-left:20px">${flags.map((f) => `<li style="margin:0 0 4px">${esc(f)}</li>`).join('')}</ul>` : '<p style="margin:0;color:#2a7d2a">Data is fresh, the prefetch is running and nobody hit an error.</p>'}
 ${!usage.length ? '<p style="margin:12px 0 0;padding:10px 12px;background:#fff8e1;border-radius:6px;font-size:13px">No app usage logged in this window yet. Usage logging started Dec 1, 2026, so Dec 2 is the first full day.</p>' : ''}
 ${h2('Top 5 users')}
-${topRows.length ? table(['', 'User', 'Active', 'Where they looked', 'Used', 'Status'], topRows.map((r) => [r.i,
+${topRows.length ? table(['', 'User', 'Visits today', 'Where they looked', 'Used', 'Status'], topRows.map((r) => [r.i,
     `<b>${esc(r.who)}</b><br><span style="font-size:12px;color:#777">${esc(r.email || '')}<br>Home: ${esc(r.home)} · ${esc(r.plat)}</span>`,
-    r.mins || r.sessions ? `${r.mins} min<br><span style="font-size:12px;color:#777">${r.sessions} session${r.sessions === 1 ? '' : 's'}</span>` : `signed in<br><span style="font-size:12px;color:#777">last ${esc(r.seen)} · older app, time not tracked</span>`,
+    r.visits ? `<b>${r.visits}</b> visit${r.visits === 1 ? '' : 's'}<br><span style="font-size:12px;color:#777">avg ${r.avg} min · ${r.mins} min total</span>` : `signed in<br><span style="font-size:12px;color:#777">last ${esc(r.seen)} · older app, time not tracked</span>`,
     esc(r.areas), `${esc(r.prods)}${r.did ? `<br><span style="font-size:12px;color:#777">${esc(r.did)}</span>` : ''}`, esc(r.status)])) : '<p style="margin:0;color:#777">No signed-in use in the last 24 hours.</p>'}
 ${h2('Where people are using it')}
 ${areaRows.length ? table(['Area (nearest port to the chart)', 'People', 'Active min'], areaRows.map((r) => [esc(r.a), r.people, r.mins])) : '<p style="margin:0;color:#777">Nothing logged yet.</p>'}
@@ -232,7 +254,7 @@ ${h2('Activity')}
 <p style="margin:0;font-size:14px">${spots.length} spots saved · ${trips.length} trips recorded · ${catches.reduce((n, c) => n + (c.n || 1), 0)} fish logged · ${alerts.filter((a) => a.active).length} water alerts on</p>
 <p style="font-size:12px;color:#999;margin:24px 0 0">Sent by api/daily-recap.js at 6 PM ET. Raw events: Supabase &gt; usage_events.</p></div>`;
   const text = [subject, '', 'Needs attention:', ...(flags.length ? flags.map((f) => `- ${f}`) : ['- nothing']), '', 'Top users:',
-    ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who} ${r.mins} min, ${r.areas}, ${r.status}`) : ['- none']), '',
+    ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who}: ${r.visits ? `${r.visits} visits, avg ${r.avg} min, ${r.mins} min total` : `signed in (last ${r.seen})`}, ${r.areas}, ${r.status}`) : ['- none']), '',
     'Where:', ...areaRows.map((r) => `- ${r.a}: ${r.people} people`), '', 'Performance:', ...health.map((h) => `- ${h.k}: ${h.v}`)].join('\n');
   return { subject, html, text };
 }
