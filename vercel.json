@@ -83,6 +83,9 @@
     },
     "api/erddap.js": {
       "maxDuration": 60
+    },
+    "api/daily-recap.js": {
+      "maxDuration": 60
     }
   }
 }

@@ -274,6 +274,7 @@ const store = {
 // Settings saved to the signed-in account (everything else stays on this device)
 const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat'];
 const ACCT_HOOK = {};
+const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
   prod: store.get('prod', 'sst'),
   date: null, hour: null,         // null = latest
@@ -303,7 +304,7 @@ const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drif
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 if (NATIVE) document.documentElement.classList.add('native');
 const $ = (id) => document.getElementById(id);
-const status = (msg, err) => { const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err); };
+const status = (msg, err) => { const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err); if (err && msg) USE_HOOK.warn?.(msg); };
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 const imerc = (y) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 const isoDate = (d) => d.toISOString().slice(0, 10);
@@ -5837,4 +5838,47 @@ $('btnFind').onclick = () => {
   if (!$('fwPanel').hidden) { $('fishPanel').hidden = true; $('anaPanel').hidden = true; if (!S.fw.port) fwToUi(); }
 };
 $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classList.remove('open'); };
+})();
+
+// ---------- Usage + health for the daily recap (api/usage.js -> public.usage_events; api/daily-recap.js reads it) ----------
+// Logs which chart is open, the area being looked at (nearest port to the map center, 0.1° position), how long each
+// chart takes to load, error messages the user saw, and script errors. Active time = 1 tick per minute the app is in
+// front and was touched in the last 5 minutes. Sent in small batches; never blocks the app.
+(() => {
+  const sid = newId(), q = [], seen = {};
+  let lastTouch = Date.now(), errs = 0;
+  const plat = NATIVE ? (window.Capacitor.getPlatform?.() || 'native') : (matchMedia('(display-mode: standalone)').matches ? 'pwa' : 'web');
+  const dev = matchMedia('(pointer: coarse)').matches ? (Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone') : 'desktop';
+  const where = () => {
+    try {
+      const c = map.getCenter(), k = Math.cos(c.lat * Math.PI / 180);
+      let best = null, bd = 1e9;
+      for (const [n, la, lo] of PORTS) { const d = (la - c.lat) ** 2 + ((lo - c.lng) * k) ** 2; if (d < bd) { bd = d; best = n; } }
+      return { area: Math.sqrt(bd) * 60 <= 200 ? best : 'Open ocean / elsewhere', lat: +c.lat.toFixed(1), lon: +c.lng.toFixed(1), z: map.getZoom() };
+    } catch (e) { return {}; }
+  };
+  const log = (kind, d = {}) => { if (q.length < 300) q.push({ kind, t: Date.now(), prod: S.prod, ...where(), ...d }); };
+  const token = () => { try { const s = JSON.parse(localStorage.getItem('breakline.auth') || 'null'); return s?.access_token && (!s.expires_at || s.expires_at * 1000 > Date.now()) ? s.access_token : ''; } catch (e) { return ''; } };
+  const flush = () => {
+    if (!q.length || !/^https?:/.test(location.protocol)) return;
+    const ev = q.splice(0, q.length), tk = token();
+    fetch('/api/usage', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(tk ? { Authorization: `Bearer ${tk}` } : {}) },
+      body: JSON.stringify({ sid, plat, dev, ev }) }).catch(() => {});
+  };
+  USE_HOOK.warn = (msg) => { const k = String(msg).slice(0, 120); if ((seen[k] = (seen[k] || 0) + 1) <= 3) log('warn', { msg: String(msg).slice(0, 300) }); };
+  const onErr = (msg) => { if (++errs <= 10) log('error', { msg: String(msg || 'unknown').slice(0, 300) }); };
+  addEventListener('error', (e) => { if (e.message) onErr(`${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
+  addEventListener('unhandledrejection', (e) => onErr(`promise: ${e.reason?.message || e.reason}`));
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
+  const orig = refresh;
+  refresh = async function (...a) {   // time every chart load
+    const t = performance.now(), prod = S.prod;
+    try { return await orig.apply(this, a); } finally { const ms = Math.round(performance.now() - t); if (ms > 30) log('chart', { prod, ms }); }
+  };
+  setTimeout(() => log('open', { ms: Math.round(performance.now()), msg: `${innerWidth}x${innerHeight}` }), 1500);
+  setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - lastTouch < 5 * 60e3) log('active'); }, 60e3);
+  setInterval(flush, 120e3);
+  setTimeout(flush, 20e3);
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+  addEventListener('pagehide', flush);
 })();

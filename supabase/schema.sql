@@ -258,3 +258,23 @@ create table if not exists public.feedback (
 );
 alter table public.feedback enable row level security;   -- no policies: server only
 create index if not exists feedback_created_idx on public.feedback (created_at desc);
+-- ---------- v44: usage + health events from the app (api/usage.js) and the 6 PM daily recap (api/daily-recap.js) ----------
+create table if not exists public.usage_events (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  sid text not null,                       -- one app session (page load)
+  user_id uuid references auth.users (id) on delete cascade,
+  kind text not null,                      -- open | active (1 per active minute) | chart (load time) | warn (message the user saw) | error (script error)
+  prod text, area text,                    -- chart open; nearest port to the map center
+  lat real, lon real, z real, ms integer, msg text,
+  platform text                            -- web|pwa|android|ios / phone|tablet|desktop
+);
+alter table public.usage_events enable row level security;   -- no policies: server only
+create index if not exists usage_events_at on public.usage_events (at desc);
+create index if not exists usage_events_user on public.usage_events (user_id, at desc);
+-- One row per recap sent, so the 10-minute prefetch can call the recap endpoint and it only goes out once a day
+create table if not exists public.report_log (
+  day text primary key,                    -- e.g. 2026-12-01 (Eastern), or 'test'
+  sent_at timestamptz not null default now()
+);
+alter table public.report_log enable row level security;

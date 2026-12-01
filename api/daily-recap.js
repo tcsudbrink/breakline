@@ -1,0 +1,225 @@
+// GET|POST /api/daily-recap: the 6 PM Eastern "Breakline daily" email to the owner.
+// The prefetch Action calls this every ~10 minutes; it sends once per Eastern day, the first call at or after 6 PM
+// (report_log, schema v44, keeps it to one). ?test=1 sends one right now (at most one test per 15 minutes).
+// Recipients: Vercel env RECAP_TO (comma-separated), else NOTIFY_TO. Addresses in those lists, and plus-addressed
+// (name+tag@) test accounts, are left out of the user counts.
+// Covers the last 24 hours: accounts and sign-ups, top 5 users by active time, where people are looking on the chart,
+// and anything that needs attention (data freshness, prefetch failures, slow chart loads, errors users saw, bug reports).
+import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
+
+const SEND_HOUR_ET = 18;
+const REPO = 'tcsudbrink/breakline';
+const LIVE = 'https://tcsudbrink.github.io/breakline/live/manifest.json';
+const PROD = { sst: 'Water temp', goes: 'Hourly temp', chl: 'Color', sss: 'Salinity', o2: 'Oxygen', tdep: 'Temp at depth', tbot: 'Bottom temp', phyc: 'Plankton',
+  zsd: 'Clarity', cur: 'Currents', wx: 'Wind & seas', fish: 'Where to fish', ana: 'Analysis', ssh: 'Altimetry', mld: 'Mixed layer', ftle: 'Fronts', bottom: 'Bottom' };
+const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const etParts = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+  .formatToParts(d).map((p) => [p.type, p.value]));
+const fmtEt = (d, o) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', ...o });
+const pct = (a, n) => (n ? Math.round((100 * a) / n) : 0);
+const quant = (arr, q) => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(q * s.length))]; };
+const sec = (ms) => (ms == null ? '-' : `${(ms / 1000).toFixed(1)} s`);
+const count = (arr, key) => { const m = new Map(); for (const x of arr) { const k = key(x); if (k != null) m.set(k, (m.get(k) || 0) + 1); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+async function timed(url, init) { const t = Date.now(); const r = await fetch(url, { ...init, signal: AbortSignal.timeout(20000) }); return { r, ms: Date.now() - t }; }
+async function all(path) {   // page through PostgREST
+  const out = [];
+  for (let off = 0; off < 50000; off += 1000) {
+    const rows = await sbAdmin(`${path}${path.includes('?') ? '&' : '?'}limit=1000&offset=${off}`);
+    out.push(...rows); if (rows.length < 1000) break;
+  }
+  return out;
+}
+
+export async function GET(request) { return run(request); }
+export async function POST(request) { return run(request); }
+
+async function run(request) {
+  const to = list(env.RECAP_TO || env.NOTIFY_TO);
+  if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY || !to.length) return json({ error: 'not_configured' }, 503);
+  const now = new Date(), et = etParts(now), day = `${et.year}-${et.month}-${et.day}`;
+  const test = new URL(request.url).searchParams.get('test') === '1';
+  if (test) {
+    const last = (await sbAdmin('report_log?day=eq.test&select=sent_at'))?.[0];
+    if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ skipped: 'test sent in the last 15 minutes' });
+    await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: 'test', sent_at: now.toISOString() }) });
+  } else {
+    if (+et.hour < SEND_HOUR_ET) return json({ skipped: `before ${SEND_HOUR_ET}:00 ET` });
+    const claimed = await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ day }) });
+    if (!claimed?.length) return json({ skipped: `already sent for ${day}` });
+  }
+  try {
+    const r = await build(now, request);
+    await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + r.subject, html: r.html, text: r.text });
+    // keep 90 days of usage events
+    await sbAdmin(`usage_events?at=lt.${new Date(now - 90 * 864e5).toISOString()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
+    return json({ ok: true, subject: r.subject });
+  } catch (e) {
+    console.error('daily-recap', e);
+    if (!test) await sbAdmin(`report_log?day=eq.${day}`, { method: 'DELETE' }).catch(() => {});   // let the next call retry
+    return json({ error: String(e).slice(0, 300) }, 500);
+  }
+}
+
+async function build(now, request) {
+  const since = new Date(now - 864e5), sinceIso = since.toISOString();
+  const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback] = await Promise.all([
+    fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
+    all('profiles?select=id,first_name,last_name,email,home_port'),
+    all('subscriptions?select=user_id,plan,status,current_period_end,cancel_at_period_end'),
+    all('free_accounts?select=email,note'),
+    all(`usage_events?select=at,sid,user_id,kind,prod,area,ms,msg,platform&at=gte.${sinceIso}&order=at.asc`),
+    all(`spots?select=user_id&created_at=gte.${sinceIso}&deleted_at=is.null`),
+    all(`trips?select=user_id,nm&started_at=gte.${sinceIso}`),
+    all(`catches?select=user_id,species,n&caught_at=gte.${sinceIso}&deleted_at=is.null`),
+    all('water_alerts?select=user_id,active'),
+    all(`feedback?select=id,kind,message,email,created_at&created_at=gte.${sinceIso}&order=created_at.asc`),
+  ]);
+  const users = usersRes?.users || [];
+  const prof = new Map(profiles.map((p) => [p.id, p])), sub = new Map(subs.map((s) => [s.user_id, s]));
+  const freeSet = new Set(free.map((f) => f.email.toLowerCase()));
+  const access = (u) => {
+    if (freeSet.has((u.email || '').toLowerCase())) return { k: 'free', t: 'Free' };
+    const s = sub.get(u.id);
+    if (s && ['active', 'trialing'].includes(s.status)) return { k: 'pro', t: s.cancel_at_period_end ? 'Paid (canceling)' : 'Paid' };
+    if (s && s.status === 'past_due') return { k: 'pastdue', t: 'Payment failed' };
+    const left = 5 - (now - new Date(u.created_at)) / 864e5;
+    return left > 0 ? { k: 'trial', t: `Trial, ${Math.ceil(left)}d left`, left } : { k: 'expired', t: 'Trial ended' };
+  };
+  const own = new Set([...list(env.RECAP_TO), ...list(env.NOTIFY_TO), ...free.filter((f) => f.note === 'owner').map((f) => f.email)].map((s) => s.toLowerCase()));
+  const isOwn = (u) => { const e = (u.email || '').toLowerCase(); return own.has(e) || /\+[^@]*@/.test(e); };
+  const real = users.filter((u) => !isOwn(u));
+  const byAccess = count(real, (u) => access(u).k);
+  const ac = Object.fromEntries(byAccess);
+  const newUsers = users.filter((u) => new Date(u.created_at) >= since && !isOwn(u));
+  const name = (id) => { const p = prof.get(id), u = users.find((x) => x.id === id); return [p?.first_name, p?.last_name].filter(Boolean).join(' ') || u?.email || 'unknown'; };
+
+  // ---- usage ----
+  const sessions = new Map();
+  for (const e of usage) {
+    const s = sessions.get(e.sid) || { sid: e.sid, user: e.user_id, plat: e.platform, mins: 0, areas: new Map(), prods: new Map() };
+    if (e.user_id) s.user = e.user_id;
+    if (e.kind === 'active') { s.mins++; if (e.area) s.areas.set(e.area, (s.areas.get(e.area) || 0) + 1); if (e.prod) s.prods.set(e.prod, (s.prods.get(e.prod) || 0) + 1); }
+    if (e.kind === 'chart' && e.prod) s.prods.set(e.prod, (s.prods.get(e.prod) || 0) + 0.5);
+    if ((e.kind === 'open' || e.kind === 'chart') && e.area && !s.areas.has(e.area)) s.areas.set(e.area, 0);
+    sessions.set(e.sid, s);
+  }
+  const ss = [...sessions.values()];
+  const anon = ss.filter((s) => !s.user);
+  const per = new Map();
+  for (const s of ss.filter((x) => x.user)) {
+    const p = per.get(s.user) || { id: s.user, mins: 0, sessions: 0, areas: new Map(), prods: new Map(), plats: new Set() };
+    p.mins += s.mins; p.sessions++; p.plats.add(s.plat);
+    for (const [k, v] of s.areas) p.areas.set(k, (p.areas.get(k) || 0) + v);
+    for (const [k, v] of s.prods) p.prods.set(k, (p.prods.get(k) || 0) + v);
+    per.set(s.user, p);
+  }
+  const top = [...per.values()].sort((a, b) => b.mins - a.mins || b.sessions - a.sessions).slice(0, 5);
+  const mine = (rows, uid) => rows.filter((r) => r.user_id === uid);
+  const topRows = top.map((p, i) => {
+    const u = users.find((x) => x.id === p.id) || {}, pr = prof.get(p.id) || {};
+    const areas = [...p.areas.entries()].sort((x, y) => y[1] - x[1]).slice(0, 2).map(([k]) => k).join(', ') || '-';
+    const prods = [...p.prods.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k]) => PROD[k] || k).join(', ') || '-';
+    const sp = mine(spots, p.id).length, tr = mine(trips, p.id).length, fish = mine(catches, p.id).reduce((n, c) => n + (c.n || 1), 0);
+    const did = [sp && `${sp} spot${sp > 1 ? 's' : ''} saved`, tr && `${tr} trip${tr > 1 ? 's' : ''}`, fish && `${fish} fish logged`].filter(Boolean).join(', ');
+    return { i: i + 1, who: name(p.id), email: u.email, status: access(u).t, home: pr.home_port || '-', mins: p.mins, sessions: p.sessions, areas, prods, plat: [...p.plats].join(', '), did };
+  });
+  const areaNames = new Set(ss.flatMap((s) => [...s.areas.keys()]));
+  const areaRows = [...areaNames].map((a) => {
+    const inArea = ss.filter((s) => s.areas.has(a));
+    return { a, people: new Set(inArea.map((s) => s.user || s.sid)).size, mins: inArea.reduce((n, s) => n + s.areas.get(a), 0) };
+  }).sort((x, y) => y.people - x.people || y.mins - x.mins).slice(0, 8);
+  const platRows = count(ss, (s) => s.plat);
+
+  // ---- performance ----
+  const charts = usage.filter((e) => e.kind === 'chart' && e.ms != null);
+  const loadMs = charts.map((e) => e.ms);
+  const byProd = count(charts, (e) => e.prod).slice(0, 8).map(([p, n]) => { const ms = charts.filter((e) => e.prod === p).map((e) => e.ms); return { p: PROD[p] || p, n, med: quant(ms, 0.5), p90: quant(ms, 0.9) }; });
+  const slow = charts.filter((e) => e.ms > 10000);
+  const msgSessions = (kind) => {
+    const m = new Map();
+    for (const e of usage.filter((x) => x.kind === kind)) { const k = (e.msg || '').replace(/\d+(\.\d+)?/g, '#').slice(0, 140); const v = m.get(k) || { msg: e.msg, n: 0, sids: new Set() }; v.n++; v.sids.add(e.sid); m.set(k, v); }
+    return [...m.values()].sort((a, b) => b.sids.size - a.sids.size || b.n - a.n).slice(0, 6);
+  };
+  const warns = msgSessions('warn'), errors = msgSessions('error');
+  const opens = usage.filter((e) => e.kind === 'open' && e.ms != null).map((e) => e.ms);
+
+  const health = [];
+  try {
+    const { r } = await timed(`${LIVE}?nc=${now.getTime()}`);
+    const man = await r.json();
+    const hours = Object.keys(man.items || {}).filter((k) => k.startsWith('east/goes/') && man.items[k].file).map((k) => k.split('/')[2]).sort();
+    const h = (iso) => (now - Date.parse(iso.slice(0, 19) + 'Z')) / 36e5;
+    const age = hours.length ? h(hours.at(-1)) : 999, mage = h(man.updated || '2000-01-01T00:00:00Z');
+    health.push({ k: 'Newest hourly water temp', v: `${age.toFixed(1)} h old`, bad: age > 3, note: 'normally 1-2 h' });
+    health.push({ k: 'Saved charts last updated', v: `${Math.round(mage * 60)} min ago`, bad: mage > 1.5, note: 'prefetch runs every 10 min' });
+  } catch (e) { health.push({ k: 'Saved-chart manifest', v: `could not read (${String(e.message || e).slice(0, 60)})`, bad: true }); }
+  try {
+    const gh = { headers: { 'User-Agent': 'breakline-recap', Accept: 'application/vnd.github+json', ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) } };
+    const runs = (await (await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/runs?per_page=100&created=%3E%3D${sinceIso.slice(0, 19)}Z`, gh)).json()).workflow_runs || [];
+    const done = runs.filter((r) => r.status === 'completed'), failed = done.filter((r) => r.conclusion === 'failure');
+    health.push({ k: 'Prefetch runs (24 h)', v: `${done.length} done, ${failed.length} failed`, bad: done.length < 60 || pct(failed.length, done.length) > 10, note: 'expect about 140' });
+    const issues = await (await fetch(`https://api.github.com/repos/${REPO}/issues?state=open&per_page=20`, gh)).json();
+    const stale = Array.isArray(issues) ? issues.filter((i) => !i.pull_request && /stale/i.test(i.title)) : [];
+    if (stale.length) health.push({ k: 'Watchdog', v: `open alert: ${stale[0].title}`, bad: true });
+  } catch (e) { health.push({ k: 'Prefetch runs', v: 'could not check GitHub', bad: false }); }
+  try {
+    const { r, ms } = await timed(new URL('/app', request.url).toString(), { headers: { 'User-Agent': 'breakline-recap' } });
+    health.push({ k: 'App page', v: `${r.status} in ${ms} ms`, bad: !r.ok || ms > 3000 });
+  } catch (e) { health.push({ k: 'App page', v: 'did not answer', bad: true }); }
+  if (loadMs.length) health.push({ k: 'Chart loads', v: `${loadMs.length}: median ${sec(quant(loadMs, 0.5))}, slowest 10% over ${sec(quant(loadMs, 0.9))}`, bad: quant(loadMs, 0.9) > 12000 });
+  if (opens.length) health.push({ k: 'App start', v: `median ${sec(quant(opens, 0.5))} to usable`, bad: quant(opens, 0.5) > 6000 });
+
+  // ---- needs attention ----
+  const flags = [];
+  for (const h of health.filter((x) => x.bad)) flags.push(`${h.k}: ${h.v}${h.note ? ` (${h.note})` : ''}.`);
+  for (const w of warns.filter((x) => x.sids.size >= 2 || /couldn't load|didn't load/i.test(x.msg || ''))) flags.push(`Users saw "${w.msg}" (${w.sids.size} session${w.sids.size > 1 ? 's' : ''}).`);
+  for (const e of errors.filter((x) => x.sids.size >= 2)) flags.push(`Script error in ${e.sids.size} sessions: ${e.msg}`);
+  if (slow.length >= 3) flags.push(`${slow.length} chart loads took over 10 s (${count(slow, (e) => PROD[e.prod] || e.prod).map(([p, n]) => `${p} ${n}`).join(', ')}).`);
+  const bugs = feedback.filter((f) => f.kind === 'bug');
+  if (bugs.length) flags.push(`${bugs.length} bug report${bugs.length > 1 ? 's' : ''} came in (below).`);
+  if (ac.pastdue) flags.push(`${ac.pastdue} subscriber${ac.pastdue > 1 ? 's have' : ' has'} a failed payment.`);
+  const ending = real.filter((u) => { const a = access(u); return a.k === 'trial' && a.left <= 1.5; });
+
+  // ---- email ----
+  const activeN = per.size, anonN = anon.length;
+  const subject = `Breakline daily: ${activeN} active user${activeN === 1 ? '' : 's'}, ${newUsers.length} new sign-up${newUsers.length === 1 ? '' : 's'}, ${flags.length ? `${flags.length} to look at` : 'all healthy'}`;
+  const th = 'text-align:left;padding:6px 10px;border-bottom:2px solid #ddd;font-size:12px;color:#666;text-transform:uppercase;letter-spacing:.04em';
+  const td = 'padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top';
+  const table = (head, rows) => `<table style="border-collapse:collapse;width:100%;font-size:14px;margin:0 0 6px">${head ? `<tr>${head.map((h) => `<th style="${th}">${h}</th>`).join('')}</tr>` : ''}${rows.map((r) => `<tr>${r.map((c) => `<td style="${td}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+  const h2 = (t) => `<h2 style="font-size:16px;margin:26px 0 8px;color:#005790">${t}</h2>`;
+  const stat = (n, l) => `<td style="padding:10px 14px;background:#f4f8fb;border-radius:6px;text-align:center"><div style="font-size:24px;font-weight:700">${n}</div><div style="font-size:12px;color:#666">${l}</div></td>`;
+  const LABEL = { free: 'free', pro: 'paid', trial: 'in trial', expired: 'trial ended', pastdue: 'payment failed' };
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;color:#1a1a1a;max-width:760px">
+<p style="margin:0 0 4px;font-size:12px;color:#888">${esc(fmtEt(since, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} to ${esc(fmtEt(now, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} ET</p>
+<h1 style="font-size:22px;margin:0 0 14px">Breakline daily recap</h1>
+<table style="border-collapse:separate;border-spacing:6px;margin:0 -6px"><tr>${stat(activeN, 'active users')}${stat(anonN, 'signed-out visits')}${stat(newUsers.length, 'new sign-ups')}${stat(ac.pro || 0, 'paying')}${stat(ac.trial || 0, 'in trial')}${stat(real.length, 'accounts')}</tr></table>
+<p style="font-size:12px;color:#888;margin:4px 0 0">Accounts: ${byAccess.map(([k, n]) => `${n} ${LABEL[k]}`).join(' · ')}. Your own and test (name+tag@) accounts are left out of the counts.</p>
+${h2(flags.length ? 'Needs attention' : 'Needs attention: nothing')}
+${flags.length ? `<ul style="margin:0;padding-left:20px">${flags.map((f) => `<li style="margin:0 0 4px">${esc(f)}</li>`).join('')}</ul>` : '<p style="margin:0;color:#2a7d2a">Data is fresh, the prefetch is running and nobody hit an error.</p>'}
+${!usage.length ? '<p style="margin:12px 0 0;padding:10px 12px;background:#fff8e1;border-radius:6px;font-size:13px">No app usage logged in this window yet. Usage logging started Dec 1, 2026, so Dec 2 is the first full day.</p>' : ''}
+${h2('Top 5 users')}
+${topRows.length ? table(['', 'User', 'Active', 'Where they looked', 'Used', 'Status'], topRows.map((r) => [r.i,
+    `<b>${esc(r.who)}</b><br><span style="font-size:12px;color:#777">${esc(r.email || '')}<br>Home: ${esc(r.home)} · ${esc(r.plat)}</span>`,
+    `${r.mins} min<br><span style="font-size:12px;color:#777">${r.sessions} session${r.sessions > 1 ? 's' : ''}</span>`,
+    esc(r.areas), `${esc(r.prods)}${r.did ? `<br><span style="font-size:12px;color:#777">${esc(r.did)}</span>` : ''}`, esc(r.status)])) : '<p style="margin:0;color:#777">No signed-in use in the last 24 hours.</p>'}
+${h2('Where people are using it')}
+${areaRows.length ? table(['Area (nearest port to the chart)', 'People', 'Active min'], areaRows.map((r) => [esc(r.a), r.people, r.mins])) : '<p style="margin:0;color:#777">Nothing logged yet.</p>'}
+${platRows.length ? `<p style="font-size:13px;color:#555;margin:6px 0 0">Devices: ${platRows.map(([p, n]) => `${esc(p)} ${n}`).join(' · ')}</p>` : ''}
+${h2('New sign-ups')}
+${newUsers.length ? table(null, newUsers.map((u) => [esc(name(u.id)), esc(u.email), esc(prof.get(u.id)?.home_port || '-'), esc(access(u).t), esc(fmtEt(u.created_at, { hour: 'numeric', minute: '2-digit' }))])) : '<p style="margin:0;color:#777">None.</p>'}
+${ending.length ? `<p style="font-size:13px;margin:8px 0 0">Trials ending in the next day and a half: ${ending.map((u) => esc(name(u.id))).join(', ')}.</p>` : ''}
+${h2('Performance')}
+${table(null, health.map((h) => [esc(h.k), `${h.bad ? '<b style="color:#c0392b">' : ''}${esc(h.v)}${h.bad ? '</b>' : ''}${h.note ? ` <span style="font-size:12px;color:#888">(${esc(h.note)})</span>` : ''}`]))}
+${byProd.length ? table(['Chart', 'Loads', 'Median', 'Slowest 10%'], byProd.map((r) => [esc(r.p), r.n, sec(r.med), sec(r.p90)])) : ''}
+${warns.length ? `<p style="font-size:13px;margin:10px 0 4px"><b>Messages users saw</b></p>${table(null, warns.map((w) => [esc(w.msg), `${w.sids.size} session${w.sids.size > 1 ? 's' : ''}`]))}` : ''}
+${errors.length ? `<p style="font-size:13px;margin:10px 0 4px"><b>Script errors</b></p>${table(null, errors.map((e) => [`<code style="font-size:12px">${esc(e.msg)}</code>`, `${e.sids.size} session${e.sids.size > 1 ? 's' : ''}`]))}` : ''}
+${feedback.length ? `${h2('Feedback')}${table(null, feedback.map((f) => [esc(f.kind), esc(f.message.slice(0, 220)), esc(f.email)]))}` : ''}
+${h2('Activity')}
+<p style="margin:0;font-size:14px">${spots.length} spots saved · ${trips.length} trips recorded · ${catches.reduce((n, c) => n + (c.n || 1), 0)} fish logged · ${alerts.filter((a) => a.active).length} water alerts on</p>
+<p style="font-size:12px;color:#999;margin:24px 0 0">Sent by api/daily-recap.js at 6 PM ET. Raw events: Supabase &gt; usage_events.</p></div>`;
+  const text = [subject, '', 'Needs attention:', ...(flags.length ? flags.map((f) => `- ${f}`) : ['- nothing']), '', 'Top users:',
+    ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who} ${r.mins} min, ${r.areas}, ${r.status}`) : ['- none']), '',
+    'Where:', ...areaRows.map((r) => `- ${r.a}: ${r.people} people`), '', 'Performance:', ...health.map((h) => `- ${h.k}: ${h.v}`)].join('\n');
+  return { subject, html, text };
+}
