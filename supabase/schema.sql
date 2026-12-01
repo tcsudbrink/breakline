@@ -284,3 +284,8 @@ create extension if not exists pg_cron;
 select cron.unschedule('breakline-daily-recap') where exists (select 1 from cron.job where jobname = 'breakline-daily-recap');
 select cron.schedule('breakline-daily-recap', '0 22,23 * * *',
   $$select net.http_post(url := 'https://www.breaklinefishing.com/api/daily-recap', body := '{}'::jsonb, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000)$$);
+-- v46: prefetch watchdog on Supabase's clock (GitHub's own schedules can run hours late). Every 10 minutes:
+-- restart the prefetch chain if it stopped (needs GITHUB_TOKEN in Vercel) and email if charts go stale.
+select cron.unschedule('breakline-prefetch-watch') where exists (select 1 from cron.job where jobname = 'breakline-prefetch-watch');
+select cron.schedule('breakline-prefetch-watch', '*/10 * * * *',
+  $$select net.http_post(url := 'https://www.breaklinefishing.com/api/daily-recap?watch=1', body := '{}'::jsonb, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000)$$);

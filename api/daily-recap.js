@@ -3,6 +3,9 @@
 // (report_log, schema v44, keeps it to one). ?test=1 sends one right now (at most one test per 15 minutes).
 // Recipients: Vercel env RECAP_TO (comma-separated), else NOTIFY_TO. Addresses in those lists, and plus-addressed
 // (name+tag@) test accounts, are left out of the user counts.
+// ?watch=1 (Supabase pg_cron, every 10 min): the prefetch watchdog. If the prefetch chain has stopped (no run in
+// 25 min) it re-dispatches it (needs Vercel env GITHUB_TOKEN: fine-grained, this repo, Actions read+write), and if the
+// chain is down or the charts are stale it emails the owner once (again every 6 h while down) and once on recovery.
 // Covers the last 24 hours: accounts and sign-ups, top 5 users by active time, where people are looking on the chart,
 // and anything that needs attention (data freshness, prefetch failures, slow chart loads, errors users saw, bug reports).
 import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
@@ -38,7 +41,9 @@ async function run(request) {
   const to = list(env.RECAP_TO || env.NOTIFY_TO);
   if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY || !to.length) return json({ error: 'not_configured' }, 503);
   const now = new Date(), et = etParts(now), day = `${et.year}-${et.month}-${et.day}`;
-  const test = new URL(request.url).searchParams.get('test') === '1';
+  const sp = new URL(request.url).searchParams;
+  if (sp.get('watch') === '1') return watch(now, to);
+  const test = sp.get('test') === '1';
   if (test) {
     const last = (await sbAdmin('report_log?day=eq.test&select=sent_at'))?.[0];
     if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ skipped: 'test sent in the last 15 minutes' });
@@ -222,4 +227,49 @@ ${h2('Activity')}
     ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who} ${r.mins} min, ${r.areas}, ${r.status}`) : ['- none']), '',
     'Where:', ...areaRows.map((r) => `- ${r.a}: ${r.people} people`), '', 'Performance:', ...health.map((h) => `- ${h.k}: ${h.v}`)].join('\n');
   return { subject, html, text };
+}
+
+// ---------- prefetch watchdog (?watch=1) ----------
+const ghHeaders = () => ({ 'User-Agent': 'breakline-watch', Accept: 'application/vnd.github+json', ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) });
+async function watch(now, to) {
+  const out = { problems: [] };
+  try {
+    const man = await (await fetch(`${LIVE}?nc=${now.getTime()}`, { signal: AbortSignal.timeout(20000) })).json();
+    const hours = Object.keys(man.items || {}).filter((k) => k.startsWith('east/goes/') && man.items[k].file).map((k) => k.split('/')[2]).sort();
+    const h = (iso) => (now - Date.parse(iso.slice(0, 19) + 'Z')) / 36e5;
+    out.goesAge = hours.length ? +h(hours.at(-1)).toFixed(1) : 999; out.manifestAge = +h(man.updated || '2000-01-01T00:00:00Z').toFixed(1);
+    if (out.goesAge > 4) out.problems.push(`The newest hourly water temp is ${out.goesAge} hours old (normally 1-2).`);
+    if (out.manifestAge > 2) out.problems.push(`The saved charts haven't updated in ${out.manifestAge} hours (normally every 10-60 minutes).`);
+  } catch (e) { out.problems.push(`Couldn't read the saved-chart manifest (${String(e.message || e).slice(0, 80)}).`); }
+  try {
+    const runs = (await (await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/runs?per_page=5`, { headers: ghHeaders(), signal: AbortSignal.timeout(15000) })).json()).workflow_runs;
+    if (!Array.isArray(runs)) throw new Error('no runs list (GitHub rate limit?)');
+    const live = runs.some((r) => r.status !== 'completed');
+    out.lastRunMin = runs.length ? Math.round((now - new Date(runs[0].created_at)) / 60e3) : 9999;
+    out.chainDown = !live && out.lastRunMin > 25;
+    if (out.chainDown) {
+      out.problems.unshift(`The prefetch chain stopped: no run for ${out.lastRunMin} minutes.`);
+      if (env.GITHUB_TOKEN) {
+        const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
+        out.restarted = r.status === 204;
+        out.problems.push(out.restarted ? 'The watchdog restarted it automatically.' : `The watchdog tried to restart it but GitHub said ${r.status}.`);
+      } else out.problems.push('Automatic restart is off (no GITHUB_TOKEN in Vercel). Restart it: GitHub > breakline > Actions > prefetch > Run workflow.');
+    }
+  } catch (e) { out.ghError = String(e.message || e).slice(0, 100); }
+
+  const down = out.problems.length > 0;
+  const last = (await sbAdmin('report_log?day=eq.watch-down&select=sent_at'))?.[0];
+  const send = (subject, lines) => sendEmail({ to, from: 'Breakline Watchdog <info@breaklinefishing.com>', subject,
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:640px">${lines.map((l) => `<p style="margin:0 0 10px">${esc(l)}</p>`).join('')}<p style="font-size:12px;color:#888">Checked ${esc(fmtEt(now, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} ET by api/daily-recap.js?watch=1 (Supabase pg_cron, every 10 min).</p></div>`,
+    text: lines.join('\n\n') });
+  if (down && (!last || now - new Date(last.sent_at) > 6 * 36e5)) {
+    await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: 'watch-down', sent_at: now.toISOString() }) });
+    await send(`Breakline data problem: ${out.problems[0].slice(0, 80)}`, out.problems);
+    out.emailed = 'alert';
+  } else if (!down && last) {
+    await sbAdmin('report_log?day=eq.watch-down', { method: 'DELETE' });
+    await send('Breakline data is back to normal', [`Charts are fresh again: newest hourly water temp ${out.goesAge} h old, saved charts updated ${Math.round(out.manifestAge * 60)} min ago.`]);
+    out.emailed = 'recovered';
+  }
+  return json(out);
 }

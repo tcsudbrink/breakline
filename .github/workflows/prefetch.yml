@@ -85,8 +85,11 @@ jobs:
         if: always()
         continue-on-error: true
         run: curl -s -m 70 https://www.breaklinefishing.com/api/warm || true
-      # Keep a steady 10-minute rhythm: queue the next run 10 minutes after this one started, unless one is
-      # already waiting (so the chain never doubles). The cron above restarts the chain if it ever breaks.
+      # Keep a steady 10-minute rhythm: always queue the next run 10 minutes after this one started. The
+      # concurrency group above keeps at most one run waiting (a newer one replaces it), so this can't double up.
+      # (It used to skip queueing when GitHub said a run was already waiting; on Dec 1 2026 GitHub reported one that
+      # never existed and the chain stopped for 3 hours.) Retries if the API hiccups, and fails the run loudly if
+      # it never gets through. The Supabase watchdog (api/daily-recap.js ?watch=1) restarts the chain if it still dies.
       - name: Queue the next check
         if: always()
         env:
@@ -95,14 +98,9 @@ jobs:
         run: |
           left=$(( 600 - ($(date +%s) - ${{ steps.start.outputs.t }}) ))
           if [ "$left" -gt 0 ]; then sleep "$left"; fi
-          waiting=0
-          for st in queued pending waiting requested; do
-            n=$(curl -s -H "Authorization: Bearer $GH_TOKEN" "$API/workflows/prefetch.yml/runs?status=$st&per_page=1" | python3 -c "import sys,json; print(json.load(sys.stdin).get('total_count',0))")
-            waiting=$((waiting + n))
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json"               "$API/workflows/prefetch.yml/dispatches" -d '{"ref":"${{ github.ref_name }}"}')
+            if [ "$code" = "204" ]; then echo "queued the next run"; exit 0; fi
+            echo "dispatch attempt $i got HTTP $code"; sleep $((i * 10))
           done
-          if [ "$waiting" = "0" ]; then
-            curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/workflows/prefetch.yml/dispatches" -d '{"ref":"${{ github.ref_name }}"}'
-            echo "queued the next run"
-          else
-            echo "a run is already waiting"
-          fi
+          echo "::error::could not queue the next prefetch run"; exit 1
