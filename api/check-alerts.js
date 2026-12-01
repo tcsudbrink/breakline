@@ -239,7 +239,7 @@ export async function POST() {
             html: `<p style="font-family:Arial,sans-serif;font-size:16px">${owner.first_name ? `${owner.first_name}, the` : 'The'} water you saved as <b>${esc(a.name)}</b> is showing up inside your ${Math.round(a.criteria.run)} nm run from ${esc(port)}.</p>
               <p style="font-family:Arial,sans-serif;font-size:16px"><b>${m.nm2.toLocaleString()} sq nm</b> in ${m.patches} patch${m.patches === 1 ? '' : 'es'}. The biggest is ${m.dist} nm at ${m.brg}°T (${m.lat.toFixed(3)}, ${m.lon.toFixed(3)}).</p>
               <p><a href="${link}" style="display:inline-block;background:#35c2ff;color:#04121d;font-weight:800;text-decoration:none;padding:12px 22px;border-radius:8px;font-family:Arial,sans-serif">Show me on the chart</a></p>
-              <p style="font-family:Arial,sans-serif;font-size:12px;color:#777">Data: ${esc(m.asof)}. Turn this alert off in Breakline > Find water. Not for navigation.</p>`,
+              <p style="font-family:Arial,sans-serif;font-size:12px;color:#777">${m.asof ? `Data: ${esc(m.asof)}. ` : ''}Turn this alert off in Breakline > Find water. Not for navigation.</p>`,
             text: `The water you saved as "${a.name}" is inside your ${Math.round(a.criteria.run)} nm run from ${port}: ${m.nm2} sq nm, biggest patch ${m.dist} nm at ${m.brg}°T. ${link}`,
           });
           notified = now; sent++;
