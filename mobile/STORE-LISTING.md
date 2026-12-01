@@ -1,0 +1,72 @@
+# Breakline store listing copy
+
+Paste-ready text for Google Play Console and App Store Connect. Character limits are noted per field and checked.
+No prices or "subscribe" pitches anywhere in store text: the app hides Stripe (Apple 3.1.1 / 3.1.3), so the listing
+stays quiet about how to pay. Keep "not for navigation" in both long descriptions.
+
+## Google Play
+
+**App name** (30 max)
+Breakline: Fishing Charts
+
+**Short description** (80 max)
+Satellite water temp, color and currents, plus where the water will be tomorrow.
+
+**Full description** (4000 max)
+Find the water before you burn the fuel.
+
+Breakline puts water temperature, color, altimetry and currents on one chart, draws the edges for you, and tells you where to fish today and where the water will be tomorrow. Offshore and inshore. Built by a fisherman, for the run out of your inlet.
+
+SEE WHERE THE WATER WILL BE TOMORROW
+Breaks and edges don't sit still overnight. Breakline takes today's water and carries it 24 hours forward with the ocean-current forecast, so the night before you can see where the good water is headed and plan where to start in the morning.
+• Tomorrow's temp breaks drawn as purple dashed lines next to today's, so you can see which way each edge is sliding
+• A written plan for your species: where today's best water drifts, with range and bearing from your inlet
+• Tomorrow's wind, seas and best bite times for the spot
+
+READ THE WATER
+• Water temperature: hourly GOES scans, single polar passes, and 1-day and 3-day composites that stack every look so clouds don't leave you blind
+• Chlorophyll (color): blue water against green water
+• Altimetry: warm and cold eddies, even under clouds
+• Currents, fronts, salinity and mixed layer depth
+• Temp breaks, color edges and eddy rings drawn on the chart automatically
+
+PICK THE SPOT
+• Where to fish: choose your species and every spot inside your run is scored on temp, breaks, color, bottom and eddy edges
+• Find your water: set the depth, temp, color, current and breaks you want and Breakline marks every patch that matches
+• Tap anywhere for every reading at that spot, each with a plain-English note on what it means
+• Inshore picks for flounder, striped bass, red drum, speckled trout, snook and tarpon, with the tide stage to fish
+
+RUN IT
+• Wind, seas, tides and solunar bite windows for the spot
+• Save spots in lat/long or Loran TDs, synced to every device
+• Export to your chartplotter as GPX
+• Track my day: log the run and your catches, and the picks learn the water you catch fish in
+• Water alerts by email when the water you want shows up inside your range
+• Recent charts saved on your phone, so the last look is there when signal drops offshore
+
+Coverage from Maine to Panama, with fast, always-up charts for the Mid-Atlantic canyons, Florida, the Gulf, Texas, Pacific Mexico and Central America.
+
+Data from NOAA, NASA and Copernicus Marine. Breakline is a fishing planning tool and is not for navigation. Always navigate with proper charts and your own electronics.
+
+Questions or ideas: info@breaklinefishing.com
+
+## App Store
+
+**Name** (30 max)
+Breakline: Fishing Charts
+
+**Subtitle** (30 max)
+SST charts & tomorrow's water
+
+**Promotional text** (170 max, can be changed without a new review)
+New: see where the water will be tomorrow. Breakline carries today's temp breaks 24 hours forward with the current forecast so you can plan the run the night before.
+
+**Keywords** (100 max, commas, no spaces)
+sst,offshore,fishing,chlorophyll,altimetry,tuna,marlin,canyon,loran,tides,solunar,inshore,currents
+
+**Description** (4000 max)
+Same text as the Google Play full description above.
+
+**Support URL:** https://www.breaklinefishing.com/feedback
+**Marketing URL:** https://www.breaklinefishing.com
+**Privacy Policy URL:** https://www.breaklinefishing.com/privacy
