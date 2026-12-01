@@ -5,8 +5,8 @@
 //    Google Ads -> Goals -> Conversions -> New conversion action -> Website -> "Add manually with code":
 //    copy the AW-... id into ADS_ID and each action's label into LABELS.
 (() => {
-  const ADS_ID = '';                                  // e.g. 'AW-123456789'
-  const LABELS = { sign_up: '', purchase: '' };       // e.g. { sign_up: 'AbC-dEfGhIjK', purchase: 'XyZ...' }
+  const ADS_ID = 'AW-18605254684';                    // Google Ads 628-399-7701 (Breakline)
+  const LABELS = { sign_up: 'Y0VKCNuWhsMdEJzQ1qdF', purchase: '1mrXCNiWhsMdEJzQ1qdF' };
   const KEY = 'breakline.adsrc', PARAMS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid'];
   const q = new URLSearchParams(location.search), hit = {};
   for (const k of PARAMS) if (q.get(k)) hit[k] = q.get(k).slice(0, 150);
