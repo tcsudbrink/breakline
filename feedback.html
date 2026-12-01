@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1622">
+<title>Send feedback · Breakline</title>
+<meta name="description" content="Suggest a feature, report a bug, or ask a question about Breakline fishing charts.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="site.css">
+<link rel="canonical" href="https://www.breaklinefishing.com/feedback">
+<style>
+  .fb { max-width: 640px; margin: 0 auto; padding: clamp(32px, 5vw, 64px) clamp(16px, 4vw, 32px) 80px; }
+  .fb h1 { font-size: clamp(30px, 4vw, 40px); margin: 0 0 8px; }
+  .fb .lead { color: var(--muted); margin: 0 0 26px; }
+  .fb form { display: grid; gap: 16px; }
+  .fb label { display: grid; gap: 6px; font-weight: 650; font-size: 15px; }
+  .fb .kinds { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; }
+  .fb .kinds legend { font-weight: 650; font-size: 15px; margin-bottom: 8px; padding: 0; }
+  .fb .kinds label { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+  .fb .kinds input { accent-color: var(--accent); margin: 0; }
+  .fb .kinds label:has(input:checked) { border-color: var(--accent); background: rgba(53,194,255,.1); }
+  .fb input[type=text], .fb input[type=email], .fb textarea { background: #0f1f30; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font: inherit; font-weight: 400; }
+  .fb textarea { min-height: 170px; resize: vertical; }
+  .fb input:focus, .fb textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .fb .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .fb .two[hidden] { display: none; }
+  @media (max-width: 560px) { .fb .two { grid-template-columns: 1fr; } }
+  .fb .hp { position: absolute; left: -9999px; }
+  .fb button { justify-self: start; cursor: pointer; font: inherit; font-weight: 800; }
+  .fb .msg { margin: 0; min-height: 1.4em; }
+  .fb .msg.err { color: #ff9b9b; }
+  .fb .done { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 18px 20px; background: rgba(255,255,255,.03); }
+  .fb .done h2 { margin: 0 0 6px; font-size: 22px; }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/"><img src="icon.svg" alt="" width="30" height="30"><span>Breakline</span></a>
+  <nav class="links">
+    <a href="/#how">How it works</a>
+    <a href="/guide">Tutorials</a>
+    <a href="/#pricing">Pricing</a>
+    <a href="/#faq">FAQ</a>
+  </nav>
+  <div class="cta">
+    <a class="btn ghost" href="/app">Sign in</a>
+    <a class="btn" href="/app?signup">Free trial</a>
+  </div>
+</header>
+<main class="fb">
+  <h1>Send feedback</h1>
+  <p class="lead">Got an idea for Breakline, found something broken, or have a question? Tell us here. Every message gets read, and you'll get a reply by email.</p>
+  <form id="fbForm" novalidate>
+    <fieldset class="kinds">
+      <legend>What is it?</legend>
+      <label><input type="radio" name="kind" value="idea" checked> Feature idea</label>
+      <label><input type="radio" name="kind" value="bug"> Something's broken</label>
+      <label><input type="radio" name="kind" value="question"> Question</label>
+      <label><input type="radio" name="kind" value="other"> Other</label>
+    </fieldset>
+    <label>Your message
+      <textarea id="fbMsg" maxlength="5000" required placeholder="For a bug: what were you doing, what did you expect, and what happened instead? Phone or computer helps too."></textarea>
+    </label>
+    <div class="two" id="fbWho">
+      <label>Name <input type="text" id="fbName" autocomplete="name" maxlength="120"></label>
+      <label>Email <input type="email" id="fbEmail" autocomplete="email" maxlength="200" required></label>
+    </div>
+    <p id="fbSigned" class="fine" hidden>Sending from your Breakline account, so we can reply by email.</p>
+    <label class="hp" aria-hidden="true">Website <input type="text" id="fbHp" tabindex="-1" autocomplete="off"></label>
+    <button class="btn" type="submit" id="fbSend">Send</button>
+    <p id="fbOut" class="msg fine" role="status"></p>
+  </form>
+  <div id="fbDone" class="done" hidden>
+    <h2>Thanks, got it.</h2>
+    <p class="fine" style="margin:0">We'll reply by email. <a href="/feedback">Send another</a> or <a href="/app">open the app</a>.</p>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let token = '';
+  try { const s = JSON.parse(localStorage.getItem('breakline.auth') || 'null'); if (s && s.access_token && (!s.expires_at || s.expires_at * 1000 > Date.now())) token = s.access_token; } catch (e) { /* not signed in */ }
+  if (token) { $('fbWho').hidden = true; $('fbSigned').hidden = false; }
+  const k = new URLSearchParams(location.search).get('kind');
+  if (k) { const r = document.querySelector(`input[name=kind][value="${k}"]`); if (r) r.checked = true; }
+  $('fbForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const out = $('fbOut'), msg = $('fbMsg').value.trim(), email = $('fbEmail').value.trim();
+    out.classList.add('err');
+    if (msg.length < 3) { out.textContent = 'Tell us a little more.'; $('fbMsg').focus(); return; }
+    if (!token && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { out.textContent = 'Add your email so we can get back to you.'; $('fbEmail').focus(); return; }
+    out.classList.remove('err'); out.textContent = 'Sending…'; $('fbSend').disabled = true;
+    try {
+      const r = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ kind: document.querySelector('input[name=kind]:checked').value, message: msg, email, name: $('fbName').value.trim(), page: 'website /feedback', website: $('fbHp').value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Could not send. Email info@breaklinefishing.com instead.');
+      $('fbForm').hidden = true; $('fbDone').hidden = false;
+    } catch (err) { out.classList.add('err'); out.textContent = err.message; $('fbSend').disabled = false; }
+  };
+})();
+</script>
+<footer>
+  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><span>Breakline</span></div>
+  <p>Satellite data from NOAA, NASA and Copernicus Marine. Not for navigation.</p>
+  <p><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a> · <a href="/feedback">Send feedback</a> · <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a></p>
+  <p>&copy; 2026 Breakline</p>
+</footer>
+</body>
+</html>

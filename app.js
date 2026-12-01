@@ -3441,7 +3441,27 @@ function togglePanel(id, btn) {
 }
 $('btnLayers').onclick = () => togglePanel('layers', $('btnLayers'));
 $('btnWpts').onclick = () => togglePanel('wpts', $('btnWpts'));
-$('btnSettings').onclick = () => togglePanel('settings', $('btnSettings'));
+$('btnSettings').onclick = () => { $('fbEmailIn').hidden = !!ACCT.user; togglePanel('settings', $('btnSettings')); };
+// Feedback (Settings): feature ideas and bug reports go to api/feedback.js, which saves them and emails info@
+$('fbSendBtn').onclick = async () => {
+  const note = $('fbNote'), msg = $('fbText').value.trim(), email = $('fbEmailIn').value.trim();
+  note.classList.add('err');
+  if (msg.length < 3) { note.textContent = 'Tell us a little more.'; $('fbText').focus(); return; }
+  if (!ACCT.user && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('fbEmailIn').hidden = false; note.textContent = 'Add your email so we can get back to you.'; $('fbEmailIn').focus(); return; }
+  note.classList.remove('err'); note.textContent = 'Sending…'; $('fbSendBtn').disabled = true;
+  try {
+    let token = '';
+    try { if (ACCT.sb && ACCT.user) token = (await ACCT.sb.auth.getSession()).data.session?.access_token || ''; } catch (e) { /* send without it */ }
+    let where = 'app';
+    try { const c = map.getCenter(); where = `app · ${innerWidth}x${innerHeight} · map ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)} z${map.getZoom()}`; } catch (e) { /* map not ready */ }
+    const r = await fetch('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ kind: $('fbKind').value, message: msg, email, page: where }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Could not send. Email info@breaklinefishing.com instead.');
+    $('fbText').value = ''; note.textContent = "Thanks, got it. We'll reply by email.";
+  } catch (err) { note.classList.add('err'); note.textContent = err.message; }
+  $('fbSendBtn').disabled = false;
+};
 
 document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = !!S.ov[cb.dataset.ov];

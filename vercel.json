@@ -39,6 +39,10 @@
       "destination": "/privacy.html"
     },
     {
+      "source": "/feedback",
+      "destination": "/feedback.html"
+    },
+    {
       "source": "/marlin-fishing-charts",
       "destination": "/marlin-fishing-charts.html"
     },

@@ -163,6 +163,19 @@
     <p class="acct-del"><a href="#" id="acctDelete">Delete my account</a></p>
   </div>
 
+  <h3 class="set-fb">Feedback</h3>
+  <p class="hint">Suggest a feature, report something broken, or ask a question. It comes straight to us and we reply by email.</p>
+  <select id="fbKind">
+    <option value="idea">Feature idea</option>
+    <option value="bug">Something's broken</option>
+    <option value="question">Question</option>
+    <option value="other">Other</option>
+  </select>
+  <textarea id="fbText" maxlength="5000" placeholder="What would make Breakline better? For a bug: what were you doing and what happened?"></textarea>
+  <input id="fbEmailIn" type="email" autocomplete="email" placeholder="Your email, so we can reply" hidden>
+  <div class="row"><button id="fbSendBtn">Send</button></div>
+  <p id="fbNote" class="hint"></p>
+
   <p class="hint set-guide"><a href="/guide" target="_blank" rel="noopener">How to use Breakline: tutorials for every feature &rarr;</a></p>
 </section>
 
