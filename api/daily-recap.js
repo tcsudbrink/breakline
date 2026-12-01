@@ -42,7 +42,7 @@ async function run(request) {
   if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY || !to.length) return json({ error: 'not_configured' }, 503);
   const now = new Date(), et = etParts(now), day = `${et.year}-${et.month}-${et.day}`;
   const sp = new URL(request.url).searchParams;
-  if (sp.get('watch') === '1') return watch(now, to);
+  if (sp.get('watch') === '1') return sp.get('kick') === '1' ? kick(now) : watch(now, to);
   const test = sp.get('test') === '1';
   if (test) {
     const last = (await sbAdmin('report_log?day=eq.test&select=sent_at'))?.[0];
@@ -302,4 +302,15 @@ async function watch(now, to) {
     out.emailed = 'recovered';
   }
   return json(out);
+}
+
+// ?watch=1&kick=1: test that GITHUB_TOKEN can restart the prefetch (queues one run; harmless, the concurrency group
+// keeps at most one waiting). At most once per 15 minutes.
+async function kick(now) {
+  if (!env.GITHUB_TOKEN) return json({ ok: false, error: 'GITHUB_TOKEN is not set in Vercel (or the project was not redeployed after adding it)' });
+  const last = (await sbAdmin('report_log?day=eq.kick&select=sent_at'))?.[0];
+  if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ ok: false, skipped: 'kicked in the last 15 minutes' });
+  await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: 'kick', sent_at: now.toISOString() }) });
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
+  return json({ ok: r.status === 204, status: r.status, body: r.status === 204 ? '' : (await r.text()).slice(0, 200) });
 }
