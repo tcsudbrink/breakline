@@ -1,6 +1,6 @@
 // Tiny Chrome DevTools driver for store screenshots.
 // node cdp.mjs <plan.json>   plan: { w, h, scale, mobile, url, storage:{k:v}, shots:[{ name, steps:[...] }] }
-// steps: {js:"..."} | {wait:ms} | {tap:[x,y]} | {shot:"file.png"}
+// steps: {js:"...", save?:"key"} | {wait:ms} | {tap:[x,y]} | {shot:"file.png"}   (saved js values -> results.json)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +27,7 @@ await send('Network.setBlockedURLs', { urls: ['*/api/usage*', '*googletagmanager
 await send('Emulation.setDeviceMetricsOverride', { width: plan.w, height: plan.h, deviceScaleFactor: plan.scale, mobile: !!plan.mobile });
 if (plan.mobile) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 await send('Page.enable');
+const results = {};
 for (const s of plan.shots) {
   // fresh origin storage each shot
   await send('Page.navigate', { url: new URL(plan.url).origin + '/robots.txt' }); await sleep(800);
@@ -34,7 +35,7 @@ for (const s of plan.shots) {
   await send('Page.navigate', { url: s.url || plan.url });
   for (const st of s.steps) {
     if (st.wait) await sleep(st.wait);
-    if (st.js) { const v = await evalJs(st.js); if (v !== undefined && v !== null) console.log(s.name, '->', typeof v === 'string' ? v.slice(0, 400) : JSON.stringify(v).slice(0, 400)); }
+    if (st.js) { const v = await evalJs(st.js); if (st.save) results[st.save] = v; else if (v !== undefined && v !== null && v !== 1) console.log(s.name, '->', typeof v === 'string' ? v.slice(0, 400) : JSON.stringify(v).slice(0, 400)); }
     if (st.tap) {
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: st.tap[0], y: st.tap[1], button: 'left', clickCount: 1 });
     }
@@ -44,6 +45,7 @@ for (const s of plan.shots) {
     }
   }
 }
+fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 1));
 ws.close(); chrome.kill();
 await sleep(500);
 try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) { /* locked */ }

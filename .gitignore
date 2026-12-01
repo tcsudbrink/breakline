@@ -6,3 +6,5 @@ node_modules/
 *.pyc
 .netlify/
 mobile/store/tools/raw/
+marketing/water-reports/
+marketing/videos/
