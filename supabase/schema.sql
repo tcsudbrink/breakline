@@ -278,3 +278,9 @@ create table if not exists public.report_log (
   sent_at timestamptz not null default now()
 );
 alter table public.report_log enable row level security;
+-- v45: send the daily recap from Supabase's own scheduler too, so it doesn't depend on GitHub's (sometimes hours-late)
+-- schedules. 22:00 and 23:00 UTC = 6 PM Eastern in summer and winter; the endpoint only sends once a day, at/after 6 PM ET.
+create extension if not exists pg_cron;
+select cron.unschedule('breakline-daily-recap') where exists (select 1 from cron.job where jobname = 'breakline-daily-recap');
+select cron.schedule('breakline-daily-recap', '0 22,23 * * *',
+  $$select net.http_post(url := 'https://www.breaklinefishing.com/api/daily-recap', body := '{}'::jsonb, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000)$$);
