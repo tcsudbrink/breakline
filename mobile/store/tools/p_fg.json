@@ -1,0 +1,43 @@
+{
+ "w": 1024,
+ "h": 500,
+ "scale": 2,
+ "mobile": false,
+ "url": "https://www.breaklinefishing.com/app",
+ "storage": {},
+ "shots": [
+  {
+   "name": "fg_sst",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "sst",
+    "breakline.view": [
+     37.35,
+     -73.9
+    ],
+    "breakline.zoom": 7.6
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');const st=document.createElement('style');st.textContent='#rail,#topLeft,#foot,#datebar,#status,.leaflet-control-container,#fishPanel,#anaPanel{display:none!important} #map{inset:0!important}';document.head.appendChild(st);1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');const st=document.createElement('style');st.textContent='#rail,#topLeft,#foot,#datebar,#status,.leaflet-control-container,#fishPanel,#anaPanel{display:none!important} #map{inset:0!important}';document.head.appendChild(st);1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_fg_sst.png"
+    }
+   ]
+  }
+ ]
+}

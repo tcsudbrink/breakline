@@ -1,0 +1,157 @@
+{
+ "w": 1032,
+ "h": 1376,
+ "scale": 2,
+ "mobile": true,
+ "url": "https://www.breaklinefishing.com/app",
+ "storage": {},
+ "shots": [
+  {
+   "name": "ipad_sst",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "sst",
+    "breakline.view": [
+     37.7,
+     -74.2
+    ],
+    "breakline.zoom": 8.6
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_ipad_sst.png"
+    }
+   ]
+  },
+  {
+   "name": "ipad_tomorrow",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "ana",
+    "breakline.view": [
+     37.55,
+     -74.3
+    ],
+    "breakline.zoom": 8.6
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.querySelector('#anaSeg [data-v=tom]').click();1"
+    },
+    {
+     "wait": 12000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_ipad_tomorrow.png"
+    }
+   ]
+  },
+  {
+   "name": "ipad_fish",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "fish",
+    "breakline.view": [
+     37.8,
+     -74.4
+    ],
+    "breakline.zoom": 8.4
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 20000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_ipad_fish.png"
+    }
+   ]
+  },
+  {
+   "name": "ipad_tap",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "sst",
+    "breakline.view": [
+     37.6,
+     -74.4
+    ],
+    "breakline.zoom": 8.8
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "tap": [
+      640,
+      560
+     ]
+    },
+    {
+     "wait": 5000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_ipad_tap.png"
+    }
+   ]
+  }
+ ]
+}

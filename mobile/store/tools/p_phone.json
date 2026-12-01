@@ -1,0 +1,256 @@
+{
+ "w": 430,
+ "h": 780,
+ "scale": 3,
+ "mobile": true,
+ "url": "https://www.breaklinefishing.com/app",
+ "storage": {},
+ "shots": [
+  {
+   "name": "tomorrow",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "ana",
+    "breakline.view": [
+     37.55,
+     -74.45
+    ],
+    "breakline.zoom": 8.2
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.querySelector('#anaSeg [data-v=tom]').click();1"
+    },
+    {
+     "wait": 12000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_tomorrow.png"
+    }
+   ]
+  },
+  {
+   "name": "sst",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "sst",
+    "breakline.view": [
+     37.9,
+     -74.4
+    ],
+    "breakline.zoom": 8.3
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_sst.png"
+    }
+   ]
+  },
+  {
+   "name": "fish",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "fish",
+    "breakline.view": [
+     37.9,
+     -74.6
+    ],
+    "breakline.zoom": 8.0
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 20000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_fish.png"
+    }
+   ]
+  },
+  {
+   "name": "tap",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "sst",
+    "breakline.view": [
+     37.6,
+     -74.55
+    ],
+    "breakline.zoom": 8.6
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "tap": [
+      285,
+      430
+     ]
+    },
+    {
+     "wait": 5000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_tap.png"
+    }
+   ]
+  },
+  {
+   "name": "chl",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "chl",
+    "breakline.view": [
+     35.7,
+     -74.9
+    ],
+    "breakline.zoom": 8.0
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_chl.png"
+    }
+   ]
+  },
+  {
+   "name": "ssh",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "ssh",
+    "breakline.view": [
+     37.0,
+     -71.5
+    ],
+    "breakline.zoom": 6.6
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_ssh.png"
+    }
+   ]
+  },
+  {
+   "name": "wx",
+   "storage": {
+    "breakline.species": "yellowfin",
+    "breakline.home": "Ocean City Inlet",
+    "breakline.prod": "wx",
+    "breakline.view": [
+     37.5,
+     -74.0
+    ],
+    "breakline.zoom": 7.2
+   },
+   "steps": [
+    {
+     "wait": 2500
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 14000
+    },
+    {
+     "js": "document.getElementById('gate').hidden=true;document.body.classList.remove('gated');1"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "shot": "raw_wx.png"
+    }
+   ]
+  }
+ ]
+}
