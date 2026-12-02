@@ -4530,6 +4530,15 @@ if (SB_URL && SB_KEY) {
 drawWpts();
 refresh();
 window.__S = S; window.__map = map; window.__ACCT = ACCT;
+// social water-report captures (?wr=1, signed out): what each loaded layer reads at a spot, and the top picks
+if (/[?&]wr=1/.test(location.search)) {
+  const txt = (h) => { const d = document.createElement('div'); d.innerHTML = String(h ?? '').replace(/<br\s*\/?>/gi, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
+  window.__readAt = (lat, lon) => readings(lat, lon).map(([k, v, why]) => [k, txt(v), txt(why)]);
+  window.__picks = () => (S.fishSpots || []).slice(0, 8).map((p, i) => {
+    const home = PORTS.find((x) => x[0] === S.home), rb = home ? rangeBearing([home[1], home[2]], [p.lat, p.lon]) : null;
+    return { n: i + 1, lat: p.lat, lon: p.lon, score: p.score, from_home: rb ? `${rb[0].toFixed(1)} nm @ ${Math.round(rb[1])}°T from ${S.home}` : '' };
+  });
+}
 // inshore layers: NOAA chart + high-res bottom follow the view
 syncEnc();
 map.on('moveend', queueHiDem);
@@ -6112,11 +6121,6 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
-  // local testing, and the social water-report captures (?wr=1): read-only chart tools, no account data
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || /[?&]wr=1/.test(location.search)) {
-    window.__askTools = TOOLS;
-    window.__readAt = (lat, lon) => readings(lat, lon).map(([k, v]) => [k, plain(v)]);
-    window.__picks = () => (S.fishSpots || []).slice(0, 8).map((p, i) => ({ n: i + 1, lat: p.lat, lon: p.lon, score: p.score, from_home: where(p.lat, p.lon) }));
-  }
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__askTools = TOOLS;   // local testing only
 })();
 })();
