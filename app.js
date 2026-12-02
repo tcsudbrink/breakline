@@ -5908,7 +5908,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   let RUNNING = 0; const baseRefresh = refresh;
   refresh = async (...a) => { RUNNING++; try { return await baseRefresh(...a); } finally { RUNNING--; } };
   async function settle(max = 45e3) {
-    const t0 = Date.now(); await sleep(350);
+    const t0 = Date.now(); await sleep(1100);          // the map's own moveend refresh starts after a short debounce
     let calm = 0;
     while (Date.now() - t0 < max) { calm = RUNNING ? 0 : calm + 1; if (calm >= 2) return; await sleep(300); }
   }
@@ -5920,7 +5920,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   const inView = (lat, lon) => map.getBounds().pad(-0.05).contains([lat, lon]);
   const where = (lat, lon) => { const home = PORTS.find((x) => x[0] === S.home); if (!home) return ''; const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); return `${d.toFixed(1)} nm @ ${Math.round(b)}°T from ${S.home}`; };
   const LAYER = { temp_hourly: 'goes', temp_daily: 'sst', color: 'chl', altimetry: 'ssh', currents: 'cur', weather: 'wx' };
-  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map' };
+  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', scan_around: 'Scanning the water around you' };
 
   const TOOLS = {
     async view_area({ lat, lon, zoom, layer }) {
@@ -5936,6 +5936,52 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       const rows = readings(lat, lon).map(([k, v]) => `${k}: ${plain(v)}`);
       const now = await Promise.race([nowConditions(lat, lon), sleep(12e3).then(() => [])]);
       return { position: fmtLL(lat, lon), readings: [...now.map(([k, v]) => `${k}: ${plain(v)}`), ...rows] };
+    },
+    async where_am_i() {
+      if (!ME.pos) return { error: 'My location is off. Ask them to tap the location button (the circle at the top right of the chart) and allow location, then ask again.' };
+      const [lat, lon] = ME.pos;
+      const r = await TOOLS.read_point({ lat, lon });
+      const sp = SPECIES[S.species];
+      return { ...r, boat: ME.speed != null ? `${(ME.speed * 1.94384).toFixed(1)} kt${ME.heading != null && ME.speed > 0.5 ? ` heading ${Math.round(ME.heading)}°T` : ', stopped or drifting'}` : 'speed unknown',
+        species: sp ? `${sp.label}: best ${sp.t[1]}-${sp.t[2]}°F, fishable ${sp.t[0]}-${sp.t[3]}°F` : null, lat, lon };
+    },
+    async scan_around({ lat, lon, radius_nm }) {
+      if (lat == null || lon == null) { if (!ME.pos) return { error: 'No position: ask them to turn on My location (the circle at the top right), or give lat/long.' }; [lat, lon] = ME.pos; }
+      const R = Math.max(2, Math.min(25, radius_nm || 10));
+      if (!map.getBounds().contains(destPoint([lat, lon], 0, R)) || !map.getBounds().contains(destPoint([lat, lon], 180, R))) { goTo(lat, lon, R > 12 ? 8 : 9); await settle(); }
+      const need = ['sst', 'goes', 'chl'].filter((k) => !covers(S.data[k], PRODUCTS[k].res, PRODUCTS[k].cells));
+      await Promise.race([Promise.allSettled([...need.map((k) => loadGrid(k).then((g) => { if (!covers(S.data[k], PRODUCTS[k].res, PRODUCTS[k].cells)) S.data[k] = g; })),
+        covers(S.data.bathy, 1 / 240, 620) ? null : loadBathy()]), sleep(25e3)]);
+      const D = S.data, sp = SPECIES[S.species];
+      const tAt = (p) => { const h = sample(D.goes, p[0], p[1]); if (h === h) return [h, 'hourly']; const d = sample(D.sst, p[0], p[1]); return d === d ? [d, 'daily'] : [NaN, '']; };
+      const cAt = (p) => sample(D.chl, p[0], p[1]);
+      const fm = (p) => { const z = depthAt(p[0], p[1]); return z === z && z < 0 ? Math.round(-z / FATHOM) : null; };
+      const here = [lat, lon], [T0, src0] = tAt(here), C0 = cAt(here);
+      const r1 = (x) => (x === x ? Math.round(x * 10) / 10 : null), r2 = (x) => (x === x ? Math.round(x * 100) / 100 : null);
+      const inBand = (t) => sp && t >= sp.t[1] && t <= sp.t[2];
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((name, i) => {
+        const brg = i * 45, step = 0.5, out = { direction: `${name} (${brg}°T)` };
+        let prevT = T0, best = 0, land = false, firstT = null, firstC = null, band = null;
+        const marks = {};
+        for (let d = step; d <= R + 1e-9; d += step) {
+          const p = destPoint(here, brg, d), z = depthAt(p[0], p[1]);
+          if (z === z && z >= 0) { land = true; out.hits_land_nm = d; break; }
+          const [t] = tAt(p), c = cAt(p);
+          if ([1, 3, 5, R].includes(d)) marks[`${d}nm`] = { temp_f: r1(t), chl: r2(c), depth_fm: fm(p) };
+          if (t === t && T0 === T0 && !firstT && Math.abs(t - T0) >= 1) firstT = { at_nm: d, temp_f: r1(t), change_f: r1(t - T0) };
+          if (c === c && C0 === C0 && !firstC && (c / C0 >= 1.6 || c / C0 <= 0.62)) firstC = { at_nm: d, chl: r2(c), turns: c > C0 ? 'greener' : 'bluer/cleaner' };
+          if (t === t && prevT === prevT && Math.abs(t - prevT) / step > best) { best = Math.abs(t - prevT) / step; out.sharpest_break = { at_nm: d, degrees_per_nm: r1(best), from_f: r1(prevT), to_f: r1(t) }; }
+          if (!band && sp && !inBand(T0) && inBand(t)) band = { at_nm: d, temp_f: r1(t) };
+          prevT = t;
+        }
+        Object.assign(out, { samples: marks, first_temp_change_1f: firstT || 'none within range', first_color_change: firstC || 'none within range' });
+        if (sp && !inBand(T0)) out.reaches_species_band = band || 'not within range';
+        if (land) out.note = 'runs into land/shallows';
+        return out;
+      });
+      return { from: fmtLL(lat, lon), here: { temp_f: r1(T0), temp_source: src0, chl: r2(C0), depth_fm: fm(here) },
+        species_band: sp ? `${sp.label}: best ${sp.t[1]}-${sp.t[2]}°F` : null, radius_nm: R, directions: dirs,
+        note: 'Satellite water: hourly where clear, else the daily blend. The boat gauge is the truth on the spot; use this for which way to look.' };
     },
     async find_spots({ species, home_port, max_run_nm, min_depth_fm, max_depth_fm }) {
       if (home_port) {
@@ -6014,7 +6060,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     const c = map.getCenter(), sp = SPECIES[S.species], tz = { timeZone: 'America/New_York' };
     const day = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', ...tz });
     const tm = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...tz });
-    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? sp.label : 'none'}. Max run setting: ${S.maxRun} nm. Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // never the device GPS: that stays on the phone (privacy policy)
+    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? sp.label : 'none'}. Max run setting: ${S.maxRun} nm. Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // GPS only goes out through where_am_i / scan_around, when they ask about where they are (privacy policy)
   }
   async function post() {
     const { data } = await ACCT.sb.auth.getSession();

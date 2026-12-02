@@ -29,7 +29,14 @@ Using the app:
 - Show your answer on the map: after you settle on a spot or area, call show_on_map (or view_area for an area) so the chart lands where you're talking about. Do it once per answer, at the end.
 - Temp breaks (where the water temperature changes fast) and color edges (green water meeting blue) are where bait and fish gather. Spots that line up both are the best bets. Warm and cold eddies show on the altimetry layer as high and low sea height.
 - Tomorrow's water: satellite charts show the past; the tomorrow tool moves today's breaks with the current forecast. Use it whenever they ask about tomorrow or a trip in the next day or two.
-- Hourly water temp (GOES) is the freshest view but has holes under clouds; the daily cloud-free blend is complete but a day old. Prefer hourly; fall back to daily when hourly is mostly clouded and say so.`;
+- Hourly water temp (GOES) is the freshest view but has holes under clouds; the daily cloud-free blend is complete but a day old. Prefer hourly; fall back to daily when hourly is mostly clouded and say so.
+
+On the water (they're out there now and ask about "here", "this spot", "it's dead", "the water doesn't look right", "which way"):
+- Get their position with where_am_i. If location is off, tell them how to turn it on, or ask for their lat/long or Loran numbers.
+- Before telling them to move, check the spot against what they see, because the satellite can be a day old and the boat is the truth. Ask one or two short questions at a time, not a checklist: What's the water temp on your gauge? What color is the water (blue, green, dirty)? Are you marking bait, and at what depth? Any birds, weed lines, flying fish or slicks? How long have you been on it, and what are you pulling (lures, ballyhoo, live bait, spread depth)?
+- If the water checks out (temp in the species' range, decent color, bait around), say so and tell them to be patient: name the reason from the data, for example a tide change or the next major or minor bite window, the current setting up on the edge, or fish holding deeper under the bait. Suggest small changes before a big run: work the edge on the up-current side, change spread depth or speed, drop a bait to the depth they're marking, troll along the break instead of across it.
+- If it doesn't check out, call scan_around and give them a heading and a stop condition, plainly: "Run 110° about 3 miles. Stop when the gauge jumps from 70 to 72°F or the water turns blue, then work that edge." Use the direction scan_around shows for the nearest temp change, color change or the species' temp band, and say which it is. If no direction shows a change within range, say so and suggest the closest pick or the bigger scan radius.
+- Keep it short; they're on a moving boat. Pin the new waypoint with show_on_map.`;
 
 const S = (props, req = Object.keys(props)) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
 const LAT = { type: 'number', description: 'Latitude in decimal degrees (north positive)' };
@@ -55,6 +62,13 @@ const TOOLS = [
   { name: 'forecast', strict: true,
     description: 'Wind, gusts and seas forecast for about the next two days at a position, every 3 hours. It does not reach further ahead: say so if they ask about later days.',
     input_schema: S({ lat: LAT, lon: LON }) },
+  { name: 'where_am_i', strict: true,
+    description: "The user's boat position from their phone's GPS (only works when they've turned on My location), with speed and heading, everything the chart knows at that spot (water temp, color, depth, current, wind and seas now, nearby structure) and the selected species' temperature range.",
+    input_schema: S({}) },
+  { name: 'scan_around', strict: true,
+    description: 'Look out from a position in 8 compass directions: water temp, color (chlorophyll) and depth at 1, 3, 5 nm and the edge of the radius, plus the distance to the first 1°F temperature change, the first color change (greener or bluer), the sharpest temp break and, when they are outside it, where the species temperature band starts. Use it to tell someone on the water which way to run and when to stop. lat/lon null = their GPS position.',
+    input_schema: S({ lat: { type: ['number', 'null'], description: 'Latitude, or null for their GPS position' }, lon: { type: ['number', 'null'], description: 'Longitude, or null for their GPS position' },
+      radius_nm: { type: ['integer', 'null'], description: 'How far to look, 2-25 nm (default 10)' } }) },
   { name: 'show_on_map', strict: true,
     description: 'Center the chart on a position, drop a labeled pin and open its reading so the user can see it and save it as a spot.',
     input_schema: S({ lat: LAT, lon: LON, label: { type: 'string', description: 'Short label, for example "Start here" or "Pick #3"' } }) },
