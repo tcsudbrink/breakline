@@ -369,3 +369,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.my_access() from public, anon;
 grant execute on function public.my_access() to authenticated;
+
+-- ---------- v49: bounced / spam-flagged customer emails (Resend webhook -> api/signup-notify.js) ----------
+-- One row per email per event, so Resend's retries don't email the owner twice. Also a log to look back at.
+create table if not exists public.email_events (
+  email_id text not null,
+  type text not null,
+  recipient text,
+  subject text,
+  reason text,
+  created_at timestamptz not null default now(),
+  primary key (email_id, type)
+);
+alter table public.email_events enable row level security;   -- no policies: server only
