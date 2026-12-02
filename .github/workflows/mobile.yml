@@ -46,7 +46,7 @@ jobs:
         with: { name: breakline-android-release-aab, path: mobile/android/app/build/outputs/bundle/release/*.aab }
 
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # Intel pool: the Apple-silicon (macos-latest) queue kept timing out at capacity, Dec 2026
     timeout-minutes: 40
     defaults: { run: { working-directory: mobile } }
     steps:
