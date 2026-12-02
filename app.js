@@ -6112,6 +6112,11 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__askTools = TOOLS;   // local testing only
+  // local testing, and the social water-report captures (?wr=1): read-only chart tools, no account data
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || /[?&]wr=1/.test(location.search)) {
+    window.__askTools = TOOLS;
+    window.__readAt = (lat, lon) => readings(lat, lon).map(([k, v]) => [k, plain(v)]);
+    window.__picks = () => (S.fishSpots || []).slice(0, 8).map((p, i) => ({ n: i + 1, lat: p.lat, lon: p.lon, score: p.score, from_home: where(p.lat, p.lon) }));
+  }
 })();
 })();
