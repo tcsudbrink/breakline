@@ -3,6 +3,7 @@
 Paste-ready text for Google Play Console and App Store Connect. Character limits are noted per field and checked.
 No prices or "subscribe" pitches anywhere in store text: the app hides Stripe (Apple 3.1.1 / 3.1.3), so the listing
 stays quiet about how to pay. Keep "not for navigation" in both long descriptions.
+Ask Breakline (the AI assistant) is named as a feature "on Pro + AI accounts" with no price or purchase pitch (added 2026-12-02).
 
 ## Google Play
 
@@ -34,6 +35,7 @@ PICK THE SPOT
 • Where to fish: choose your species and every spot inside your run is scored on temp, breaks, color, bottom and eddy edges
 • Find your water: set the depth, temp, color, current and breaks you want and Breakline marks every patch that matches
 • Tap anywhere for every reading at that spot, each with a plain-English note on what it means
+• Ask Breakline: ask about the water in plain English ("where should I go tomorrow?") and the AI assistant answers from today's charts and shows you on the map. Available on Pro + AI accounts
 • Inshore picks for flounder, striped bass, red drum, speckled trout, snook and tarpon, with the tide stage to fish
 
 RUN IT

@@ -50,7 +50,7 @@ Supabase -> **Table Editor** -> `free_accounts` -> **Insert row**: their email (
 
 ## Trial and subscription rules
 - New accounts get 5 days free from the moment they sign up (no card).
-- After that they need an active subscription ($100/year) unless they're on `free_accounts`.
+- After that they need an active subscription (Pro $100/year, or Pro + AI $200/year with Ask Breakline) unless they're on `free_accounts`.
 - The check runs in the database (`my_access()`), so nobody can change it from their browser.
 - Until Stripe is set up, `PAYWALL_LIVE` in app.js is `false`: an ended trial still gets in. Flip it to `true` after step 6 below.
 
@@ -65,6 +65,8 @@ Supabase -> **Table Editor** -> `free_accounts` -> **Insert row**: their email (
 5. In Vercel -> breakline -> **Settings** -> **Environment Variables**, add for Production:
    - `STRIPE_SECRET_KEY` = Stripe secret key (`sk_test_...`, later `sk_live_...`)
    - `STRIPE_PRICE_YEARLY` = the `price_...` from step 2 (optional in test mode: the code defaults to the $100 test price)
+   - `STRIPE_PRICE_AI` = the `price_...` of the $200/year **Breakline Pro + AI** product (optional in test mode: defaults to the test price price_1UiF7HCnMDwUU9CwpIaixFn5)
+   - `ANTHROPIC_API_KEY` = an API key from console.anthropic.com for Ask Breakline (api/ask.js). Without it the Ask panel says the assistant isn't switched on.
    - `STRIPE_WEBHOOK_SECRET` = the `whsec_...` from step 3
    - `SUPABASE_SECRET_KEY` = Supabase -> Project Settings -> API Keys -> Secret keys (`sb_secret_...`)
    Then redeploy. These never go in the code or in chat.

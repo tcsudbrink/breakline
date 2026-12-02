@@ -27,6 +27,7 @@
       <input id="gPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="Phone" hidden>
       <select id="gPort" aria-label="Home port" hidden><option value="">Home port…</option></select>
       <button id="gGo" type="submit">Sign in</button>
+      <button id="gGoAi" type="button" class="gate-ai" hidden>Pro + AI · $200 a year</button>
     </form>
     <p id="gMsg"></p>
     <p id="gPayLinks" class="gate-links" hidden><a href="#" id="gPayCheck">I already paid</a><a href="#" id="gPayOut">Sign out</a></p>
@@ -60,6 +61,7 @@
     <button class="prod" data-prod="ana"><span class="ico">AN</span><span>Analysis</span></button>
   </div>
   <div class="sep"></div>
+  <button id="btnAsk" class="tool ask" title="Ask Breakline: questions about the water, answered from the charts"><span class="ico">AI</span><span>Ask</span></button>
   <button id="btnLayers" class="tool"><span class="ico">&#9776;</span><span>Layers</span></button>
   <button id="btnWpts" class="tool"><span class="ico">&#9670;</span><span>Spots</span></button>
   <button id="btnTrip" class="tool" title="Track my day"><span class="ico">&#9673;</span><span>Trip</span></button>
@@ -158,7 +160,7 @@
     <h3>Account</h3>
     <p class="acct-who">Signed in as <b id="acctWho"></b> · <span id="acctPlan">Free</span></p>
     <div class="row"><span id="acctSync" class="hint">Synced</span><button id="acctSyncNow" class="ghost">Sync now</button><button id="acctOutBtn" class="ghost">Sign out</button></div>
-    <div class="row"><button id="acctSubscribe" hidden>Subscribe</button><button id="acctManage" class="ghost" hidden>Manage subscription</button></div>
+    <div class="row"><button id="acctSubscribe" hidden>Subscribe</button><button id="acctSubscribeAi" hidden>Pro + AI</button><button id="acctManage" class="ghost" hidden>Manage subscription</button></div>
     <p id="acctMsg" class="hint"></p>
     <p class="acct-del"><a href="#" id="acctDelete">Delete my account</a></p>
   </div>
@@ -207,6 +209,24 @@
     <div class="row"><button id="crewCreate" class="ghost">Make a crew</button><button id="crewJoin" class="ghost">Join with a code</button><button id="crewLeave" class="ghost">Leave</button></div>
     <p id="crewMsg" class="hint"></p>
   </div>
+</section>
+
+<!-- Ask Breakline: the Claude assistant (Pro + AI) -->
+<section id="askPanel" class="ask-panel" hidden aria-label="Ask Breakline">
+  <header class="ask-head"><b>Ask Breakline</b><span id="askLeft" class="hint"></span><button id="askNew" class="ghost" title="Start a new chat">New</button><button id="askClose" class="x" aria-label="Close">&times;</button></header>
+  <div id="askLog" class="ask-log" aria-live="polite">
+    <div class="ask-hello">
+      <p>Ask about the water and I'll answer from today's charts, then show you on the map.</p>
+      <div class="ask-ideas">
+        <button>Where should I fish tomorrow?</button>
+        <button>Where's the nearest temp break to my inlet?</button>
+        <button>How do the seas look tomorrow morning?</button>
+      </div>
+    </div>
+  </div>
+  <div id="askUpsell" class="ask-upsell" hidden></div>
+  <form id="askForm" class="ask-form"><textarea id="askInput" rows="1" maxlength="600" placeholder="Ask about the water, a spot or a trip…"></textarea><button id="askGo" type="submit">Ask</button></form>
+  <p class="ask-fine">Answers come from Breakline's charts and can be wrong. Always check the NOAA marine forecast before you go.</p>
 </section>
 
 <!-- Where to fish -->

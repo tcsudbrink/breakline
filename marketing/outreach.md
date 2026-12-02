@@ -73,7 +73,7 @@ Read each forum's rules on self-promotion first. Several only allow commercial p
 > - A tomorrow view that pushes today's water 24 hours with the current forecast, so you can see which way the edges are sliding before you leave the dock
 > - Lat/long or Loran TDs, GPX export
 >
-> It's 5 days free and then $100 a year. Mostly I'm looking for people to tear it apart. What's wrong, what's missing, what would make you use it? I'll answer everything here.
+> It's 5 days free, then $100 a year, or $200 with an AI assistant you can ask where to fish. Mostly I'm looking for people to tear it apart. What's wrong, what's missing, what would make you use it? I'll answer everything here.
 
 ### Stripers Online (Mid-Atlantic / Northeast offshore section)
 

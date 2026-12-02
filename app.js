@@ -4259,10 +4259,12 @@ function paintAcct() {
   if (on) {
     $('acctWho').textContent = ACCT.user.email || 'your account';
     const a = ACCT.access || {}, st = a.status;
-    $('acctPlan').textContent = st === 'free' ? 'Free account' : st === 'pro' ? `Subscribed${a.renews ? ` · renews ${new Date(a.renews).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
+    $('acctPlan').textContent = st === 'free' ? 'Free account' : st === 'pro' ? `${a.plan === 'pro_ai' ? 'Pro + AI' : 'Pro'}${a.renews ? ` · renews ${new Date(a.renews).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
       : st === 'trial' ? `Free trial · ${daysLeft(a.trial_ends)} day${daysLeft(a.trial_ends) === 1 ? '' : 's'} left` : st === 'expired' ? 'Trial ended' : '';
     $('acctSubscribe').hidden = NATIVE || !(st === 'trial' || st === 'expired');
-    $('acctSubscribe').textContent = `Subscribe · ${PRICE_TXT}`;
+    $('acctSubscribe').textContent = `Pro · ${PRICE_TXT}`;
+    $('acctSubscribeAi').hidden = NATIVE || !(st === 'trial' || st === 'expired' || (st === 'pro' && a.plan === 'pro'));
+    $('acctSubscribeAi').textContent = st === 'pro' ? `Upgrade to Pro + AI · ${PRICE_AI_TXT}` : `Pro + AI · ${PRICE_AI_TXT}`;
     $('acctManage').hidden = NATIVE || st !== 'pro';
   }
   $('btnWpts').classList.toggle('signed', on);
@@ -4325,9 +4327,9 @@ async function syncSettings(first) {
     if (e2) throw e2;
   }
 }
-// ---------- Access: 5-day free trial, then $100/yr; emails on the free_accounts list never pay ----------
+// ---------- Access: 5-day free trial, then Pro $100/yr or Pro + AI $200/yr (with Ask Breakline); free_accounts never pay ----------
 // Flip PAYWALL_LIVE to true once Stripe is set up (see supabase/SETUP.md). Until then an ended trial still gets in.
-const PAYWALL_LIVE = false, PRICE_TXT = '$100 a year';
+const PAYWALL_LIVE = false, PRICE_TXT = '$100 a year', PRICE_AI_TXT = '$200 a year';
 ACCT.access = store.get('access', null);
 async function checkAccess() {
   if (!ACCT.user) return;
@@ -4341,27 +4343,31 @@ function applyAccess() {
   const a = ACCT.access, st = a?.status;
   ACCT.plan = st === 'pro' || st === 'free' ? 'pro' : 'free';
   paintAcct();
+  ACCT_HOOK.askPaint?.();
   if (G.mode === 'recovery' && !$('gate').hidden) return;
   if (st === 'expired' && PAYWALL_LIVE) { gateMode('paywall'); showGate(true); }
   else showGate(false);
 }
 const daysLeft = (t) => Math.max(0, Math.ceil((Date.parse(t) - Date.now()) / 864e5));
-async function payApi(path) {
+async function payApi(path, body) {
   const { data } = await ACCT.sb.auth.getSession();
-  const r = await fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } });
+  const r = await fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 503) throw new Error('Subscriptions are not switched on yet.');
   if (!r.ok || !j.url) throw new Error(j.error || `Payment page did not open (${r.status}).`);
   location.href = j.url;
 }
-async function startCheckout(btn, say) {
-  btn.disabled = true; say('Opening the secure payment page…');
-  try { await payApi('/api/checkout'); } catch (e) { say(e.message, true); btn.disabled = false; }
+async function startCheckout(btn, say, plan = 'pro') {
+  btn.disabled = true; say(ACCT.access?.status === 'pro' ? 'Switching your plan…' : 'Opening the secure payment page…');
+  try { await payApi('/api/checkout', { plan }); } catch (e) { say(e.message, true); btn.disabled = false; }
 }
+ACCT_HOOK.checkout = startCheckout;
 // back from Stripe: the webhook can take a few seconds to land
 if (/[?&]paid=1/.test(location.search)) {
+  const want = (location.search.match(/[?&]plan=(pro_ai|pro)/) || [])[1];
   history.replaceState(null, '', location.pathname);
-  let n = 0; const poll = () => { if (!ACCT.user) { if (n++ < 20) setTimeout(poll, 1500); return; } checkAccess().then(() => { if (ACCT.access?.status !== 'pro' && n++ < 12) setTimeout(poll, 2500); else if (ACCT.access?.status === 'pro') { status('You are subscribed. Thank you!'); adConversion('purchase', { value: 100, currency: 'USD' }); } }); };
+  const there = () => ACCT.access?.status === 'pro' && (!want || ACCT.access.plan === want);
+  let n = 0; const poll = () => { if (!ACCT.user) { if (n++ < 20) setTimeout(poll, 1500); return; } checkAccess().then(() => { if (!there() && n++ < 12) setTimeout(poll, 2500); else if (there()) { const ai = ACCT.access.plan === 'pro_ai'; status(ai ? 'You are on Pro + AI. Tap Ask to try the assistant. Thank you!' : 'You are subscribed. Thank you!'); adConversion('purchase', { value: ai ? 200 : 100, currency: 'USD' }); } }); };
   setTimeout(poll, 1500);
 }
 async function syncAll(first) {
@@ -4389,10 +4395,10 @@ function gateMode(m) {
   G.mode = m; gMsg('');
   const T = {
     signin: ['Sign in', 'Welcome back. Your spots and settings are waiting.', 'Sign in', 'current-password'],
-    signup: ['Start your free trial', '5 days free, no card needed. Then $100 a year. Your spots and settings follow you to every device. We use your phone and email for your account and to check in about your trial.', 'Create account', 'new-password'],
+    signup: ['Start your free trial', '5 days free, no card needed, Ask Breakline included. Then $100 a year, or $200 with the AI assistant. Your spots and settings follow you to every device. We use your phone and email for your account and to check in about your trial.', 'Create account', 'new-password'],
     forgot: ['Reset your password', 'Enter your email and we will send you a link to set a new password.', 'Email me a reset link', ''],
     recovery: ['Set a new password', 'Choose a new password for your account.', 'Save password', 'new-password'],
-    paywall: ['Your free trial has ended', `Keep every chart, every layer and your saved spots for ${PRICE_TXT}. Cancel any time.`, `Subscribe · ${PRICE_TXT}`, ''],
+    paywall: ['Your free trial has ended', `Keep every chart, every layer and your saved spots: Pro is ${PRICE_TXT}, or ${PRICE_AI_TXT} for Pro + AI with the Ask Breakline assistant. Cancel any time.`, `Pro · ${PRICE_TXT}`, ''],
   }[m];
   $('gTitle').textContent = T[0]; $('gSub').textContent = T[1]; $('gGo').textContent = T[2];
   if (NATIVE) {                                   // store rules: no outside-purchase pitch inside the app
@@ -4400,6 +4406,7 @@ function gateMode(m) {
     if (m === 'paywall') $('gSub').textContent = 'Your free trial has ended.';
     $('gGo').hidden = m === 'paywall';
   }
+  $('gGoAi').hidden = NATIVE || m !== 'paywall';
   $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gLegal').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked
@@ -4432,7 +4439,7 @@ const adSource = () => { try { return window.blSource ? window.blSource() : null
 const adConversion = (name, extra) => { try { window.blTrack?.(name, extra); } catch (e) { /* never block sign-up */ } };
 async function gateSubmit(ev) {
   ev.preventDefault();
-  if (G.mode === 'paywall') { startCheckout($('gGo'), gMsg); return; }
+  if (G.mode === 'paywall') { startCheckout($('gGo'), gMsg, 'pro'); return; }
   const sb = sbInit(), email = $('gEmail').value.trim(), password = $('gPass').value;
   if (!sb) { gMsg('Could not load sign-in. Reload the page.', true); return; }
   if (G.mode !== 'recovery' && !/^\S+@\S+\.\S+$/.test(email)) { gMsg('Enter your email address.', true); return; }
@@ -4493,7 +4500,7 @@ if (SB_URL && SB_KEY) {
     acctMsg('Deleting your account…');
     try {
       const { data } = await ACCT.sb.auth.getSession();
-      const r = await fetch('/api/delete-account', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } });
+      const r = await fetch('/api/account?op=delete', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `Couldn't delete the account (${r.status}).`);
       try { await ACCT.sb.auth.signOut({ scope: 'local' }); } catch (err) { /* the user is already gone */ }
@@ -4502,8 +4509,10 @@ if (SB_URL && SB_KEY) {
       location.href = '/';
     } catch (err) { acctMsg(err.message, true); }
   };
-  $('acctSubscribe').onclick = () => startCheckout($('acctSubscribe'), acctMsg);
-  $('acctManage').onclick = async () => { $('acctManage').disabled = true; try { await payApi('/api/portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
+  $('acctSubscribe').onclick = () => startCheckout($('acctSubscribe'), acctMsg, 'pro');
+  $('acctSubscribeAi').onclick = () => startCheckout($('acctSubscribeAi'), acctMsg, 'pro_ai');
+  $('gGoAi').onclick = () => startCheckout($('gGoAi'), gMsg, 'pro_ai');
+  $('acctManage').onclick = async () => { $('acctManage').disabled = true; try { await payApi('/api/account?op=portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
   $('gPayOut').onclick = async (e) => { e.preventDefault(); await ACCT.sb.auth.signOut(); };
   $('gPayCheck').onclick = async (e) => { e.preventDefault(); gMsg('Checking…'); await checkAccess(); if (ACCT.access?.status === 'expired') gMsg('No subscription found yet. If you just paid, give it a minute.', true); };
   addEventListener('online', queueSync);
@@ -5880,5 +5889,183 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   setTimeout(flush, 20e3);
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   addEventListener('pagehide', flush);
+})();
+// ---------- Ask Breakline: the Claude assistant (Pro + AI $200/yr; 5 a day in the free trial) ----------
+// api/ask.js makes one Claude call per round; the tools below run here, on the charts already loaded, and move the map.
+(() => {
+  const panel = $('askPanel'); if (!panel) return;
+  const ASK = { msgs: [], busy: false, pin: null };
+  const log = $('askLog'), input = $('askInput'), go = $('askGo'), ups = $('askUpsell');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const plain = (h) => {
+    const d = document.createElement('div');
+    d.innerHTML = String(h ?? '').replace(/<\/(li|p|div|tr|h\d)>|<br\s*\/?>/gi, '\n').replace(/<\/td>/gi, ' ');
+    return d.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  };
+  const sx = (h) => String(h).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const md = (t) => sx(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*/gm, '').replace(/^\s*[-*] /gm, '• ');
+  // count chart loads in flight so a tool can wait until the map has finished drawing what it asked for
+  let RUNNING = 0; const baseRefresh = refresh;
+  refresh = async (...a) => { RUNNING++; try { return await baseRefresh(...a); } finally { RUNNING--; } };
+  async function settle(max = 45e3) {
+    const t0 = Date.now(); await sleep(350);
+    let calm = 0;
+    while (Date.now() - t0 < max) { calm = RUNNING ? 0 : calm + 1; if (calm >= 2) return; await sleep(300); }
+  }
+  function setLayer(prod) {
+    if (S.prod === prod) return;
+    document.querySelector(`.prod[data-prod="${prod}"]`)?.click();
+  }
+  function goTo(lat, lon, zoom) { map.setView([lat, lon], Math.max(5, Math.min(13, zoom ?? map.getZoom())), { animate: false }); }
+  const inView = (lat, lon) => map.getBounds().pad(-0.05).contains([lat, lon]);
+  const where = (lat, lon) => { const home = PORTS.find((x) => x[0] === S.home); if (!home) return ''; const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); return `${d.toFixed(1)} nm @ ${Math.round(b)}°T from ${S.home}`; };
+  const LAYER = { temp_hourly: 'goes', temp_daily: 'sst', color: 'chl', altimetry: 'ssh', currents: 'cur', weather: 'wx' };
+  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map' };
+
+  const TOOLS = {
+    async view_area({ lat, lon, zoom, layer }) {
+      goTo(lat, lon, zoom); setLayer(LAYER[layer] || 'goes'); await settle();
+      const p = PRODUCTS[S.prod], c = map.getCenter();
+      return { layer: p.name, data_time: $('dLabel').textContent.trim(), color_scale: `${$('lgMin').textContent} to ${$('lgMax').textContent}${p.unit ? ` ${p.unit}` : ''}`,
+        note: $('status').hidden ? '' : $('status').textContent, map_center: fmtLL(c.lat, c.lng), zoom: map.getZoom() };
+    },
+    async read_point({ lat, lon }) {
+      if (!inView(lat, lon)) { goTo(lat, lon, Math.max(map.getZoom(), 8)); await settle(); }
+      const need = ['sst', 'goes', 'chl', 'ssh'].filter((k) => !covers(S.data[k], PRODUCTS[k].res, PRODUCTS[k].cells));
+      await Promise.race([Promise.allSettled(need.map((k) => loadGrid(k).then((g) => { if (!covers(S.data[k], PRODUCTS[k].res, PRODUCTS[k].cells)) S.data[k] = g; }))), sleep(25e3)]);
+      const rows = readings(lat, lon).map(([k, v]) => `${k}: ${plain(v)}`);
+      const now = await Promise.race([nowConditions(lat, lon), sleep(12e3).then(() => [])]);
+      return { position: fmtLL(lat, lon), readings: [...now.map(([k, v]) => `${k}: ${plain(v)}`), ...rows] };
+    },
+    async find_spots({ species, home_port, max_run_nm, min_depth_fm, max_depth_fm }) {
+      if (home_port) {
+        const want = home_port.toLowerCase(), port = PORTS.find((p) => p[0].toLowerCase() === want) || PORTS.find((p) => p[0].toLowerCase().includes(want));
+        if (!port) return { error: `No port called "${home_port}". Ask which inlet they mean, or use their home port.` };
+        if (port[0] !== S.home) { hp.value = port[0]; hp.dispatchEvent(new Event('change')); }
+      }
+      const home = PORTS.find((x) => x[0] === S.home);
+      if (home && !inView(home[1], home[2])) goTo(home[1], home[2], 8);
+      if (S.prod !== 'fish') { setLayer('fish'); await settle(); }      // the species list depends on the ocean in view
+      if (species) {
+        const w = species.toLowerCase(), opts = [...spSel.options];
+        const o = opts.find((x) => x.text.toLowerCase() === w) || opts.find((x) => x.text.toLowerCase().includes(w)) || opts.find((x) => w.includes(x.text.toLowerCase()));
+        if (!o) return { error: `"${species}" isn't scored in this area. Available here: ${opts.map((x) => x.text).join(', ')}` };
+        if (o.value !== S.species) { spSel.value = o.value; spSel.dispatchEvent(new Event('change')); }
+      }
+      if (max_run_nm) { $('maxRun').value = Math.max(20, Math.min(200, max_run_nm)); $('maxRun').dispatchEvent(new Event('input')); $('maxRun').dispatchEvent(new Event('change')); }
+      if (min_depth_fm != null || max_depth_fm != null) { $('depMin').value = min_depth_fm ?? ''; $('depMax').value = max_depth_fm ?? ''; $('depMin').dispatchEvent(new Event('change')); $('depMax').dispatchEvent(new Event('change')); }
+      await settle(); await refresh(); await settle();
+      const spots = (S.fishSpots || []).slice(0, 8).map((s, i) => ({
+        n: i + 1, score: s.score, position: fmtLL(s.lat, s.lon), loran: inLoran(s.lat, s.lon) ? fmtTd(s.lat, s.lon) : null,
+        from_home: where(s.lat, s.lon), why: plain(hotWhy(s, i).html).replace(/^Why go here:\s*/, '').slice(0, 700),
+      }));
+      return { species: SPECIES[S.species]?.label, home_port: S.home, max_run_nm: S.maxRun, basis: $('fishBasis').textContent.trim(),
+        spots: spots.length ? spots : 'Nothing scores well in range. Try a longer run or another species.' };
+    },
+    async tomorrow({ lat, lon, zoom }) {
+      goTo(lat, lon, zoom ?? 8); setLayer('ana'); await settle();
+      document.querySelector('#anaSeg [data-v="tom"]')?.click();
+      const t0 = Date.now(); let txt = '';
+      while (Date.now() - t0 < 40e3) { txt = $('anaTom').innerText.trim(); if (txt && !/loading…|loading\.\.\.|^(working|moving)/i.test(txt)) break; await sleep(800); }
+      return { tomorrow: txt.slice(0, 4000) || 'The tomorrow view did not finish loading. Try again.' };
+    },
+    async forecast({ lat, lon }) {
+      try { return { position: fmtLL(lat, lon), forecast: plain(await spotForecast(lat, lon)).slice(0, 4000) }; }
+      catch (e) { return { error: `Forecast unavailable right now (${e.message}).` }; }
+    },
+    async show_on_map({ lat, lon, label }) {
+      goTo(lat, lon, Math.max(map.getZoom(), 9));
+      if (ASK.pin) map.removeLayer(ASK.pin);
+      ASK.pin = L.marker([lat, lon], { title: label }).addTo(map);
+      setTimeout(() => openReading(L.latLng(lat, lon), sx(label)), 400);
+      return { shown: true, position: fmtLL(lat, lon), from_home: where(lat, lon) };
+    },
+  };
+
+  // ---------- chat UI ----------
+  const add = (cls, html) => { log.querySelector('.ask-hello')?.remove(); const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.append(d); log.scrollTop = log.scrollHeight; return d; };
+  function paintLeft(a) {
+    a = a || ACCT.access?.ai;
+    $('askLeft').textContent = a?.limit ? `${Math.max(0, a.limit - a.used)} of ${a.limit} left today` : '';
+  }
+  function paintUpsell() {
+    const a = ACCT.access?.ai, tier = a?.tier, buy = (label) => (NATIVE ? '' : `<br><button data-plan="pro_ai">${label}</button>`);
+    let html = '';
+    if (!ACCT.user) html = 'Sign in to use Ask Breakline.';
+    else if (tier === 'upgrade') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT}). Upgrade and you only pay the difference for the rest of your year`}.${buy('Upgrade to Pro + AI')}`;
+    else if (tier === 'none') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT})`}.${buy('Get Pro + AI')}`;
+    else if (a?.limit && a.used >= a.limit) html = tier === 'trial' ? `That's today's 5 free trial questions${NATIVE ? '. More tomorrow.' : `. Pro + AI (${PRICE_AI_TXT}) gets you 30 a day.`}${buy('Get Pro + AI')}` : "That's 30 questions today. Your allowance resets at midnight Eastern.";
+    ups.innerHTML = html; ups.hidden = !html;
+    input.disabled = go.disabled = !!html || ASK.busy;
+  }
+  ups.addEventListener('click', (e) => { const b = e.target.closest('button[data-plan]'); if (b) ACCT_HOOK.checkout?.(b, (t, bad) => { if (bad) add('ask-msg err', sx(t)); }, b.dataset.plan); });
+  function open(on = panel.hidden) {
+    panel.hidden = !on; $('btnAsk').classList.toggle('active', on);
+    if (on) { paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
+  }
+  $('btnAsk').onclick = () => open();
+  $('askClose').onclick = () => open(false);
+  $('askNew').onclick = () => { if (ASK.busy) return; ASK.msgs = []; log.innerHTML = ''; add('ask-msg bot', 'New chat. What do you want to know about the water?'); };
+  log.addEventListener('click', (e) => { const b = e.target.closest('.ask-ideas button'); if (b) { input.value = b.textContent; $('askForm').requestSubmit(); } });
+  input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(120, input.scrollHeight)}px`; });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('askForm').requestSubmit(); } });
+
+  function ctxLine() {
+    const c = map.getCenter(), sp = SPECIES[S.species], tz = { timeZone: 'America/New_York' };
+    const day = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', ...tz });
+    const tm = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...tz });
+    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? sp.label : 'none'}. Max run setting: ${S.maxRun} nm. Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // never the device GPS: that stays on the phone (privacy policy)
+  }
+  async function post() {
+    const { data } = await ACCT.sb.auth.getSession();
+    const r = await fetch('/api/ask', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: ASK.msgs }) });
+    const j = await r.json().catch(() => ({}));
+    return { ...j, ok: r.ok, status: r.status };
+  }
+  async function ask(q) {
+    if (ASK.busy || !q.trim()) return;
+    ASK.busy = true; input.value = ''; input.style.height = 'auto'; paintUpsell();
+    add('ask-msg me', sx(q.trim()));
+    const start = ASK.msgs.length;
+    ASK.msgs.push({ role: 'user', content: [{ type: 'text', text: `${ctxLine()}\n\n${q.trim()}` }] });
+    let step = add('ask-step', 'Thinking…'), answered = false;
+    try {
+      for (let round = 0; round < 10; round++) {
+        const r = await post();
+        if (r.allowance) { if (ACCT.access) ACCT.access.ai = { ...(ACCT.access.ai || {}), ...r.allowance }; paintLeft(r.allowance); }
+        if (!r.ok) {
+          if (round === 0) ASK.msgs.length = start;                        // the question never reached the assistant
+          if (r.status === 429) { paintUpsell(); if (ups.hidden) add('ask-msg err', 'No questions left today.'); }
+          else add('ask-msg err', sx(r.error || `The assistant didn't answer (${r.status}).`));
+          if (r.code === 'too_long') { ASK.msgs = []; add('ask-msg bot', 'Starting a fresh chat. Ask again.'); }
+          return;
+        }
+        ASK.msgs.push({ role: 'assistant', content: r.content });
+        for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', 'Working…'); }
+        if (r.stop_reason === 'refusal') { add('ask-msg bot', "I can't help with that one. Ask me about the water, a spot or a trip."); break; }
+        if (r.stop_reason === 'pause_turn') continue;
+        if (r.stop_reason !== 'tool_use') break;
+        const results = [];
+        for (const b of r.content.filter((x) => x.type === 'tool_use')) {
+          step.remove(); step = add('ask-step', `${TOOL_LABEL[b.name] || 'Working'}…`);
+          let out;
+          try { out = TOOLS[b.name] ? await TOOLS[b.name](b.input || {}) : { error: 'unknown tool' }; }
+          catch (e) { console.warn('ask tool', b.name, e); out = { error: e.message || String(e) }; }
+          results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out?.error ? { is_error: true } : {}) });
+        }
+        ASK.msgs.push({ role: 'user', content: results });
+        step.remove(); step = add('ask-step', 'Thinking…');
+      }
+      if (!answered) add('ask-msg bot', 'I lost the thread on that one. Try asking it a different way.');
+    } catch (e) {
+      console.warn('ask', e);
+      add('ask-msg err', navigator.onLine ? 'Something went wrong. Try again.' : "You're offline. Ask Breakline needs a connection.");
+    } finally {
+      step?.remove(); ASK.busy = false; paintUpsell();
+    }
+  }
+  $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
+  ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__askTools = TOOLS;   // local testing only
 })();
 })();

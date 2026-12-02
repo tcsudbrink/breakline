@@ -305,3 +305,67 @@ language sql stable security definer set search_path = public, auth as $$
 $$;
 revoke all on function public.auth_activity(timestamptz) from public, anon, authenticated;
 grant execute on function public.auth_activity(timestamptz) to service_role;
+
+-- ---------- v48: Pro + AI ($200/yr) with the Ask Breakline assistant ----------
+-- subscriptions.plan is now 'pro' ($100, charts) or 'pro_ai' ($200, charts + assistant); stripe-webhook.js sets it from the price.
+-- Assistant allowance per US-Eastern day: Pro + AI and free_accounts 30 questions, the 5-day trial 5, plain Pro none.
+create table if not exists public.ai_usage (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  n int not null default 0,
+  primary key (user_id, day)
+);
+alter table public.ai_usage enable row level security;      -- no policies: only the server (secret key) touches it
+
+create or replace function public.ai_allowance(uid uuid) returns json
+language sql stable security definer set search_path = public as $$
+  with u as (select id, email, created_at from auth.users where id = uid),
+  t as (
+    select case
+      when exists (select 1 from public.free_accounts f, u where lower(f.email) = lower(u.email)) then 'full'
+      when exists (select 1 from public.subscriptions s where s.user_id = uid and s.plan = 'pro_ai'
+                   and s.status in ('active', 'trialing', 'past_due')) then 'full'
+      when exists (select 1 from public.subscriptions s where s.user_id = uid and s.plan = 'pro'
+                   and s.status in ('active', 'trialing', 'past_due')) then 'upgrade'
+      when (select created_at from u) > now() - interval '5 days' then 'trial'
+      else 'none' end as tier)
+  select json_build_object('tier', t.tier,
+    'limit', case t.tier when 'full' then 30 when 'trial' then 5 else 0 end,
+    'used', coalesce((select n from public.ai_usage a where a.user_id = uid and a.day = (now() at time zone 'America/New_York')::date), 0))
+  from t;
+$$;
+
+-- take one question off today's allowance; {ok:false} when there's none left (or no allowance at all)
+create or replace function public.ai_take(uid uuid) returns json
+language plpgsql security definer set search_path = public as $$
+declare a json := public.ai_allowance(uid); lim int := (a->>'limit')::int; d date := (now() at time zone 'America/New_York')::date; used int;
+begin
+  if lim = 0 then return json_build_object('ok', false, 'tier', a->>'tier', 'limit', 0, 'used', 0); end if;
+  insert into public.ai_usage (user_id, day, n) values (uid, d, 1)
+    on conflict (user_id, day) do update set n = ai_usage.n + 1 where ai_usage.n < lim
+    returning n into used;
+  if used is null then return json_build_object('ok', false, 'tier', a->>'tier', 'limit', lim, 'used', lim); end if;
+  return json_build_object('ok', true, 'tier', a->>'tier', 'limit', lim, 'used', used);
+end $$;
+revoke execute on function public.ai_allowance(uuid) from public, anon, authenticated;
+revoke execute on function public.ai_take(uuid) from public, anon, authenticated;
+grant execute on function public.ai_allowance(uuid) to service_role;
+grant execute on function public.ai_take(uuid) to service_role;
+
+create or replace function public.my_access() returns json
+language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'status', case
+      when exists (select 1 from public.free_accounts f where lower(f.email) = lower(u.email)) then 'free'
+      when exists (select 1 from public.subscriptions s where s.user_id = u.id and s.plan in ('pro', 'pro_ai')
+                   and s.status in ('active', 'trialing', 'past_due')) then 'pro'
+      when u.created_at > now() - interval '5 days' then 'trial'
+      else 'expired' end,
+    'plan', (select s.plan from public.subscriptions s where s.user_id = u.id and s.status in ('active', 'trialing', 'past_due')),
+    'ai', public.ai_allowance(u.id),
+    'trial_ends', u.created_at + interval '5 days',
+    'renews', (select s.current_period_end from public.subscriptions s where s.user_id = u.id))
+  from auth.users u where u.id = auth.uid();
+$$;
+revoke execute on function public.my_access() from public, anon;
+grant execute on function public.my_access() to authenticated;

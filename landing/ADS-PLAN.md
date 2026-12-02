@@ -7,7 +7,7 @@ The site is built around these ad groups: each has its own landing page whose he
 1. **Create the Google Ads account** under Breakline, LLC (or your personal account until the LLC is approved). Turn on **auto-tagging** (Admin > Account settings). It adds the `gclid` that track.js saves on each sign-up.
 2. **Conversion actions**: Goals > Conversions > New > Website > "Add a conversion action manually" > "Use Google tag":
    - **Sign up**: category "Sign-up", value $0, count One. This is the primary goal while the trial is the offer.
-   - **Purchase**: category "Purchase", value $100, count One.
+   - **Purchase**: category "Purchase", value $100 (Pro) or $200 (Pro + AI; app.js sends the real value), count One.
    Copy the `AW-...` ID and each label into `ADS_ID` and `LABELS` at the top of `track.js`, then push. The app fires *sign_up* when someone creates an account and *purchase* when Stripe confirms payment.
 3. **Billing**: set a daily budget you're fine losing while it learns. $20-30/day across the campaign is a sensible start.
 

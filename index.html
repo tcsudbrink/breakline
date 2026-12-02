@@ -18,7 +18,7 @@
   // the installed phone app opens here first: someone already signed in goes straight to the chart
   if ((matchMedia('(display-mode: standalone)').matches || navigator.standalone) && localStorage.getItem('breakline.auth')) location.replace('/app');
 </script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Breakline","applicationCategory":"SportsApplication","operatingSystem":"Web, iOS, Android","description":"Satellite fishing charts: water temperature, chlorophyll, altimetry, currents and where to fish, offshore and inshore.","url":"https://www.breaklinefishing.com/","sameAs":["https://www.instagram.com/breaklinefishing","https://www.facebook.com/breaklinefishing","https://www.youtube.com/@breaklinefishingcharts"],"offers":{"@type":"Offer","price":"100.00","priceCurrency":"USD","description":"5-day free trial, then $100 per year"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Breakline","applicationCategory":"SportsApplication","operatingSystem":"Web, iOS, Android","description":"Satellite fishing charts: water temperature, chlorophyll, altimetry, currents and where to fish, offshore and inshore.","url":"https://www.breaklinefishing.com/","sameAs":["https://www.instagram.com/breaklinefishing","https://www.facebook.com/breaklinefishing","https://www.youtube.com/@breaklinefishingcharts"],"offers":[{"@type":"Offer","name":"Pro","price":"100.00","priceCurrency":"USD","description":"5-day free trial, then $100 per year"},{"@type":"Offer","name":"Pro + AI","price":"200.00","priceCurrency":"USD","description":"Every chart plus the Ask Breakline AI assistant, $200 per year"}]}</script>
 </head>
 <body>
 
@@ -48,7 +48,7 @@
       <a class="btn big" href="/app?signup">Start your 5-day free trial</a>
       <a class="btn big ghost" href="/app">Sign in</a>
     </div>
-    <p class="fine">5 days free, then $100 a year. No card needed to start. Works on your phone, tablet and computer.</p>
+    <p class="fine">5 days free, no card needed. Then $100 a year, or $200 with the Ask Breakline AI assistant. Works on your phone, tablet and computer.</p>
   </div>
   <figure class="hero-shot shot">
     <img src="img/sst.jpg" alt="Breakline water temperature chart of the Mid-Atlantic with depth lines, canyons and eddy rings" width="1288" height="952">
@@ -119,6 +119,27 @@
   </div>
 </section>
 
+<section id="ask" class="feature flip">
+  <figure class="ask-demo" aria-label="Example Ask Breakline conversation">
+    <p class="ask-demo-tag">Example</p>
+    <div class="ask-demo-me">Where should I fish for sailfish tomorrow out of Palm Beach? Nothing past 30 miles.</div>
+    <div class="ask-demo-bot">Best water inside 30 miles is 17 nm north at 5°T, 27°03.0'N 80°00.6'W in 21 fm. It's 80.6°F, right in the sailfish range, and it sits on a temp break and a color edge at the same spot. Troll the break, warm side first. The current is easy there, about 0.4 kt. I put the pin on your chart.</div>
+    <div class="ask-demo-me">What's it like out there right now?</div>
+    <div class="ask-demo-bot">NNE 7 kt with 1.6 ft seas at 6 seconds from the northeast. Comfortable. Give the NOAA marine forecast a look before you head out.</div>
+  </figure>
+  <div>
+    <p class="kicker">New: Ask Breakline</p>
+    <h2>Ask the chart like you'd ask a captain</h2>
+    <p>Type a question and Breakline's AI assistant answers from today's charts, then moves the map to show you. It reads the same water temp, color, currents, picks and Tomorrow view you see, so every number comes from the data, not a guess.</p>
+    <ul class="ticks">
+      <li>"Where should I go tomorrow?" gets a spot with lat/long, Loran TDs and the run from your inlet.</li>
+      <li>"Why is this spot a 79?" explains the break, the color edge and the bottom behind it.</li>
+      <li>"How are the seas tomorrow morning?" reads the forecast wind and seas for your spot.</li>
+      <li>Included with Pro + AI, and 5 questions a day during the free trial.</li>
+    </ul>
+  </div>
+</section>
+
 <section id="data" class="band">
   <p class="kicker">The data</p>
   <h2>Every layer the pros look at</h2>
@@ -181,10 +202,11 @@
 
 <section id="pricing" class="band pricing">
   <p class="kicker">Pricing</p>
-  <h2>One plan. Everything in it.</h2>
-  <p class="sub center">Try it free for 5 days, no card needed. Then it's $100 a year, less than one tank of fuel.</p>
+  <h2>Every chart in both plans. Add the AI if you want it.</h2>
+  <p class="sub center">Try everything free for 5 days, AI assistant included, no card needed. Then pick a plan.</p>
+  <div class="plans">
   <div class="plan">
-    <div class="plan-head"><h3>Breakline</h3><p class="price">$100<small>/year</small></p></div>
+    <div class="plan-head"><h3>Pro</h3><p class="price">$100<small>/year</small></p></div>
     <p class="fine plan-sub">About $8.33 a month, billed yearly. Cancel any time.</p>
     <ul class="ticks">
       <li>Every chart, every layer, every area</li>
@@ -198,6 +220,21 @@
     </ul>
     <a class="btn big" href="/app?signup">Start your 5-day free trial</a>
   </div>
+  <div class="plan plan-ai">
+    <div class="plan-head"><h3>Pro + AI</h3><p class="price">$200<small>/year</small></p></div>
+    <p class="fine plan-sub">About $16.67 a month, billed yearly. Cancel any time.</p>
+    <ul class="ticks">
+      <li><b>Everything in Pro</b></li>
+      <li><b>Ask Breakline</b>, the AI assistant that answers from today's charts</li>
+      <li>Plans your day: picks a spot, reads tomorrow's water and checks the seas</li>
+      <li>Explains why a spot scores high, in plain English</li>
+      <li>Shows every answer on the map, ready to save as a spot</li>
+      <li>Up to 30 questions a day</li>
+    </ul>
+    <a class="btn big" href="/app?signup">Start your 5-day free trial</a>
+  </div>
+  </div>
+  <p class="fine center">Already on Pro? Upgrade from Settings in the app and you only pay the difference for the rest of your year.</p>
 </section>
 
 <section id="faq" class="band faq">
@@ -207,7 +244,8 @@
   <details><summary>How fresh is it?</summary><p>Hourly water-temp scans arrive a few hours after the satellite passes; the polar passes and the daily blends are usually from the last day or two. Clouds block the satellites, so Breakline keeps the newest clear look for every spot and tells you how old it is.</p></details>
   <details><summary>Does it work on my phone?</summary><p>Yes. Open it in your phone's browser and add it to your home screen to use it like an app. Recent charts are saved on the phone, so they're still there when you lose signal offshore.</p></details>
   <details><summary>Can I use my old Loran numbers?</summary><p>Yes. Show the grid in Loran TDs, lat/long or both, pick your chain, and every saved spot keeps its TDs.</p></details>
-  <details><summary>How does the free trial work?</summary><p>Create an account and you get everything for 5 days, no card needed. When the trial ends, subscribe for $100 a year to keep going. Your saved spots stay in your account either way.</p></details>
+  <details><summary>How does the free trial work?</summary><p>Create an account and you get everything for 5 days, no card needed, including 5 questions a day to Ask Breakline. When the trial ends, pick Pro ($100 a year) or Pro + AI ($200 a year) to keep going. Your saved spots stay in your account either way.</p></details>
+  <details><summary>What is Ask Breakline?</summary><p>An AI assistant built into the chart, powered by Claude from Anthropic. Ask it where to fish, what tomorrow's water looks like or how the seas look, and it answers from the same satellite data and picks you see in the app, then moves the map to show you. It's a planning helper, not a guarantee: it can be wrong, so check the chart and the NOAA marine forecast before you go. It comes with Pro + AI, up to 30 questions a day.</p></details>
   <details><summary>Why do I need an account?</summary><p>Your spots, home port and settings are saved to your account, so they're on every phone and computer you sign in on.</p></details>
   <details><summary>Is there a how-to?</summary><p>Yes: <a href="/guide">the tutorials</a> walk through every feature, step by step, from reading a temp break to setting up a water alert.</p></details>
   <details><summary>Can I navigate with it?</summary><p>No. Breakline is a fishing planning tool. Always navigate with proper charts and your own electronics.</p></details>

@@ -1,7 +1,7 @@
 // POST /api/stripe-webhook: Stripe tells us when a subscription starts, renews, lapses or is cancelled.
 // Stripe -> Developers -> Webhooks -> endpoint https://www.breaklinefishing.com/api/stripe-webhook with events:
 //   checkout.session.completed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted
-import { env, json, stripe, saveSubscription, verifyStripe } from './_lib.js';
+import { env, json, stripe, saveSubscription, verifyStripe, planOf } from './_lib.js';
 
 const periodEnd = (s) => {
   const t = s.current_period_end ?? s.items?.data?.[0]?.current_period_end;   // moved onto the item in newer API versions
@@ -12,7 +12,7 @@ async function record(sub, userId) {
   if (!uid) { console.warn('subscription without user_id', sub.id); return; }
   await saveSubscription({
     user_id: uid,
-    plan: 'pro',
+    plan: planOf(sub),                        // pro ($100) or pro_ai ($200, with Ask Breakline)
     status: sub.status,                       // active, trialing, past_due, canceled, unpaid...
     current_period_end: periodEnd(sub),
     stripe_customer_id: typeof sub.customer === 'string' ? sub.customer : sub.customer?.id,

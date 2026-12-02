@@ -6,7 +6,7 @@ import { env, json, sbAdmin, sendEmail } from './_lib.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const REASONS = [
-  'The price ($100 a year)',
+  'The price ($100 a year for Pro, $200 with the AI assistant)',
   "It's missing an area, layer or feature you need",
   "You didn't get out on the water during the trial",
   "It was hard to use, or something didn't work",
