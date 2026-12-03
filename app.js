@@ -653,7 +653,8 @@ const ENC_PARAMS = { ECDISParameters: { version: '10.6', DynamicParameters: { Pa
   { name: 'DisplayDepthUnits', value: 2 }, { name: 'TwoDepthShades', value: 2 },
   { name: 'ShallowContour', value: 1.8 }, { name: 'SafetyContour', value: 3.7 }, { name: 'DeepContour', value: 9.1 },
   { name: 'DisplayCategory', value: '1,2,4' } ] } } };
-const encLayer = L.tileLayer.wms('https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer', {
+// through our proxy so Vercel's CDN keeps each tile (NOAA's chart server can take 30 s to draw a tile the first time)
+const encLayer = L.tileLayer.wms('/erddap/enc/WMSServer', {
   layers: '0,1,2,3,4,5,6,7', format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: 11, maxZoom: 16,
   pane: 'enc', opacity: 0.85, display_params: JSON.stringify(ENC_PARAMS),
 });
@@ -1726,7 +1727,10 @@ function bathyFromStatic(win) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = B.z[(j0 + j * st) * B.nx + i0 + i * st];
   return { nx, ny, v, lat0: B.lat0 + j0 * B.dlat, lon0: B.lon0 + i0 * B.dlon, dlat: B.dlat * st, dlon: B.dlon * st, times: [], date: null, win: { ...win, stride: Math.round((B.dlat * st) * 240), static: true } };
 }
-async function loadBathy() {
+// Zoomed in with no sharp copy yet: never make the chart wait on NOAA for the seafloor (a cold ETOPO tile can take
+// 20+ s or time out). Draw the built-in 2-minute depth now and swap in full resolution when it lands.
+let bathyBg = null;
+async function loadBathy(onSharp) {
   const win = windowFor(1 / 240, 620, 0.5);
   let g = null;
   if (map.getZoom() < 9) { await bathy2Ready; g = bathyFromStatic(win); }
@@ -1734,10 +1738,24 @@ async function loadBathy() {
     const hit = await sharpGet('depth');
     if (hit) g = hit.g;
     else {
-      g = await loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z');
-      g.win = win; sharpPut('depth', g);
+      const sharp = () => loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z')
+        .then((s) => { s.win = win; sharpPut('depth', s); return s; });
+      await bathy2Ready; const quick = bathyFromStatic(win);
+      if (!quick) g = await sharp();
+      else {
+        g = quick;
+        const key = `${win.s},${win.n},${win.w},${win.e}`;
+        if (bathyBg !== key) {
+          bathyBg = key;
+          sharp().then((s) => { if (bathyBg !== key) return; bathyBg = null; useBathy(s); onSharp?.(); })
+            .catch((e) => { console.warn('sharp depth', e); if (bathyBg === key) bathyBg = null; });
+        }
+      }
     }
   }
+  useBathy(g);
+}
+function useBathy(g) {
   const vals = Float64Array.from(g.v, (x) => (x !== x ? 0 : x));
   S.geo.land = contourRings(g, vals, [0])[0].rings;
   const fms = [...DEPTHS_INSHORE, ...DEPTHS_MAJOR, ...DEPTHS_MINOR];
@@ -2900,7 +2918,7 @@ async function refresh() {
     const add = (name, pr) => jobs.push(pr.catch((e) => { console.error(name, e); e.message = `${name}: ${e.message}`; throw e; }));
     // Draw each piece the moment it lands instead of waiting for everything
     const partial = () => { if (my !== loading) return; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); };
-    if (!covers(S.data.bathy, 1 / 240, 620)) add('depth chart', loadBathy().then(() => { if (my === loading) { renderRelief(); chart.draw(); } }));
+    if (!covers(S.data.bathy, 1 / 240, 620)) add('depth chart', loadBathy(() => { if (my !== loading) return; renderRelief(); chart.draw(); if (S.prod === 'fish' || S.prod === 'ana') rebuild(); }).then(() => { if (my === loading) { renderRelief(); chart.draw(); } }));
     const fresh = (k) => { const pp = PRODUCTS[k]; return covers(S.data[k], pp.res, pp.cells) && (!pp.family || S.data[k].src === S.src[pp.family]); };
     if (!p.computed && !fresh(S.prod)) {
       let live = false;
@@ -2955,9 +2973,10 @@ async function refresh() {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
-    } else if (S.prod !== 'sst' && !S.data.sst) jobs.push(loadGrid('sst').then((g) => { S.data.sst = g; }).catch(() => {}));
+    } else if (S.prod !== 'sst' && !S.data.sst) loadGrid('sst').then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
     const res = await Promise.allSettled(jobs);
-    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((z) => setTimeout(z, 2500))]);
+    // HF radar and the extra pick layers redraw the picks when they land (rebuild); don't hold the first picks for them
+    if (late.length) await Promise.race([Promise.allSettled(late), new Promise((z) => setTimeout(z, 600))]);
     if (my !== loading) return;
     let fail = res.find((r) => r.status === 'rejected');
     try { await applyForecast(); } catch (e) { console.error('forecast', e); fail = { reason: new Error(`forecast: ${e.message}`) }; }
@@ -5960,7 +5979,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       if (!map.getBounds().contains(destPoint([lat, lon], 0, R)) || !map.getBounds().contains(destPoint([lat, lon], 180, R))) { goTo(lat, lon, R > 12 ? 8 : 9); await settle(); }
       const need = ['sst', 'goes', 'chl'].filter((k) => !covers(S.data[k], PRODUCTS[k].res, PRODUCTS[k].cells));
       await Promise.race([Promise.allSettled([...need.map((k) => loadGrid(k).then((g) => { if (!covers(S.data[k], PRODUCTS[k].res, PRODUCTS[k].cells)) S.data[k] = g; })),
-        covers(S.data.bathy, 1 / 240, 620) ? null : loadBathy()]), sleep(25e3)]);
+        covers(S.data.bathy, 1 / 240, 620) ? null : loadBathy()]), sleep(10e3)]);
       const D = S.data, sp = SPECIES[S.species];
       const tAt = (p) => { const h = sample(D.goes, p[0], p[1]); if (h === h) return [h, 'hourly']; const d = sample(D.sst, p[0], p[1]); return d === d ? [d, 'daily'] : [NaN, '']; };
       const cAt = (p) => sample(D.chl, p[0], p[1]);

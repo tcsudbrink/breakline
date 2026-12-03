@@ -10,6 +10,7 @@ const HOSTS = {
   upwell: 'https://upwell.pfeg.noaa.gov/erddap/',
   aoml: 'https://cwcgom.aoml.noaa.gov/erddap/',
   ndbc: 'https://www.ndbc.noaa.gov/',
+  enc: 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/',   // NOAA chart tiles
 };
 
 export async function GET(req) {
@@ -29,7 +30,8 @@ export async function GET(req) {
   if (up.ok) {
     // a fixed date (or the seafloor) never changes; "latest" is kept 6 h and refreshed in the background after that
     h.set('Cache-Control', 'public, max-age=0, must-revalidate');
-    h.set('CDN-Cache-Control', pinned ? 'public, s-maxage=31536000' : 'public, s-maxage=21600, stale-while-revalidate=604800');
+    // chart tiles change with NOAA's weekly chart updates: keep a week, refresh in the background
+    h.set('CDN-Cache-Control', m[1] === 'enc' ? 'public, s-maxage=604800, stale-while-revalidate=2592000' : pinned ? 'public, s-maxage=31536000' : 'public, s-maxage=21600, stale-while-revalidate=604800');
   } else if (up.status === 404) {
     h.set('Cache-Control', 'public, max-age=0, must-revalidate');
     h.set('CDN-Cache-Control', 'public, s-maxage=600');       // "not published yet": ask again in 10 minutes
