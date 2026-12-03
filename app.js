@@ -481,13 +481,22 @@ async function poolMap(items, n, f) {
   return out;
 }
 // urlFor(tileWin) -> ERDDAP url; v / conv as toGrid. Returns one grid over win.
-async function loadTiled(urlFor, win, res, v, conv) {
+async function loadTiled(urlFor, win, res, v, conv, deadline) {
   const tiles = tileWins(win, res);
   const one = async (t) => toGrid(parseAsc(await getText(urlFor(t))), v, conv);
-  const got = await poolMap(tiles, 6, one);
-  // one more go at any tile that failed (NOAA often answers on the second try)
-  const again = got.map((x, i) => (x.err ? i : -1)).filter((i) => i >= 0);
-  if (again.length && again.length < tiles.length) (await poolMap(again.map((i) => tiles[i]), 3, one)).forEach((x, k) => { if (x.ok) got[again[k]] = x; });
+  let got;
+  if (deadline) {
+    // take what has landed by the deadline; the stragglers keep loading (and land in the CDN) for next time
+    const done = new Array(tiles.length).fill(null);
+    const all = poolMap(tiles, 6, (t) => one(t).then((g) => { done[tiles.indexOf(t)] = { ok: g }; return g; }));
+    await Promise.race([all, new Promise((z) => setTimeout(z, deadline))]);
+    got = done.map((x) => x || { err: new Error('slow tile') });
+  } else {
+    got = await poolMap(tiles, 6, one);
+    // one more go at any tile that failed (NOAA often answers on the second try)
+    const again = got.map((x, i) => (x.err ? i : -1)).filter((i) => i >= 0);
+    if (again.length && again.length < tiles.length) (await poolMap(again.map((i) => tiles[i]), 3, one)).forEach((x, k) => { if (x.ok) got[again[k]] = x; });
+  }
   const ok = got.map((x, i) => x.ok && { t: tiles[i], g: x.ok }).filter(Boolean);
   if (!ok.length) throw got[0].err || new Error('no data');
   const d = res * win.stride, ny = Math.max(2, Math.round((win.n - win.s) / d) + 1), nx = Math.max(2, Math.round((win.e - win.w) / d) + 1);
@@ -1738,9 +1747,14 @@ async function loadBathy(onSharp) {
     const hit = await sharpGet('depth');
     if (hit) g = hit.g;
     else {
-      const sharp = () => loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z')
-        .then((s) => { s.win = win; sharpPut('depth', s); return s; });
       await bathy2Ready; const quick = bathyFromStatic(win);
+      // with the built-in depth to fall back on, take the NOAA tiles that land within 8 s and fill the rest from it
+      const sharp = () => loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z', undefined, quick ? 8000 : 0)
+        .then((s) => {
+          s.win = win; sharpPut('depth', s);
+          if (s.partial && quick) for (let j = 0; j < s.ny; j++) for (let i = 0; i < s.nx; i++) { const k = j * s.nx + i; if (s.v[k] !== s.v[k]) s.v[k] = sample(quick, s.lat0 + j * s.dlat, s.lon0 + i * s.dlon); }
+          return s;
+        });
       if (!quick) g = await sharp();
       else {
         g = quick;
