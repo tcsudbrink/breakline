@@ -147,7 +147,7 @@ const SRC = {
     s3a: { label: 'Sentinel-3A pass', who: 'Copernicus OLCI, 4 km, clouds', host: 'cw', id: 'noaacwS3AOLCIchlaDaily', v: 'chlor_a', alt: true, res: 0.0375, asc: false, t: '12:00:00Z' },
     s3b: { label: 'Sentinel-3B pass', who: 'Copernicus OLCI, 4 km, clouds', host: 'cw', id: 'noaacwS3BOLCIchlaDaily', v: 'chlor_a', alt: true, res: 0.0375, asc: false, t: '12:00:00Z' },
     n21: { label: 'NOAA-21 pass', who: 'NOAA VIIRS, 750 m, clouds', host: 'cw', id: 'noaacwN21VIIRSchlaSectorUSDaily', v: 'chlor_a', alt: true, res: 0.0075, asc: false, t: '18:00:00Z' },
-    n20: { label: 'NOAA-20 pass', who: 'NOAA VIIRS, 4 km, clouds', host: 'cw', id: 'noaacwN20VIIRSchlaDaily', v: 'chlor_a', alt: true, res: 0.0375, asc: false, t: '12:00:00Z' },
+    // n20 (NOAA-20 VIIRS) removed Dec 2026: NOAA stopped publishing it on Nov 17, so it only ever showed old water
     comp1: { label: '1-day composite', who: 'VIIRS + OLCI passes, newest day', comp: 1, v: 'chlor_a', res: 0.02 },
     comp3: { label: '3-day composite', who: 'VIIRS + OLCI passes, last 3 days', comp: 3, v: 'chlor_a', res: 0.02 },
   },
@@ -3191,6 +3191,13 @@ function goesHours() {
   return Object.keys(PRE.items).filter((k) => k.startsWith(`${zone}/goes/`) && !PRE.items[k].none).sort().map((k) => k.split('/')[2]);
 }
 const PRE_LATEST = { ssh: 'ssh/blend', mld: 'mld/ohc', sss: 'sss/smap' };
+// After the hourly layer is up, quietly fetch the hour files too, so stepping back an hour and the Charts picker are instant
+let goesWarmed = '';
+function warmGoesHours(ENT) {
+  const ks = Object.keys(ENT).sort().slice(-24), tag = ks[ks.length - 1] || '';
+  if (!tag || goesWarmed === tag) return; goesWarmed = tag;
+  setTimeout(() => poolMap(ks.reverse(), 3, (k) => preGrid(ENT[k], SST_C).catch(() => null)), 2500);
+}
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
   // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
@@ -3206,8 +3213,15 @@ async function preForView(prod, force) {
     return { ...(await preGrid(e, p.conv)), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
   }
   if (prod === 'goes') {
-    // newest-clear-pixel fill across the prefetched hours, same as live
     const ENT = {}; for (const k of Object.keys(PRE.items)) if (k.startsWith(`${zone}/goes/`) && !PRE.items[k].none) ENT[k] = PRE.items[k];
+    // "now": the prefetch's ready-made fill (one file) instead of 24 hour files (1-2 MB and 24 decodes: 5+ s on a phone)
+    const fill = !S.hour && preEntry(`${zone}/goesfill/latest`), newest = Object.keys(ENT).sort().pop()?.split('/')[2];
+    if (fill?.file && fill.hours?.[fill.hours.length - 1] === newest) {
+      const g = await preGrid(fill, SST_C);
+      S.latestHour = newest; warmGoesHours(ENT);
+      return { ...g, times: fill.hours, clearPct: fill.clearPct, anyPct: fill.anyPct, win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
+    }
+    // newest-clear-pixel fill across the prefetched hours, same as live
     // older than the live copy (~3 days): fill from the permanent daily archive
     const live0 = Object.keys(ENT).sort()[0]?.split('/')[2];
     if (S.hour && (!live0 || S.hour < hourAdd(live0, 24))) Object.assign(ENT, await archEntries(zone, S.hour), ENT);

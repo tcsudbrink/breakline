@@ -27,6 +27,11 @@ await send('Network.setBlockedURLs', { urls: ['*/api/usage*', '*googletagmanager
 await send('Emulation.setDeviceMetricsOverride', { width: plan.w, height: plan.h, deviceScaleFactor: plan.scale, mobile: !!plan.mobile });
 if (plan.mobile) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 await send('Page.enable');
+// optional phone emulation: { throttle: { cpu: 4, down: 1.25e6, up: 4e5, rtt: 60 } }  (bytes/s, ms)
+if (plan.throttle) {
+  await send('Emulation.setCPUThrottlingRate', { rate: plan.throttle.cpu || 1 });
+  await send('Network.emulateNetworkConditions', { offline: false, latency: plan.throttle.rtt || 0, downloadThroughput: plan.throttle.down || -1, uploadThroughput: plan.throttle.up || -1 });
+}
 const results = {};
 for (const s of plan.shots) {
   // fresh origin storage each shot

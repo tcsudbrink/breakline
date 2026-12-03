@@ -221,6 +221,44 @@ def run_goes(items, now, deadline, per_run=30):
     return changed
 
 
+def build_goes_fill(items):
+    """One ready-made "latest" hourly chart per zone: the newest hour with its cloud gaps filled from the 23 before it
+    (newest clear look wins, same as the app does). The app's hourly layer then loads ONE file instead of 24
+    (~1.8 MB and 24 decodes on a phone: 5+ s). Works on the 8-bit codes, so it is lossless against the hour files."""
+    changed = False
+    for z in {z for z, s in GOES_SAT.items()}:
+        keys = sorted(k for k, e in items.items() if k.startswith(f"{z}/goes/") and e.get("file"))[-24:]
+        if not keys:
+            continue
+        hours = [k.split("/")[2] for k in keys]
+        ident, old = f"{z}/goesfill/latest", items.get(f"{z}/goesfill/latest") or {}
+        if old.get("hours") == hours and old.get("file") and os.path.exists(os.path.join(OUT, old["file"])):
+            continue
+        try:
+            arrs = [np.asarray(Image.open(os.path.join(OUT, items[k]["file"])).convert("L")) for k in keys]
+        except Exception as ex:  # noqa: BLE001
+            print("goes fill", z, "missing an hour file:", str(ex)[:80], flush=True); continue
+        new = items[keys[-1]]
+        if any(a.shape != arrs[-1].shape for a in arrs):
+            arrs = [a for a in arrs if a.shape == arrs[-1].shape]
+        q = arrs[-1].copy()
+        for a in reversed(arrs[:-1]):
+            gap = q <= 1
+            if not gap.any():
+                break
+            q[gap] = a[gap]
+        fn = f"{z}_goesfill_{hours[-1].replace(':', '').replace('-', '')}.png"
+        Image.fromarray(q, "L").save(os.path.join(OUT, fn), optimize=True)
+        if old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
+            os.remove(os.path.join(OUT, old["file"]))
+        n = q.size
+        items[ident] = {**{k: new[k] for k in ("enc", "time", "lat0", "dlat", "lon0", "dlon", "nx", "ny")}, "file": fn, "hours": hours,
+                        "clearPct": round(100 * int((arrs[-1] > 1).sum()) / n), "anyPct": round(100 * int((q > 1).sum()) / n), "got": now_iso()}
+        changed = True
+        print("OK  ", ident, hours[-1], flush=True)
+    return changed
+
+
 def run_models(items, deadline):
     import models
     due = [(z, m) for z in ZONES for m in MODELS if age_h(items.get(f"{z}/cur/{m}_u/latest") or {}) >= MODEL_MAX_AGE_H]
@@ -348,6 +386,7 @@ def main():
     # Hourly GOES first, on its own clock: it comes from NOAA's AWS bucket, which stays up when ERDDAP doesn't
     if not only or "goes" in only:
         changed |= run_goes(items, now, time.time() + 200)
+    changed |= build_goes_fill(items)
     deadline = time.time() + float(os.environ.get("PREFETCH_BUDGET_S", "2400"))
     # NOAA asks for gentle clients: 4 at a time, and stop at the time budget (the rest waits for next hour)
     with cf.ThreadPoolExecutor(4) as ex:
