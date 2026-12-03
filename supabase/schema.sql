@@ -382,7 +382,7 @@ create table if not exists public.email_events (
   primary key (email_id, type)
 );
 alter table public.email_events enable row level security;   -- no policies: server only
--- ---------- v50: "how's it going?" check-in email a few hours after sign-up (api/signup-checkin.js) ----------
+-- ---------- v50: "how's it going?" check-in email a few hours after sign-up (api/_checkin.js, run by api/trial-followup.js) ----------
 alter table public.profiles add column if not exists checkin_at timestamptz;
 create or replace function public.checkins_due() returns table (id uuid, email text, first_name text, home_port text, confirmed boolean, used boolean, lon real)
 language sql security definer set search_path = public as $$

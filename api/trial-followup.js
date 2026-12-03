@@ -3,6 +3,7 @@
 // the database says are due (public.trial_followups_due(), see supabase/schema.sql v42), and marks each one
 // (profiles.trial_followup_at) so nobody gets it twice. Replies go to info@breaklinefishing.com.
 import { env, json, sbAdmin, sendEmail } from './_lib.js';
+import { checkinPreview, runCheckins } from './_checkin.js';   // the ~3 h sign-up check-in rides along (Vercel's 12-function cap)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const REASONS = [
@@ -37,6 +38,9 @@ function message(first) {
 
 export async function POST(request) {
   if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY) return json({ error: 'not_configured' }, 503);
+  if (new URL(request.url).searchParams.get('checkin_preview')) return json(await checkinPreview());
+  let checkins = null;
+  try { checkins = await runCheckins(); } catch (e) { console.error('checkins', String(e).slice(0, 200)); checkins = { error: true }; }
   // ?preview=1 sends one sample (first name "Garrett") to our own inbox only, to see what customers get
   if (new URL(request.url).searchParams.get('preview')) {
     const { text, html } = message('Garrett');
@@ -64,5 +68,5 @@ export async function POST(request) {
       failed.push(u.id);
     }
   }
-  return json({ due: due.length, sent: sent.length, failed: failed.length });
+  return json({ due: due.length, sent: sent.length, failed: failed.length, checkins });
 }

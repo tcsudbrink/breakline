@@ -1,10 +1,10 @@
-// POST /api/signup-checkin: a personal "how's it going?" email from Tyler about 3 hours after someone signs up, once each.
-// The prefetch Action calls this every run (about every 10 minutes). It only emails people the database says are due
+// Sign-up check-in (run from api/trial-followup.js, which the 10-minute Action calls): a personal "how's it going?" email from Tyler about 3 hours after someone signs up, once each.
+// It only emails people the database says are due
 // (public.checkins_due(), supabase/schema.sql v50): signed up 3-30 hours ago, not on free_accounts, not yet checked in.
 // Two versions: they've opened the app since signing up (ask how it's going + one tip for their home port), or they
 // haven't / never confirmed their email (a nudge to get in). Waits for 8 AM-8 PM their time (guessed from where they
 // were looking on the chart, else their home port, else Eastern). Replies go to info@breaklinefishing.com.
-import { env, json, sbAdmin, sendEmail } from './_lib.js';
+import { sbAdmin, sendEmail } from './_lib.js';
 import { PORT_LON } from './_ports.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -55,18 +55,18 @@ ${paras.map((x) => `<p style="${p}">${link(x)}</p>`).join('\n')}
   return { subject, text, html };
 }
 
-export async function POST(request) {
-  if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY) return json({ error: 'not_configured' }, 503);
-  // ?preview=1 sends all three versions (first name "Jake", Oregon Inlet) to our own inbox only
-  if (new URL(request.url).searchParams.get('preview')) {
-    const base = { first_name: 'Jake', home_port: 'Oregon Inlet' };
-    const kinds = [['used the app', { used: true, confirmed: true }], ['confirmed, never opened the app', { used: false, confirmed: true }], ['never confirmed email', { used: false, confirmed: false }]];
-    for (const [label, k] of kinds) {
-      const { subject, text, html } = message({ ...base, ...k });
-      await sendEmail({ to: ['info@breaklinefishing.com'], subject: `[Preview: ${label}] ${subject}`, html, text, from: FROM, reply_to: 'info@breaklinefishing.com' });
-    }
-    return json({ preview: 'sent 3 versions to info@breaklinefishing.com' });
+// three sample versions (first name "Jake", Oregon Inlet) to our own inbox only
+export async function checkinPreview() {
+  const base = { first_name: 'Jake', home_port: 'Oregon Inlet' };
+  const kinds = [['used the app', { used: true, confirmed: true }], ['confirmed, never opened the app', { used: false, confirmed: true }], ['never confirmed email', { used: false, confirmed: false }]];
+  for (const [label, k] of kinds) {
+    const { subject, text, html } = message({ ...base, ...k });
+    await sendEmail({ to: ['info@breaklinefishing.com'], subject: `[Preview: ${label}] ${subject}`, html, text, from: FROM, reply_to: 'info@breaklinefishing.com' });
   }
+  return { preview: 'sent 3 versions to info@breaklinefishing.com' };
+}
+
+export async function runCheckins() {
   const due = (await sbAdmin('rpc/checkins_due', { method: 'POST', body: '{}' })) || [];
   const sent = [], failed = [], held = [];
   for (const u of due.slice(0, 20)) {
@@ -87,5 +87,5 @@ export async function POST(request) {
       failed.push(u.id);
     }
   }
-  return json({ due: due.length, sent: sent.length, held: held.length, failed: failed.length });
+  return { due: due.length, sent: sent.length, held: held.length, failed: failed.length };
 }
