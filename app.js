@@ -3106,7 +3106,18 @@ function pickerItems(fam) {
     return items;
   }
   const days = fam === 'sst' ? 4 : 7;
+  // a satellite feed NOAA has stopped sending (NOAA-21 color since Nov 25 2026, the gap-filled blend since Nov 5):
+  // one card saying so, not a week of "no pass that day" or an old map labeled "Latest"
+  const zone = PRE && preZoneAt(map.getCenter()), stale = (key, s) => {
+    if (!zone || s.comp || s.cm || key === 'dineof') return null;   // the gap-filled blend tops itself up with the newer passes on load
+    const ks = Object.keys(PRE.items).filter((k) => k.startsWith(`${zone}/${fam}/${key}/`) && PRE.items[k].file);
+    if (!ks.length) return null;
+    const last = ks.map((k) => PRE.items[k].time.slice(0, 10)).sort().pop();
+    return last < addDays(isoDate(new Date()), -5) ? last : null;
+  };
   for (const [key, s] of Object.entries(SRC[fam])) {
+    const old = stale(key, s);
+    if (old) { items.push({ fam, key, day: null, t: null, stale: old, label: s.label, who: s.who, when: `NOAA stopped sending this after ${nice(old)}`, s }); continue; }
     for (let d = 1; d <= days; d++) {
       if (s.comp) { if (d === 1) items.push({ fam, key, day: null, t: null, latest: true, label: s.label, who: s.who, when: s.comp === 1 ? 'Last 24 h' : 'Last 3 days', s }); continue; }
       if (key === 'dineof' && d > 1) break;      // gap-filled: just the latest blend
@@ -3115,7 +3126,7 @@ function pickerItems(fam) {
     }
   }
   // composites lead, then newest day first (sources keep their order within a day), "latest" blends with today
-  const dk = (it) => it.day || (it.latest || it.key === 'dineof' ? '9999' : '');
+  const dk = (it) => (it.stale ? '' : it.day || (it.latest || it.key === 'dineof' ? '9999' : ''));   // stopped feeds go last
   return items.map((it, i) => [it, i]).sort(([a, i], [b, j]) => (!!b.s.comp - !!a.s.comp) || dk(b).localeCompare(dk(a)) || i - j).map(([it]) => it);
 }
 function openPicker(fam = PK.fam) {
@@ -3277,6 +3288,7 @@ async function preForView(prod, force) {
 }
 
 async function loadThumb(it, vkey) {
+  if (it.stale) { it.el.querySelector('em').textContent = 'not updating right now'; it.el.classList.add('none'); it.el.disabled = true; return; }
   const fam = PK.fam, view = PK.view, conv = fam === 'chl' ? CHL : SST_C, key = `${it.fam}|${it.key}|${it.day || it.t}|${vkey}`;
   try {
     await preReady;
