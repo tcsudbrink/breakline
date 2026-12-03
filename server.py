@@ -26,6 +26,7 @@ HOSTS = {
     "upwell": "https://upwell.pfeg.noaa.gov/erddap/",
     "aoml": "https://cwcgom.aoml.noaa.gov/erddap/",
     "ndbc": "https://www.ndbc.noaa.gov/",
+    "enc": "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/",
 }
 # Requests containing "(last)" change daily; everything else is pinned to a date.
 TTL_LATEST = 3 * 3600
