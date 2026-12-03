@@ -1074,7 +1074,10 @@ function drawCurrents(ctx, size) {
 
 // ---------- Wrecks, fish havens, obstructions (NOAA ENC, shipped with the app) ----------
 let WRECKS = null;
-fetch('data/wrecks.json').then((r) => r.json()).then((d) => { WRECKS = d.rows; chart?.draw(); }).catch(() => {});
+// Side data (wrecks, places, spots, tide stations, buoys: ~600 KB) waits until the first chart is on screen (or 2.5 s),
+// so on a phone connection it doesn't compete with the chart the user is waiting for
+let firstDrawDone = null; const firstDraw = new Promise((r) => { firstDrawDone = r; setTimeout(r, 2500); });
+firstDraw.then(() => fetch('data/wrecks.json')).then((r) => r.json()).then((d) => { WRECKS = d.rows; chart?.draw(); }).catch(() => {});
 function drawWrecks(ctx, size, z) {
   if (!WRECKS || z < 8) return;
   const b = map.getBounds().pad(0.05);
@@ -1111,7 +1114,7 @@ function wrecksNear(lat, lon, nm = 0.75) {
 
 // ---------- Place names (NOAA chart names in US waters, OpenStreetMap elsewhere; shipped with the app) ----------
 let PLACES = null;
-fetch('data/places.json').then((r) => r.json()).then((d) => { PLACES = d.rows; chart?.draw(); }).catch(() => {});
+firstDraw.then(() => fetch('data/places.json')).then((r) => r.json()).then((d) => { PLACES = d.rows; chart?.draw(); }).catch(() => {});
 // minimum zoom by kind + rank (rank 1 = major: canyons/banks/seamounts, cities)
 const PLACE_Z = { sea: [6.5, 8.5], land: [8, 9], island: [7.5, 9.5], town: [7, 8.5, 10] };
 const PLACE_STYLE = {
@@ -1148,7 +1151,7 @@ function drawPlaces(ctx, size, z, boxes) {
 
 // ---------- Named fishing spots: fishermen's names (vetted, sourced) + official state artificial reefs ----------
 let SPOTS = null;
-fetch('data/spots.json').then((r) => r.json()).then((d) => { SPOTS = d.rows; chart?.draw(); }).catch(() => {});
+firstDraw.then(() => fetch('data/spots.json')).then((r) => r.json()).then((d) => { SPOTS = d.rows; chart?.draw(); }).catch(() => {});
 const INSHORE_KINDS = new Set(['pier', 'jetty', 'rock', 'shoal/bar', 'inshore']);
 const spotPass = (r) => (r[3] === 'reef' ? 'reef' : INSHORE_KINDS.has(r[3]) ? 'inshore' : 'named');
 const isNamedSpot = (r) => spotPass(r) === 'named';   // lumps, holes, canyons, towers, grounds vs. reefs and inshore marks
@@ -1229,7 +1232,7 @@ function drawBuoys() {
       .bindPopup(() => buoyHtml(b), POP_OPTS(300));
   })).addTo(map);
 }
-loadBuoys(); setInterval(loadBuoys, 10 * 60 * 1000);
+firstDraw.then(loadBuoys); setInterval(loadBuoys, 10 * 60 * 1000);
 let lastBuoyZoomBand = null;
 map.on('zoomend', () => { const band = map.getZoom() >= 9; if (band !== lastBuoyZoomBand) { lastBuoyZoomBand = band; drawBuoys(); } });
 
@@ -1716,8 +1719,21 @@ async function loadComposite(fam, days, win, zone) {
 // zoomed in (or outside it), fetch full-resolution ETOPO for the view.
 // One file per zone: East Coast + Gulf, Florida/Bahamas, Pacific Costa Rica
 const BATHY2 = [];
-const bathy2Ready = Promise.all(['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey'].map((n) => Promise.all([fetch(`data/bathy_${n}.json`).then((r) => r.json()), fetch(`data/bathy_${n}.bin`).then((r) => r.arrayBuffer())])
-  .then(([m, b]) => { BATHY2.push({ ...m, z: new Int16Array(b) }); }).catch((e) => console.warn('static bathy', n, e))));
+// Only the depth file(s) for the water on screen: loading all 22 regions up front was ~3.5 MB on every app open,
+// and on a phone that held up the first chart by seconds. The index files are tiny; each .bin loads once, when needed.
+const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey'];
+const bathy2Meta = Promise.all(B2_NAMES.map((n) => fetch(`data/bathy_${n}.json`).then((r) => r.json()).then((m) => ({ ...m, n })).catch((e) => { console.warn('static bathy', n, e); return null; })))
+  .then((a) => a.filter(Boolean));
+const B2_BIN = new Map();
+function bathy2Bin(m) {
+  if (!B2_BIN.has(m.n)) B2_BIN.set(m.n, fetch(`data/bathy_${m.n}.bin`).then((r) => r.arrayBuffer()).then((b) => { BATHY2.push({ ...m, z: new Int16Array(b) }); }).catch((e) => console.warn('static bathy', m.n, e)));
+  return B2_BIN.get(m.n);
+}
+async function bathy2For(win) {
+  const ms = await bathy2Meta;
+  const hit = ms.filter((b) => win.n >= b.lat0 && win.s <= b.lat0 + (b.ny - 1) * b.dlat && win.e >= b.lon0 && win.w <= b.lon0 + (b.nx - 1) * b.dlon);
+  await Promise.all(hit.map(bathy2Bin));
+}
 function bathyFromStatic(win) {
   const top = (b) => b.lat0 + (b.ny - 1) * b.dlat, right = (b) => b.lon0 + (b.nx - 1) * b.dlon;
   let B = BATHY2.find((b) => win.s >= b.lat0 && win.w >= b.lon0 && win.n <= top(b) && win.e <= right(b));
@@ -1742,12 +1758,12 @@ let bathyBg = null;
 async function loadBathy(onSharp) {
   const win = windowFor(1 / 240, 620, 0.5);
   let g = null;
-  if (map.getZoom() < 9) { await bathy2Ready; g = bathyFromStatic(win); }
+  if (map.getZoom() < 9) { await bathy2For(win); g = bathyFromStatic(win); }
   if (!g) {
     const hit = await sharpGet('depth');
     if (hit) g = hit.g;
     else {
-      await bathy2Ready; const quick = bathyFromStatic(win);
+      await bathy2For(win); const quick = bathyFromStatic(win);
       // with the built-in depth to fall back on, take the NOAA tiles that land within 8 s and fill the rest from it
       const sharp = () => loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z', undefined, quick ? 8000 : 0)
         .then((s) => {
@@ -2172,7 +2188,7 @@ function drawHotspots(ctx) {
 }
 // ---------- Inshore tides: NOAA CO-OPS predictions at the nearest station to each pick ----------
 let TSTA = null;
-const tstaReady = fetch('data/tide_stations.json').then((r) => r.json()).then((d) => { TSTA = d.rows; }).catch(() => {});
+const tstaReady = firstDraw.then(() => fetch('data/tide_stations.json')).then((r) => r.json()).then((d) => { TSTA = d.rows; }).catch(() => {});
 function nearestStation(lat, lon) {
   let best = null;
   for (const r of TSTA || []) {
@@ -2931,7 +2947,7 @@ async function refresh() {
     const jobs = [];
     const add = (name, pr) => jobs.push(pr.catch((e) => { console.error(name, e); e.message = `${name}: ${e.message}`; throw e; }));
     // Draw each piece the moment it lands instead of waiting for everything
-    const partial = () => { if (my !== loading) return; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); };
+    const partial = () => { if (my !== loading) return; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); firstDrawDone(); };
     if (!covers(S.data.bathy, 1 / 240, 620)) add('depth chart', loadBathy(() => { if (my !== loading) return; renderRelief(); chart.draw(); if (S.prod === 'fish' || S.prod === 'ana') rebuild(); }).then(() => { if (my === loading) { renderRelief(); chart.draw(); } }));
     const fresh = (k) => { const pp = PRODUCTS[k]; return covers(S.data[k], pp.res, pp.cells) && (!pp.family || S.data[k].src === S.src[pp.family]); };
     if (!p.computed && !fresh(S.prod)) {
@@ -2990,7 +3006,7 @@ async function refresh() {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
-    } else if (S.prod !== 'sst' && !S.data.sst) loadGrid('sst').then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
+    } else if (S.prod !== 'sst' && !S.data.sst) firstDraw.then(() => loadGrid('sst')).then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
     const res = await Promise.allSettled(jobs);
     // HF radar and the extra pick layers redraw the picks when they land (rebuild); don't hold the first picks for them
     if (late.length) await Promise.race([Promise.allSettled(late), new Promise((z) => setTimeout(z, 600))]);
@@ -3006,7 +3022,7 @@ async function refresh() {
     if (S.prod === 'fish') showFishTimes();
     if (needSsh && S.data.ssh && S.prod !== 'fish') buildRings(S.data.ssh); else S.geo.rings = [];
     if (S.prod === 'ana') renderAnalysis();
-    built = true;
+    built = true; firstDrawDone();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod];
     if (fail) status(`Some data didn't load (${fail.reason.message}).`, true);
@@ -4261,7 +4277,8 @@ $('wGpx').onclick = () => {
 };
 
 if (matchMedia('(hover: none)').matches) $('readout').textContent = 'Tap the chart for a reading';
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+// after the first chart: its install pre-caches ~2 MB of app files, which on a first visit would compete with the chart
+if ('serviceWorker' in navigator && location.protocol === 'https:') firstDraw.then(() => setTimeout(() => navigator.serviceWorker.register('sw.js'), 1500));
 
 // Optional timing (localStorage breakline.perf = 1): logs how long each heavy step takes to window.__perf
 if (store.get('perf', 0)) {
@@ -5311,7 +5328,8 @@ function tripEvents(pts) {
 
 // The water at a spot, from Breakline's saved charts (same sources as Find your water)
 async function tripConditions(points) {
-  await preReady; await bathy2Ready;
+  await preReady;
+  if (points.length) await bathy2For({ s: Math.min(...points.map((p) => p[0])) - 0.2, n: Math.max(...points.map((p) => p[0])) + 0.2, w: Math.min(...points.map((p) => p[1])) - 0.2, e: Math.max(...points.map((p) => p[1])) + 0.2 });
   const out = points.map(() => ({}));
   if (!PRE || !points.length) return out;
   const zone = preZoneAt({ lat: points[0][0], lng: points[0][1] }); if (!zone) return out;
@@ -5685,6 +5703,8 @@ async function preChlBest(zone) {
 async function preGoesFill(zone) {
   const hours = Object.keys(PRE.items).filter((k) => k.startsWith(`${zone}/goes/`) && !PRE.items[k].none).sort().slice(-24);
   if (!hours.length) return null;
+  const fill = preEntry(`${zone}/goesfill/latest`), newest = hours[hours.length - 1].split('/')[2];
+  if (fill?.file && fill.hours?.[fill.hours.length - 1] === newest) return { ...(await preGrid(fill, SST_C)), times: [newest], hourly: true };
   const grids = await Promise.all(hours.map((k) => preGrid(PRE.items[k], SST_C)));
   const last = grids[grids.length - 1], v = last.v.slice();
   for (let k = grids.length - 2; k >= 0; k--) { const sl = grids[k].v; for (let i = 0; i < v.length; i++) if (v[i] !== v[i]) v[i] = sl[i]; }
@@ -5721,7 +5741,6 @@ async function findWater() {
   try {
     await preReady; if (!PRE) await loadManifest();
     if (!PRE) throw new Error('The saved charts didn\'t load. Check your connection and try again.');
-    await bathy2Ready;
     const pla = port[1], plo = port[2], dLa = R / 60, dLo = R / (60 * Math.cos(pla * Math.PI / 180));
     let box = { s: pla - dLa, n: pla + dLa, w: plo - dLo, e: plo + dLo };
     // the saved-chart box holding most of the run (the smaller box wins a tie: same data, less to load)
@@ -5739,7 +5758,7 @@ async function findWater() {
       on('mld') && preLatestGrid(zone, 'mld/ohc', PRODUCTS.mld.conv).then((g) => { got.mld = g; }),
       on('sal') && preLatestGrid(zone, 'sss/smap', PRODUCTS.sss.conv).then((g) => { got.sal = g; }),
     ].filter(Boolean).map((p) => p.catch((e) => console.warn('find water layer', e))));
-    const dep = bathyFromStatic(box);
+    await bathy2For(box); const dep = bathyFromStatic(box);
     const tg = on('front') && got.temp ? gradNm(got.temp) : null, sg = on('sal') && f.sal.mode === 'edge' && got.sal ? gradNm(got.sal) : null;
     const LBL = { depth: 'depth', temp: 'water temp', front: 'temp breaks', chl: 'color', cur: 'currents', mld: 'mixed layer', sal: 'salinity' };
     const have = { depth: !!dep, temp: !!got.temp, front: !!got.temp, chl: !!got.chl, cur: !!got.cur, mld: !!got.mld, sal: !!got.sal };
