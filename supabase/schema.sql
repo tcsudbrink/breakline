@@ -382,3 +382,20 @@ create table if not exists public.email_events (
   primary key (email_id, type)
 );
 alter table public.email_events enable row level security;   -- no policies: server only
+-- ---------- v50: "how's it going?" check-in email a few hours after sign-up (api/signup-checkin.js) ----------
+alter table public.profiles add column if not exists checkin_at timestamptz;
+create or replace function public.checkins_due() returns table (id uuid, email text, first_name text, home_port text, confirmed boolean, used boolean, lon real)
+language sql security definer set search_path = public as $$
+  select p.id, coalesce(p.email, u.email), p.first_name, p.home_port, u.email_confirmed_at is not null,
+    exists (select 1 from public.usage_events e where e.user_id = p.id and e.kind in ('open', 'active')),
+    (select e.lon from public.usage_events e where e.user_id = p.id and e.lon is not null order by e.at desc limit 1)
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where p.checkin_at is null
+    and u.created_at < now() - interval '3 hours'
+    and u.created_at > now() - interval '30 hours'
+    and u.created_at > '2026-12-03 15:00+00'          -- launch: nobody who signed up before this gets a late check-in
+    and not exists (select 1 from public.free_accounts f where lower(f.email) = lower(coalesce(p.email, u.email)))
+$$;
+revoke all on function public.checkins_due() from public, anon, authenticated;
+grant execute on function public.checkins_due() to service_role;

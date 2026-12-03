@@ -75,6 +75,11 @@ jobs:
         if: always()
         continue-on-error: true
         run: curl -s -m 60 -X POST https://www.breaklinefishing.com/api/trial-followup || true
+      # "How's it going?" from Tyler about 3 hours after sign-up (once each; see api/signup-checkin.js)
+      - name: Sign-up check-ins
+        if: always()
+        continue-on-error: true
+        run: curl -s -m 60 -X POST https://www.breaklinefishing.com/api/signup-checkin || true
       # 6 PM Eastern daily recap email (sends once a day; earlier calls just return "skipped"; see api/daily-recap.js)
       - name: Daily recap
         if: always()
