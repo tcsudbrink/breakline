@@ -2954,13 +2954,16 @@ async function refresh() {
     const rebuild = () => {
       if (!built || my !== loading) return; clearTimeout(rebT);
       rebT = setTimeout(() => {
-        if (my !== loading || !(S.prod === 'fish' || S.prod === 'ana')) return;
+        if (my !== loading) return;
+        if (S.prod === 'cur') { buildCurGrid(); autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
+        if (!(S.prod === 'fish' || S.prod === 'ana')) return;
         buildFish();
         if (S.prod === 'ana') { if (S.data.ssh) buildRings(S.data.ssh); buildAnalysis(); renderAnalysis(); } else showFishTimes();
         autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate();
       }, 300);
     };
-    const soft = (pr) => (fishy ? late.push(pr.then(rebuild, () => {})) : jobs.push(pr));
+    // HF radar (often slow or down) never holds the first draw of the picks or the currents: they redraw when it lands
+    const soft = (pr) => (fishy || S.prod === 'cur' ? late.push(pr.then(rebuild, () => {})) : jobs.push(pr));
     const fast = (key, live, quick) => (!fishy ? live.then((g) => { S.data[key] = g; }) : new Promise((res, rej) => {
       let done = false; const qp = S.date ? Promise.resolve(null) : quick().catch((e) => { console.warn(`${key}: saved copy`, e); return null; });
       const take = (g) => { if (my !== loading) { done = true; res(); return; } if (!g) return; S.data[key] = g; if (done) rebuild(); else { done = true; res(); } };
