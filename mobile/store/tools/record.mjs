@@ -165,6 +165,7 @@ list.push(`file '${frames[frames.length - 1].f.replace(/\\/g, '/')}'`);
 fs.writeFileSync(path.join(frameDir, 'list.txt'), list.join('\n'));
 const out = path.resolve(dir, plan.out || 'short.mp4');
 execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(frameDir, 'list.txt'),
+  '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-shortest', '-c:a', 'aac', '-b:a', '64k',
   '-vf', 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,fps=30,format=yuv420p',
   '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-movflags', '+faststart', out], { stdio: 'inherit' });
 console.log(`frames ${frames.length}, ${(frames.length ? frames[frames.length - 1].t - frames[0].t : 0).toFixed(1)} s -> ${out}`);
