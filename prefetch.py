@@ -259,6 +259,103 @@ def build_goes_fill(items):
     return changed
 
 
+COMP_PARTS = {"sst": ["pmday", "amday", "pmnight", "amnight"], "chl": ["n21", "s3a", "s3b"]}   # keep in sync with app.js
+
+
+def _decode(enc, q):
+    lo, hi, log = ENC[enc]
+    if log:
+        lo, hi = math.log10(lo), math.log10(hi)
+    x = lo + (q.astype(np.float32) - 1) / 254 * (hi - lo)
+    v = 10 ** x if log else x
+    v[q <= 1] = np.nan
+    return v
+
+
+def _bilinear(v, e, lat, lon):
+    """Sample grid v (manifest entry e, north row first) at lat/lon arrays; NaN-aware like app.js sample()."""
+    fy = (lat - e["lat0"]) / e["dlat"]; fx = (lon - e["lon0"]) / e["dlon"]
+    ny, nx = v.shape
+    out_ = (fx < -0.5) | (fy < -0.5) | (fx > nx - 0.5) | (fy > ny - 0.5)
+    x0 = np.clip(np.floor(fx).astype(int), 0, nx - 1); y0 = np.clip(np.floor(fy).astype(int), 0, ny - 1)
+    x1 = np.minimum(x0 + 1, nx - 1); y1 = np.minimum(y0 + 1, ny - 1)
+    tx = np.clip(fx - x0, 0, 1); ty = np.clip(fy - y0, 0, 1)
+    s = np.zeros(lat.shape, np.float32); w = np.zeros(lat.shape, np.float32)
+    for yy, xx, wt in ((y0, x0, (1 - tx) * (1 - ty)), (y0, x1, tx * (1 - ty)), (y1, x0, (1 - tx) * ty), (y1, x1, tx * ty)):
+        c = v[yy, xx]; ok = np.isfinite(c)
+        s += np.where(ok, c * wt, 0); w += np.where(ok, wt, 0)
+    r = np.where(w > 0.25, s / np.maximum(w, 1e-9), np.nan)
+    r[out_] = np.nan
+    return r
+
+
+def build_composites(items):
+    """Ready-made 1-day and 3-day composites per zone (same recipe as stackComposite() in app.js: hourly GOES + polar
+    passes for temp, the passes for color). The app stacked up to ~100 saved images itself (~5 MB on a phone)."""
+    changed = False
+    for z in ZONES:
+        keys = [k for k, e in items.items() if k.startswith(f"{z}/") and e.get("file")]
+        for fam in ("sst", "chl"):
+            for days in (1, 3):
+                pick, hour_last = [], None
+                if fam == "sst":
+                    hrs = sorted(k for k in keys if k.split("/")[1] == "goes")
+                    if hrs:
+                        hour_last = hrs[-1].split("/")[2]
+                        frm = (dt.datetime.strptime(hour_last, "%Y-%m-%dT%H:%M:%SZ") - dt.timedelta(hours=24 * days - 1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        pick = [k for k in hrs if k.split("/")[2] >= frm]
+                passes = sorted(k for k in keys if len(k.split("/")) == 4 and k.split("/")[1] == fam and k.split("/")[2] in COMP_PARTS[fam])
+                day_last = max((k.split("/")[3] for k in passes), default=None)
+                if day_last:
+                    cut = (dt.date.fromisoformat(day_last) - dt.timedelta(days=days)).isoformat()
+                    pick += [k for k in passes if k.split("/")[3] > cut]
+                ident = f"{z}/comp/{fam}{days}/latest"
+                if not pick:
+                    continue
+                sig = {"hourLast": hour_last, "dayLast": day_last, "n": len(pick)}
+                old = items.get(ident) or {}
+                if old.get("sig") == sig and old.get("file") and os.path.exists(os.path.join(OUT, old["file"])):
+                    continue
+                try:
+                    grids = [(items[k], _decode(fam, np.asarray(Image.open(os.path.join(OUT, items[k]["file"])).convert("L")))) for k in pick]
+                except Exception as ex:  # noqa: BLE001
+                    print("comp", ident, "missing a file:", str(ex)[:80], flush=True); continue
+                be = grids[0][0]
+                lat = be["lat0"] + np.arange(be["ny"]) * be["dlat"]; lon = be["lon0"] + np.arange(be["nx"]) * be["dlon"]
+                LA, LO = np.meshgrid(lat, lon, indexing="ij")
+                n = LA.size
+                cnt = np.zeros(LA.shape, np.int32); A = np.full(LA.shape, -np.inf, np.float32); B = np.full(LA.shape, -np.inf, np.float32)
+                S_ = np.zeros(LA.shape, np.float32); looks, polar = 0, 0
+                for e, v in grids:
+                    same = e["nx"] == be["nx"] and e["ny"] == be["ny"] and abs(e["lat0"] - be["lat0"]) < 1e-6 and abs(e["lon0"] - be["lon0"]) < 1e-6 and abs(e["dlat"] - be["dlat"]) < 1e-9
+                    x = v if same else _bilinear(v, e, LA, LO)
+                    ok = np.isfinite(x)
+                    if not ok.any():
+                        continue
+                    looks += 1; polar += "_goes_" not in e["file"]
+                    cnt += ok
+                    if fam == "sst":
+                        xv = np.where(ok, x, -np.inf)
+                        up = xv > A
+                        B = np.where(up, A, np.maximum(B, xv)); A = np.where(up, xv, A)
+                    else:
+                        S_ += np.where(ok, np.log10(np.maximum(np.where(ok, x, 1), 0.001)), 0)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    out = np.where(cnt >= 3, B, A) if fam == "sst" else 10 ** (S_ / np.maximum(cnt, 1))
+                out = np.where(cnt > 0, out, np.nan).astype(np.float32)
+                t1 = max(e["time"] for e, _ in grids)
+                fn = f"{z}_comp_{fam}{days}_{t1.replace(':', '').replace('-', '')}_{len(pick)}.png"
+                Image.fromarray(encode(fam, out), "L").save(os.path.join(OUT, fn), optimize=True)
+                if old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
+                    os.remove(os.path.join(OUT, old["file"]))
+                items[ident] = {"file": fn, "enc": fam, "time": t1, "lat0": be["lat0"], "dlat": be["dlat"], "lon0": be["lon0"], "dlon": be["dlon"],
+                                "nx": be["nx"], "ny": be["ny"], "looks": looks, "coverPct": round(100 * int((cnt > 0).sum()) / n), "noPolar": polar == 0,
+                                "sig": sig, "got": now_iso()}
+                changed = True
+                print("OK  ", ident, looks, "looks", flush=True)
+    return changed
+
+
 def run_models(items, deadline):
     import models
     due = [(z, m) for z in ZONES for m in MODELS if age_h(items.get(f"{z}/cur/{m}_u/latest") or {}) >= MODEL_MAX_AGE_H]
@@ -413,6 +510,7 @@ def main():
     if not only or "model" in only:
         changed |= run_models(items, deadline + 180)
 
+    changed |= build_composites(items)
     keep_day = (today - dt.timedelta(days=max(DAYS.values()) + 1)).isoformat()
     keep_hr = (now - dt.timedelta(hours=GOES_HOURS + 6)).strftime("%Y-%m-%dT%H")
     for ident in list(items):

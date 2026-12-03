@@ -1679,6 +1679,16 @@ async function loadComposite(fam, days, win, zone) {
   if (zone) {
     await preReady; if (!PRE) return null;
     const keys = Object.keys(PRE.items).filter((k) => k.startsWith(`${zone}/`) && !PRE.items[k].none);
+    // the prefetch's ready-made composite (one file) when it was built from the newest saved hours/passes
+    const ce = !S.date && preEntry(`${zone}/comp/${fam}${days}/latest`);
+    if (ce?.file && ce.sig) {
+      const hourLast = fam === 'sst' ? keys.filter((k) => k.split('/')[1] === 'goes').sort().pop()?.split('/')[2] || null : null;
+      const dayLast = keys.filter((k) => { const [, f, src] = k.split('/'); return f === fam && COMP_PARTS[fam].includes(src); }).map((k) => k.split('/')[3]).sort().pop() || null;
+      if (ce.sig.hourLast === hourLast && ce.sig.dayLast === dayLast) {
+        const g = await preGrid(ce, conv);
+        return { ...g, times: [ce.time], date: ce.time.slice(0, 10), comp: days, looks: ce.looks, coverPct: ce.coverPct, win, noPolar: ce.noPolar };
+      }
+    }
     let pick = [];
     if (fam === 'sst') {
       const hrs = keys.filter((k) => k.split('/')[1] === 'goes').sort(), last = hrs[hrs.length - 1];
@@ -3169,9 +3179,13 @@ function preLatest(zone, fam, key) {
   return days.length ? days[days.length - 1] : null;
 }
 const PRE_CACHE = new Map();
-async function preGrid(entry, conv) {
+// one download per file even when several charts/thumbnails ask for it at once
+function preGrid(entry, conv) {
   const src = entry.url || `${LIVE_BASE}${entry.file}`;
-  if (PRE_CACHE.has(src)) return PRE_CACHE.get(src);
+  if (!PRE_CACHE.has(src)) PRE_CACHE.set(src, preGridNet(entry, conv, src).catch((e) => { PRE_CACHE.delete(src); throw e; }));
+  return PRE_CACHE.get(src);
+}
+async function preGridNet(entry, conv, src) {
   const r = await fetch(src); if (!r.ok) throw new Error('prefetched file missing');
   const bmp = await createImageBitmap(await r.blob()), c = document.createElement('canvas'); c.width = entry.nx; c.height = entry.ny;
   const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0);
@@ -3182,9 +3196,7 @@ async function preGrid(entry, conv) {
     if (q8 <= 1) { v[j * nx + i] = NaN; continue; }   // 0 = no data; 1 = pinned at the floor (the polar passes' cloud/land fill lands here)
     const x = lo + (q8 - 1) / 254 * (hi - lo); v[j * nx + i] = conv(log ? 10 ** x : x);
   }
-  const g = { nx, ny, v, lat0: entry.lat0 + (ny - 1) * entry.dlat, dlat: -entry.dlat, lon0: entry.lon0, dlon: entry.dlon, times: [entry.time], date: entry.time.slice(0, 10), pre: true };
-  PRE_CACHE.set(src, g);
-  return g;
+  return { nx, ny, v, lat0: entry.lat0 + (ny - 1) * entry.dlat, dlat: -entry.dlat, lon0: entry.lon0, dlon: entry.dlon, times: [entry.time], date: entry.time.slice(0, 10), pre: true };
 }
 // For the main chart: use the prefetched grid when zoomed out over a prefetched zone
 // force = the live source failed: use the saved copy at any zoom, for the zone under the middle of the screen
