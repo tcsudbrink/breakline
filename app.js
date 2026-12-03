@@ -2964,7 +2964,7 @@ async function refresh() {
       let live = false;
       const quick = !(p.zlev && S.zlev) && S.prod !== 'goes' && !(p.family && curSrc(p.family).comp);   // any zoom: a far jump draws the saved copy at once
       // the sharp copy on this device if there is one, else Breakline's coarser 10-minute copy
-      (async () => { const h = await sharpGet(S.prod); return h ? h.g : quick ? preForView(S.prod, true) : null; })().then((g) => {
+      (async () => { const h = await sharpGet(S.prod); return h ? h.g : quick ? preForView(S.prod, 'quick') : null; })().then((g) => {
         if (!g || live || my !== loading) return;
         S.data[prod0] = g; if (p.sst) buildSstGeo(g); partial();
         status(g.sharp ? `Showing your saved chart from ${new Date(g.savedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}; checking NOAA for newer data…` : 'Showing the saved chart; the sharper live one is on its way…');
@@ -3283,6 +3283,8 @@ async function preForView(prod, force) {
   const k2 = s.cm ? 'dineof' : key;               // a Copernicus pick that failed: NOAA's gap-filled copy instead
   const id = S.date ? `${zone}/${p.family}/${k2}/${S.date}` : (k2 === 'dineof' ? `${zone}/chl/dineof/latest` : preLatest(zone, p.family, k2));
   const e = id && preEntry(id); if (!e || e.none) return null;
+  // a far jump on Copernicus: never flash NOAA's month-old gap-filled copy under Copernicus's name (DINEOF stalled Nov 5)
+  if (s.cm && force === 'quick' && e.time && Date.now() - Date.parse(e.time) > 7 * 864e5) return null;
   const g = await preGrid(e, p.family === 'chl' ? CHL : SST_C);
   return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, src: key };
 }
