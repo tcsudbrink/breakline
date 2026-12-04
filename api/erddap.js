@@ -10,6 +10,7 @@ const HOSTS = {
   upwell: 'https://upwell.pfeg.noaa.gov/erddap/',
   aoml: 'https://cwcgom.aoml.noaa.gov/erddap/',
   ndbc: 'https://www.ndbc.noaa.gov/',
+  pacioos: 'https://pae-paha.pacioos.hawaii.edu/erddap/',   // NOAA GFS + WaveWatch III (the weather forecast)
   enc: 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/',   // NOAA chart tiles
 };
 

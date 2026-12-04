@@ -25,6 +25,7 @@ HOSTS = {
     "cw": "https://coastwatch.noaa.gov/erddap/",
     "upwell": "https://upwell.pfeg.noaa.gov/erddap/",
     "aoml": "https://cwcgom.aoml.noaa.gov/erddap/",
+    "pacioos": "https://pae-paha.pacioos.hawaii.edu/erddap/",
     "ndbc": "https://www.ndbc.noaa.gov/",
     "enc": "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/",
 }
