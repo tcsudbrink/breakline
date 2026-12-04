@@ -563,3 +563,4 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
   .ask-msg { font-size: 14px; }
 }
 @media (max-width: 640px) { .ask-panel { bottom: calc(62px + env(safe-area-inset-bottom)); height: 50vh; z-index: 1700; } }
+.wxg { display: block; margin-top: 8px; background: rgba(255,255,255,.03); border-radius: 6px; }

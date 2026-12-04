@@ -258,6 +258,11 @@ const PRODUCTS = {
     fmt: (v) => v.toFixed(2) + ' /day',
     stops: ['#08111b', '#10263d', '#1d4a6b', '#3f7fa6', '#8fc3dc', '#e9f4f7', '#ffe38a', '#ffb13b'],
   },
+  shear: {
+    name: 'Current shear (rips: where the current changes fast)', unit: 'kt/nm', step: 0.05, res: 0.02, computed: true,
+    fmt: (v) => `${v.toFixed(2)} kt per nm`,
+    stops: ['#0a1020', '#1b2650', '#30408a', '#5a4fb0', '#9a55b8', '#d8609a', '#f58a6a', '#fbc35a', '#fff3a0'],
+  },
   bottom: {
     name: 'Bottom (shaded relief)', unit: 'fm', step: 10, computed: true, noLegendRange: true,
     fmt: (v) => `${Math.round(v).toLocaleString()} fm`,
@@ -281,7 +286,7 @@ const S = {
   latest: null, latestHour: null,
   data: {},                       // key -> grid (window-tagged)
   range: {}, auto: true,
-  ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, ...store.get('ov', {}) },
+  ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
   species: store.get('species', 'yellowfin'), anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
@@ -910,6 +915,7 @@ function drawChart(ctx, size) {
     }
   }
 
+  if (S.ov.weed) drawWeed(ctx, size, sstProd);
   drawDrops(ctx);
   if (S.ov.depth && S.geo.depth.length) {
     const show = new Set(z >= 8.5 ? [...DEPTHS_MAJOR, ...DEPTHS_MINOR] : z >= 7.5 ? [...DEPTHS_MAJOR, 20, 30, 200] : z >= 6 ? DEPTHS_MAJOR : [100, 1000]);
@@ -1070,6 +1076,167 @@ function drawCurrents(ctx, size) {
       ctx.lineTo(x2 - Math.cos(a + 0.45) * 6, y2 - Math.sin(a + 0.45) * 6); ctx.stroke();
     }
   }
+}
+
+// ---------- Weedlines ----------
+// Seen: floating weed (sargassum) from USF's floating algae index (AFAI) on NOAA AOML's ERDDAP: 1.5 km, 0-38N, 98-38W
+// (Gulf, Caribbean, East Coast to about Ocean City). The 7-day stack shows the most (clouds hide it); weed also seen in the
+// last day draws brighter. Shallow banks, the coast and cloud edges read high on this index too, so they're masked out.
+// Likely: the temp breaks on screen where the currents push water together across the break (weed, foam and bait collect
+// there), from HF radar near shore and satellite currents offshore. Never holds the chart: it draws when it lands.
+const WEED_BOX = { s: 0, n: 38, w: -98, e: -38 }, WEED_MINZ = 6.5, WEED_T = 8e-4, WEED_CONV = 0.1;   // AFAI threshold; convergence per day
+let WEED = null, WEED_KEY = '', LW = { key: null, segs: [] };
+function weedWin() {
+  const b = map.getBounds().pad(0.25), sn = 0.1;
+  const w = { s: Math.max(WEED_BOX.s, Math.floor(b.getSouth() / sn) * sn), n: Math.min(WEED_BOX.n, Math.ceil(b.getNorth() / sn) * sn),
+    w: Math.max(WEED_BOX.w, Math.floor(b.getWest() / sn) * sn), e: Math.min(WEED_BOX.e, Math.ceil(b.getEast() / sn) * sn) };
+  if (w.s >= w.n || w.w >= w.e) return null;
+  const span = Math.max(w.n - w.s, w.e - w.w);
+  w.stride = [1, 2, 3, 4, 6, 8, 12, 16].find((x) => span / 0.015 / x <= 400) || 16;
+  for (const k of ['s', 'n', 'w', 'e']) w[k] = +w[k].toFixed(2);
+  return w;
+}
+function weedCovers() {
+  if (map.getZoom() < WEED_MINZ) return true;
+  const want = weedWin(); if (!want) return true;
+  const w = WEED?.win; if (!w) return false;
+  const b = map.getBounds();
+  return w.stride <= want.stride * 1.5 && b.getSouth() >= w.s - 0.01 && b.getNorth() <= w.n + 0.01 && b.getWest() >= w.w - 0.01 && b.getEast() <= w.e + 0.01;
+}
+async function loadWeed() {
+  if (map.getZoom() < WEED_MINZ || weedCovers()) return;
+  const w = weedWin(); if (!w) return;
+  const key = JSON.stringify(w); if (key === WEED_KEY) return; WEED_KEY = key;
+  const url = (d) => `/erddap/aoml/griddap/noaa_aoml_atlantic_oceanwatch_AFAI_${d}.asc?${q(`AFAI[(last)][${latRange(w, true)}][${lonRange(w)}]`)}`;
+  try {
+    const [g7, g1] = await Promise.all([getText(url('7D')).then((t) => toGrid(parseAsc(t), 'AFAI')), getText(url('1D')).then((t) => toGrid(parseAsc(t), 'AFAI')).catch(() => null)]);
+    if (key !== WEED_KEY) return;
+    WEED = { win: w, g7, g1, pts: null, date: g7.date };
+  } catch (e) { if (key === WEED_KEY) WEED_KEY = ''; throw e; }
+}
+function weedDetect(g7, g1) {
+  const { nx, ny, v } = g7, out = [];
+  const hi = (i, j) => v[j * nx + i] > WEED_T;
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const x = v[j * nx + i]; if (!(x > WEED_T)) continue;
+    let edge = false, nb = 0;
+    for (let dj = -1; dj <= 1 && !edge; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const y = v[(j + dj) * nx + i + di]; if (y !== y) { edge = true; break; }   // next to cloud or land: glint, not weed
+      if (hi(i + di, j + dj)) nb++;
+    }
+    if (edge || (!nb && x < 2e-3)) continue;                                   // a lone faint pixel is noise
+    const la = g7.lat0 + j * g7.dlat, lo = g7.lon0 + i * g7.dlon, z = depthAt(la, lo);
+    if (!(z === z && z < -15 * FATHOM)) continue;                              // banks and the coast read high on this index
+    const f = g1 ? sample(g1, la, lo) : NaN;
+    out.push([la, lo, f > WEED_T ? 1 : 0]);
+  }
+  return out;
+}
+function weedPts() { if (WEED && !WEED.pts && S.data.bathy) WEED.pts = weedDetect(WEED.g7, WEED.g1); return WEED?.pts || []; }
+function weedSideLoad(my) {
+  const draw = () => { if (my === loading) chart.draw(); };
+  firstDraw.then(() => {
+    loadWeed().then(draw, (e) => console.warn('weed', e));
+    if (PRODUCTS[S.prod].sst && !S.date && S.fc === 0) {    // the likely lines need currents on the temp layers too
+      if (!covers(S.data.curb, 0.25, 999)) loadCurrents(1).then((c) => { if (!covers(S.data.curb, 0.25, 999)) S.data.curb = c; draw(); }).catch(() => {});
+      if (Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) loadHF(false).then((h) => { S.data.hf = h; draw(); }).catch(() => { hfCool = Date.now() + 5 * 60e3; });
+    }
+  });
+}
+// temp-break segments the currents are pushing water onto (convergence across the break, per day)
+function likelyWeed() {
+  const B = S.geo.breaks, key = [B, S.data.curb, S.data.hf, S.data.hf1];
+  if (LW.key && LW.key.every((x, i) => x === key[i])) return LW.segs;
+  const out = [];
+  for (const sg of B) {
+    const la = (sg.a[0] + sg.b[0]) / 2, lo = (sg.a[1] + sg.b[1]) / 2, cl = Math.cos(la * Math.PI / 180);
+    const dy = sg.b[0] - sg.a[0], dx = (sg.b[1] - sg.a[1]) * cl, L = Math.hypot(dx, dy); if (!L) continue;
+    const ex = -dy / L, ey = dx / L;                                           // unit normal (east, north)
+    const c0 = curAt(la, lo, true); if (!c0) continue;
+    const km = /HF/.test(c0[2]) ? 3 : 12, d = km / 111;
+    const u1 = curAt(la - ey * d, lo - ex * d / cl), u2 = curAt(la + ey * d, lo + ex * d / cl); if (!u1 || !u2) continue;
+    const conv = ((u1[0] * ex + u1[1] * ey) - (u2[0] * ex + u2[1] * ey)) / (2 * km * 1000) * 86400;
+    if (conv > WEED_CONV) out.push(sg);
+  }
+  LW = { key, segs: out };
+  return out;
+}
+function drawWeed(ctx, size, sstProd) {
+  if (map.getZoom() < WEED_MINZ) return;
+  if (sstProd && S.geo.breaks.length && !S.fc) {
+    const segs = likelyWeed();
+    if (segs.length) {
+      ctx.save(); ctx.lineCap = 'butt';
+      for (const [col, lw, dash] of [['rgba(30,20,0,.9)', 6, [9, 6]], ['#ffc83a', 3.2, [9, 6]]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.setLineDash(dash); ctx.beginPath();
+        for (const sg of segs) { const p0 = project(sg.a[0], sg.a[1]), p1 = project(sg.b[0], sg.b[1]); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  const pts = weedPts(); if (!pts.length) return;
+  const st = WEED.win.stride * 0.015, a = project(WEED.win.s, WEED.win.w), c = project(WEED.win.s + st, WEED.win.w + st);
+  const r = clamp(Math.abs(c[0] - a[0]) * 0.6, 2.6, 6);
+  ctx.save();
+  for (const fresh of [0, 1]) {
+    ctx.beginPath();
+    for (const [la, lo, f] of pts) {
+      if (f !== fresh) continue;
+      const [x, y] = project(la, lo); if (x < -10 || y < -10 || x > size.x + 10 || y > size.y + 10) continue;
+      ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
+    }
+    ctx.fillStyle = fresh ? '#ffd23f' : 'rgba(226,178,44,.82)'; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(40,24,0,.85)'; ctx.stroke();
+  }
+  ctx.restore();
+}
+function weedNear(lat, lon) {
+  const pts = weedPts(); if (!pts.length) return null;
+  const cl = Math.cos(lat * Math.PI / 180); let best = null, bd = 1e9;
+  for (const p of pts) { const d = Math.hypot((p[0] - lat) * 60, (p[1] - lon) * 60 * cl); if (d < bd) { bd = d; best = p; } }
+  if (bd > 3) return null;
+  return { fresh: !!best[2], txt: `${best[2] ? 'Seen by satellite in the last day' : 'Seen by satellite in the last 7 days'}, ${bd < 0.8 ? 'right here' : `${bd.toFixed(1)} nm away`}` };
+}
+map.on('moveend', () => { if (S.ov.weed && !weedCovers()) loadWeed().then(() => chart.draw(), () => {}); });
+
+// ---------- Current shear: how fast the current changes across a mile (rips and current edges) ----------
+function buildShear() {
+  const b = map.getBounds().pad(0.2), fine = S.data.hf1 && map.getZoom() >= 9 ? 0.006 : S.data.hf ? 0.02 : 0.05;
+  const step = Math.max((b.getNorth() - b.getSouth()) / 200, fine);
+  const ny = Math.max(3, Math.round((b.getNorth() - b.getSouth()) / step)), nx = Math.max(3, Math.round((b.getEast() - b.getWest()) / step));
+  const U = new Float32Array(nx * ny).fill(NaN), V = new Float32Array(nx * ny).fill(NaN), src = new Array(nx * ny);
+  const lat0 = b.getSouth(), lon0 = b.getWest();
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const la = lat0 + j * step, lo = lon0 + i * step, z = sample(S.data.bathy, la, lo); if (z === z && z > 0) continue;
+    const c = curAt(la, lo, true); if (!c) continue;
+    const k = j * nx + i; U[k] = c[0] * 1.94384; V[k] = c[1] * 1.94384; src[k] = c[2];
+  }
+  // difference across each source's own grid spacing (finer than that is just interpolation, and shows up as a plaid)
+  const nat = (l) => (/HF radar 1/.test(l) ? 0.009 : /HF radar/.test(l) ? 0.055 : S.data.curb?.model ? 0.083 : 0.25);
+  const raw = new Float32Array(nx * ny).fill(NaN);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k0 = j * nx + i; if (U[k0] !== U[k0]) continue;
+    const m = Math.max(1, Math.round(nat(src[k0]) / step));
+    if (i < m || j < m || i >= nx - m || j >= ny - m) continue;
+    const nb = [k0 - m, k0 + m, k0 - m * nx, k0 + m * nx];
+    if (nb.some((x) => U[x] !== U[x] || src[x] !== src[k0])) continue;          // no seams where radar hands off to satellite
+    const dxn = 2 * m * step * 60 * Math.cos((lat0 + j * step) * Math.PI / 180), dyn = 2 * m * step * 60;
+    const ux = (U[nb[1]] - U[nb[0]]) / dxn, uy = (U[nb[3]] - U[nb[2]]) / dyn, vx = (V[nb[1]] - V[nb[0]]) / dxn, vy = (V[nb[3]] - V[nb[2]]) / dyn;
+    raw[k0] = Math.sqrt(ux * ux + uy * uy + vx * vx + vy * vy);
+  }
+  let v = raw;
+  for (let pass = 0; pass < 2; pass++) {                                         // light smoothing
+    const o = new Float32Array(nx * ny).fill(NaN);
+    for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i; if (v[k] !== v[k]) continue;
+      let sum = 0, n = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const x = v[k + dj * nx + di]; if (x === x) { sum += x; n++; } }
+      o[k] = sum / n;
+    }
+    v = o;
+  }
+  S.data.shear = { nx, ny, lat0, lon0, dlat: step, dlon: step, v, date: S.data.hf?.time?.slice(0, 10) || S.data.curb?.date, time: S.data.hf?.time };
 }
 
 // ---------- Wrecks, fish havens, obstructions (NOAA ENC, shipped with the app) ----------
@@ -1952,6 +2119,14 @@ const SPECIES = {
   sailA: { label: 'Sailfish', ocean: ['atl', 'eatl'], t: [72, 75, 82, 86], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
   blackfin: { label: 'Blackfin tuna', ocean: 'atl', t: [68, 72, 80, 84], fm: 20, w: { brk: 0.35, chl: 0.2, bot: 0.35, eddy: 0.1 } },
   wahoo: { label: 'Wahoo', ocean: 'both', t: [70, 73, 80, 85], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
+  // Nearshore + wreck fish (Dec 2026). Temps are anglers' rules of thumb (Saltwater Sportsman / Stearns table, NOAA, NC Sea Grant, FWC).
+  kingmack: { label: 'King mackerel', ocean: 'atl', t: [65, 68, 76, 82], fm: 5, w: { brk: 0.35, chl: 0.25, bot: 0.35, eddy: 0.05 } },
+  spanish: { label: 'Spanish mackerel', ocean: 'atl', t: [66, 70, 82, 86], fm: 2, w: { brk: 0.35, chl: 0.35, bot: 0.25, eddy: 0.05 } },
+  cobia: { label: 'Cobia', ocean: 'atl', t: [66, 68, 80, 86], fm: 3, w: { brk: 0.25, chl: 0.2, bot: 0.5, eddy: 0.05 } },
+  amberjack: { label: 'Greater amberjack', ocean: 'atl', t: [62, 65, 75, 82], fm: 15, w: { brk: 0.15, chl: 0.1, bot: 0.7, eddy: 0.05 } },
+  falsealb: { label: 'False albacore (little tunny)', ocean: 'atl', t: [62, 67, 73, 78], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
+  bonito: { label: 'Atlantic bonito', ocean: 'atl', t: [60, 65, 75, 79], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
+  mako: { label: 'Mako shark', ocean: ['atl', 'cal'], t: [60, 64, 70, 75], fm: 20, w: { brk: 0.5, chl: 0.25, bot: 0.15, eddy: 0.1 } },
   // Eastern Pacific (Cabo, Mexico Pacific, Central America)
   dorado: { label: 'Dorado', ocean: ['pac', 'cal'], t: [72, 76, 84, 88], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
   striped: { label: 'Striped marlin', ocean: ['pac', 'cal', 'haw', 'aus', 'ind'], t: [66, 69, 77, 81], fm: 50, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
@@ -2879,7 +3054,7 @@ function drawWx(ctx) {
 }
 // Point forecast for "Forecast here": next 48 h every 3 h, colored for fishability
 async function spotForecast(lat, lon) {
-  const qs = `latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&forecast_days=4&timezone=America%2FNew_York`;
+  const qs = `latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&forecast_days=7&timezone=America%2FNew_York`;
   const [w, m] = await Promise.all([
     omJson(`https://api.open-meteo.com/v1/forecast?${qs}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation_probability&wind_speed_unit=kn`),
     omJson(`https://marine-api.open-meteo.com/v1/marine?${qs}&hourly=wave_height,wave_direction,wave_period`).catch(() => null),
@@ -2896,7 +3071,31 @@ async function spotForecast(lat, lon) {
     const day = t[i].slice(0, 10), dayLbl = day !== lastDay ? new Date(t[i]).toLocaleDateString('en-US', { weekday: 'short' }) : ''; lastDay = day;
     rows += `<tr class="${cls}"><td>${dayLbl}</td><td>${new Date(t[i]).toLocaleTimeString('en-US', { hour: 'numeric' })}</td><td>${dirTxt(wd)} ${Math.round(ws)}<small> g${Math.round(gs)}</small></td><td>${ft != null ? `${ft.toFixed(1)}'<small> ${Math.round(wp)}s</small>` : '–'}</td><td>${rain != null ? `${rain}%` : ''}</td></tr>`;
   }
-  return `<table class="wxt"><tr><th></th><th>ET</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. Open-Meteo wind and wave models.</div>`;
+  return `${wxGraph(t, w.hourly, m?.hourly)}<table class="wxt"><tr><th></th><th>ET</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. Open-Meteo wind and wave models.</div>`;
+}
+// 7-day graph for one spot: wind line, gusts dotted, seas as bars, green bands where it's fishable (under 15 kt and 4 ft)
+function wxGraph(t, wh, mh) {
+  const W = 300, H = 120, L = 22, R = 22, T = 14, B = 18, now = Date.now();
+  const idx = []; for (let i = 0; i < t.length; i++) { const tt = Date.parse(t[i] + (t[i].length === 16 ? ':00' : '')); if (tt >= now - 3600e3) idx.push([i, tt]); }
+  if (idx.length < 6) return '';
+  const t0 = idx[0][1], t1 = idx[idx.length - 1][1], X = (tt) => L + (tt - t0) / (t1 - t0) * (W - L - R);
+  const ft = (i) => (mh?.wave_height?.[i] != null ? mh.wave_height[i] * 3.28084 : null);
+  const kmax = Math.max(20, ...idx.map(([i]) => wh.wind_gusts_10m[i] || 0)) * 1.05, fmax = Math.max(6, ...idx.map(([i]) => ft(i) || 0)) * 1.1;
+  const Yk = (k) => T + (1 - k / kmax) * (H - T - B), Yf = (f) => T + (1 - f / fmax) * (H - T - B);
+  let go = '', bars = '', days = '';
+  for (let n = 0; n < idx.length; n++) {
+    const [i, tt] = idx[n], x0 = X(tt), x1 = n + 1 < idx.length ? X(idx[n + 1][1]) : x0 + 1, f = ft(i);
+    if (wh.wind_speed_10m[i] < 15 && (f == null || f < 4)) go += `<rect x="${x0.toFixed(1)}" y="${T}" width="${(x1 - x0 + 0.3).toFixed(1)}" height="${H - T - B}" fill="rgba(70,200,120,.16)"/>`;
+    if (f != null && n % 3 === 0) bars += `<rect x="${x0.toFixed(1)}" y="${Yf(f).toFixed(1)}" width="${Math.max(1.5, (x1 - x0) * 2.4).toFixed(1)}" height="${(H - B - Yf(f)).toFixed(1)}" fill="rgba(80,160,255,.55)"/>`;
+    const d = new Date(tt);
+    if (d.getHours() === 0 || n === 0) days += `<line x1="${x0.toFixed(1)}" y1="${T}" x2="${x0.toFixed(1)}" y2="${H - B}" stroke="rgba(255,255,255,.15)"/><text x="${(x0 + 3).toFixed(1)}" y="${H - 5}" fill="#9fb3c8" font-size="9">${d.toLocaleDateString('en-US', { weekday: 'short' })}</text>`;
+  }
+  const line = (key) => idx.map(([i, tt], n) => `${n ? 'L' : 'M'}${X(tt).toFixed(1)},${Yk(wh[key][i] || 0).toFixed(1)}`).join('');
+  const ax = (y, txt, x, anc) => `<text x="${x}" y="${y}" fill="#9fb3c8" font-size="8.5" text-anchor="${anc}">${txt}</text>`;
+  return `<svg class="wxg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="7-day wind and seas forecast">${go}${days}${bars}
+    <path d="${line('wind_gusts_10m')}" fill="none" stroke="#ffd166" stroke-width="1" stroke-dasharray="2 2"/><path d="${line('wind_speed_10m')}" fill="none" stroke="#ffd166" stroke-width="1.8"/>
+    ${ax(T + 3, `${Math.round(kmax)} kt`, L - 2, 'end')}${ax(H - B, '0', L - 2, 'end')}${ax(T + 3, `${Math.round(fmax)} ft`, W - R + 2, 'start')}
+    <text x="${L + 2}" y="${T - 4}" fill="#cfd8e3" font-size="9"><tspan fill="#ffd166">wind</tspan> (dots = gusts) · <tspan fill="#64a8ff">seas</tspan> · <tspan fill="#5fd48a">green = under 15 kt and 4 ft</tspan></text></svg>`;
 }
 
 // ---------- Forecasts: currents (Copernicus ocean model, 6-hourly, ~9 days) + where today's temp features drift ----------
@@ -2981,7 +3180,7 @@ async function refresh() {
       if (!built || my !== loading) return; clearTimeout(rebT);
       rebT = setTimeout(() => {
         if (my !== loading) return;
-        if (S.prod === 'cur') { buildCurGrid(); autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
+        if (S.prod === 'cur' || S.prod === 'shear') { if (S.prod === 'cur') buildCurGrid(); else buildShear(); autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
         if (!(S.prod === 'fish' || S.prod === 'ana')) return;
         buildFish();
         if (S.prod === 'ana') { if (S.data.ssh) buildRings(S.data.ssh); buildAnalysis(); renderAnalysis(); } else showFishTimes();
@@ -2989,7 +3188,7 @@ async function refresh() {
       }, 300);
     };
     // HF radar (often slow or down) never holds the first draw of the picks or the currents: they redraw when it lands
-    const soft = (pr) => (fishy || S.prod === 'cur' ? late.push(pr.then(rebuild, () => {})) : jobs.push(pr));
+    const soft = (pr) => (fishy || S.prod === 'cur' || S.prod === 'shear' ? late.push(pr.then(rebuild, () => {})) : jobs.push(pr));
     const fast = (key, live, quick) => (!fishy ? live.then((g) => { S.data[key] = g; }) : new Promise((res, rej) => {
       let done = false; const qp = S.date ? Promise.resolve(null) : quick().catch((e) => { console.warn(`${key}: saved copy`, e); return null; });
       const take = (g) => { if (my !== loading) { done = true; res(); return; } if (!g) return; S.data[key] = g; if (done) rebuild(); else { done = true; res(); } };
@@ -3005,7 +3204,7 @@ async function refresh() {
     };
     const needSsh = (S.ov.rings && ['ssh', 'sst', 'goes', 'ftle', 'cur', 'sss'].includes(S.prod)) || fishy;
     if (needSsh && S.prod !== 'ssh' && !covers(S.data.ssh, 0.25, 999)) add('eddy rings', fast('ssh', loadGrid('ssh'), savedCopy('ssh')));
-    const needCur = S.ov.cur || S.prod === 'cur' || fishy;
+    const needCur = S.ov.cur || S.prod === 'cur' || S.prod === 'shear' || fishy;
     if (fishy && !S.date && !covers(S.data.goes, PRODUCTS.goes.res, PRODUCTS.goes.cells)) jobs.push(loadGrid('goes').then((g) => { S.data.goes = g; }).catch((e) => console.warn('hourly SST for fish', e)));
     if (needCur && (!covers(S.data.curb, 0.25, 999) || (S.data.curb.model || 'sat') !== (S.date ? 'sat' : S.curSrc))) add('currents', fast('curb', loadCurrents(1), () => (S.curSrc !== 'sat' ? preModelCurrents(S.curSrc) : preCurrents())));
     // HF radar: after a failure, leave it alone for 5 min instead of waiting on the dead server again on every pan
@@ -3017,6 +3216,7 @@ async function refresh() {
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
     } else if (S.prod !== 'sst' && !S.data.sst) firstDraw.then(() => loadGrid('sst')).then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
+    if (S.ov.weed) weedSideLoad(my);
     const res = await Promise.allSettled(jobs);
     // HF radar and the extra pick layers redraw the picks when they land (rebuild); don't hold the first picks for them
     if (late.length) await Promise.race([Promise.allSettled(late), new Promise((z) => setTimeout(z, 600))]);
@@ -3025,6 +3225,7 @@ async function refresh() {
     try { await applyForecast(); } catch (e) { console.error('forecast', e); fail = { reason: new Error(`forecast: ${e.message}`) }; }
     if (my !== loading) return;
     if (S.prod === 'cur') buildCurGrid();
+    if (S.prod === 'shear') buildShear();
     if (fishy) buildFish();
     if (S.prod === 'ana') buildAnalysis();
     $('fishPanel').hidden = S.prod !== 'fish' || S.fishCollapsed;
@@ -3093,7 +3294,7 @@ function updateDate() {
   }
   $('dNext').title = canFc ? 'Forecast: step ahead 6 hours' : 'Next';
 }
-function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
+function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'shear', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
 
 // ---------- Chart picker: thumbnails of every source x day for the current view ----------
 const PK = { fam: 'sst', items: [], token: 0 };
@@ -3560,7 +3761,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = !!S.ov[cb.dataset.ov];
   cb.onchange = () => {
     S.ov[cb.dataset.ov] = cb.checked; store.set('ov', S.ov);
-    if (['cur', 'rings'].includes(cb.dataset.ov) && cb.checked) refresh();
+    if (['cur', 'rings', 'weed'].includes(cb.dataset.ov) && cb.checked) refresh();
     if (cb.dataset.ov === 'relief') renderRelief();
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
     if (cb.dataset.ov === 'buoys') drawBuoys();
@@ -3734,8 +3935,8 @@ map.on('moveend', () => {
   clearTimeout(moveTimer);
   moveTimer = setTimeout(() => {
     const p = PRODUCTS[S.prod];
-    const need = !covers(S.data.bathy, 1 / 240, 620) || (!p.computed && !covers(S.data[S.prod], p.res, p.cells)) || ['ftle', 'cur', 'fish', 'ana', 'wx'].includes(S.prod) ||
-      ((S.ov.cur || S.prod === 'cur') && !hfCovers());
+    const need = !covers(S.data.bathy, 1 / 240, 620) || (!p.computed && !covers(S.data[S.prod], p.res, p.cells)) || ['ftle', 'cur', 'shear', 'fish', 'ana', 'wx'].includes(S.prod) ||
+      ((S.ov.cur || S.prod === 'cur' || S.prod === 'shear') && !hfCovers());
     if (need) { refresh(); return; }
     const before = JSON.stringify(S.range[S.prod]); autoRange();
     if (JSON.stringify(S.range[S.prod]) !== before) renderRaster();
@@ -3799,6 +4000,16 @@ const INFO = {
       v < 60 ? `At about ${Math.round(v)} ft the warm layer is shallow, so bait and fish are squeezed up near the surface.` : v < 150 ? `At about ${Math.round(v)} ft the warm layer is a medium depth.` : `At about ${Math.round(v)} ft the warm layer is deep, so fish can spread out and go deep.`,
       v < 60 ? 'Good for surface trolling and topwater.' : 'Run some baits deeper (planers, downriggers or deep-diving plugs), especially in midday sun.');
   },
+  shear(v) {
+    return P3('How fast the current changes speed or direction across a mile, worked out from HF radar and satellite currents.',
+      v > 0.3 ? 'Strong shear: a rip or current edge, with water sliding past water.' : v > 0.12 ? 'Moderate shear: an edge in the current.' : 'Little shear: the current is even here.',
+      v > 0.12 ? 'Rips collect bait, weed and foam. Troll along the edge and watch for a color or temp change with it.' : 'Look for the bright bands nearby.');
+  },
+  weed(w) {
+    return P3('Floating weed (sargassum) seen from space with the floating algae index (USF, NOAA AOML), about 1 mile detail, last 7 days. Clouds hide it, and thin lines narrower than a few hundred yards are often missed.',
+      w.fresh ? 'Weed was seen here in the last day.' : 'Weed was seen here in the last week; it drifts with the current, so expect it nearby rather than in the exact spot.',
+      'Mahi, wahoo, tuna and billfish feed under weed lines and patches. Work the edges and any break in the line.');
+  },
   ftle(v) {
     return P3('Front strength is worked out from the currents. It shows where water from different directions gets pushed together into a line.',
       v > 0.3 ? 'A strong convergence line: water is being pulled together here.' : v > 0.15 ? 'A moderate convergence line.' : 'No strong convergence right here.',
@@ -3856,6 +4067,8 @@ function readings(lat, lon) {
   add('Altimetry', D.ssh, (v) => `${PRODUCTS.ssh.fmt(v)} <small>${Math.abs(v) < 4 ? 'near normal' : v > 0 ? 'high · downwelling' : 'low · upwelling'}</small>`, (v, g) => INFO.ssh(v, spread(g, lat, lon, 0.25)));
   add('Mixed layer', D.mld, PRODUCTS.mld.fmt, (v) => INFO.mld(v));
   add('Front strength', D.ftle, PRODUCTS.ftle.fmt, (v) => INFO.ftle(v));
+  add('Current shear', D.shear, PRODUCTS.shear.fmt, (v) => INFO.shear(v));
+  { const w = weedNear(lat, lon); if (w) r.push(['Weed', w.txt, INFO.weed(w)]); }
   add('Salinity', D.sss, PRODUCTS.sss.fmt, (v) => INFO.sss(v));
   add('Oxygen', D.o2, PRODUCTS.o2.fmt, (v) => INFO.o2(v));
   add('Hot-spot score', D.fish, PRODUCTS.fish.fmt, (v) => INFO.score(v));
@@ -4622,7 +4835,7 @@ if (SB_URL && SB_KEY) {
 
 drawWpts();
 refresh();
-window.__S = S; window.__map = map; window.__ACCT = ACCT;
+window.__S = S; window.__map = map; window.__ACCT = ACCT; window.__weed = () => ({ pts: weedPts().length, fresh: weedPts().filter((p) => p[2]).length, date: WEED?.date, stride: WEED?.win?.stride, likely: PRODUCTS[S.prod].sst && S.geo.breaks.length ? likelyWeed().length : null, breaks: S.geo.breaks.length });
 // social water-report captures (?wr=1, signed out): what each loaded layer reads at a spot, and the top picks
 if (/[?&]wr=1/.test(location.search)) {
   const txt = (h) => { const d = document.createElement('div'); d.innerHTML = String(h ?? '').replace(/<br\s*\/?>/gi, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
@@ -5117,6 +5330,13 @@ const LAYER_GUIDE = {
       'Deep (200 ft and more): fish have room to go deep, especially in midday sun. Run planers, downriggers or deep divers, or chunk and drop.',
       'A sharp change in mixed layer depth marks the edge of an eddy or the Gulf Stream, even under clouds.'],
     watch: 'From NOAA, about 9 km detail, daily. It has no reading over most of the continental shelf (inside about the 100 fathom line), and none for the Pacific zones.',
+  },
+  shear: {
+    what: 'Current shear: how fast the current changes speed or direction across a mile, worked out from HF radar (near shore, every hour) and satellite currents. Bright bands are rips and current edges, where water slides past water.',
+    good: ['Rips and current edges collect bait, weed and foam. Troll along a bright band.',
+      'Best where a bright band lines up with a temp or color break, or crosses a ledge or canyon wall.',
+      'Near shore HF radar makes it sharp (about 1 km zoomed in); offshore it comes from satellite currents and is much coarser.'],
+    watch: 'Offshore, past HF radar range, it can only show broad current edges (about 15 nm detail).',
   },
   ftle: {
     what: 'Fronts worked out by Breakline from the last several days of currents (the FSLE/FTLE method oceanographers use). The bright lines are where water coming from different directions is being pulled together and stretched into a line.',
