@@ -169,14 +169,18 @@ async function build(now, request) {
   }).sort((x, y) => y.people - x.people || y.mins - x.mins).slice(0, 8);
   const platRows = count(ss, (s) => s.plat);
 
+  // script errors that aren't ours (cross-origin "Script error." with no detail, Android in-app browser bridges); app.js stops sending them too
+  const NOT_OURS = /^Script error\.|Java object is gone|@navigation_performance_logger/i;
   // ---- performance ----
   const charts = usage.filter((e) => e.kind === 'chart' && e.ms != null);
   const loadMs = charts.map((e) => e.ms);
   const byProd = count(charts, (e) => e.prod).slice(0, 8).map(([p, n]) => { const ms = charts.filter((e) => e.prod === p).map((e) => e.ms); return { p: PROD[p] || p, n, med: quant(ms, 0.5), p90: quant(ms, 0.9) }; });
   const slow = charts.filter((e) => e.ms > 10000);
+  // ms = wait until a picture showed (saved copy counts); msg "full N" = when NOAA's sharp copy finished behind it (Dec 4 2026 on)
+  const fullMs = charts.map((e) => +(/^full (\d+)/.exec(e.msg || '') || [])[1]).filter((n) => n > 0);
   const msgSessions = (kind) => {
     const m = new Map();
-    for (const e of usage.filter((x) => x.kind === kind)) { const k = (e.msg || '').replace(/\d+(\.\d+)?/g, '#').slice(0, 140); const v = m.get(k) || { msg: e.msg, n: 0, sids: new Set() }; v.n++; v.sids.add(e.sid); m.set(k, v); }
+    for (const e of usage.filter((x) => x.kind === kind && !(kind === 'error' && NOT_OURS.test(x.msg || '')))) { const k = (e.msg || '').replace(/\d+(\.\d+)?/g, '#').slice(0, 140); const v = m.get(k) || { msg: e.msg, n: 0, sids: new Set() }; v.n++; v.sids.add(e.sid); m.set(k, v); }
     return [...m.values()].sort((a, b) => b.sids.size - a.sids.size || b.n - a.n).slice(0, 6);
   };
   const warns = msgSessions('warn'), errors = msgSessions('error');
@@ -202,6 +206,7 @@ async function build(now, request) {
     const { r, ms } = await timed(new URL('/app', request.url).toString(), { headers: { 'User-Agent': 'breakline-recap' } });
     health.push({ k: 'App page', v: `${r.status} in ${ms} ms`, bad: !r.ok || ms > 3000 });
   } catch (e) { health.push({ k: 'App page', v: 'did not answer', bad: true }); }
+  if (fullMs.length) health.push({ k: 'Sharp NOAA copy (arrives behind the saved chart)', v: `median ${sec(quant(fullMs, 0.5))}, slowest 10% over ${sec(quant(fullMs, 0.9))}`, bad: false });
   if (loadMs.length) health.push({ k: 'Chart loads', v: `${loadMs.length}: median ${sec(quant(loadMs, 0.5))}, slowest 10% over ${sec(quant(loadMs, 0.9))}`, bad: quant(loadMs, 0.9) > 12000 });
   if (opens.length) health.push({ k: 'App start', v: `median ${sec(quant(opens, 0.5))} until the app's code is running`, bad: quant(opens, 0.5) > 6000 });
 

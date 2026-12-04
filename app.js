@@ -2949,7 +2949,7 @@ async function applyForecast() {
   }
 }
 
-let loading = 0, hfCool = 0;
+let loading = 0, hfCool = 0, drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
 async function refresh() {
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
@@ -2957,7 +2957,7 @@ async function refresh() {
     const jobs = [];
     const add = (name, pr) => jobs.push(pr.catch((e) => { console.error(name, e); e.message = `${name}: ${e.message}`; throw e; }));
     // Draw each piece the moment it lands instead of waiting for everything
-    const partial = () => { if (my !== loading) return; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); firstDrawDone(); };
+    const partial = () => { if (my !== loading) return; drawnAt = performance.now(); autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); firstDrawDone(); };
     if (!covers(S.data.bathy, 1 / 240, 620)) add('depth chart', loadBathy(() => { if (my !== loading) return; renderRelief(); chart.draw(); if (S.prod === 'fish' || S.prod === 'ana') rebuild(); }).then(() => { if (my === loading) { renderRelief(); chart.draw(); } }));
     const fresh = (k) => { const pp = PRODUCTS[k]; return covers(S.data[k], pp.res, pp.cells) && (!pp.family || S.data[k].src === S.src[pp.family]); };
     if (!p.computed && !fresh(S.prod)) {
@@ -3032,7 +3032,7 @@ async function refresh() {
     if (S.prod === 'fish') showFishTimes();
     if (needSsh && S.data.ssh && S.prod !== 'fish') buildRings(S.data.ssh); else S.geo.rings = [];
     if (S.prod === 'ana') renderAnalysis();
-    built = true; firstDrawDone();
+    built = true; firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod];
     if (fail) status(`Some data didn't load (${fail.reason.message}).`, true);
@@ -5977,14 +5977,21 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       body: JSON.stringify({ sid, plat, dev, ev }) }).catch(() => {});
   };
   USE_HOOK.warn = (msg) => { const k = String(msg).slice(0, 120); if ((seen[k] = (seen[k] || 0) + 1) <= 3) log('warn', { msg: String(msg).slice(0, 300) }); };
-  const onErr = (msg) => { if (++errs <= 10) log('error', { msg: String(msg || 'unknown').slice(0, 300) }); };
+  // skip errors that aren't ours: cross-origin "Script error." (no detail) and Android in-app browsers' own bridge errors
+  const notOurs = /^Script error\.|Java object is gone|@navigation_performance_logger|@(gtag|gtm|fbevents|analytics)\b/i;
+  const onErr = (msg) => { msg = String(msg || 'unknown'); if (notOurs.test(msg)) return; if (++errs <= 10) log('error', { msg: msg.slice(0, 300) }); };
   addEventListener('error', (e) => { if (e.message) onErr(`${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
   addEventListener('unhandledrejection', (e) => onErr(`promise: ${e.reason?.message || e.reason}`));
   for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
   const orig = refresh;
   refresh = async function (...a) {   // time every chart load
-    const t = performance.now(), prod = S.prod;
-    try { return await orig.apply(this, a); } finally { const ms = Math.round(performance.now() - t); if (ms > 30) log('chart', { prod, ms }); }
+    // ms = how long the user waited for a picture (the saved copy counts); msg = when the sharp NOAA copy finished.
+    // A load the user already panned away from isn't counted (it used to log 20-50 s for pans nobody was waiting on).
+    const t = performance.now(), prod = S.prod, my = loading + 1;
+    try { return await orig.apply(this, a); } finally {
+      const end = performance.now(), ms = Math.round((drawnAt > t ? drawnAt : end) - t);
+      if (loading === my && ms > 30) log('chart', { prod, ms, msg: `full ${Math.round(end - t)}` });
+    }
   };
   const t0 = Math.round(performance.now());   // page start -> app code running
   setTimeout(() => log('open', { ms: t0, msg: `${innerWidth}x${innerHeight}` }), 1500);
