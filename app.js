@@ -29,7 +29,23 @@ const ZONES = {
   cabo: { label: 'Cabo San Lucas & Mag Bay', view: [[22.3, -113.2], [25.4, -108.9]], home: 'Cabo San Lucas', box: 'cabo' },
   chiapas: { label: 'Chiapas (Puerto Chiapas)', view: [[13.0, -95.0], [15.8, -91.6]], home: 'Puerto Chiapas', box: 'chiapas' },
   guat: { label: 'Guatemala (Puerto San José)', view: [[12.6, -92.4], [14.4, -89.8]], home: 'Puerto San José (Iztapa)', box: 'chiapas' },
-  pan: { label: 'Panama (Piñas Bay, Pedasí)', view: [[6.4, -80.9], [8.8, -77.8]], home: 'Piñas Bay', box: 'cr' },
+  pan: { label: 'Panama (Piñas Bay, Pedasí)', view: [[6.4, -80.9], [8.8, -77.8]], home: 'Piñas Bay', box: 'pan' },
+  sal: { label: 'El Salvador, Honduras (Gulf of Fonseca) & Nicaragua', view: [[12.2, -90.2], [13.9, -86.6]], home: 'Bahía del Sol', box: 'cam' },
+  roa: { label: 'Honduras & Belize: Roatán, Utila, Bay Islands', view: [[15.6, -88.8], [17.9, -85.6]], home: 'Roatán (West End)', box: 'hon' },
+  jam: { label: 'Jamaica & Cayman', view: [[17.3, -81.8], [19.6, -76.0]], home: 'Port Antonio', box: 'hon' },
+  ven: { label: 'Venezuela: La Guaira, Los Roques, Margarita', view: [[10.3, -68.4], [12.2, -63.6]], home: 'La Guaira (Marina Caraballeda)', box: 'ven' },
+  abc: { label: 'Aruba, Curaçao & Bonaire', view: [[11.6, -70.6], [12.8, -67.8]], home: 'Willemstad (Curaçao)', box: 'ven' },
+  ctg: { label: 'Colombia (Caribbean): Cartagena, Santa Marta', view: [[9.8, -76.4], [11.9, -73.6]], home: 'Cartagena', box: 'ven' },
+  col: { label: 'Colombia (Pacific): Bahía Solano, Nuquí', view: [[4.6, -78.8], [7.2, -76.9]], home: 'Bahía Solano', box: 'col' },
+  ecu: { label: 'Ecuador: Salinas & Manta', view: [[-3.2, -82.4], [-0.2, -80.2]], home: 'Salinas', box: 'ecu' },
+  gal: { label: 'Galápagos', view: [[-1.6, -91.8], [0.8, -89.0]], home: 'Puerto Ayora (Santa Cruz)', box: 'ecu' },
+  per: { label: 'Peru: Cabo Blanco, Máncora, Tumbes', view: [[-5.2, -82.4], [-3.0, -80.2]], home: 'Cabo Blanco', box: 'per' },
+  lim: { label: 'Peru: Lima & Callao', view: [[-13.2, -78.4], [-11.0, -76.4]], home: 'Callao', box: 'per' },
+  chi: { label: 'Chile: Iquique & Arica (swordfish)', view: [[-21.4, -72.4], [-17.8, -69.9]], home: 'Iquique', box: 'chi' },
+  tt: { label: 'Trinidad & Tobago, Grenada', view: [[10.0, -62.6], [12.4, -60.2]], home: 'Chaguaramas (Trinidad)', box: 'ven' },
+  brn: { label: 'Northeast Brazil: Natal, Recife, Fernando de Noronha', view: [[-8.4, -36.2], [-3.0, -31.8]], home: 'Natal', box: 'brn' },
+  vix: { label: 'Brazil: Vitória & Espírito Santo', view: [[-21.4, -40.8], [-19.2, -37.8]], home: 'Vitória', box: 'brs' },
+  rio: { label: 'Brazil: Rio, Cabo Frio & Ilhabela', view: [[-24.4, -45.8], [-22.2, -41.2]], home: 'Cabo Frio', box: 'brs' },
   cancun: { label: 'Cancún, Isla Mujeres, Cozumel', view: [[19.9, -87.6], [22.3, -85.4]], home: 'Isla Mujeres', box: 'cancun' },
   puntacana: { label: 'Punta Cana / Cap Cana (DR)', view: [[17.5, -69.8], [19.4, -67.4]], home: 'Cap Cana', box: 'puntacana' },
   stlucia: { label: 'St. Lucia', view: [[13.3, -61.6], [14.5, -60.4]], home: 'Rodney Bay', box: 'stlucia' },
@@ -69,6 +85,16 @@ const PRE_BOX = {
   nsw: { s: -38.5, n: -28.0, w: 148.5, e: 155.5 },
   vic: { s: -44.5, n: -37.0, w: 137.0, e: 150.5 },
   wa: { s: -33.0, n: -20.0, w: 111.0, e: 116.5 },
+  cam: { s: 10.5, n: 15.0, w: -91.5, e: -85.5 },
+  pan: { s: 4.5, n: 10.0, w: -83.0, e: -77.0 },
+  hon: { s: 15.0, n: 19.5, w: -89.0, e: -76.0 },
+  ven: { s: 9.5, n: 13.5, w: -76.5, e: -60.5 },
+  ecu: { s: -4.0, n: 2.0, w: -92.5, e: -79.5 },
+  brn: { s: -9.5, n: 1.5, w: -41.0, e: -28.5 },
+  brs: { s: -25.5, n: -18.5, w: -48.5, e: -37.5 },
+  per: { s: -14.0, n: -3.0, w: -82.5, e: -76.0 },
+  chi: { s: -24.5, n: -17.5, w: -73.5, e: -69.5 },
+  col: { s: 1.0, n: 7.5, w: -81.0, e: -76.5 },
 };
 // Boxes the hourly satellite can't see (GOES-19/18 only cover the Americas): hourly temps aren't offered there
 const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
@@ -121,6 +147,18 @@ const PORTS = [
   ['Rodney Bay', 14.080, -60.950], ['Marigot Bay', 13.970, -61.030], ['Vieux Fort', 13.730, -60.950],
   // Hawaii, Southern California, South & East Africa, Australia (v52)
   ['Honolulu (Kewalo Basin)', 21.290, -157.860], ['Waianae (Oahu)', 21.440, -158.190], ['Kona (Honokohau Harbor)', 19.670, -156.030], ['Lahaina (Maui)', 20.870, -156.680], ['Nawiliwili (Kauai)', 21.955, -159.350], ['San Diego (Point Loma)', 32.720, -117.235], ['Mission Bay', 32.760, -117.240], ['Oceanside', 33.205, -117.395], ['Dana Point', 33.460, -117.700], ['Newport Beach', 33.595, -117.880], ['Long Beach', 33.720, -118.180], ['Redondo Beach', 33.840, -118.400], ['Marina del Rey', 33.965, -118.460], ['Channel Islands Harbor (Oxnard)', 34.160, -119.225], ['Santa Barbara', 34.405, -119.690], ['Ensenada', 31.850, -116.630], ['Cape Town (V&A Waterfront)', -33.905, 18.420], ['Hout Bay', -34.050, 18.350], ["Simon's Town", -34.190, 18.435], ['Struisbaai', -34.810, 20.060], ['Mossel Bay', -34.180, 22.145], ['Gqeberha (Port Elizabeth)', -33.960, 25.630], ['Durban', -29.870, 31.030], ['Richards Bay', -28.800, 32.090], ['Sodwana Bay', -27.540, 32.680], ['Watamu', -3.360, 40.020], ['Malindi', -3.220, 40.120], ['Mombasa', -4.060, 39.680], ['Shimoni', -4.650, 39.380], ['Pemba Island', -5.060, 39.720], ['Zanzibar', -6.160, 39.190], ['Dar es Salaam', -6.820, 39.300], ['Vilanculos', -22.000, 35.320], ['Bazaruto', -21.600, 35.450], ['Tofo (Inhambane)', -23.850, 35.550], ['Maputo', -25.970, 32.570], ['Ponta do Ouro', -26.850, 32.900], ['Lizard Island', -14.670, 145.460], ['Port Douglas', -16.480, 145.465], ['Cairns', -16.920, 145.780], ['Townsville', -19.250, 146.820], ['Mooloolaba', -26.680, 153.120], ['Brisbane (Scarborough)', -27.200, 153.100], ['Gold Coast Seaway', -27.940, 153.430], ['Coffs Harbour', -30.300, 153.150], ['Port Macquarie', -31.430, 152.920], ['Port Stephens', -32.720, 152.100], ['Sydney (Rose Bay)', -33.870, 151.260], ['Wollongong', -34.420, 150.900], ['Ulladulla', -35.360, 150.475], ['Bermagui', -36.420, 150.070], ['Eden', -37.070, 149.910], ['Portland (Victoria)', -38.345, 141.610], ['Port Fairy', -38.390, 142.240], ['San Remo', -38.520, 145.370], ['St Helens (Tasmania)', -41.320, 148.280], ['Eaglehawk Neck (Tasmania)', -43.020, 147.930], ['Hobart', -42.880, 147.330], ['Exmouth', -21.955, 114.140], ['Coral Bay', -23.140, 113.770], ['Geraldton', -28.780, 114.610], ['Hillarys (Perth)', -31.820, 115.735], ['Fremantle', -32.060, 115.740],
+  // Central & South America (v94)
+  ['Bahía del Sol', 13.290, -88.900], ['La Libertad (El Salvador)', 13.480, -89.320], ['Marina Puesta del Sol (Nicaragua)', 12.620, -87.370],
+  ['Bocas del Toro', 9.340, -82.240], ['Roatán (West End)', 16.300, -86.590], ['Belize City', 17.490, -88.190], ['George Town (Grand Cayman)', 19.290, -81.380], ['Port Antonio', 18.180, -76.450],
+  ['La Guaira (Marina Caraballeda)', 10.620, -66.850], ['Los Roques (Gran Roque)', 11.950, -66.680], ['Porlamar (Margarita)', 10.960, -63.850],
+  ['Willemstad (Curaçao)', 12.110, -68.930], ['Oranjestad (Aruba)', 12.520, -70.040], ['Kralendijk (Bonaire)', 12.150, -68.270], ['Cartagena', 10.400, -75.540], ['Santa Marta', 11.240, -74.220],
+  ['Salinas', -2.210, -80.970], ['Manta', -0.940, -80.720], ['Puerto Ayora (Santa Cruz)', -0.750, -90.310], ['Puerto Baquerizo Moreno (San Cristóbal)', -0.900, -89.610],
+  ['Natal', -5.780, -35.200], ['Recife', -8.060, -34.870], ['Fortaleza', -3.720, -38.480], ['Fernando de Noronha', -3.840, -32.410],
+  ['Vitória', -20.320, -40.290], ['Guarapari', -20.670, -40.500], ['Cabo Frio', -22.880, -42.020], ['Rio de Janeiro (Marina da Glória)', -22.920, -43.170], ['Ilhabela', -23.780, -45.360],
+  ['Cabo Blanco', -4.250, -81.230], ['Máncora', -4.105, -81.050], ['Tumbes (Puerto Pizarro)', -3.505, -80.400], ['Callao', -12.050, -77.150], ['Ancón', -11.775, -77.180],
+  ['Iquique', -20.210, -70.155], ['Arica', -18.475, -70.325], ['Chaguaramas (Trinidad)', 10.680, -61.640], ['Crown Point (Tobago)', 11.150, -60.840], ["St. George's (Grenada)", 12.050, -61.750],
+  ['Bahía Solano', 6.220, -77.400], ['Nuquí', 5.710, -77.270], ['Buenaventura', 3.880, -77.070], ['Tumaco', 1.800, -78.780],
+  ['Utila', 16.090, -86.900], ['La Ceiba', 15.790, -86.790], ['Amapala (Gulf of Fonseca)', 13.290, -87.650],
 ];
 
 const q = (s) => encodeURIComponent(s);
@@ -656,7 +694,7 @@ const map = L.map('map', {
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
 }).setView(store.get('view', [38.1, -74.3]), store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
-map.attributionControl.setPrefix('').addAttribution('NASA JPL MUR, NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, EU Copernicus Marine, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');
+map.attributionControl.setPrefix('').addAttribution('NASA JPL MUR, NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');
 map.createPane('data').style.zIndex = 300;
 const reliefPane = map.createPane('relief'); reliefPane.style.zIndex = 320; reliefPane.style.mixBlendMode = 'multiply'; reliefPane.style.pointerEvents = 'none';
 const chartPane = map.createPane('chart'); chartPane.style.zIndex = 450; chartPane.style.pointerEvents = 'none';
@@ -1627,8 +1665,8 @@ async function cmLatest(s) {
   throw new Error('Copernicus has no recent data');
 }
 // Fetch + decode the tiles covering a window into a regular lat/lon grid
-async function loadCmems(s, win, day, target = 360) {
-  const inv = await cmInverse();
+async function loadCmems(s, win, day, target = 360, tries = 0) {
+  const inv = await cmInverse(), auto = !day, s0 = s;
   day = day || await cmLatest(s);
   s = { ...s, layer: cmLayerFor(s, day) };     // older dates come from the archive layer
   const spanLon = win.e - win.w;
@@ -1640,22 +1678,35 @@ async function loadCmems(s, win, day, target = 360) {
   const mos = new Float32Array(W * H).fill(NaN);
   const lo = s.log ? Math.log10(s.min) : s.min, hi = s.log ? Math.log10(s.max) : s.max;
   let ok = 0, lastErr;
-  const jobs = [];
+  const jobs = [], failed = [];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push([x, y]);
-  let next = 0;
-  await Promise.all(Array.from({ length: 8 }, async () => {
-    while (next < jobs.length) {
-      const [x, y] = jobs[next++];
-      try {
-        const px = await cmImage(cmTile(s, z, x, y, day)); ok++;
-        for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
-          const o = (j * 256 + i) * 4; if (px[o + 3] < 128) continue;
-          const t = inv[px[o]] / 255, v = lo + t * (hi - lo);
-          mos[((y - y0) * 256 + j) * W + (x - x0) * 256 + i] = s.log ? 10 ** v : v;
-        }
-      } catch (e) { lastErr = e; }
+  const put = (px, x, y) => {
+    let n = 0; for (let o = 3; o < px.length; o += 4) if (px[o] >= 128) { n++; break; }
+    if (!n) throw new Error('empty tile');                    // Copernicus sometimes serves a blank tile for a day it hasn't finished
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+      const o = (j * 256 + i) * 4; if (px[o + 3] < 128) continue;
+      const t = inv[px[o]] / 255, v = lo + t * (hi - lo);
+      mos[((y - y0) * 256 + j) * W + (x - x0) * 256 + i] = s.log ? 10 ** v : v;
     }
-  }));
+  };
+  const run = async (list, d, miss) => {
+    let next = 0;
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      while (next < list.length) {
+        const [x, y] = list[next++];
+        try { put(await cmImage(cmTile(s, z, x, y, d)), x, y); ok++; } catch (e) { lastErr = e; miss?.push([x, y]); }
+      }
+    }));
+  };
+  await run(jobs, day, failed);
+  // Copernicus publishes a new day's zoomed-out tiles before the zoomed-in ones are ready (those answer 500 for a
+  // few hours), so the newest day can come back with holes or not at all. Fill the holes from the day before;
+  // if most of it failed, remember that day isn't ready yet.
+  if (auto && !s.model && failed.length && tries < 2) {
+    const prev = addDays(day.slice(0, 10), -1);
+    if (failed.length > jobs.length / 2) CM_LATEST[s0.layer] = { day: prev, t: Date.now() };
+    await run(failed, prev);
+  }
   if (!ok) throw lastErr || new Error('Copernicus tiles failed');
   // mosaic is Mercator; resample rows onto even latitude steps
   const pxDeg = 360 / (256 * 2 ** z), lonW = x0 * 256 * pxDeg - 180;
@@ -1756,7 +1807,7 @@ async function loadGridLive(prod) {
       const cs = p.zlev && S.zlev ? { ...CM[cmKey], elev: ZLEV[S.zlev].e } : CM[cmKey];
       const g = await loadCmems(cs, win, S.date && !CM[cmKey].model ? S.date : (S.date || null));
       const out = { ...g, win, v: g.v.map((x) => (x === x && p.conv ? p.conv(x) : x)), src: p.family ? S.src[p.family] : 'cmems', via: 'Copernicus' };
-      return out;
+      return await cmFillHoles(prod, out).catch(() => out);
     } catch (e) {
       if (p.family || !p.url || (p.zlev && S.zlev)) throw e;   // a chosen Copernicus source, or nothing else has it: report it
       console.warn('Copernicus failed, trying NOAA', e);
@@ -1906,7 +1957,7 @@ async function loadComposite(fam, days, win, zone) {
 const BATHY2 = [];
 // Only the depth file(s) for the water on screen: loading all 22 regions up front was ~3.5 MB on every app open,
 // and on a phone that held up the first chart by seconds. The index files are tiny; each .bin loads once, when needed.
-const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey'];
+const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey', 'cam', 'pan', 'hon', 'ven', 'ecu', 'brn', 'brs', 'per', 'chi', 'col'];
 const bathy2Meta = Promise.all(B2_NAMES.map((n) => fetch(`data/bathy_${n}.json`).then((r) => r.json()).then((m) => ({ ...m, n })).catch((e) => { console.warn('static bathy', n, e); return null; })))
   .then((a) => a.filter(Boolean));
 const B2_BIN = new Map();
@@ -3099,7 +3150,7 @@ async function spotForecast(lat, lon) {
     const day = t[i].slice(0, 10), dayLbl = day !== lastDay ? new Date(t[i]).toLocaleDateString('en-US', { weekday: 'short' }) : ''; lastDay = day;
     rows += `<tr class="${cls}"><td>${dayLbl}</td><td>${new Date(t[i]).toLocaleTimeString('en-US', { hour: 'numeric' })}</td><td>${dirTxt(wd)} ${Math.round(ws)}<small> g${Math.round(gs)}</small></td><td>${ft != null ? `${ft.toFixed(1)}'<small> ${Math.round(wp)}s</small>` : '–'}</td><td>${rain != null ? `${rain}%` : ''}</td></tr>`;
   }
-  return `${wxGraph(t, w.hourly, m?.hourly)}<table class="wxt"><tr><th></th><th>ET</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. Open-Meteo wind and wave models.</div>`;
+  return `${wxGraph(t, w.hourly, m?.hourly)}<table class="wxt"><tr><th></th><th>ET</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> (CC BY 4.0).</div>`;
 }
 // 7-day graph for one spot: wind line, gusts dotted, seas as bars, green bands where it's fishable (under 15 kt and 4 ft)
 function wxGraph(t, wh, mh) {
@@ -3466,6 +3517,24 @@ function warmGoesHours(ENT) {
   if (!tag || goesWarmed === tag) return; goesWarmed = tag;
   setTimeout(() => poolMap(ks.reverse(), 3, (k) => preGrid(ENT[k], SST_C).catch(() => null)), 2500);
 }
+// which saved Copernicus copy backs this product (null: none)
+function cmSavedKey(prod) {
+  const p = PRODUCTS[prod]; if (!p || (p.zlev && S.zlev)) return null;
+  if (p.cm === 'zsd') return 'zsd/cm';
+  if (p.family === 'chl' && curSrc('chl').cm === 'chl_l4') return 'chl/cm_l4';
+  return null;
+}
+// Copernicus served some tiles blank or not at all: fill those holes from our saved copy of the same layer
+async function cmFillHoles(prod, g) {
+  const k = !S.date && cmSavedKey(prod); if (!k) return g;
+  await preReady; if (!PRE) return g;
+  const c = map.getCenter(), z = preZoneAt(c); const e = z && preEntry(`${z}/${k}/latest`); if (!e?.file) return g;
+  const sv = await preGrid(e, k === 'zsd/cm' ? PRODUCTS[prod].conv : CHL).catch(() => null); if (!sv) return g;
+  let n = 0; const v = g.v;
+  for (let j = 0; j < g.ny; j++) { const la = g.lat0 + j * g.dlat; for (let i = 0; i < g.nx; i++) { const q = j * g.nx + i; if (v[q] === v[q]) continue; const x = sample(sv, la, g.lon0 + i * g.dlon); if (x === x) { v[q] = x; n++; } } }
+  if (n) g.filled = n;
+  return g;
+}
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
   // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
@@ -3504,6 +3573,14 @@ async function preForView(prod, force) {
     let fresh = 0, any = 0; for (let i = 0; i < v.length; i++) { if (last.v[i] === last.v[i]) fresh++; if (v[i] === v[i]) any++; }
     if (!S.hour) S.latestHour = pick[pick.length - 1].split('/')[2];
     return { ...last, v, times: pick.map((k) => k.split('/')[2]), clearPct: Math.round(100 * fresh / v.length), anyPct: Math.round(100 * any / v.length), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
+  }
+  // Breakline's own copy of Copernicus clarity / gap-free color (prefetch.py run_cmems): the backup when Copernicus fails
+  const cmK = !S.date && cmSavedKey(prod);
+  if (cmK) {
+    if (!force) return null;
+    const e = preEntry(`${zone}/${cmK}/latest`);
+    if (e?.file) return { ...(await preGrid(e, cmK === 'zsd/cm' ? p.conv : CHL)), win: { ...PRE_BOX[zone], pre: true, stride: 1 }, src: p.family ? S.src[p.family] : 'cmems', via: 'Breakline copy of Copernicus' };
+    if (cmK === 'zsd/cm') return null;
   }
   if (!p.family) return null;
   const key = S.src[p.family], s = curSrc(p.family);
@@ -3968,9 +4045,10 @@ function autoHome() {
 // Zone switcher: jump the view and set that zone's home port (for range/bearing and the hot-spot run limit)
 const zs = $('zone');
 const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'se', 'fl']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
-  ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun']],
+  ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'roa', 'jam']],
+  ['Venezuela, Colombia, the ABCs & Trinidad', ['ven', 'ctg', 'abc', 'tt']],
   ['Eastern Atlantic', ['azo', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
-  ['Mexico & Central America (Pacific)', ['cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']],
+  ['Mexico, Central & South America (Pacific)', ['cabo', 'chiapas', 'guat', 'sal', 'cr', 'crs', 'pan', 'ecu', 'col', 'gal', 'per', 'lim', 'chi']], ['Brazil', ['brn', 'vix', 'rio']],
   ['Hawaii & California', ['haw', 'cal']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey']], ['Australia', ['qld', 'nsw', 'vic', 'wa']]];
 for (const [label, keys] of ZONE_GROUPS) {
   const og = document.createElement('optgroup'); og.label = label;
@@ -6068,7 +6146,7 @@ async function preLatestGrid(zone, key, conv) {
 // Color for searches and alerts: the newest clear satellite pass from the last 3 days at each spot (VIIRS NOAA-20/21,
 // Sentinel-3A/B), with NOAA's gap-filled DINEOF under it where clouds blocked every pass (DINEOF runs ~2-3 weeks behind).
 async function preChlBest(zone) {
-  const base = await preLatestGrid(zone, 'chl/dineof', CHL).catch(() => null), cut = addDays(isoDate(new Date()), -3);
+  const base = (await preLatestGrid(zone, 'chl/cm_l4', CHL).catch(() => null)) || await preLatestGrid(zone, 'chl/dineof', CHL).catch(() => null), cut = addDays(isoDate(new Date()), -3);
   const keys = Object.keys(PRE.items).filter((k) => k.startsWith(`${zone}/chl/`) && /\/chl\/(n21|n20|s3a|s3b)\//.test(k) && PRE.items[k].file && k.split('/').pop() >= cut)
     .sort((a, b) => b.split('/').pop().localeCompare(a.split('/').pop()));
   const passes = await Promise.all(keys.map((k) => preGrid(PRE.items[k], CHL)));

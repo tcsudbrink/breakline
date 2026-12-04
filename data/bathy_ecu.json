@@ -1,0 +1,1 @@
+{"nx": 390, "ny": 180, "lat0": -3.9833333333333334, "lon0": -92.48333333333333, "dlat": 0.03333333333333333, "dlon": 0.03333333333333333, "src": "NOAA NCEI DEM global mosaic (ETOPO 2022 + coastal DEMs), 2 arc-min", "format": "int16 LE meters, rows south->north"}

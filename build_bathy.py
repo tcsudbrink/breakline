@@ -31,6 +31,16 @@ ZONES = {   # keep in sync with PRE_BOX in app.js and ZONES in prefetch.py
     "can": dict(s=26.5, n=30.5, w=-19.0, e=-12.5),
     "esp": dict(s=35.0, n=44.5, w=-10.0, e=5.0),
     "sey": dict(s=-8.0, n=-2.0, w=52.0, e=58.0),
+    "cam": dict(s=10.5, n=15.0, w=-91.5, e=-85.5),
+    "pan": dict(s=4.5, n=10.0, w=-83.0, e=-77.0),
+    "hon": dict(s=15.0, n=19.5, w=-89.0, e=-76.0),
+    "ven": dict(s=9.5, n=13.5, w=-76.5, e=-60.5),
+    "ecu": dict(s=-4.0, n=2.0, w=-92.5, e=-79.5),
+    "brn": dict(s=-9.5, n=1.5, w=-41.0, e=-28.5),
+    "brs": dict(s=-25.5, n=-18.5, w=-48.5, e=-37.5),
+    "per": dict(s=-14.0, n=-3.0, w=-82.5, e=-76.0),
+    "chi": dict(s=-24.5, n=-17.5, w=-73.5, e=-69.5),
+    "col": dict(s=1.0, n=7.5, w=-81.0, e=-76.5),
 }
 
 

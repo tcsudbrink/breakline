@@ -13,6 +13,7 @@ Sets changed=true|false in $GITHUB_OUTPUT so the workflow only republishes when 
 """
 import concurrent.futures as cf
 import datetime as dt
+import io
 import json
 import math
 import os
@@ -52,6 +53,17 @@ ZONES = {
     "nsw": dict(s=-38.5, n=-28.0, w=148.5, e=155.5),
     "vic": dict(s=-44.5, n=-37.0, w=137.0, e=150.5),
     "wa": dict(s=-33.0, n=-20.0, w=111.0, e=116.5),
+    # v94: El Salvador/Nicaragua, Panama, Honduras/Belize/Jamaica/Cayman, Venezuela/ABC/Colombia, Ecuador/Galapagos, Brazil NE + SE
+    "cam": dict(s=10.5, n=15.0, w=-91.5, e=-85.5),
+    "pan": dict(s=4.5, n=10.0, w=-83.0, e=-77.0),
+    "hon": dict(s=15.0, n=19.5, w=-89.0, e=-76.0),
+    "ven": dict(s=9.5, n=13.5, w=-76.5, e=-60.5),
+    "ecu": dict(s=-4.0, n=2.0, w=-92.5, e=-79.5),
+    "brn": dict(s=-9.5, n=1.5, w=-41.0, e=-28.5),
+    "brs": dict(s=-25.5, n=-18.5, w=-48.5, e=-37.5),
+    "per": dict(s=-14.0, n=-3.0, w=-82.5, e=-76.0),
+    "chi": dict(s=-24.5, n=-17.5, w=-73.5, e=-69.5),
+    "col": dict(s=1.0, n=7.5, w=-81.0, e=-76.5),
 }
 # Which GOES satellite sees each zone hourly (none: outside the Americas, no hourly SST)
 GOES_SAT = {z: 19 for z in ZONES}
@@ -89,15 +101,16 @@ SOURCES = {
 LATEST = {"chl/dineof", "ssh/blend", "mld/ohc", "sss/smap", "cur/u", "cur/v"}
 LATEST_MAX_AGE_H = 3
 _FAR = {"haw", "cal", "zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"}
-NOT_IN = {"mld/ohc": {"cr", "cabo", "cv"} | _FAR,          # NOAA's mixed-layer product is North Atlantic + Gulf only
-          "chl/n21": (_FAR - {"cal"}) | {"cv"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
+NOT_IN = {"mld/ohc": {"cr", "cabo", "cv", "cam", "ecu", "brn", "brs", "per", "chi", "col"} | _FAR,          # NOAA's mixed-layer product is North Atlantic + Gulf only
+          "chl/n21": (_FAR - {"cal"}) | {"cv", "brn", "brs", "per", "chi"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
 MODELS = ("hycom", "rtofs")                           # ocean-model currents, see models.py
 MODEL_MAX_AGE_H = 3
 DAYS = {"sst": 4, "chl": 7}
 GOES_HOURS = 72                                       # 3 days of hourly scans: feeds the 3-day composite and the offshore pack
 # 8-bit encodings (0 = no data): SST in deg C, chlorophyll as log10(mg/m3). Mirrored in app.js (PRE_ENC).
 ENC = {"sst": (-2.0, 34.0, False), "chl": (0.01, 50.0, True),
-       "sla": (-1.5, 1.5, False), "mld": (1.0, 1000.0, True), "sss": (20.0, 42.0, False), "cur": (-2.5, 2.5, False)}
+       "sla": (-1.5, 1.5, False), "mld": (1.0, 1000.0, True), "sss": (20.0, 42.0, False), "cur": (-2.5, 2.5, False),
+       "zsd": (0.5, 60.0, True)}
 
 
 def get(url, timeout=150):
@@ -387,6 +400,127 @@ def run_models(items, deadline):
     return changed
 
 
+# ---------- Copernicus Marine: our own copy of the gap-free color and the water clarity (Tyler 2026-12-04) ----------
+# The app reads these straight from Copernicus' map server, which publishes a new day zoomed-out first and answers
+# 500 (or a blank tile) for the zoomed-in tiles for hours. Breakline keeps its own decoded copy per zone, so the app
+# always has something to draw. Licence: Copernicus Marine Service licence (free, redistribution allowed with credit:
+# "Generated using E.U. Copernicus Marine Service Information").
+CMEMS = "https://wmts.marine.copernicus.eu/teroWmts"
+CM_SRC = {   # item key: (layer, min, max, log, ENC)  - same layers and ranges as CM in app.js
+    "chl/cm_l4": ("OCEANCOLOUR_GLO_BGC_L4_NRT_009_102/cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D_202311/CHL", 0.01, 50.0, True, "chl"),
+    "zsd/cm": ("OCEANCOLOUR_GLO_BGC_L4_NRT_009_102/cmems_obs-oc_glo_bgc-transp_nrt_l4-gapfree-multi-4km_P1D_202311/ZSD", 0.5, 60.0, True, "zsd"),
+}
+CM_Z = 5                                               # ~0.044 deg pixels: the products are 4 km
+_CM_INV = None
+
+
+def _cm_style(lo, hi, log):
+    return f"cmap:gray,range:{lo}/{hi}" + (",logScale" if log else "")
+
+
+def _cm_get(url, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": "Breakline-prefetch/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _cm_inverse():
+    """gray level -> position 0..1 along the color table (the gray map isn't linear in gray)"""
+    global _CM_INV
+    if _CM_INV is None:
+        lay = CM_SRC["chl/cm_l4"][0]
+        q = urllib.parse.urlencode({"SERVICE": "WMTS", "REQUEST": "GetLegend", "LAYER": lay, "STYLE": _cm_style(-1.5, 1.5, False), "FORMAT": "application/json"})
+        lut = json.loads(_cm_get(f"{CMEMS}?{q}"))["continuous"]["cmap"]["colorMap"]
+        g = np.array([c[0] for c in lut], dtype=float)
+        _CM_INV = np.array([np.argmin(np.abs(g - k)) / (len(lut) - 1) for k in range(256)], dtype=np.float32)
+    return _CM_INV
+
+
+def _cm_tile(layer, style, z, x, y, day):
+    q = urllib.parse.urlencode({"SERVICE": "WMTS", "REQUEST": "GetTile", "VERSION": "1.0.0", "LAYER": layer, "STYLE": style,
+                                "TILEMATRIXSET": "EPSG:3857", "TILEMATRIX": z, "TILEROW": y, "TILECOL": x, "FORMAT": "image/png", "TIME": f"{day}T00:00:00Z"})
+    px = np.array(Image.open(io.BytesIO(_cm_get(f"{CMEMS}?{q}"))).convert("RGBA"))
+    if not (px[..., 3] >= 128).any():
+        raise RuntimeError("empty tile")
+    return px
+
+
+def _merc(lat):
+    return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def cm_fetch(zone, key):
+    layer, lo, hi, log, enc = CM_SRC[key]
+    style, inv, box, z = _cm_style(lo, hi, log), _cm_inverse(), ZONES[zone], CM_Z
+    n = 2 ** z
+    tx = lambda lon: int((lon + 180) / 360 * n)                                     # noqa: E731
+    ty = lambda lat: int((1 - _merc(lat) / math.pi) / 2 * n)                        # noqa: E731
+    x0, x1, y0, y1 = tx(box["w"]), tx(box["e"] - 1e-9), ty(box["n"]), ty(box["s"] + 1e-9)
+    # newest day with a zoomed-out tile, then fill any zoomed-in holes from the day before
+    today = dt.datetime.now(dt.timezone.utc).date()
+    day = None
+    for d in range(0, 7):
+        cand = (today - dt.timedelta(days=d)).isoformat()
+        try:
+            _cm_tile(layer, style, 3, 2, 3, cand); day = cand; break
+        except Exception:  # noqa: BLE001
+            continue
+    if not day:
+        raise RuntimeError("Copernicus has no recent day")
+    W, H = (x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256
+    mos = np.full((H, W), np.nan, dtype=np.float32)
+    lo_, hi_ = (math.log10(lo), math.log10(hi)) if log else (lo, hi)
+    ok, used_prev = 0, 0
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            px = None
+            for k, dd in enumerate((day, (dt.date.fromisoformat(day) - dt.timedelta(days=1)).isoformat())):
+                try:
+                    px = _cm_tile(layer, style, z, x, y, dd); used_prev += k; break
+                except Exception:  # noqa: BLE001
+                    continue
+            if px is None:
+                continue
+            v = lo_ + inv[px[..., 0]] * (hi_ - lo_)
+            if log:
+                v = 10 ** v
+            v[px[..., 3] < 128] = np.nan
+            mos[(y - y0) * 256:(y - y0 + 1) * 256, (x - x0) * 256:(x - x0 + 1) * 256] = v
+            ok += 1
+    if not ok:
+        raise RuntimeError("all tiles failed")
+    # Mercator mosaic -> the zone's regular grid (north row first, like fetch())
+    lat = np.arange(box["n"] - CELL / 2, box["s"], -CELL); lon = np.arange(box["w"] + CELL / 2, box["e"], CELL)
+    col = np.clip(((lon + 180) / 360 * n - x0) * 256, 0, W - 1).astype(int)
+    row = np.clip((np.array([(1 - _merc(a) / math.pi) / 2 * n for a in lat]) - y0) * 256, 0, H - 1).astype(int)
+    v = mos[row][:, col]
+    if not np.isfinite(v).any():
+        raise RuntimeError("no data in zone")
+    fn = f"{zone}_{key.replace('/', '_')}_{day.replace('-', '')}L.png"
+    Image.fromarray(encode(enc, v), "L").save(os.path.join(OUT, fn), optimize=True)
+    return {"file": fn, "enc": enc, "time": f"{day}T00:00:00Z", "lat0": round(float(lat[0]), 5), "dlat": -CELL,
+            "lon0": round(float(lon[0]), 5), "dlon": CELL, "nx": int(len(lon)), "ny": int(len(lat)), "got": now_iso(),
+            "src": "Copernicus Marine", **({"prevFill": used_prev} if used_prev else {})}
+
+
+def run_cmems(items, deadline):
+    due = [(z, k) for k in CM_SRC for z in ZONES if age_h(items.get(f"{z}/{k}/latest") or {}) >= LATEST_MAX_AGE_H]
+    changed = False
+    for zone, key in due:
+        if time.time() > deadline:
+            print("time budget reached before all Copernicus copies", flush=True); break
+        ident = f"{zone}/{key}/latest"
+        try:
+            e, old = cm_fetch(zone, key), items.get(ident)
+            if old and old.get("file") and old["file"] != e["file"] and os.path.exists(os.path.join(OUT, old["file"])):
+                os.remove(os.path.join(OUT, old["file"]))
+            items[ident] = e; changed = True
+            print("OK  ", ident, e["time"][:10], f"prev-day tiles {e.get('prevFill', 0)}", flush=True)
+        except Exception as ex:  # noqa: BLE001
+            print("FAIL", ident, str(ex)[:100], flush=True)
+    return changed
+
+
 def seed(base):
     """Start from what's already published (each GitHub run starts empty)."""
     try:
@@ -509,6 +643,8 @@ def main():
     # Ocean-model currents (HYCOM, RTOFS): every few hours, straight from the modelling centres
     if not only or "model" in only:
         changed |= run_models(items, deadline + 180)
+    if not only or "cmems" in only:
+        changed |= run_cmems(items, deadline + 360)
 
     changed |= build_composites(items)
     keep_day = (today - dt.timedelta(days=max(DAYS.values()) + 1)).isoformat()

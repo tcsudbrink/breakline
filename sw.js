@@ -4,8 +4,8 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v93', DATA = 'breakline-data-v2';
-const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css?v=93', 'app.js?v=93', 'loran.js', 'solunar.js', 'manifest.webmanifest', 'icon.svg',
+const APP = 'breakline-app-v94', DATA = 'breakline-data-v2';
+const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css?v=94', 'app.js?v=94', 'loran.js', 'solunar.js', 'manifest.webmanifest', 'icon.svg',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/d3-array.min.js', 'vendor/d3-contour.min.js',
   'data/wrecks.json', 'data/spots.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
 
@@ -17,11 +17,14 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
-async function putData(req, res) {
+async function putData(req, res, minBytes = 0) {
   if (!res.ok) return;
+  if (minBytes && +(res.headers.get('content-length') || 1e9) < minBytes) return;
   const c = await caches.open(DATA);
   const h = new Headers(res.headers); h.set('x-bl-saved', String(Date.now()));
-  await c.put(req, new Response(await res.clone().blob(), { status: res.status, headers: h }));
+  const blob = await res.clone().blob();
+  if (minBytes && blob.size < minBytes) return;       // Copernicus' blank placeholder tiles: never keep one
+  await c.put(req, new Response(blob, { status: res.status, headers: h }));
 }
 async function erddap(req) {
   const url = decodeURIComponent(req.url), pinned = !/last|latest_obs/.test(url);
@@ -44,16 +47,17 @@ async function prune() {
     const r = await c.match(req); if (r && +(r.headers.get('x-bl-saved') || Date.now()) < cut) await c.delete(req);
   }
 }
+const CM_MIN = 1500;   // a fully see-through 256 px tile is a few hundred bytes (blank, or all land)
 async function cmems(req) {
   setTimeout(() => prune().catch(() => {}), 20000);
   const c = await caches.open(DATA), hit = await c.match(req);
   if (hit) {
     const age = Date.now() - +(hit.headers.get('x-bl-saved') || 0);
     if (age < 6 * 3600 * 1000) return hit;
-    fetch(req).then((r) => putData(req, r)).catch(() => {});
+    fetch(req).then((r) => putData(req, r, CM_MIN)).catch(() => {});
     return hit;
   }
-  const r = await fetch(req); putData(req, r.clone()); return r;
+  const r = await fetch(req); putData(req, r.clone(), CM_MIN); return r;
 }
 
 self.addEventListener('fetch', (e) => {
