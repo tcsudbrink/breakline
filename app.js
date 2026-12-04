@@ -1452,6 +1452,8 @@ function renderRaster() {
   }
   if (dataLayer) { dataLayer.setUrl(r.url); dataLayer.setBounds(L.latLngBounds(r.bounds)); }
   else dataLayer = L.imageOverlay(r.url, r.bounds, { pane: 'data', className: 'smooth' }).addTo(map);
+  // Weedlines view: the temp chart goes gray and dim so the yellow weed stands out
+  dataLayer.setOpacity(S.weedOnly ? 0.6 : 1); const de = dataLayer.getElement(); if (de) de.style.filter = S.weedOnly ? 'grayscale(1) brightness(.55)' : '';
 }
 
 function renderRelief() {
@@ -3591,8 +3593,8 @@ function choosePicked(it) {
   $('picker').hidden = true; PK.token++;
   if (it.fam === 'goes') { S.prod = 'goes'; S.hour = it.t; }
   else { S.prod = it.fam; S.src[it.fam] = it.key; store.set('src2', S.src); S.date = it.key === 'dineof' || it.latest ? null : it.day; }
-  store.set('prod', S.prod); S.auto = true;
-  document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', x.dataset.prod === S.prod));
+  store.set('prod', S.prod); S.auto = true; setWeedOnly(false);
+  markActiveProd();
   document.querySelector('.prod.active')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });   // phone: keep the chosen chart's chip in view
   invalidateTimeData(); refresh();
 }
@@ -3689,7 +3691,7 @@ dp.onchange = () => {
   S.fc = 0;
   if (PRODUCTS[S.prod].hourly) {      // hourly GOES only keeps ~5 days: older dates switch to the daily map
     const old = goesHours()[0];
-    if (d < ARCH_START) { S.prod = 'sst'; store.set('prod', 'sst'); document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', x.dataset.prod === 'sst')); S.hour = null; S.date = d; }
+    if (d < ARCH_START) { S.prod = 'sst'; store.set('prod', 'sst'); markActiveProd(); S.hour = null; S.date = d; }
     else { S.hour = `${d}T12:00:00Z`; }
   } else S.date = d >= isoDate(new Date()) ? null : d;
   invalidateTimeData(); refresh();
@@ -3739,10 +3741,35 @@ $('anaCopy').onclick = async () => {
   try { await navigator.clipboard.writeText($(S.anaView === 'tom' ? 'anaTom' : 'anaBody').innerText); $('anaCopy').textContent = 'Copied'; setTimeout(() => { $('anaCopy').textContent = 'Copy write-up'; }, 1500); }
   catch (e) { status('The browser blocked copying.', true); }
 };
+// Weedlines view (Tyler 2026-12-04): the temp chart, faded, with only the weed on it (satellite sargassum + likely weedlines),
+// depth lines and ports. Your own overlay choices are put back when you leave it.
+const WEED_OV = { weed: true, depth: true, ports: true, places: true };
+S.weedOnly = S.prod === 'sst' && store.get('weedOnly', false);
+if (S.weedOnly) { S.ovKeep = store.get('ovKeep', null) || { ...S.ov }; S.ov = { ...WEED_OV }; document.body.classList.add('weedonly'); }
+function markActiveProd() {
+  document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', S.weedOnly ? x.dataset.prod === 'weed' : x.dataset.prod === S.prod));
+  if (!$('keyPanel').hidden) openKey();                       // the key follows the chart you switch to
+}
+function setWeedOnly(on) {
+  if (on === !!S.weedOnly) return;
+  S.weedOnly = on; store.set('weedOnly', on); document.body.classList.toggle('weedonly', on);
+  if (on) { S.ovKeep = { ...S.ov }; store.set('ovKeep', S.ovKeep); S.ov = { ...WEED_OV }; }
+  else { S.ov = { ...S.ov, ...(S.ovKeep || store.get('ovKeep', {})) }; S.ovKeep = null; store.set('ov', S.ov); }
+  document.querySelectorAll('#layers [data-ov]').forEach((cb) => { cb.checked = !!S.ov[cb.dataset.ov]; });
+}
 document.querySelectorAll('.prod').forEach((b) => {
-  b.classList.toggle('active', b.dataset.prod === S.prod);
-  if (b.dataset.prod === S.prod) setTimeout(() => b.scrollIntoView({ inline: 'center', block: 'nearest' }), 300);
+  const mine = () => (S.weedOnly ? b.dataset.prod === 'weed' : b.dataset.prod === S.prod);
+  b.classList.toggle('active', mine());
+  if (mine()) setTimeout(() => b.scrollIntoView({ inline: 'center', block: 'nearest' }), 300);
   b.onclick = () => {
+    if (b.dataset.prod === 'weed') {
+      if (S.weedOnly) return;
+      setWeedOnly(true); S.prod = 'sst'; store.set('prod', 'sst'); S.auto = true; if (S.fc) S.fc = 0;
+      markActiveProd(); if (reliefLayer) { map.removeLayer(reliefLayer); reliefLayer = null; }
+      status('Weedlines: bright yellow dots = weed the satellite saw today, darker = earlier this week, dashed lines = temp breaks the current is pushing together. The temp chart is faded behind them.');
+      refresh(); return;
+    }
+    setWeedOnly(false);
     // a page newer than this script (a saved copy served when the network blinked): reload once to get the matching code
     if (!PRODUCTS[b.dataset.prod]) { if (!sessionStorage.getItem('bl-reloaded')) { sessionStorage.setItem('bl-reloaded', '1'); location.reload(); } return; }
     // tapping Where to fish again just tucks the list away; the numbered spots stay on the chart
@@ -3752,7 +3779,7 @@ document.querySelectorAll('.prod').forEach((b) => {
     if (b.dataset.prod === 'ana') S.anaCollapsed = false;
     S.prod = b.dataset.prod; store.set('prod', S.prod); S.auto = true;
     if (S.fc && !FC_MAX[S.prod]) S.fc = 0; else if (S.fc) S.fc = Math.min(S.fc, FC_MAX[S.prod]);
-    document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', x === b));
+    markActiveProd();
     if (reliefLayer) { map.removeLayer(reliefLayer); reliefLayer = null; }
     refresh();
   };
@@ -3791,7 +3818,7 @@ $('fbSendBtn').onclick = async () => {
 document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = !!S.ov[cb.dataset.ov];
   cb.onchange = () => {
-    S.ov[cb.dataset.ov] = cb.checked; store.set('ov', S.ov);
+    S.ov[cb.dataset.ov] = cb.checked; if (!S.weedOnly) store.set('ov', S.ov);
     if (['cur', 'rings', 'weed'].includes(cb.dataset.ov) && cb.checked) refresh();
     if (cb.dataset.ov === 'relief') renderRelief();
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
@@ -4135,6 +4162,64 @@ map.on('mousemove', (e) => {
 // ---------- My location (phone GPS) ----------
 // Stays on the device: the position is only used to draw the dot and measure range/bearing.
 const ME = { pos: null, watch: null, follow: false, dot: null, ring: null, layer: L.layerGroup().addTo(map) };
+// ---------- Map key (Tyler 2026-12-04): the 🔑 button lists every color, line and mark that's on the map right now ----------
+const KSW = {   // little SVG swatches drawn the way the chart draws them
+  brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
+  iso: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 2 32 8" stroke="rgba(0,0,0,.7)" stroke-width="1.2" fill="none"/></svg>',
+  warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
+  cold: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4" stroke-dasharray="7 5"/><path d="M2 7 L32 7" stroke="#0f2a7a" stroke-width="1.6" stroke-dasharray="7 5"/></svg>',
+  weed1: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#fff15a" stroke="#000" stroke-width="2"/></svg>',
+  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#e9c23a" stroke="#000" stroke-width="2"/></svg>',
+  weedL: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(30,20,0,.9)" stroke-width="6" stroke-dasharray="9 6"/><path d="M2 7 L32 7" stroke="#ffc83a" stroke-width="3.2" stroke-dasharray="9 6"/></svg>',
+  cur: '<svg viewBox="0 0 34 14"><path d="M4 7 L26 7 M20 3 L27 7 L20 11" stroke="#fff" stroke-width="1.8" fill="none"/></svg>',
+  depth: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="rgba(10,30,60,.9)" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/></svg>',
+  drop: '<svg viewBox="0 0 34 14"><rect x="4" y="3" width="26" height="8" rx="2" fill="#ff8a3d" opacity=".85"/></svg>',
+  spot: '<svg viewBox="0 0 34 14"><path d="M17 1 L22 7 L17 13 L12 7Z" fill="#ffb347" stroke="#000" stroke-width="1.4"/></svg>',
+  reef: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.8" fill="#2ecc71" stroke="#000" stroke-width="1.2"/></svg>',
+  ins: '<svg viewBox="0 0 34 14"><rect x="13.5" y="3.5" width="7" height="7" fill="#5fd3ff" stroke="#000" stroke-width="1.2"/></svg>',
+  wreck: '<svg viewBox="0 0 34 14"><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#000" stroke-width="3.6"/><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#ff9f43" stroke-width="1.6"/></svg>',
+  haven: '<svg viewBox="0 0 34 14"><rect x="12.5" y="2.5" width="9" height="9" fill="#39d98a" stroke="#000" stroke-width="1.2"/></svg>',
+  obst: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="none" stroke="#000" stroke-width="3"/><circle cx="17" cy="7" r="3.5" fill="none" stroke="#e6e6e6" stroke-width="1.3"/></svg>',
+  port: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="#fff" stroke="#000" stroke-width="1.5"/></svg>',
+  home: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#35c2ff" stroke="#000" stroke-width="1.5"/></svg>',
+  pick: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="6.5" fill="#ffd23a" stroke="#000" stroke-width="1.5"/><text x="17" y="10" font-size="9" font-weight="800" text-anchor="middle" fill="#000">1</text></svg>',
+  land: '<svg viewBox="0 0 34 14"><rect x="4" y="2" width="26" height="10" rx="2" fill="#2b2f33" stroke="#c9d1d9"/></svg>',
+};
+function keyHtml() {
+  const p = PRODUCTS[S.prod] || {}, g = LAYER_GUIDE[S.prod], sst = !!p.sst, rows = [], row = (sw, txt) => rows.push(`<li><span class="ksw">${KSW[sw]}</span><span>${txt}</span></li>`);
+  if (S.weedOnly) { row('weed1', '<b>Weed seen today</b> by satellite (floating sargassum).'); row('weed7', '<b>Weed seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
+  if (!S.weedOnly && S.ov.weed && sst) { row('weed1', 'Weed seen by satellite today'); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
+  if ((S.ov.breaks || S.prod === 'ana') && sst) row('brk', '<b>Temperature break.</b> Water temp changes fast across it. Thicker line = stronger break.');
+  if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
+  if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> (sea height above normal). Fish its edges.'); row('cold', '<b>Cold eddy</b> (sea height below normal).'); }
+  if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
+  if (S.ov.depth) row('depth', 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore.');
+  if (S.ov.drop) row('drop', 'Drop-off: steep bottom (zoom in to see).');
+  if (S.prod === 'fish') row('pick', '<b>Where to fish pick.</b> 1 = best water for your species inside your run.');
+  if (S.ov.spots) { row('spot', 'Named fishing spot (lump, hill, canyon tip...).'); row('reef', 'Artificial reef or charted fishing mark.'); row('ins', 'Inshore mark (zoom in).'); }
+  if (S.ov.wrecks) { row('wreck', 'Wreck (NOAA chart).'); row('haven', 'Fish haven / artificial reef (NOAA chart).'); row('obst', 'Obstruction (NOAA chart).'); }
+  if (S.ov.ports) { row('home', 'Your home inlet: range and bearing are measured from here.'); row('port', 'Other inlets and ports.'); }
+  row('land', 'Land.');
+  const colors = S.weedOnly ? 'Water temp in gray (lighter = warmer), faded back so the weed stands out. Tap <b>Temp</b> for the full colors.'
+    : `${hesc(p.name || '')}${g ? `: ${g.what}` : ''} The color bar at the bottom shows the scale; tap the ⓘ there for how to fish it.`;
+  return `<button class="x" id="keyX" aria-label="Close">×</button><h3>Map key</h3><p class="kcol"><b>The colors:</b> ${colors}</p>` +
+    `<ul class="keyl">${rows.join('')}</ul><p class="hint">Turn any of these on or off under <b>Layers</b>. Tap the water anywhere for an exact reading. Not for navigation.</p>`;
+}
+function openKey() {
+  const el = $('keyPanel'); el.innerHTML = keyHtml(); el.hidden = false;
+  $('keyX').onclick = () => { el.hidden = true; };
+}
+const KeyCtl = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const b = L.DomUtil.create('button', 'locate-btn key-btn');
+    b.title = 'Map key: what the colors, lines and marks mean'; b.setAttribute('aria-label', 'Map key'); b.textContent = '🔑';
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => { if ($('keyPanel').hidden) openKey(); else $('keyPanel').hidden = true; };
+    return b;
+  },
+});
+new KeyCtl().addTo(map);
 const LocateCtl = L.Control.extend({
   options: { position: 'topright' },
   onAdd() {
@@ -5526,6 +5611,19 @@ async function alertFromLink() {
   if (data) alertShow(data);
 }
 ACCT_HOOK.alerts = () => { alertsLoad(); alertFromLink(); };
+// the link in the trial "your water showed up" email: /app?at=<lat>,<lon> centers the chart there and marks it
+{
+  const at = location.search.match(/[?&]at=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  if (at) {
+    const ll = [+at[1], +at[2]];
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => {
+      map.setView(ll, Math.max(map.getZoom(), 9));
+      L.circleMarker(ll, { radius: 14, color: '#35c2ff', weight: 3, fillOpacity: 0.12 }).addTo(map)
+        .bindPopup('<b>The water from your email.</b><br>Tap Where to fish for the ranked spots.').openPopup();
+    }, 400);
+  }
+}
 
 // ---------- Track my day: record the run, then at the end ask why you turned and what you caught where ----------
 // The track and catches stay on the phone and sync to the account (trips / catches tables). Every catch keeps the

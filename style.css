@@ -565,9 +565,20 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
 @media (max-width: 640px) { .ask-panel { bottom: calc(62px + env(safe-area-inset-bottom)); height: 50vh; z-index: 1700; } }
 .wxg { display: block; margin-top: 8px; background: rgba(255,255,255,.03); border-radius: 6px; }
 
+/* Weedlines view: the temp scale goes gray to match the faded chart */
+body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
+/* Map key */
+#keyPanel { z-index: 1650; width: 320px; }
+#keyPanel .x { position: absolute; right: 8px; top: 6px; background: none; border: 0; font-size: 22px; color: var(--muted); padding: 2px 8px; }
+#keyPanel .kcol { margin: 0 0 8px; font-size: 13px; color: #c4d1de; }
+.keyl { list-style: none; margin: 0; padding: 0; }
+.keyl li { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.ksw { flex: 0 0 38px; height: 16px; display: flex; align-items: center; justify-content: center; background: #1c4f7a; border-radius: 4px; }
+.ksw svg { width: 34px; height: 14px; }
+.key-btn { font-size: 18px; line-height: 1; }
 /* Phone layout v2 (Dec 2026, Tyler): two-row bottom bar. Row 1 = chart layers as chips (the only thing that scrolls);
    row 2 = fixed tools that never scroll: Find water at the left, Ask, Layers, Spots, Trip at the far right.
-   Settings moves to the top right; the +/- zoom buttons go (pinch to zoom). */
+   then Settings (back in the bar, Tyler 2026-12-04); the +/- zoom buttons go (pinch to zoom). */
 @media (max-width: 640px) {
   :root { --bar: 96px; }
   #map { inset: 0 0 calc(var(--bar) + env(safe-area-inset-bottom)) 0; }
@@ -584,12 +595,9 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
   #rail .prods .prod.hot.active { color: #04121d; }
   #rail .tool { flex: 1 1 0; min-width: 0; height: 54px; justify-content: center; }
   #btnFind { order: 1; } #btnAsk { order: 2; } #btnLayers { order: 3; } #btnWpts { order: 4; } #btnTrip { order: 5; }
-  #btnSettings { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: 10px; z-index: 1001; width: 44px; height: 44px; min-width: 0;
-    padding: 0; background: rgba(8,17,27,.92) !important; border: 1px solid var(--line) !important; border-radius: 10px; }
-  #btnSettings span:last-child { display: none; }
-  #rail #btnSettings .ico { border: 0; background: none; width: 100%; height: 100%; font-size: 22px; color: var(--text); }
+  #rail .tool span:last-child { font-size: 10.5px; }
+  #btnSettings { order: 6; }
   .leaflet-control-zoom { display: none; }
-  .leaflet-top.leaflet-right { top: 56px; }
   #foot { bottom: calc(var(--bar) + env(safe-area-inset-bottom)); }
   .panel { bottom: calc(var(--bar) + 14px + env(safe-area-inset-bottom)); }
   .panel.side, #anaPanel { bottom: calc(var(--bar) + 6px + env(safe-area-inset-bottom)) !important; }

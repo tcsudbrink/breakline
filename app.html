@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=91">
+<link rel="stylesheet" href="style.css?v=92">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -56,6 +56,7 @@
     <button class="prod" data-prod="zsd"><span class="ico">VIS</span><span>Clarity</span></button>
     <button class="prod" data-prod="ftle"><span class="ico">FSLE</span><span>Fronts</span></button>
     <button class="prod" data-prod="shear"><span class="ico">RIP</span><span>Shear</span></button>
+    <button class="prod" data-prod="weed"><span class="ico">WD</span><span>Weedlines</span></button>
     <button class="prod" data-prod="wx"><span class="ico">&#9729;</span><span>Weather</span></button>
     <button class="prod" data-prod="bottom"><span class="ico">&#9650;</span><span>Bottom</span></button>
     <button class="prod hot" data-prod="fish"><span class="ico">&#9733;</span><span>Where to fish</span></button>
@@ -184,6 +185,7 @@
 </section>
 
 <!-- Waypoints drawer -->
+<section id="keyPanel" class="panel side" hidden></section>
 <section id="wpts" class="panel" hidden>
   <h3>Spots <span id="wCount"></span></h3>
   <p class="hint">Tap the chart to read the water and save a spot.</p>
@@ -378,6 +380,6 @@
 <script src="solunar.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=91"></script>
+<script src="app.js?v=92"></script>
 </body>
 </html>

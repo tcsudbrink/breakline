@@ -399,3 +399,28 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.checkins_due() from public, anon, authenticated;
 grant execute on function public.checkins_due() to service_role;
+
+-- ---------- v51: "your water showed up" email on day 3-4 of the trial (api/_trialwater.js, run by api/trial-followup.js) ----------
+alter table public.profiles add column if not exists trial_water_at timestamptz;      -- sent
+alter table public.profiles add column if not exists trial_water_tried timestamptz;   -- last looked and found no water
+create or replace function public.trial_water_due() returns table (id uuid, email text, first_name text, port text, species text, max_run real, created_at timestamptz, lon real)
+language sql security definer set search_path = public as $$
+  select p.id, coalesce(p.email, u.email), p.first_name,
+    coalesce(nullif(p.settings->>'home', ''), p.home_port), p.settings->>'species',
+    case when (p.settings->>'maxRun') ~ '^[0-9.]+$' then (p.settings->>'maxRun')::real end, u.created_at,
+    (select e.lon from public.usage_events e where e.user_id = p.id and e.lon is not null order by e.at desc limit 1)
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  left join public.subscriptions s on s.user_id = p.id
+  where p.trial_water_at is null
+    and (p.trial_water_tried is null or p.trial_water_tried < now() - interval '2 hours')
+    and u.created_at < now() - interval '60 hours'
+    and u.created_at > now() - interval '100 hours'
+    and u.email_confirmed_at is not null
+    and s.stripe_subscription_id is null
+    and coalesce(s.status, '') not in ('active', 'trialing', 'past_due')
+    and not exists (select 1 from public.free_accounts f where lower(f.email) = lower(coalesce(p.email, u.email)))
+  order by u.created_at
+$$;
+revoke all on function public.trial_water_due() from public, anon, authenticated;
+grant execute on function public.trial_water_due() to service_role;
