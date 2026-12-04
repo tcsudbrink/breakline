@@ -78,6 +78,8 @@ const TOOLS = [
 const isQuestion = (m) => m?.role === 'user' && (typeof m.content === 'string' || (Array.isArray(m.content) && m.content.some((b) => b.type === 'text') && !m.content.some((b) => b.type === 'tool_result')));
 // Ask Breakline log (schema v52): what was asked, which chart tools ran and what they returned, and what came back.
 const txt = (m) => (typeof m?.content === 'string' ? m.content : (m?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n'));
+// the app puts a context line ("[App] Friday ... Home port ... Map center ...") ahead of what they typed: keep them apart
+const split = (t) => { const m = /^\[App\][^\n]*\n\n/.exec(t || ''); return m ? [t.slice(m[0].length), m[0].trim().replace(/^\[App\]\s*/, '')] : [t || '', null]; };
 const cut = (v, n) => { const t = typeof v === 'string' ? v : JSON.stringify(v ?? ''); return t.length > n ? `${t.slice(0, n)}…` : t; };
 async function logRound(uid, messages, out) {
   try {
@@ -86,7 +88,7 @@ async function logRound(uid, messages, out) {
     const results = Array.isArray(last?.content) ? last.content.filter((b) => b.type === 'tool_result').map((b) => ({ name: names.get(b.tool_use_id) || '?',
       text: cut(typeof b.content === 'string' ? b.content : (b.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'), 1500), error: b.is_error || undefined })) : [];
     await sbAdmin('ai_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
-      user_id: uid, chat: cut(txt(qs[0]), 300), qn: qs.length, round: Math.floor((messages.length - 1 - qi) / 2), q: cut(txt(messages[qi]), 2000),
+      user_id: uid, chat: cut(split(txt(qs[0]))[0], 300), qn: qs.length, round: Math.floor((messages.length - 1 - qi) / 2), q: cut(split(txt(messages[qi]))[0], 2000), ctx: cut(split(txt(messages[qi]))[1], 400),
       tools: out.content ? out.content.filter((b) => b.type === 'tool_use').map((b) => ({ name: b.name, input: b.input })) : null,
       results: results.length ? results : null, answer: out.content ? cut(out.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), 8000) || null : null,
       stop: out.stop || null, ms: out.ms, tokens: out.tokens || null, model: out.model || null, err: out.err || null }) });

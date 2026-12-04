@@ -435,7 +435,8 @@ create table if not exists public.ai_log (
   chat text,          -- the chat's first question (groups the rounds of one chat)
   qn int,             -- which question in the chat (1, 2, ...)
   round int,          -- 0 = the round that answered the question itself, 1+ = rounds after tool results
-  q text,             -- the question this round is working on
+  q text,             -- the question this round is working on (what they typed)
+  ctx text,           -- the app's context line sent with it (date, home port, species, layer, map center)
   tools jsonb,        -- tool calls the assistant made this round: [{name, input}]
   results jsonb,      -- tool results the app sent back into this round: [{name, text}] (trimmed)
   answer text,        -- the assistant's text this round

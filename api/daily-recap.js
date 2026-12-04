@@ -82,7 +82,7 @@ async function build(now, request) {
     all(`feedback?select=id,kind,message,email,created_at&created_at=gte.${sinceIso}&order=created_at.asc`),
     // sign-in activity (schema v47): catches people on an older cached app that doesn't log usage
     sbAdmin('rpc/auth_activity', { method: 'POST', body: JSON.stringify({ since: sinceIso }) }).catch(() => []),
-    all(`ai_log?select=at,user_id,chat,qn,round,q,tools,results,answer,stop,ms,tokens,model,err&at=gte.${sinceIso}&order=at.asc`).catch(() => []),
+    all(`ai_log?select=at,user_id,chat,qn,round,q,ctx,tools,results,answer,stop,ms,tokens,model,err&at=gte.${sinceIso}&order=at.asc`).catch(() => []),
   ]);
   const users = usersRes?.users || [];
   const prof = new Map(profiles.map((p) => [p.id, p])), sub = new Map(subs.map((s) => [s.user_id, s]));
@@ -217,7 +217,7 @@ async function build(now, request) {
   for (const r of aiLog) {
     const k = `${r.user_id}|${r.chat}|${r.qn}`;
     let a = asks.find((x) => x.k === k);
-    if (!a) { a = { k, user: r.user_id, at: r.at, q: r.q, rounds: [], ms: 0, tin: 0, tout: 0 }; asks.push(a); }
+    if (!a) { a = { k, user: r.user_id, at: r.at, q: r.q, ctx: r.ctx, rounds: [], ms: 0, tin: 0, tout: 0 }; asks.push(a); }
     a.rounds.push(r); a.ms += r.ms || 0; a.tin += (r.tokens?.in || 0) + (r.tokens?.cached || 0); a.tout += r.tokens?.out || 0;
   }
   const shortIn = (o) => Object.entries(o || {}).filter(([, v]) => v !== null && v !== '').map(([k, v]) => `${k} ${typeof v === 'number' ? +v.toFixed(3) : String(v).slice(0, 40)}`).join(', ');
@@ -275,7 +275,8 @@ ${asks.length ? asks.map((a) => {
     const ans = a.answer.length > 1400 ? `${a.answer.slice(0, 1400)}…` : a.answer;
     return `<div style="border:1px solid ${bad ? '#e6b0aa' : '#e3e8ee'};border-radius:8px;padding:10px 12px;margin:0 0 10px">
 <div style="font-size:12px;color:#777">${esc(name(a.user))} · ${esc(fmtEt(a.at, { hour: 'numeric', minute: '2-digit' }))} ET · ${(a.ms / 1000).toFixed(0)} s · ${a.rounds.length} round${a.rounds.length === 1 ? '' : 's'} · ${Math.round(a.tin / 1000)}k in / ${(a.tout / 1000).toFixed(1)}k out tokens</div>
-<div style="margin:6px 0;font-weight:700">Q: ${esc(a.q)}</div>
+<div style="margin:6px 0 2px;font-weight:700">Q: ${esc(a.q)}</div>
+${a.ctx ? `<div style="font-size:11px;color:#999;margin:0 0 6px">App context sent with it: ${esc(a.ctx)}</div>` : ''}
 <div style="font-size:12px;color:#444;margin:0 0 6px">Looked up: ${steps}${res ? `<div style="font-size:11px;color:#666;margin:4px 0 0;padding-left:8px;border-left:2px solid #e3e8ee">${res}</div>` : ''}</div>
 <div style="white-space:pre-wrap;font-size:13px;background:#f7f9fb;border-radius:6px;padding:8px 10px">${a.answer ? esc(ans) : '<i>No answer came back.</i>'}</div>
 ${bad ? `<div style="font-size:12px;color:#c0392b;margin:6px 0 0">${[...a.errs.map((e) => `Error: ${e}`), ...(a.done ? [] : ['Never finished (the app stopped asking, or the person left).']), ...a.odd.map((o) => `Stopped: ${o}`), ...a.toolErr.map((x) => `Tool ${x.name} failed: ${(x.text || '').slice(0, 120)}`)].map(esc).join('<br>')}</div>` : ''}
