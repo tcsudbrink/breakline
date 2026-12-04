@@ -2151,6 +2151,15 @@ const SPECIES = {
   // structW = how much of the score structure carries (0.7 for everything else).
   swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 180, fmBest: [250, 400], surfW: 0.25, botW: 0.6, structW: 0.85, drop: true, w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0.1 } },
   swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
+  // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
+  // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
+  snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 45], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 64, 78, 84], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
+  gag: { label: 'Gag grouper', ocean: 'atl', region: 'se', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 62, 76, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
+  redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [12, 50], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 62, 76, 80], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },
+  trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 35], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [60, 66, 80, 84], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [44, 50, 64, 70], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.85, drop: true, bot: [48, 52, 60, 64], w: { brk: 0.05, chl: 0.05, bot: 0.7, eddy: 0, hard: 0.2 } },
+  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.85, bot: [46, 49, 57, 60], w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0, hard: 0.1 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [50, 58, 76, 84], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
@@ -2193,7 +2202,7 @@ async function loadFx(k, lev) {
   const g = await loadCmems(cs, win, S.date || null);
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
-const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8 };
+const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6, bsb: (la) => la > 32 };
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
 function oceanAt(lat, lon) {
   if (lat > 10 && lon > -35 && lon < 45) return 'eatl';   // Azores, Canaries, Cape Verde, Spain, the Mediterranean
@@ -2253,7 +2262,7 @@ function buildFish() {
   const fxS = sp.sub && S.data.fx_sub && (S.data.fx_sub.lev || 0) === sp.sub[0] ? S.data.fx_sub : null, fxB = sp.bot ? S.data.fx_bot : null;
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, S.species, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth)].join('|');
+  const outKey = [inKey, S.species, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard ? `${WRECKS?.length}/${SPOTS?.length}` : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit) {                                                    // same data, same species, same view: nothing to redo
     S.data.fish = hit.fishGrid; S.fishT = hit.fishT; S.fishCur = hit.fishCur; S.fishX = hit.fishX; S.fishInfo = hit.fishInfo; S.fishSpots = hit.fishSpots;
@@ -2309,8 +2318,18 @@ function buildFish() {
   const eddy = sshUp ? maxFilter(g, grad(sshUp), r) : null;
   // plankton edges: the model sees under clouds, so it stands in for color where the satellite couldn't see
   const plkE = fxP ? maxFilter(g, grad(lplk), r) : null;
+  // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
+  let hard = null;
+  if (sp.w.hard) {
+    const cnt = new Float32Array(n), HARD = /reef|wreck|rock|lump|ledge|hump|hill|ridge|grounds|tower/i;
+    const put = (la, lo) => { const j = Math.round((la - g.lat0) / g.dlat), i = Math.round((lo - g.lon0) / g.dlon); if (j >= 0 && j < g.ny && i >= 0 && i < g.nx) cnt[j * g.nx + i]++; };
+    for (const r of WRECKS || []) put(r[0], r[1]);
+    for (const r of SPOTS || []) if (HARD.test(r[3] || '')) put(r[0], r[1]);
+    const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
+    hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
+  }
   const nb = pctNorm(brk), nc = pctNorm(chlE), nbo = pctNorm(bot), ne = eddy ? pctNorm(eddy) : 1, np = plkE ? pctNorm(plkE) : 1;
-  const score = new Float32Array(n).fill(NaN), parts = new Float32Array(n * 8).fill(NaN);
+  const score = new Float32Array(n).fill(NaN), parts = new Float32Array(n * 9).fill(NaN);
   const home = PORTS.find((x) => x[0] === S.home);
   for (let k = 0; k < n; k++) {
     if (!(dep[k] < 0) || T[k] !== T[k]) continue;
@@ -2320,12 +2339,13 @@ function buildFish() {
     const tf = tf0 * (sf === sf ? 0.55 + 0.45 * sf : 1) * (bf === bf ? 1 - bw + bw * bf : 1);
     const pcC = chlE[k] === chlE[k] ? Math.min(1, chlE[k] / nc) : NaN, pp = plkE && plkE[k] === plkE[k] ? Math.min(1, plkE[k] / np) : 0;
     const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
-    const struct = sp.w.brk * pb + sp.w.chl * pc + sp.w.bot * po + sp.w.eddy * pe;
+    const ph = hard ? hard[k] : 0;
+    const struct = sp.w.brk * pb + sp.w.chl * pc + sp.w.bot * po + sp.w.eddy * pe + (sp.w.hard || 0) * ph;
     const sw = sp.structW || 0.7;
     let s = 100 * tf * (1 - sw + sw * struct);
     const cf = sp.clr && clr[k] === clr[k] ? Math.min(1, clr[k] / sp.clr) : NaN;
     if (cf === cf) s *= 0.75 + 0.25 * cf;                     // murky water costs pelagics up to a quarter of the score
-    parts.set([pb, pc, po, pe, sf, bf, cf, pp], k * 8);
+    parts.set([pb, pc, po, pe, sf, bf, cf, pp, ph], k * 9);
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; score[k] = s; continue; }
     if (fm < sp.fm) s *= 0.25;
     if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
@@ -2345,16 +2365,16 @@ function buildFish() {
     if (cur[k] > 2.0) continue;                               // never send you into the middle of the Stream
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
-    const [pb, pc, po, pe, sf, bf, cf, pp] = parts.subarray(k * 8, k * 8 + 8);
+    const [pb, pc, po, pe, sf, bf, cf, pp, ph] = parts.subarray(k * 9, k * 9 + 9);
     const why = [`${T[k].toFixed(1)}°F${hourly[k] ? '' : ' (daily)'}`];
     if (sf === sf) why.push(`${Tsub[k].toFixed(0)}°F at ${ZLEV[sp.sub[0]].l.replace('~', '')}`);
     if (bf === bf) why.push(`${Tbot[k].toFixed(0)}°F on the bottom`);
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
-    if (pb > 0.6) why.push('on a temp break'); if (pc > 0.6) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6) why.push('eddy edge');
+    if (pb > 0.6) why.push('on a temp break'); if (pc > 0.6) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6) why.push('eddy edge'); if (ph > 0.6) why.push('on charted reefs / wrecks');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(`${Math.round(-dep[k] / FATHOM).toLocaleString()} fm`);
     if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
-    spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe,
+    spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [sp.sub[1][1], sp.sub[1][2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]) } });
     if (spots.length >= 8) break;
@@ -3598,9 +3618,10 @@ function fillSpecies() {
   const la = hp3 ? hp3[1] : c0.lat, lo = hp3 ? hp3[2] : c0.lng, list = speciesFor(ocean, la, lo), key = ocean + list.map(([k]) => k).join();
   if (key === spKey) return false;
   spOcean = ocean; spKey = key; spSel.innerHTML = '';
-  for (const [lbl, ins] of [[ocean === 'pac' ? 'Offshore · Pacific' : 'Offshore', false], ['Inshore', true]]) {
+  const grp = (v) => (v.inshore ? 'in' : v.bottom ? 'bot' : 'off');
+  for (const [lbl, ins] of [[ocean === 'pac' ? 'Offshore · Pacific' : 'Offshore', 'off'], ['Bottom', 'bot'], ['Inshore', 'in']]) {
     const og = document.createElement('optgroup'); og.label = lbl;
-    for (const [k, v] of list) { if (!!v.inshore !== ins) continue; const o = document.createElement('option'); o.value = k; o.textContent = v.label; og.appendChild(o); }
+    for (const [k, v] of list) { if (grp(v) !== ins) continue; const o = document.createElement('option'); o.value = k; o.textContent = v.label; og.appendChild(o); }
     if (og.children.length) spSel.appendChild(og);
   }
   const keep = store.get(`species_${ocean}`, ocean === 'pac' ? 'dorado' : S.species);
@@ -5216,6 +5237,8 @@ function hotWhy(s, i) {
     else if (d.pb > 0.3) pts.push('A weaker temp break runs close by.');
     if (d.pc > 0.6 && !d.plkOnly) { pts.push('<b>On a color edge:</b> blue water meets greener, food-rich water here.'); tips.push('Work the line where blue meets green.'); }
     if (d.po > 0.6) { pts.push('<b>Steep bottom:</b> a canyon wall, ledge or the shelf edge pushes current and bait up.'); tips.push('Start on the up-current side of the drop.'); }
+    if (d.ph > 0.6) { pts.push('<b>Hard bottom:</b> charted reefs, wrecks or rock right here. Bottom fish hold tight to structure.'); tips.push('Mark the structure on the sounder, then anchor or drift up-current of it so baits fall onto it.'); }
+    else if (d.ph > 0.3) pts.push('Charted reefs or wrecks are a mile or two away: worth checking on the way.');
     if (d.pe > 0.6) { pts.push('<b>On an eddy edge:</b> current runs here and warm and cool water meet.'); tips.push('Fish the edge of the eddy, not the middle.'); }
     if (d.sub) pts.push(d.sub.fit >= 1 ? `<b>${d.sub.T.toFixed(0)}°F at ${d.sub.at}</b>, where ${nm} feed: right in their range there (${d.sub.ok[0]}-${d.sub.ok[1]}°F).` : `<b>${d.sub.T.toFixed(0)}°F at ${d.sub.at}</b>, where ${nm} feed: ${d.sub.fit > 0 ? 'a little outside' : 'outside'} their range there (${d.sub.ok[0]}-${d.sub.ok[1]}°F), so the score is trimmed.`);
     if (d.bot) pts.push(`<b>${d.bot.T.toFixed(0)}°F on the bottom</b> (${d.bot.fit >= 1 ? 'in' : 'outside'} their ${d.bot.ok[0]}-${d.bot.ok[1]}°F range).`);
@@ -5223,12 +5246,12 @@ function hotWhy(s, i) {
     if (d.plkOnly) pts.push('<b>Plankton edge:</b> clouds hid the satellite color here, but the ocean model shows a food edge.');
     if (d.kt === d.kt) pts.push(d.kt <= 1.2 ? `${d.kt.toFixed(1)} kt of current: easy to fish.` : `${d.kt.toFixed(1)} kt of current: strong, so expect a fast drift.`);
     pts.push(`${Math.round(d.fm).toLocaleString()} fm of water.`);
-    const W = { brk: 'temp breaks', chl: 'color edges', bot: 'steep bottom', eddy: 'eddy edges' }, top = Object.entries(spc?.w || {}).sort((a, b) => b[1] - a[1])[0];
+    const W = { brk: 'temp breaks', chl: 'color edges', bot: 'steep bottom', eddy: 'eddy edges', hard: 'reefs and wrecks' }, top = Object.entries(spc?.w || {}).sort((a, b) => b[1] - a[1])[0];
     if (top) pts.push(`For ${nm}, Breakline weighs ${W[top[0]]} the most.`);
   } else pts.push(...s.why.map((x) => esc(x)));
   if (learned(S.species)) pts.push(`Tuned to your ${learned(S.species).n} logged ${nm}.`);
   if (dist === dist) pts.push(`${dist.toFixed(0)} nm @ ${Math.round(brg)}°T from ${esc(S.home)}, ${runTxt(dist)}.`);
-  if (!tips.length) tips.push(spc?.inshore ? 'The tides and best times for this spot are in the Where to fish list.' : 'Troll a wide pattern through the area and look for bait, birds and weed.');
+  if (!tips.length) tips.push(spc?.bottom ? 'Drop baits on the bottom over the hardest structure on the sounder; move if nothing bites in 15 minutes.' : spc?.inshore ? 'The tides and best times for this spot are in the Where to fish list.' : 'Troll a wide pattern through the area and look for bait, birds and weed.');
   return {
     title: `Hot spot ${i + 1} for ${nm}`,
     html: `<b>Why go here:</b> #${i + 1} of ${n}, scores <b>${s.score}/100</b>.<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul><b>What to do:</b> ${tips.join(' ')}`,
