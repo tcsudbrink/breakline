@@ -11,15 +11,19 @@ FONT_R = r"C:\Windows\Fonts\segoeui.ttf"
 ICON = r"C:\Users\TylerSudbrink\OneDrive - DMW\Claude\breakline\icon-512.png"
 BG_TOP, BG_BOT, ACCENT = (6, 18, 33), (12, 44, 74), (53, 194, 255)
 
-PHONE = [  # raw capture, headline, subline
+PHONE = [  # raw capture, headline, subline (App Store takes 10, Google Play the first 8)
     ("sst", "Find the water before\nyou burn the fuel", "Satellite water temp with the breaks drawn for you"),
-    ("tomorrow", "See where the water\nwill be tomorrow", "Today's edges carried 24 hours forward by the currents"),
     ("fish", "Know where\nto start", "Every spot inside your run, scored for your species"),
+    ("weed", "Find the\nweedlines", "Satellite sargassum lines, past 30 fathoms"),
+    ("ana", "The water,\nanalyzed for you", "Temp bands, isotherms and green water, hand-drawn style"),
+    ("tomorrow", "See where the water\nwill be tomorrow", "Today's edges carried 24 hours forward by the currents"),
+    ("shear", "Fish the\ncurrent edges", "Shear shows where fast water meets slow"),
+    ("bottom", "Snapper, grouper\nand tilefish too", "Bottom fish scored on bottom temp, depth and wrecks"),
+    ("wx", "7-day wind\nand seas", "NOAA wind and wave forecasts across your run"),
     ("tap", "Tap anywhere for\nevery reading", "Temp, depth, current, wind and seas, plus Loran TDs"),
-    ("ssh", "Find the eddies,\neven under clouds", "Altimetry shows the warm and cold eddies"),
     ("chl", "Blue water or\ngreen water", "Chlorophyll color from every satellite pass"),
 ]
-IPAD = [("ipad_sst", 0), ("ipad_tomorrow", 1), ("ipad_fish", 2), ("ipad_tap", 3)]
+IPAD = [("ipad_sst", 0), ("ipad_tomorrow", 4), ("ipad_fish", 1), ("ipad_tap", 8)]
 
 
 def bg(w, h):
@@ -81,18 +85,22 @@ def feature_graphic():
     d.text((164, 100), "Breakline", font=ImageFont.truetype(FONT_B, 64), fill=(255, 255, 255))
     d.text((58, 214), "Satellite fishing charts", font=ImageFont.truetype(FONT_B, 38), fill=(255, 255, 255))
     d.text((58, 266), "See where the water will be tomorrow", font=ImageFont.truetype(FONT_R, 29), fill=ACCENT)
-    d.text((58, 330), "Temp breaks  ·  Color  ·  Altimetry  ·  Currents", font=ImageFont.truetype(FONT_R, 23), fill=(190, 205, 220))
+    d.text((58, 330), "Temp breaks  ·  Weedlines  ·  Color  ·  Currents", font=ImageFont.truetype(FONT_R, 23), fill=(190, 205, 220))
     return im
 
 
 def main():
     for sub in ("ios-6.9", "ios-ipad-13", "play-phone"):
         os.makedirs(os.path.join(OUT, sub), exist_ok=True)
+    for sub in ("ios-6.9", "play-phone"):
+        for f in os.listdir(os.path.join(OUT, sub)):
+            os.remove(os.path.join(OUT, sub, f))
     for i, (raw, head, sub) in enumerate(PHONE, 1):
         frame(1320, 2868, raw, head, sub, 112, 50, 210, 110, 56).save(os.path.join(OUT, "ios-6.9", f"{i:02d}-{raw}.png"))
-        frame(1080, 1920, raw, head, sub, 76, 34, 120, 150, 40).save(os.path.join(OUT, "play-phone", f"{i:02d}-{raw}.png"))
+        if i <= 8:
+            frame(1080, 1920, raw, head, sub, 76, 34, 120, 150, 40).save(os.path.join(OUT, "play-phone", f"{i:02d}-{raw}.png"))
     for i, (raw, k) in enumerate(IPAD, 1):
-        _, head, sub = PHONE[[0, 1, 2, 3][k]]
+        _, head, sub = PHONE[k]
         frame(2064, 2752, raw, head, sub, 120, 54, 170, 150, 40).save(os.path.join(OUT, "ios-ipad-13", f"{i:02d}-{raw[5:]}.png"))
     feature_graphic().save(os.path.join(OUT, "play-feature-graphic.png"))
     Image.open(ICON).convert("RGBA").resize((512, 512)).save(os.path.join(OUT, "play-icon-512.png"))
