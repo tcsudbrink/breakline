@@ -342,6 +342,7 @@ S.wxMode = store.get('wxMode', 'wind'); S.wxH = 0;
 S.curSrc = CUR_SRC[store.get('curSrc', 'sat')] ? store.get('curSrc', 'sat') : 'sat';   // currents: satellite, HYCOM or RTOFS
 S.zlev = Math.min(ZLEV.length - 1, Math.max(0, store.get('zlev', 0) | 0));          // depth level for salinity / oxygen   // weather: wind or waves, hours ahead
 // the grid on screen: the temp-drift forecast when one is showing, otherwise the loaded data
+let ANA_SM = null, ANA_RASTER = null, ANA_ISO = null, HATCH = null;   // Analysis shading caches
 const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drift : S.data[S.prod]);
 
 // ---------- Helpers ----------
@@ -915,7 +916,7 @@ function drawChart(ctx, size) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   const sstProd = PRODUCTS[S.prod].sst;
 
-  if (S.ov.iso && sstProd) {
+  if (S.ov.iso && sstProd && S.prod !== 'ana') {
     for (const c of S.geo.iso) {
       if (Math.abs(c.value - Math.round(c.value)) > 1e-6) continue;
       const major = c.value % 5 === 0;
@@ -982,6 +983,7 @@ function drawChart(ctx, size) {
     }
   }
 
+  if (S.prod === 'ana') drawAnaShading(ctx, size, boxes);
   if (S.geo.land.length && !encOn()) {            // zoomed in, NOAA's chart has the real shoreline
     ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#2b2f33'; fillRings(ctx, S.geo.land);
     ctx.strokeStyle = '#c9d1d9'; ctx.lineWidth = 1; strokeRings(ctx, S.geo.land);
@@ -1463,7 +1465,7 @@ function rasterize(g, pixel) {   // pixel(lat, lon, out[4]) -> sets rgba; return
     }
   }
   ctx.putImageData(img, 0, 0);
-  return { url: cv.toDataURL('image/png'), bounds: [[s, w], [n, e]] };
+  return { url: cv.toDataURL('image/png'), bounds: [[s, w], [n, e]], cv };
 }
 
 function renderRaster() {
@@ -1479,6 +1481,8 @@ function renderRaster() {
       const t = clamp(Math.sqrt(clamp(-z / FATHOM / rng[1], 0, 1)), 0, 1), i = Math.round(t * 255) * 3;
       o[0] = Math.min(255, lt[i] * f); o[1] = Math.min(255, lt[i + 1] * f); o[2] = Math.min(255, lt[i + 2] * f); o[3] = 255;
     });
+  } else if (S.prod === 'ana' && S.range.ana) {
+    { const T0 = performance.now(); r = anaRaster(g); ANA_RASTER = r; (window.__perf ||= {}).raster = performance.now() - T0; }
   } else {
     const lt = LUTS[S.prod], rng = S.range[S.prod];
     if (!rng) { if (dataLayer) { map.removeLayer(dataLayer); dataLayer = null; } return; }
@@ -1646,7 +1650,7 @@ async function cmInverse() {
   return (CM_INV = inv);
 }
 async function cmImage(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });   // a hung tile never holds the chart
   if (!r.ok) throw new Error(r.status === 400 ? 'not published for that date' : `Copernicus ${r.status}`);
   const bmp = await createImageBitmap(await r.blob());
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
@@ -2678,6 +2682,12 @@ function buildAnalysis() {
       cv.sort((a, b) => a - b);
       const frac = cv.filter((x) => x < 0.25).length / cv.length, lvl = frac > 0.05 && frac < 0.95 ? 0.25 : cv[Math.floor(cv.length / 2)];
       A.colorLines = contourAt(c, Math.log10(lvl), (x) => (x > 0 ? Math.log10(x) : NaN));
+      { // the green-water area itself (unfiltered rings, so the fill's inside/outside stays right) for the hatching
+        const st = Math.max(1, Math.ceil(c.nx / 300)), nx = Math.floor((c.nx - 1) / st) + 1, ny = Math.floor((c.ny - 1) / st) + 1;
+        const r = { nx, ny, lat0: c.lat0, lon0: c.lon0, dlat: c.dlat * st, dlon: c.dlon * st, v: new Float32Array(nx * ny) };
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = c.v[j * st * c.nx + i * st]; r.v[j * nx + i] = x > 0 ? Math.log10(x) : NaN; }
+        A.greenRings = contourRings(r, meanFill(r.v), [Math.log10(lvl)])[0]?.rings || [];
+      }
       let blue = null;
       if (home) for (let j = 0; j < c.ny; j += 2) for (let i = 0; i < c.nx; i += 2) {
         const x = c.v[j * c.nx + i], la = c.lat0 + j * c.dlat, lo = c.lon0 + i * c.dlon;
@@ -2719,6 +2729,92 @@ function buildAnalysis() {
   }
   A.asOf = S.date ? nice(S.date) : S.fishInfo?.hour ? niceHour(S.fishInfo.hour) : (T.date ? nice(T.date) : 'latest');
   ANA = A;
+}
+// ---------- Analysis shading, painted like a hand-drawn offshore analysis (Tyler 2026-12-04) ----------
+// The temp field is smoothed (no pixel noise or cloud seams), laid down in flat bands of 0.5-3 °F with soft seams,
+// each band edge drawn as a thin labeled isotherm, and the green (off-color) water hatched over.
+function anaSmooth(g) {
+  if (ANA_SM?.src === g) return ANA_SM.g;
+  const { nx, ny } = g, r = clamp(Math.round(0.025 / Math.abs(g.dlat)), 1, 6);   // ~2.5 km
+  let v = Float32Array.from(g.v, (x) => (x === x ? x : 0)), w = Float32Array.from(g.v, (x) => (x === x ? 1 : 0));
+  const blur = (src, horiz) => {
+    const out = new Float32Array(src.length), n = horiz ? nx : ny, m = horiz ? ny : nx;
+    for (let b = 0; b < m; b++) {
+      let s = 0; const at = (a) => (horiz ? b * nx + a : a * nx + b);
+      for (let a = -r; a <= r; a++) if (a >= 0 && a < n) s += src[at(a)];
+      for (let a = 0; a < n; a++) {
+        out[at(a)] = s / (2 * r + 1);
+        const add = a + r + 1, del = a - r; if (add < n) s += src[at(add)]; if (del >= 0) s -= src[at(del)];
+      }
+    }
+    return out;
+  };
+  for (let pass = 0; pass < 2; pass++) { v = blur(blur(v, true), false); w = blur(blur(w, true), false); }
+  const out = new Float32Array(nx * ny);
+  for (let k = 0; k < out.length; k++) out[k] = g.v[k] === g.v[k] && w[k] > 0.05 ? v[k] / w[k] : NaN;   // never paints over land or big gaps
+  ANA_SM = { src: g, g: { ...g, v: out } };
+  return ANA_SM.g;
+}
+function anaBands() {
+  const [lo, hi] = S.range.ana, span = hi - lo;
+  const bw = span <= 6 ? 0.5 : span <= 14 ? 1 : span <= 28 ? 2 : 3;
+  return { lo: Math.floor(lo / bw) * bw, hi, bw, span: Math.max(span, bw) };
+}
+function anaRaster(g0) {
+  const T0 = performance.now(), g = anaSmooth(g0), tS = (window.__perf ||= {}).smooth = performance.now() - T0, lt = LUTS.ana, B = anaBands(), nb = Math.ceil((B.hi - B.lo) / B.bw);
+  const col = (b) => { const t = clamp((b + 0.5) / Math.max(1, nb), 0, 1), i = Math.round(t * 255) * 3; return [lt[i], lt[i + 1], lt[i + 2]]; };
+  const cache = new Map(), C = (b) => { let c = cache.get(b); if (!c) cache.set(b, (c = col(b))); return c; };
+  return rasterize(g, (lat, lon, o) => {
+    const v = sample(g, lat, lon); if (v !== v) return;
+    const x = (v - B.lo) / B.bw, b = Math.floor(x), f = x - b, c = C(b);
+    const e = Math.min(f, 1 - f), wN = e < 0.14 ? 0.5 * (1 - e / 0.14) : 0;      // soft seam between bands
+    if (wN) { const n = C(f < 0.5 ? b - 1 : b + 1); o[0] = c[0] + (n[0] - c[0]) * wN; o[1] = c[1] + (n[1] - c[1]) * wN; o[2] = c[2] + (n[2] - c[2]) * wN; }
+    else { o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; }
+    o[3] = 255;
+  });
+}
+function anaIsotherms() {
+  const g0 = S.data.ana; if (!g0 || !S.range.ana) return [];
+  const B = anaBands(), key = `${B.lo}|${B.bw}|${B.hi}`;
+  if (ANA_ISO?.src === g0 && ANA_ISO.key === key) return ANA_ISO.lines;
+  const g = anaSmooth(g0), step = Math.max(1, Math.ceil(g.nx / 320)), nx = Math.floor((g.nx - 1) / step) + 1, ny = Math.floor((g.ny - 1) / step) + 1;
+  const r = { nx, ny, lat0: g.lat0, lon0: g.lon0, dlat: g.dlat * step, dlon: g.dlon * step, v: new Float32Array(nx * ny) };
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) r.v[j * nx + i] = g.v[j * step * g.nx + i * step];
+  const levels = []; for (let t = B.lo + B.bw; t < B.hi; t += B.bw) levels.push(+t.toFixed(2));
+  const vals = meanFill(r.v);
+  const lines = contourRings(r, vals, levels).map((c) => ({ value: c.value,
+    rings: c.rings.map((ring) => ring.map(([la, lo, e]) => [la, lo, e || sample(r, la, lo) !== sample(r, la, lo)])).filter((ring) => ring.some((p) => !p[2])) }));
+  ANA_ISO = { src: g0, key, lines };
+  return lines;
+}
+function drawAnaShading(ctx, size, boxes) {
+  if (!ANA) return; const T0 = performance.now();
+  // green (off-color) water: diagonal hatching, clipped to where the chart has water
+  if (ANA.greenRings?.length && ANA_RASTER?.cv) {
+    const oc = HATCH?.c && HATCH.c.width === ctx.canvas.width && HATCH.c.height === ctx.canvas.height ? HATCH.c : document.createElement('canvas');
+    oc.width = ctx.canvas.width; oc.height = ctx.canvas.height;
+    const c2 = oc.getContext('2d'); c2.setTransform(ctx.getTransform());
+    if (!HATCH?.p) {
+      const t = document.createElement('canvas'); t.width = t.height = 9; const tc = t.getContext('2d');
+      tc.strokeStyle = 'rgba(20,45,15,.42)'; tc.lineWidth = 1.3; tc.beginPath(); tc.moveTo(-1, 10); tc.lineTo(10, -1); tc.moveTo(-1, 1); tc.lineTo(1, -1); tc.moveTo(8, 10); tc.lineTo(10, 8); tc.stroke();
+      HATCH = { p: c2.createPattern(t, 'repeat') };
+    }
+    HATCH.c = oc;
+    c2.fillStyle = HATCH.p; fillRings(c2, ANA.greenRings);
+    const [[s, w], [n, e]] = ANA_RASTER.bounds, p0 = project(n, w), p1 = project(s, e);
+    c2.globalCompositeOperation = 'destination-in'; c2.drawImage(ANA_RASTER.cv, p0[0], p0[1], p1[0] - p0[0], p1[1] - p0[1]); c2.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(oc, 0, 0); ctx.restore();
+  }
+  // isotherms on the band edges, labeled every other one
+  const B = anaBands(), lines = anaIsotherms();
+  ctx.save(); ctx.font = '700 10.5px system-ui, sans-serif';
+  lines.forEach((c) => {
+    const k = Math.round((c.value - B.lo) / B.bw), lab = k % 2 === 0;
+    ctx.strokeStyle = lab ? 'rgba(0,0,0,.55)' : 'rgba(0,0,0,.32)'; ctx.lineWidth = lab ? 1 : 0.7;
+    const spots = strokeRings(ctx, c.rings, 160);
+    if (lab) placeLabels(ctx, spots, `${B.bw < 1 ? c.value.toFixed(1) : Math.round(c.value)}°`, boxes, size, 420, '#111', 'rgba(255,255,255,.85)');
+  });
+  ctx.restore(); (window.__perf ||= {}).shade = performance.now() - T0;
 }
 function drawAnalysis(ctx, size, boxes) {
   if (!ANA) return;
@@ -2793,7 +2889,7 @@ function renderAnalysis() {
     if (s3) { const [d, b] = rangeBearing([(s2 || s1).lat, (s2 || s1).lon], [s3.lat, s3.lon]); plan += ` Then <b>#3</b> is ${d.toFixed(0)} nm ${card(b)} of that.`; }
     h.push(`<h4>Where I'd go · ${A.sp.label}</h4><p>${plan}</p><ul>${sp.slice(0, 3).map((s, i) => `<li data-ll="${s.lat},${s.lon}"><b>#${i + 1}</b> ${pos(s.lat, s.lon)}</li>`).join('')}</ul><p class="hint">Max run ${S.maxRun} nm from ${port}; species, run and depth are set in Where to fish.</p>`);
   } else h.push(`<h4>Where I'd go</h4><p>Nothing scores well inside ${S.maxRun} nm for ${A.sp.label.toLowerCase()}. Try a longer run or another species in Where to fish.</p>`);
-  h.push(`<p class="hint">Chart key: white lines = temp breaks (B1…), green dashed = color edge, pink dotted = 1.5 kt current, red/blue rings = altimetry highs/lows. Computer-drawn from satellite data, not a human analyst: check it against what you see.</p>`);
+  h.push(`<p class="hint">Chart key: color bands = water temp (thin labeled lines are the band edges), hatched = green (off-color) water, white lines = temp breaks (B1…), green dashed = color edge, pink dotted = 1.5 kt current, red/blue rings = altimetry highs/lows. Computer-drawn from satellite data, not a human analyst: check it against what you see.</p>`);
   el.innerHTML = h.join('');
   el.querySelectorAll('[data-ll]').forEach((li) => {
     if (li.tagName !== 'LI') return;
@@ -4242,6 +4338,8 @@ map.on('mousemove', (e) => {
 const ME = { pos: null, watch: null, follow: false, dot: null, ring: null, layer: L.layerGroup().addTo(map) };
 // ---------- Map key (Tyler 2026-12-04): the 🔑 button lists every color, line and mark that's on the map right now ----------
 const KSW = {   // little SVG swatches drawn the way the chart draws them
+  hatch: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="32" height="12" fill="#7ddc3a"/><path d="M1 11 L11 1 M9 13 L21 1 M19 13 L31 1 M29 13 L33 9" stroke="rgba(20,45,15,.6)" stroke-width="1.3"/></svg>',
+  bands: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#1fd1b0"/><rect x="12" y="1" width="11" height="12" fill="#7ddc3a"/><rect x="23" y="1" width="10" height="12" fill="#f2e030"/><path d="M12 1 V13 M23 1 V13" stroke="rgba(0,0,0,.5)"/></svg>',
   brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
   iso: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 2 32 8" stroke="rgba(0,0,0,.7)" stroke-width="1.2" fill="none"/></svg>',
   warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
@@ -4267,6 +4365,7 @@ function keyHtml() {
   const p = PRODUCTS[S.prod] || {}, g = LAYER_GUIDE[S.prod], sst = !!p.sst, rows = [], row = (sw, txt) => rows.push(`<li><span class="ksw">${KSW[sw]}</span><span>${txt}</span></li>`);
   if (S.weedOnly) { row('weed1', '<b>Weed seen today</b> by satellite (floating sargassum).'); row('weed7', '<b>Weed seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
   if (!S.weedOnly && S.ov.weed && sst) { row('weed1', 'Weed seen by satellite today'); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
+  if (S.prod === 'ana') { row('bands', '<b>Temp bands.</b> Each color is one band of water temp; the thin labeled lines are the band edges (°F).'); row('hatch', '<b>Green water</b> (off-color, higher chlorophyll). Unhatched is the cleaner blue water.'); }
   if ((S.ov.breaks || S.prod === 'ana') && sst) row('brk', '<b>Temperature break.</b> Water temp changes fast across it. Thicker line = stronger break.');
   if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
   if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> (sea height above normal). Fish its edges.'); row('cold', '<b>Cold eddy</b> (sea height below normal).'); }
@@ -5029,7 +5128,7 @@ if (SB_URL && SB_KEY) {
 
 drawWpts();
 refresh();
-window.__S = S; window.__map = map; window.__ACCT = ACCT; window.__weed = () => ({ pts: weedPts().length, fresh: weedPts().filter((p) => p[2]).length, date: WEED?.date, stride: WEED?.win?.stride, likely: PRODUCTS[S.prod].sst && S.geo.breaks.length ? likelyWeed().length : null, breaks: S.geo.breaks.length });
+window.__S = S; window.__ana = () => ANA; window.__map = map; window.__ACCT = ACCT; window.__weed = () => ({ pts: weedPts().length, fresh: weedPts().filter((p) => p[2]).length, date: WEED?.date, stride: WEED?.win?.stride, likely: PRODUCTS[S.prod].sst && S.geo.breaks.length ? likelyWeed().length : null, breaks: S.geo.breaks.length });
 // social water-report captures (?wr=1, signed out): what each loaded layer reads at a spot, and the top picks
 if (/[?&]wr=1/.test(location.search)) {
   const txt = (h) => { const d = document.createElement('div'); d.innerHTML = String(h ?? '').replace(/<br\s*\/?>/gi, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };

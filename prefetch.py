@@ -418,7 +418,7 @@ def _cm_style(lo, hi, log):
     return f"cmap:gray,range:{lo}/{hi}" + (",logScale" if log else "")
 
 
-def _cm_get(url, timeout=60):
+def _cm_get(url, timeout=25):
     req = urllib.request.Request(url, headers={"User-Agent": "Breakline-prefetch/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
@@ -505,6 +505,8 @@ def cm_fetch(zone, key):
 
 def run_cmems(items, deadline):
     due = [(z, k) for k in CM_SRC for z in ZONES if age_h(items.get(f"{z}/{k}/latest") or {}) >= LATEST_MAX_AGE_H]
+    due.sort(key=lambda d: age_h(items.get(f"{d[0]}/{d[1]}/latest") or {}), reverse=True)
+    due = due[:12]          # ~1 minute a run; the 10-minute runs cycle through every zone well inside the 3 hours
     changed = False
     for zone, key in due:
         if time.time() > deadline:
@@ -518,6 +520,8 @@ def run_cmems(items, deadline):
             print("OK  ", ident, e["time"][:10], f"prev-day tiles {e.get('prevFill', 0)}", flush=True)
         except Exception as ex:  # noqa: BLE001
             print("FAIL", ident, str(ex)[:100], flush=True)
+            if not (items.get(ident) or {}).get("file"):
+                items[ident] = {"none": True, "got": now_iso()}; changed = True   # look again in 3 h, don't hog every run
     return changed
 
 
