@@ -2743,7 +2743,8 @@ function buildAnalysis() {
     const tw = sample(T, la + uy * off * gr.dlat, lo + ux * off * gr.dlon), tc = sample(T, la - uy * off * gr.dlat, lo - ux * off * gr.dlon);
     const east = ux * gr.dlon * Math.cos(la * Math.PI / 180), north = uy * gr.dlat;
     const z = sample(S.data.bathy, la, lo);
-    brks.push({ lat: la, lon: lo, len: n * gr.dlat * 60 * 0.85, str: bm, score: n * sum / n * Math.sqrt(n), tw, tc,
+    const nl = Math.hypot(east, north) || 1;
+    brks.push({ lat: la, lon: lo, len: n * gr.dlat * 60 * 0.85, str: bm, score: n * sum / n * Math.sqrt(n), tw, tc, ne: east / nl, nn: north / nl,
       warmSide: card(Math.atan2(east, north) * 180 / Math.PI), fm: z < 0 ? -z / FATHOM : NaN });
   }
   brks.sort((a, b) => b.score - a.score);
@@ -2820,6 +2821,85 @@ function buildAnalysis() {
   }
   A.asOf = S.date ? nice(S.date) : S.fishInfo?.hour ? niceHour(S.fishInfo.hour) : (T.date ? nice(T.date) : 'latest');
   ANA = A;
+  const t0 = performance.now();
+  frontAges(A).then((ok) => {
+    (window.__perf ||= {}).age = Math.round(performance.now() - t0);
+    if (ok && ANA === A && S.prod === 'ana') { renderAnalysis(); chart.draw(); }
+  }).catch((e) => console.warn('front ages', e));
+}
+// ---------- How long each break has held (ROFFS-style "this edge has been here 5 days"), Tyler 2026-12-04 ----------
+// Track each break back through the daily MUR copies on our own CDN (up to 8 days per zone, cache-first in the
+// service worker): each day, find the strongest gradient within 5 nm of where the break sat the day after; it counts
+// while that front is at least ~half as strong as it is in the newest day. Runs after the Analysis paints, never in its way.
+const AGE_GRADS = new Map();
+function murDayKeys(v) {
+  if (!PRE?.items) return null;
+  const zs = Object.entries(PRE.zones || PRE_BOX).filter(([, b]) => v.s >= b.s && v.n <= b.n && v.w >= b.w && v.e <= b.e)
+    .map(([z]) => Object.keys(PRE.items).filter((k) => k.startsWith(`${z}/sst/mur/`) && !PRE.items[k].none && (!S.date || k.slice(-10) <= S.date)).sort().slice(-8))
+    .filter((ks) => ks.length >= 2);
+  zs.sort((a, b) => Math.abs(PRE.items[a[0]].dlat) - Math.abs(PRE.items[b[0]].dlat) || b.length - a.length);   // finest grid, then most days
+  return zs[0] || null;
+}
+function cropGrid(g, b) {
+  const i0 = Math.max(0, Math.floor((b.w - g.lon0) / g.dlon)), i1 = Math.min(g.nx - 1, Math.ceil((b.e - g.lon0) / g.dlon));
+  const j0 = Math.max(0, Math.floor((b.s - g.lat0) / g.dlat)), j1 = Math.min(g.ny - 1, Math.ceil((b.n - g.lat0) / g.dlat));
+  const nx = i1 - i0 + 1, ny = j1 - j0 + 1; if (nx < 6 || ny < 6) return null;
+  const v = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) v.set(g.v.subarray((j0 + j) * g.nx + i0, (j0 + j) * g.nx + i0 + nx), j * nx);
+  return { nx, ny, v, lat0: g.lat0 + j0 * g.dlat, dlat: g.dlat, lon0: g.lon0 + i0 * g.dlon, dlon: g.dlon };
+}
+// strongest gradient in a corridor across the front (up to `cross` nm either side, `along` nm along it), so the
+// search can't slide down the front and call that movement; x = signed offset toward the warm side, in nm
+function gradPeak(gr, b, cross, along) {
+  const cl = Math.cos(b.lat * Math.PI / 180), R = Math.hypot(cross, along), rj = Math.ceil(R / 60 / gr.dlat), ri = Math.ceil(R / 60 / cl / gr.dlon);
+  const jc = Math.round((b.lat - gr.lat0) / gr.dlat), ic = Math.round((b.lon - gr.lon0) / gr.dlon);
+  let best = null;
+  for (let j = Math.max(1, jc - rj); j <= Math.min(gr.ny - 2, jc + rj); j++) for (let i = Math.max(1, ic - ri); i <= Math.min(gr.nx - 2, ic + ri); i++) {
+    const a = gr.lat0 + j * gr.dlat, o = gr.lon0 + i * gr.dlon, dy = (a - b.lat) * 60, dx = (o - b.lon) * 60 * cl;
+    const x = dx * b.ne + dy * b.nn, y = -dx * b.nn + dy * b.ne;
+    if (Math.abs(x) > cross || Math.abs(y) > along) continue;
+    const m = gr.v[j * gr.nx + i]; if (m === m && (!best || m > best.m)) best = { m, x };
+  }
+  return best;
+}
+async function frontAges(A) {
+  if (!A?.breaks?.length) return false;
+  await preReady;
+  const r = (x, f) => f(x * 2) / 2;   // snap the box out to 0.5° so panning reuses the same crops
+  const v = { s: r(Math.min(...A.breaks.map((b) => b.lat)) - 0.25, Math.floor), n: r(Math.max(...A.breaks.map((b) => b.lat)) + 0.25, Math.ceil),
+    w: r(Math.min(...A.breaks.map((b) => b.lon)) - 0.25, Math.floor), e: r(Math.max(...A.breaks.map((b) => b.lon)) + 0.25, Math.ceil) };
+  const keys = murDayKeys(v); if (!keys) return false;
+  if (AGE_GRADS.size > 60) AGE_GRADS.clear();
+  const grads = await Promise.all(keys.map((k) => {
+    const ck = `${k}|${v.s},${v.n},${v.w},${v.e}`;
+    if (!AGE_GRADS.has(ck)) AGE_GRADS.set(ck, preGrid(PRE.items[k], SST_C).then((g) => { const c = cropGrid(g, v); return c ? gradient(c) : null; }).catch(() => { AGE_GRADS.delete(ck); return null; }));
+    return AGE_GRADS.get(ck);
+  }));
+  const days = keys.map((k) => k.slice(-10)).reverse(); grads.reverse();          // newest first
+  const today = S.date || new Date().toISOString().slice(0, 10), dd = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  for (const b of A.breaks) {
+    let n = 0, ref = NaN, x = 0;
+    for (let d = 0; d < grads.length && grads[d]; d++) {
+      if (d && dd(days[d], days[d - 1]) > 1) break;                              // a missing day: stop rather than guess
+      const p = gradPeak(grads[d], b, Math.min(12, 4 + 1.5 * d), 2.5);          // fronts move; allow a little more each day back
+      if (!d) ref = p?.m;
+      if (!p || !(p.m >= Math.max(0.12, 0.45 * ref)) || (d && Math.abs(p.x - x) > 6)) break;   // gone, or jumped to another front
+      n++; x = p.x;
+    }
+    const since = n ? days[n - 1] : null;
+    // how far it has moved since then, across the front (x was measured from today's line toward the warm side)
+    const mv = -x, dir = mv >= 0 ? Math.atan2(b.ne, b.nn) * 180 / Math.PI : Math.atan2(-b.ne, -b.nn) * 180 / Math.PI;
+    b.age = { n, since, days: since ? dd(since, today) + 1 : 0, all: n === grads.length, drift: n > 1 ? [Math.abs(mv), (dir + 360) % 360, mv >= 0 ? 'warm' : 'cold'] : null };
+  }
+  return true;
+}
+window.__age = async (m) => { if (m) PRE = m; AGE_GRADS.clear(); const ok = await frontAges(ANA); if (ok) { renderAnalysis(); chart.draw(); } return ANA?.breaks.map((b) => ({ id: b.id, tag: ageTag(b), age: b.age, txt: ageText(b) })); };   // debug: re-run (optionally on another manifest)
+const ageTag = (b) => (!b.age ? '' : b.age.days ? `${b.age.days}${b.age.all ? '+' : ''}d` : 'new');
+function ageText(b) {
+  const g = b.age; if (!g) return '';
+  if (!g.days) return ' New: it showed up in the last day, so it may not hold.';
+  const dr = !g.drift ? '' : g.drift[0] >= 2 ? `, moving about ${g.drift[0].toFixed(0)} nm ${card(g.drift[1])} (toward its ${g.drift[2]} side) in that time` : ', barely moving';
+  return ` It has held in this area for ${g.all ? 'at least ' : ''}${g.days} day${g.days === 1 ? '' : 's'} (since ${nice(g.since)})${dr}.${g.days >= 3 ? ' A break that holds like this is one the bait and fish have had time to set up on.' : ''}`;
 }
 // ---------- Analysis shading, painted like a hand-drawn offshore analysis (Tyler 2026-12-04) ----------
 // The temp field is smoothed (no pixel noise or cloud seams), laid down in flat bands of 0.5-3 °F with soft seams,
@@ -2928,9 +3008,9 @@ function drawAnalysis(ctx, size, boxes) {
   }
   for (const b of ANA.breaks) {
     const [x, y] = project(b.lat, b.lon);
-    const txt = `${b.id} ${b.tc === b.tc ? `${b.tc.toFixed(0)}→${b.tw.toFixed(0)}°` : ''}`;
+    const txt = `${b.id} ${b.tc === b.tc ? `${b.tc.toFixed(0)}→${b.tw.toFixed(0)}°` : ''}${b.age ? ` · ${ageTag(b)}` : ''}`;
     ctx.font = '800 11px system-ui, sans-serif';
-    tag(ctx, txt, x, y - 16, 'center', '#fff', '#000'); boxes.push([x - 30, y - 26, x + 30, y - 6]);
+    tag(ctx, txt, x, y - 16, 'center', '#fff', '#000'); const hw = ctx.measureText(txt).width / 2 + 6; boxes.push([x - hw, y - 26, x + hw, y - 6]);
   }
   ctx.restore(); ctx.textAlign = 'center';
   drawTomorrow(ctx);
@@ -2966,7 +3046,7 @@ function renderAnalysis() {
   else h.push(`<h4>Below the surface</h4><p class="hint">Loading temp at depth, plankton and clarity…</p>`);
   // Breaks
   if (A.breaks.length) {
-    h.push(`<h4>Temperature breaks</h4><ul>${A.breaks.map((b) => `<li data-ll="${b.lat},${b.lon}"><b>${b.id}</b> ${b.tc === b.tc ? `${f1(b.tc)}→${f1(b.tw)}°F, warm side to the ${b.warmSide}` : ''}, ${b.str.toFixed(1)}°F/nm, about ${b.len.toFixed(0)} nm long${b.fm === b.fm ? `, ${Math.round(b.fm).toLocaleString()} fm` : ''}.<br><small>${where(b.lat, b.lon)} · ${pos(b.lat, b.lon)}</small></li>`).join('')}</ul>`);
+    h.push(`<h4>Temperature breaks</h4><ul>${A.breaks.map((b) => `<li data-ll="${b.lat},${b.lon}"><b>${b.id}</b> ${b.tc === b.tc ? `${f1(b.tc)}→${f1(b.tw)}°F, warm side to the ${b.warmSide}` : ''}, ${b.str.toFixed(1)}°F/nm, about ${b.len.toFixed(0)} nm long${b.fm === b.fm ? `, ${Math.round(b.fm).toLocaleString()} fm` : ''}.${ageText(b)}<br><small>${where(b.lat, b.lon)} · ${pos(b.lat, b.lon)}</small></li>`).join('')}</ul>`);
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
   if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${e.warm ? 'Warm' : 'Cold'} eddy</b> ${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : 'Upwelling: look for the color and temp edge on its rim.'}<br><small>${where(e.lat, e.lon)}</small></li>`).join('')}</ul>`);
@@ -2980,7 +3060,7 @@ function renderAnalysis() {
     if (s3) { const [d, b] = rangeBearing([(s2 || s1).lat, (s2 || s1).lon], [s3.lat, s3.lon]); plan += ` Then <b>#3</b> is ${d.toFixed(0)} nm ${card(b)} of that.`; }
     h.push(`<h4>Where I'd go · ${A.sp.label}</h4><p>${plan}</p><ul>${sp.slice(0, 3).map((s, i) => `<li data-ll="${s.lat},${s.lon}"><b>#${i + 1}</b> ${pos(s.lat, s.lon)}</li>`).join('')}</ul><p class="hint">Max run ${S.maxRun} nm from ${port}; species, run and depth are set in Where to fish.</p>`);
   } else h.push(`<h4>Where I'd go</h4><p>Nothing scores well inside ${S.maxRun} nm for ${A.sp.label.toLowerCase()}. Try a longer run or another species in Where to fish.</p>`);
-  h.push(`<p class="hint">Chart key: color bands = water temp (thin labeled lines are the band edges), hatched = green (off-color) water, white lines = temp breaks (B1…), green dashed = color edge, pink dotted = 1.5 kt current, red/blue rings = altimetry highs/lows. Computer-drawn from satellite data, not a human analyst: check it against what you see.</p>`);
+  h.push(`<p class="hint">Chart key: color bands = water temp (thin labeled lines are the band edges), hatched = green (off-color) water, white lines = temp breaks (B1…, with how many days each has held, or "new"), green dashed = color edge, pink dotted = 1.5 kt current, red/blue rings = altimetry highs/lows. Computer-drawn from satellite data, not a human analyst: check it against what you see.</p>`);
   el.innerHTML = h.join('');
   el.querySelectorAll('[data-ll]').forEach((li) => {
     if (li.tagName !== 'LI') return;
