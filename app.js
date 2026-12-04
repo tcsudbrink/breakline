@@ -3573,6 +3573,7 @@ function choosePicked(it) {
   else { S.prod = it.fam; S.src[it.fam] = it.key; store.set('src2', S.src); S.date = it.key === 'dineof' || it.latest ? null : it.day; }
   store.set('prod', S.prod); S.auto = true;
   document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', x.dataset.prod === S.prod));
+  document.querySelector('.prod.active')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });   // phone: keep the chosen chart's chip in view
   invalidateTimeData(); refresh();
 }
 $('dPick').onclick = () => {
@@ -3719,6 +3720,7 @@ $('anaCopy').onclick = async () => {
 };
 document.querySelectorAll('.prod').forEach((b) => {
   b.classList.toggle('active', b.dataset.prod === S.prod);
+  if (b.dataset.prod === S.prod) setTimeout(() => b.scrollIntoView({ inline: 'center', block: 'nearest' }), 300);
   b.onclick = () => {
     // a page newer than this script (a saved copy served when the network blinked): reload once to get the matching code
     if (!PRODUCTS[b.dataset.prod]) { if (!sessionStorage.getItem('bl-reloaded')) { sessionStorage.setItem('bl-reloaded', '1'); location.reload(); } return; }

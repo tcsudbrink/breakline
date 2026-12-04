@@ -564,3 +564,35 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
 }
 @media (max-width: 640px) { .ask-panel { bottom: calc(62px + env(safe-area-inset-bottom)); height: 50vh; z-index: 1700; } }
 .wxg { display: block; margin-top: 8px; background: rgba(255,255,255,.03); border-radius: 6px; }
+
+/* Phone layout v2 (Dec 2026, Tyler): two-row bottom bar. Row 1 = chart layers as chips (the only thing that scrolls);
+   row 2 = fixed tools that never scroll: Find water at the left, Ask, Layers, Spots, Trip at the far right.
+   Settings moves to the top right; the +/- zoom buttons go (pinch to zoom). */
+@media (max-width: 640px) {
+  :root { --bar: 96px; }
+  #map { inset: 0 0 calc(var(--bar) + env(safe-area-inset-bottom)) 0; }
+  #rail { height: auto; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: stretch; }
+  #rail .prods { order: 0; flex: 0 0 100%; height: 40px; gap: 6px; padding: 5px 8px 3px; scrollbar-width: none; border-bottom: 1px solid var(--line);
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+  #rail .prods::-webkit-scrollbar { display: none; }
+  #rail .prods .prod { flex-direction: row; min-width: 0; padding: 0 11px; height: 30px; border-radius: 15px; border: 1px solid var(--line);
+    font-size: 12px; font-weight: 600; color: var(--text); background: #0f1d2c; }
+  #rail .prods .prod .ico { display: none; }
+  #rail .prods .prod span:last-child { max-width: none; }
+  #rail .prods .prod.active { background: var(--accent); border-color: var(--accent); color: #04121d; }
+  #rail .prods .prod.hot { color: #fbe36a; }
+  #rail .prods .prod.hot.active { color: #04121d; }
+  #rail .tool { flex: 1 1 0; min-width: 0; height: 54px; justify-content: center; }
+  #btnFind { order: 1; } #btnAsk { order: 2; } #btnLayers { order: 3; } #btnWpts { order: 4; } #btnTrip { order: 5; }
+  #btnSettings { position: fixed; top: calc(env(safe-area-inset-top) + 10px); right: 10px; z-index: 1001; width: 44px; height: 44px; min-width: 0;
+    padding: 0; background: rgba(8,17,27,.92) !important; border: 1px solid var(--line) !important; border-radius: 10px; }
+  #btnSettings span:last-child { display: none; }
+  #rail #btnSettings .ico { border: 0; background: none; width: 100%; height: 100%; font-size: 22px; color: var(--text); }
+  .leaflet-control-zoom { display: none; }
+  .leaflet-top.leaflet-right { top: 56px; }
+  #foot { bottom: calc(var(--bar) + env(safe-area-inset-bottom)); }
+  .panel { bottom: calc(var(--bar) + 14px + env(safe-area-inset-bottom)); }
+  .panel.side, #anaPanel { bottom: calc(var(--bar) + 6px + env(safe-area-inset-bottom)) !important; }
+  .ask-panel { bottom: calc(var(--bar) + 6px + env(safe-area-inset-bottom)); }
+  #settings { top: auto; }
+}
