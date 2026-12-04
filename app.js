@@ -4111,6 +4111,11 @@ function togglePanel(id, btn) {
   el.hidden = !open; btn.classList.toggle('open', open);
 }
 $('btnLayers').onclick = () => togglePanel('layers', $('btnLayers'));
+// Pinned top-right X on Layers / Spots / Settings
+const PANEL_BTN = { layers: 'btnLayers', wpts: 'btnWpts', settings: 'btnSettings' };
+document.querySelectorAll('.pinx [data-close]').forEach((b) => b.addEventListener('click', () => {
+  const id = b.dataset.close; $(id).hidden = true; $(PANEL_BTN[id]).classList.remove('open');
+}));
 $('btnWpts').onclick = () => togglePanel('wpts', $('btnWpts'));
 $('btnSettings').onclick = () => { $('fbEmailIn').hidden = !!ACCT.user; togglePanel('settings', $('btnSettings')); };
 // Feedback (Settings): feature ideas and bug reports go to api/feedback.js, which saves them and emails info@
