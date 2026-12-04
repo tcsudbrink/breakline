@@ -1127,12 +1127,14 @@ function weedDetect(g7, g1) {
     }
     if (edge || (!nb && x < 2e-3)) continue;                                   // a lone faint pixel is noise
     const la = g7.lat0 + j * g7.dlat, lo = g7.lon0 + i * g7.dlon, z = depthAt(la, lo);
-    if (!(z === z && z < -15 * FATHOM)) continue;                              // banks and the coast read high on this index
+    if (!(z === z && z < -30 * FATHOM) || nearLand(la, lo)) continue;          // bottom, banks and coastal water read high on this index
     const f = g1 ? sample(g1, la, lo) : NaN;
     out.push([la, lo, f > WEED_T ? 1 : 0]);
   }
   return out;
 }
+// any land within about 4 nm (coastal water and beaches read high on the algae index)
+function nearLand(la, lo) { const d = 0.067, cl = Math.cos(la * Math.PI / 180); for (const [a, b] of [[d, 0], [-d, 0], [0, d / cl], [0, -d / cl], [d * 0.7, d * 0.7 / cl], [-d * 0.7, d * 0.7 / cl], [d * 0.7, -d * 0.7 / cl], [-d * 0.7, -d * 0.7 / cl]]) { const z = depthAt(la + a, lo + b); if (z === z && z >= 0) return true; } return false; }
 function weedPts() { if (WEED && !WEED.pts && S.data.bathy) WEED.pts = weedDetect(WEED.g7, WEED.g1); return WEED?.pts || []; }
 function weedSideLoad(my) {
   const draw = () => { if (my === loading) chart.draw(); };
@@ -1153,9 +1155,11 @@ function likelyWeed() {
     const la = (sg.a[0] + sg.b[0]) / 2, lo = (sg.a[1] + sg.b[1]) / 2, cl = Math.cos(la * Math.PI / 180);
     const dy = sg.b[0] - sg.a[0], dx = (sg.b[1] - sg.a[1]) * cl, L = Math.hypot(dx, dy); if (!L) continue;
     const ex = -dy / L, ey = dx / L;                                           // unit normal (east, north)
+    const zz = depthAt(la, lo); if (!(zz === zz && zz < -30 * FATHOM)) continue;   // break lines on shallow bank edges are bottom, not weed
     const c0 = curAt(la, lo, true); if (!c0) continue;
     const km = /HF/.test(c0[2]) ? 3 : 12, d = km / 111;
     const u1 = curAt(la - ey * d, lo - ex * d / cl), u2 = curAt(la + ey * d, lo + ex * d / cl); if (!u1 || !u2) continue;
+    if ([[la - ey * d, lo - ex * d / cl], [la + ey * d, lo + ex * d / cl]].some(([y, x]) => { const z = depthAt(y, x); return !(z === z && z < -30 * FATHOM); })) continue;
     const conv = ((u1[0] * ex + u1[1] * ey) - (u2[0] * ex + u2[1] * ey)) / (2 * km * 1000) * 86400;
     if (conv > WEED_CONV) out.push(sg);
   }
@@ -1178,7 +1182,7 @@ function drawWeed(ctx, size, sstProd) {
   }
   const pts = weedPts(); if (!pts.length) return;
   const st = WEED.win.stride * 0.015, a = project(WEED.win.s, WEED.win.w), c = project(WEED.win.s + st, WEED.win.w + st);
-  const r = clamp(Math.abs(c[0] - a[0]) * 0.6, 2.6, 6);
+  const r = clamp(Math.abs(c[0] - a[0]) * 0.6, 3, 6);
   ctx.save();
   for (const fresh of [0, 1]) {
     ctx.beginPath();
@@ -1187,8 +1191,8 @@ function drawWeed(ctx, size, sstProd) {
       const [x, y] = project(la, lo); if (x < -10 || y < -10 || x > size.x + 10 || y > size.y + 10) continue;
       ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
     }
-    ctx.fillStyle = fresh ? '#ffd23f' : 'rgba(226,178,44,.82)'; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(40,24,0,.85)'; ctx.stroke();
+    ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.stroke();
+    ctx.fillStyle = fresh ? '#fff15a' : '#e9c23a'; ctx.fill();
   }
   ctx.restore();
 }
