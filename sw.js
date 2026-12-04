@@ -3,8 +3,9 @@
 //  - NOAA data for a specific date never changes: cache first, instant
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
-const APP = 'breakline-app-v88', DATA = 'breakline-data-v2';
-const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css', 'app.js', 'loran.js', 'solunar.js', 'manifest.webmanifest', 'icon.svg',
+// Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
+const APP = 'breakline-app-v89', DATA = 'breakline-data-v2';
+const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css?v=89', 'app.js?v=89', 'loran.js', 'solunar.js', 'manifest.webmanifest', 'icon.svg',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/d3-array.min.js', 'vendor/d3-contour.min.js',
   'data/wrecks.json', 'data/spots.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
 
@@ -76,5 +77,5 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(fetch(e.request).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(APP).then((c) => c.put(e.request, copy)); }
     return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  }).catch(async () => (await caches.match(e.request)) || (/\.(js|css)$/.test(url.pathname) && url.search ? Response.error() : caches.match(e.request, { ignoreSearch: true }))));
 });

@@ -14,6 +14,8 @@ const ZONES = {
   ne: { label: 'Northeast canyons', view: [[39.0, -74.5], [41.6, -68.5]], home: 'Montauk', box: 'east' },
   ng: { label: 'New England: Cape Cod, Nantucket, the Vineyard', view: [[40.2, -71.8], [42.4, -68.6]], home: 'Nantucket', box: 'east' },
   ma: { label: 'Mid-Atlantic', view: [[35.6, -76.4], [39.6, -71.8]], home: 'Ocean City Inlet', box: 'east' },
+  obx: { label: 'OBX: Oregon Inlet', view: [[35.1, -76.0], [36.5, -74.5]], home: 'Oregon Inlet', box: 'east' },
+  hat: { label: 'OBX: Hatteras', view: [[34.55, -76.1], [35.95, -74.6]], home: 'Hatteras Inlet', box: 'east' },
   se: { label: 'Carolinas & Georgia', view: [[31.0, -81.5], [36.0, -74.5]], home: 'Oregon Inlet', box: 'east' },
   fl: { label: 'Florida & Bahamas', view: [[23.6, -83.2], [27.6, -76.0]], home: 'Palm Beach Inlet', box: 'fl' },
   flg: { label: 'Florida Gulf: Clearwater to Naples', view: [[24.8, -85.0], [28.4, -81.6]], home: 'Clearwater Pass', box: 'fl' },
@@ -3718,6 +3720,8 @@ $('anaCopy').onclick = async () => {
 document.querySelectorAll('.prod').forEach((b) => {
   b.classList.toggle('active', b.dataset.prod === S.prod);
   b.onclick = () => {
+    // a page newer than this script (a saved copy served when the network blinked): reload once to get the matching code
+    if (!PRODUCTS[b.dataset.prod]) { if (!sessionStorage.getItem('bl-reloaded')) { sessionStorage.setItem('bl-reloaded', '1'); location.reload(); } return; }
     // tapping Where to fish again just tucks the list away; the numbered spots stay on the chart
     if (b.dataset.prod === 'fish' && S.prod === 'fish') { setFishCollapsed(!S.fishCollapsed); return; }
     if (b.dataset.prod === 'fish') S.fishCollapsed = false;
@@ -3913,7 +3917,7 @@ function autoHome() {
 
 // Zone switcher: jump the view and set that zone's home port (for range/bearing and the hot-spot run limit)
 const zs = $('zone');
-const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'se', 'fl']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
+const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'se', 'fl']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
   ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun']],
   ['Eastern Atlantic', ['azo', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
   ['Mexico & Central America (Pacific)', ['cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']],
