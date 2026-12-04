@@ -56,7 +56,7 @@ PAGES = {
         points=[('Eddies and edges', 'Altimetry shows warm and cold eddies under the clouds, with the edges where current and bait stack up.'),
                 ('Atlantic and Pacific', 'From the Mid-Atlantic canyons to Cabo, Guatemala, Costa Rica and Panama.'),
                 ('Find your water', 'Search by temp, color, current, breaks, mixed layer and salinity to mark every patch worth a look.')],
-        faq=[('Where does it cover?', 'Maine to Panama: the East Coast canyons, Florida, the Gulf, the Bahamas and Caribbean, and Pacific Mexico and Central America.'),
+        faq=[('Where does it cover?', 'Maine to Brazil: the East Coast canyons, Florida, the Gulf, the Bahamas and Caribbean, Pacific Mexico, Central America, and South America from Colombia and Venezuela to Peru, Chile and Brazil.'),
              ('Does it show eddies?', 'Yes. Altimetry (sea height) shows warm and cold eddies even under clouds, with the rings drawn on the chart.')],
     ),
 }
@@ -117,7 +117,7 @@ def page(slug, p):
     <div class="card"><h3>Learns how you fish</h3><p>Track your day, tell it what you caught where, and the picks tune to the water you actually catch fish in.</p></div>
     <div class="card"><h3>Works when NOAA doesn't</h3><p>Breakline keeps its own copy of every chart, checked every 10 minutes, so an outage doesn't cost you the morning.</p></div>
   </div>
-  <p class="sub center">Covers Maine to Panama: the canyons, the Carolinas, Florida, the Gulf, the Bahamas and Caribbean, Cabo and Central America. <a href="/#coverage">See every port</a>.</p>
+  <p class="sub center">Covers Maine to Brazil: the canyons, the Carolinas, Florida, the Gulf, the Bahamas and Caribbean, Cabo, Central and South America. <a href="/#coverage">See every port</a>.</p>
 </section>
 
 <section class="band pricing">

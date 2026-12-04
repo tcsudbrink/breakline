@@ -125,3 +125,11 @@ footer .brand { font-size: 16px; }
 .ask-demo-tag { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: #8fa1b3; }
 .ask-demo-me { align-self: flex-end; max-width: 85%; background: #1d4f73; color: #fff; border-radius: 14px 14px 4px 14px; padding: 10px 14px; }
 .ask-demo-bot { align-self: flex-start; max-width: 92%; background: #13243a; color: #dfe8f1; border: 1px solid rgba(255,255,255,.1); border-radius: 14px 14px 14px 4px; padding: 10px 14px; }
+
+/* phone screens band */
+.phones { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; margin-top: 32px; }
+.phones figure { margin: 0; }
+.phones img { display: block; width: 100%; height: auto; border-radius: 22px; border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); }
+.phones figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; line-height: 1.45; }
+.phones figcaption b { display: block; color: var(--text); font-size: 16px; margin-bottom: 2px; }
+@media (max-width: 960px) { .phones { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 62%; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; } .phones figure { scroll-snap-align: start; } }
