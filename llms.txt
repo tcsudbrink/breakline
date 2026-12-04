@@ -1,0 +1,24 @@
+# Breakline
+
+> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature, chlorophyll, altimetry, currents, weedlines and current shear, with species-tuned "Where to fish" picks for 40+ species from Maine to Panama, plus the Pacific. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).
+
+## Guides
+- [How to read an SST chart for fishing](https://www.breaklinefishing.com/how-to-read-sst-charts): How to read a sea surface temperature (SST) chart for fishing: what the colors mean, how to spot a temp break, why clouds leave holes, and how to combine SST with color, altimetry and depth.
+- [Saltwater fish water temperature chart](https://www.breaklinefishing.com/fish-water-temperature-chart): Preferred water temperatures for 40+ saltwater species: yellowfin, bluefin, bigeye, mahi, wahoo, marlin, sailfish, swordfish, snapper, grouper, tilefish, sea bass, striped bass, redfish and more.
+- [Gulf Stream chart for fishing](https://www.breaklinefishing.com/gulf-stream-chart): How to find the Gulf Stream on a fishing chart: the warm-water wall, how far off it runs from Florida to Hatteras and the canyons, eddies and rings, and the current speeds you will see.
+- [Outer Banks fishing charts: Oregon Inlet and Hatteras](https://www.breaklinefishing.com/outer-banks-fishing-charts): Offshore fishing charts for the Outer Banks: Oregon Inlet and Hatteras Inlet water temp, the Gulf Stream, The Point, weedlines and bottom fishing, with species seasons and run distances.
+- [Mid-Atlantic canyons: Norfolk to Hudson](https://www.breaklinefishing.com/mid-atlantic-canyons): The Mid-Atlantic offshore canyons for tuna and marlin fishing: Norfolk, Washington, Poorman's, Baltimore, Wilmington, Spencer, Lindenkohl and Hudson, with distances from Virginia Beach, Ocean City, Cape May and Barnegat.
+- [Weedline and sargassum map](https://www.breaklinefishing.com/weedline-sargassum-map): Find weedlines offshore: a satellite sargassum map (AFAI) from the 1-day and 7-day passes, plus the temp breaks where currents push weed together. Where mahi, wahoo and billfish feed.
+- [Bottom fishing charts: snapper, grouper, tilefish and sea bass](https://www.breaklinefishing.com/bottom-fishing-charts): Bottom fishing charts for red snapper, gag and red grouper, gray triggerfish, black sea bass and blueline and golden tilefish: bottom temperature, depth and thousands of charted reefs and wrecks.
+- [Offshore fishing chart glossary](https://www.breaklinefishing.com/fishing-chart-glossary): Plain-English definitions of offshore fishing chart terms: SST, temp break, chlorophyll, altimetry, warm-core eddy, Gulf Stream wall, weedline, current shear, thermocline, fathom, Loran TDs.
+
+## Product
+- [Home and pricing](https://www.breaklinefishing.com/): what Breakline does, coverage and plans
+- [How to use Breakline](https://www.breaklinefishing.com/guide): tutorials for every feature
+- [SST charts](https://www.breaklinefishing.com/sst-charts)
+- [Offshore fishing charts](https://www.breaklinefishing.com/offshore-fishing-charts)
+- [Tuna fishing charts](https://www.breaklinefishing.com/tuna-fishing-charts)
+- [Marlin fishing charts](https://www.breaklinefishing.com/marlin-fishing-charts)
+
+## Data sources
+- NOAA GOES-19 hourly SST, VIIRS passes and NASA JPL MUR; NOAA CoastWatch chlorophyll and blended altimetry; Copernicus Marine ocean model (temperature at depth and on the bottom, plankton, clarity, currents); HF radar surface currents; USF / NOAA AOML AFAI sargassum; NOAA bathymetry and ENC wrecks.

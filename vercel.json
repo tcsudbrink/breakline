@@ -59,6 +59,42 @@
       "destination": "/sst-charts.html"
     },
     {
+      "source": "/fishing-guides",
+      "destination": "/fishing-guides.html"
+    },
+    {
+      "source": "/how-to-read-sst-charts",
+      "destination": "/how-to-read-sst-charts.html"
+    },
+    {
+      "source": "/fish-water-temperature-chart",
+      "destination": "/fish-water-temperature-chart.html"
+    },
+    {
+      "source": "/gulf-stream-chart",
+      "destination": "/gulf-stream-chart.html"
+    },
+    {
+      "source": "/outer-banks-fishing-charts",
+      "destination": "/outer-banks-fishing-charts.html"
+    },
+    {
+      "source": "/mid-atlantic-canyons",
+      "destination": "/mid-atlantic-canyons.html"
+    },
+    {
+      "source": "/weedline-sargassum-map",
+      "destination": "/weedline-sargassum-map.html"
+    },
+    {
+      "source": "/bottom-fishing-charts",
+      "destination": "/bottom-fishing-charts.html"
+    },
+    {
+      "source": "/fishing-chart-glossary",
+      "destination": "/fishing-chart-glossary.html"
+    },
+    {
       "source": "/erddap/:path*",
       "destination": "/api/erddap"
     }
