@@ -5611,19 +5611,25 @@ async function alertFromLink() {
   if (data) alertShow(data);
 }
 ACCT_HOOK.alerts = () => { alertsLoad(); alertFromLink(); };
-// the link in the trial "your water showed up" email: /app?at=<lat>,<lon> centers the chart there and marks it
+// the link in the trial "your water showed up" email: /app?at=<lat>,<lon> centers the chart there and marks it.
+// Kept in sessionStorage until the chart is actually open, so a signed-out tap still lands on the spot after sign-in.
 {
   const at = location.search.match(/[?&]at=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-  if (at) {
-    const ll = [+at[1], +at[2]];
-    history.replaceState(null, '', location.pathname);
-    setTimeout(() => {
-      map.setView(ll, Math.max(map.getZoom(), 9));
-      L.circleMarker(ll, { radius: 14, color: '#35c2ff', weight: 3, fillOpacity: 0.12 }).addTo(map)
-        .bindPopup('<b>The water from your email.</b><br>Tap Where to fish for the ranked spots.').openPopup();
-    }, 400);
-  }
+  if (at) { sessionStorage.setItem('bl-at', `${at[1]},${at[2]}`); history.replaceState(null, '', location.pathname + location.search.replace(/[?&]at=[^&]*/, '').replace(/^&/, '?')); }
 }
+function goAt() {
+  const v = sessionStorage.getItem('bl-at'); if (!v || !$('gate').hidden) return;   // still behind sign-in: wait
+  sessionStorage.removeItem('bl-at');
+  const ll = v.split(',').map(Number);
+  setTimeout(() => {
+    map.invalidateSize({ pan: false });                     // the map was behind the sign-in screen: measure it again first
+    map.setView(ll, Math.max(map.getZoom(), 9), { animate: false });
+    L.circleMarker(ll, { radius: 14, color: '#35c2ff', weight: 3, fillOpacity: 0.12 }).addTo(map)
+      .bindPopup('<b>The water from your email.</b><br>Tap Where to fish for the ranked spots.').openPopup();
+  }, 400);
+}
+setTimeout(goAt, 300);
+new MutationObserver(goAt).observe($('gate'), { attributes: true, attributeFilter: ['hidden'] });   // fires when sign-in closes the gate
 
 // ---------- Track my day: record the run, then at the end ask why you turned and what you caught where ----------
 // The track and catches stay on the phone and sync to the account (trips / catches tables). Every catch keeps the
