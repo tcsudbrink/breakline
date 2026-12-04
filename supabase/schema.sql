@@ -424,3 +424,22 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.trial_water_due() from public, anon, authenticated;
 grant execute on function public.trial_water_due() to service_role;
+
+-- ---------- v52: Ask Breakline log (Tyler 2026-12-04: "what they asked, what they received", to improve the app) ----------
+-- One row per assistant round (api/ask.js): the question, the chart tools it called and what they returned, and the
+-- answer. Shown in the 6 PM recap (api/daily-recap.js), which also deletes rows older than 90 days. Server-only.
+create table if not exists public.ai_log (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  user_id uuid references auth.users (id) on delete cascade,
+  chat text,          -- the chat's first question (groups the rounds of one chat)
+  qn int,             -- which question in the chat (1, 2, ...)
+  round int,          -- 0 = the round that answered the question itself, 1+ = rounds after tool results
+  q text,             -- the question this round is working on
+  tools jsonb,        -- tool calls the assistant made this round: [{name, input}]
+  results jsonb,      -- tool results the app sent back into this round: [{name, text}] (trimmed)
+  answer text,        -- the assistant's text this round
+  stop text, ms int, tokens jsonb, model text, err text
+);
+create index if not exists ai_log_at on public.ai_log (at);
+alter table public.ai_log enable row level security;   -- no policies: only the server (secret key) reads or writes it

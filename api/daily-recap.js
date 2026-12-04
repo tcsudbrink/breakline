@@ -58,6 +58,7 @@ async function run(request) {
     await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + r.subject, html: r.html, text: r.text });
     // keep 90 days of usage events
     await sbAdmin(`usage_events?at=lt.${new Date(now - 90 * 864e5).toISOString()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
+    await sbAdmin(`ai_log?at=lt.${new Date(now - 90 * 864e5).toISOString()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
     return json({ ok: true, subject: r.subject });
   } catch (e) {
     console.error('daily-recap', e);
@@ -68,7 +69,7 @@ async function run(request) {
 
 async function build(now, request) {
   const since = new Date(now - 864e5), sinceIso = since.toISOString();
-  const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback, authAct] = await Promise.all([
+  const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback, authAct, aiLog] = await Promise.all([
     fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
     all('profiles?select=id,first_name,last_name,email,home_port'),
     all('subscriptions?select=user_id,plan,status,current_period_end,cancel_at_period_end'),
@@ -81,6 +82,7 @@ async function build(now, request) {
     all(`feedback?select=id,kind,message,email,created_at&created_at=gte.${sinceIso}&order=created_at.asc`),
     // sign-in activity (schema v47): catches people on an older cached app that doesn't log usage
     sbAdmin('rpc/auth_activity', { method: 'POST', body: JSON.stringify({ since: sinceIso }) }).catch(() => []),
+    all(`ai_log?select=at,user_id,chat,qn,round,q,tools,results,answer,stop,ms,tokens,model,err&at=gte.${sinceIso}&order=at.asc`).catch(() => []),
   ]);
   const users = usersRes?.users || [];
   const prof = new Map(profiles.map((p) => [p.id, p])), sub = new Map(subs.map((s) => [s.user_id, s]));
@@ -210,6 +212,27 @@ async function build(now, request) {
   if (loadMs.length) health.push({ k: 'Chart loads', v: `${loadMs.length}: median ${sec(quant(loadMs, 0.5))}, slowest 10% over ${sec(quant(loadMs, 0.9))}`, bad: quant(loadMs, 0.9) > 12000 });
   if (opens.length) health.push({ k: 'App start', v: `median ${sec(quant(opens, 0.5))} until the app's code is running`, bad: quant(opens, 0.5) > 6000 });
 
+  // ---- Ask Breakline: every question, the chart tools it used and what came back (schema v52) ----
+  const asks = [];
+  for (const r of aiLog) {
+    const k = `${r.user_id}|${r.chat}|${r.qn}`;
+    let a = asks.find((x) => x.k === k);
+    if (!a) { a = { k, user: r.user_id, at: r.at, q: r.q, rounds: [], ms: 0, tin: 0, tout: 0 }; asks.push(a); }
+    a.rounds.push(r); a.ms += r.ms || 0; a.tin += (r.tokens?.in || 0) + (r.tokens?.cached || 0); a.tout += r.tokens?.out || 0;
+  }
+  const shortIn = (o) => Object.entries(o || {}).filter(([, v]) => v !== null && v !== '').map(([k, v]) => `${k} ${typeof v === 'number' ? +v.toFixed(3) : String(v).slice(0, 40)}`).join(', ');
+  for (const a of asks) {
+    const fin = [...a.rounds].reverse().find((r) => r.answer && r.stop !== 'tool_use') || null;
+    a.answer = fin?.answer || [...a.rounds].reverse().find((r) => r.answer)?.answer || '';
+    a.errs = a.rounds.filter((r) => r.err).map((r) => r.err);
+    a.done = a.rounds.some((r) => r.stop === 'end_turn');
+    a.odd = a.rounds.map((r) => r.stop).filter((st) => st && !['end_turn', 'tool_use'].includes(st));
+    a.steps = a.rounds.flatMap((r) => (r.tools || []).map((t) => ({ name: t.name, input: shortIn(t.input) })));
+    a.res = a.rounds.flatMap((r) => r.results || []);
+    a.toolErr = a.res.filter((x) => x.error || /^(error|failed|could not|no data)/i.test(x.text || ''));
+  }
+  const askPeople = new Set(asks.map((a) => a.user)).size, askErr = asks.filter((a) => a.errs.length || !a.done || a.odd.length || a.toolErr.length);
+
   // ---- needs attention ----
   const flags = [];
   for (const h of health.filter((x) => x.bad)) flags.push(`${h.k}: ${h.v}${h.note ? ` (${h.note})` : ''}.`);
@@ -217,6 +240,7 @@ async function build(now, request) {
   for (const e of errors.filter((x) => x.sids.size >= 2)) flags.push(`Script error in ${e.sids.size} sessions: ${e.msg}`);
   if (slow.length >= 3) flags.push(`${slow.length} chart loads took over 10 s (${count(slow, (e) => PROD[e.prod] || e.prod).map(([p, n]) => `${p} ${n}`).join(', ')}).`);
   const bugs = feedback.filter((f) => f.kind === 'bug');
+  if (askErr.length) flags.push(`${askErr.length} Ask Breakline question${askErr.length > 1 ? 's' : ''} hit an error or never finished (marked below).`);
   if (bugs.length) flags.push(`${bugs.length} bug report${bugs.length > 1 ? 's' : ''} came in (below).`);
   if (ac.pastdue) flags.push(`${ac.pastdue} subscriber${ac.pastdue > 1 ? 's have' : ' has'} a failed payment.`);
   const ending = real.filter((u) => { const a = access(u); return a.k === 'trial' && a.left <= 1.5; });
@@ -243,6 +267,20 @@ ${topRows.length ? table(['', 'User', 'Visits today', 'Where they looked', 'Used
     `<b>${esc(r.who)}</b><br><span style="font-size:12px;color:#777">${esc(r.email || '')}<br>Home: ${esc(r.home)} · ${esc(r.plat)}</span>`,
     r.visits ? `<b>${r.visits}</b> visit${r.visits === 1 ? '' : 's'}<br><span style="font-size:12px;color:#777">avg ${r.avg} min · ${r.mins} min total</span>` : `signed in<br><span style="font-size:12px;color:#777">last ${esc(r.seen)} · older app, time not tracked</span>`,
     esc(r.areas), `${esc(r.prods)}${r.did ? `<br><span style="font-size:12px;color:#777">${esc(r.did)}</span>` : ''}`, esc(r.status)])) : '<p style="margin:0;color:#777">No signed-in use in the last 24 hours.</p>'}
+${h2(`Ask Breakline: ${asks.length} question${asks.length === 1 ? '' : 's'} from ${askPeople} ${askPeople === 1 ? 'person' : 'people'}`)}
+${asks.length ? asks.map((a) => {
+    const bad = a.errs.length || !a.done || a.odd.length || a.toolErr.length;
+    const steps = a.steps.length ? a.steps.map((st) => `<b>${esc(st.name)}</b>${st.input ? ` <span style="color:#888">(${esc(st.input)})</span>` : ''}`).join(' → ') : 'answered without looking anything up';
+    const res = a.res.map((x) => `<div style="margin:2px 0 0"><span style="color:${x.error ? '#c0392b' : '#555'}">${esc(x.name)}:</span> ${esc((x.text || '').slice(0, 220))}${(x.text || '').length > 220 ? '…' : ''}</div>`).join('');
+    const ans = a.answer.length > 1400 ? `${a.answer.slice(0, 1400)}…` : a.answer;
+    return `<div style="border:1px solid ${bad ? '#e6b0aa' : '#e3e8ee'};border-radius:8px;padding:10px 12px;margin:0 0 10px">
+<div style="font-size:12px;color:#777">${esc(name(a.user))} · ${esc(fmtEt(a.at, { hour: 'numeric', minute: '2-digit' }))} ET · ${(a.ms / 1000).toFixed(0)} s · ${a.rounds.length} round${a.rounds.length === 1 ? '' : 's'} · ${Math.round(a.tin / 1000)}k in / ${(a.tout / 1000).toFixed(1)}k out tokens</div>
+<div style="margin:6px 0;font-weight:700">Q: ${esc(a.q)}</div>
+<div style="font-size:12px;color:#444;margin:0 0 6px">Looked up: ${steps}${res ? `<div style="font-size:11px;color:#666;margin:4px 0 0;padding-left:8px;border-left:2px solid #e3e8ee">${res}</div>` : ''}</div>
+<div style="white-space:pre-wrap;font-size:13px;background:#f7f9fb;border-radius:6px;padding:8px 10px">${a.answer ? esc(ans) : '<i>No answer came back.</i>'}</div>
+${bad ? `<div style="font-size:12px;color:#c0392b;margin:6px 0 0">${[...a.errs.map((e) => `Error: ${e}`), ...(a.done ? [] : ['Never finished (the app stopped asking, or the person left).']), ...a.odd.map((o) => `Stopped: ${o}`), ...a.toolErr.map((x) => `Tool ${x.name} failed: ${(x.text || '').slice(0, 120)}`)].map(esc).join('<br>')}</div>` : ''}
+</div>`;
+  }).join('') : '<p style="margin:0;color:#777">No questions in the last 24 hours.</p>'}
 ${h2('Where people are using it')}
 ${areaRows.length ? table(['Area (nearest port to the chart)', 'People', 'Active min'], areaRows.map((r) => [esc(r.a), r.people, r.mins])) : '<p style="margin:0;color:#777">Nothing logged yet.</p>'}
 ${platRows.length ? `<p style="font-size:13px;color:#555;margin:6px 0 0">Devices: ${platRows.map(([p, n]) => `${esc(p)} ${n}`).join(' · ')}</p>` : ''}
@@ -257,9 +295,10 @@ ${errors.length ? `<p style="font-size:13px;margin:10px 0 4px"><b>Script errors<
 ${feedback.length ? `${h2('Feedback')}${table(null, feedback.map((f) => [esc(f.kind), esc(f.message.slice(0, 220)), esc(f.email)]))}` : ''}
 ${h2('Activity')}
 <p style="margin:0;font-size:14px">${spots.length} spots saved · ${trips.length} trips recorded · ${catches.reduce((n, c) => n + (c.n || 1), 0)} fish logged · ${alerts.filter((a) => a.active).length} water alerts on</p>
-<p style="font-size:12px;color:#999;margin:24px 0 0">Sent by api/daily-recap.js at 6 PM ET. Raw events: Supabase &gt; usage_events.</p></div>`;
+<p style="font-size:12px;color:#999;margin:24px 0 0">Sent by api/daily-recap.js at 6 PM ET. Raw events: Supabase &gt; usage_events; Ask Breakline: ai_log.</p></div>`;
   const text = [subject, '', 'Needs attention:', ...(flags.length ? flags.map((f) => `- ${f}`) : ['- nothing']), '', 'Top users:',
     ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who}: ${r.visits ? `${r.visits} visits, avg ${r.avg} min, ${r.mins} min total` : `signed in (last ${r.seen})`}, ${r.areas}, ${r.status}`) : ['- none']), '',
+    `Ask Breakline (${asks.length} questions):`, ...asks.flatMap((a) => [`- ${name(a.user)}, ${fmtEt(a.at, { hour: 'numeric', minute: '2-digit' })}: ${a.q}`, `  Looked up: ${a.steps.map((st) => st.name).join(' > ') || 'nothing'}`, `  Answer: ${a.answer.slice(0, 600)}`]), '',
     'Where:', ...areaRows.map((r) => `- ${r.a}: ${r.people} people`), '', 'Performance:', ...health.map((h) => `- ${h.k}: ${h.v}`)].join('\n');
   return { subject, html, text };
 }

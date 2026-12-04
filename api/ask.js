@@ -76,6 +76,22 @@ const TOOLS = [
 ];
 
 const isQuestion = (m) => m?.role === 'user' && (typeof m.content === 'string' || (Array.isArray(m.content) && m.content.some((b) => b.type === 'text') && !m.content.some((b) => b.type === 'tool_result')));
+// Ask Breakline log (schema v52): what was asked, which chart tools ran and what they returned, and what came back.
+const txt = (m) => (typeof m?.content === 'string' ? m.content : (m?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n'));
+const cut = (v, n) => { const t = typeof v === 'string' ? v : JSON.stringify(v ?? ''); return t.length > n ? `${t.slice(0, n)}…` : t; };
+async function logRound(uid, messages, out) {
+  try {
+    const qs = messages.filter(isQuestion), qi = messages.map(isQuestion).lastIndexOf(true), last = messages[messages.length - 1];
+    const names = new Map(messages.flatMap((m) => (m.role === 'assistant' && Array.isArray(m.content) ? m.content : []).filter((b) => b.type === 'tool_use').map((b) => [b.id, b.name])));
+    const results = Array.isArray(last?.content) ? last.content.filter((b) => b.type === 'tool_result').map((b) => ({ name: names.get(b.tool_use_id) || '?',
+      text: cut(typeof b.content === 'string' ? b.content : (b.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'), 1500), error: b.is_error || undefined })) : [];
+    await sbAdmin('ai_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
+      user_id: uid, chat: cut(txt(qs[0]), 300), qn: qs.length, round: Math.floor((messages.length - 1 - qi) / 2), q: cut(txt(messages[qi]), 2000),
+      tools: out.content ? out.content.filter((b) => b.type === 'tool_use').map((b) => ({ name: b.name, input: b.input })) : null,
+      results: results.length ? results : null, answer: out.content ? cut(out.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), 8000) || null : null,
+      stop: out.stop || null, ms: out.ms, tokens: out.tokens || null, model: out.model || null, err: out.err || null }) });
+  } catch (e) { console.error('ai_log', String(e).slice(0, 200)); }
+}
 const rpc = (fn, uid) => sbAdmin(`rpc/${fn}`, { method: 'POST', body: JSON.stringify({ uid }) });
 
 export async function POST(request) {
@@ -106,6 +122,8 @@ export async function POST(request) {
   }
 
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 55_000 });
+  const t0 = Date.now();
+  const fail = async (err, body, status) => { await logRound(user.id, messages, { err: cut(err, 500), ms: Date.now() - t0 }); return json(body, status); };
   try {
     const r = await client.beta.messages.create({
       model: MODEL,
@@ -118,13 +136,15 @@ export async function POST(request) {
       tools: TOOLS,
       messages,
     });
-    console.log('ask', user.id, r.stop_reason, JSON.stringify({ in: r.usage?.input_tokens, cached: r.usage?.cache_read_input_tokens, out: r.usage?.output_tokens }));
+    const tokens = { in: r.usage?.input_tokens, cached: r.usage?.cache_read_input_tokens, out: r.usage?.output_tokens };
+    console.log('ask', user.id, r.stop_reason, JSON.stringify(tokens));
+    await logRound(user.id, messages, { content: r.content, stop: r.stop_reason, ms: Date.now() - t0, tokens, model: r.model });
     return json({ content: r.content, stop_reason: r.stop_reason, allowance });
   } catch (e) {
-    if (e instanceof Anthropic.RateLimitError) return json({ error: 'The assistant is busy. Try again in a minute.' }, 503);
-    if (e instanceof Anthropic.BadRequestError) { console.error('ask 400', e.message); return json({ error: 'Something went wrong with this chat. Start a new one.', code: 'too_long' }, 400); }
-    if (e instanceof Anthropic.APIError) { console.error('ask api', e.status, e.message); return json({ error: 'The assistant is not answering right now. Try again shortly.' }, 502); }
+    if (e instanceof Anthropic.RateLimitError) return fail(`rate limit: ${e.message}`, { error: 'The assistant is busy. Try again in a minute.' }, 503);
+    if (e instanceof Anthropic.BadRequestError) { console.error('ask 400', e.message); return fail(`400: ${e.message}`, { error: 'Something went wrong with this chat. Start a new one.', code: 'too_long' }, 400); }
+    if (e instanceof Anthropic.APIError) { console.error('ask api', e.status, e.message); return fail(`${e.status}: ${e.message}`, { error: 'The assistant is not answering right now. Try again shortly.' }, 502); }
     console.error('ask', e);
-    return json({ error: 'The assistant is not answering right now. Try again shortly.' }, 502);
+    return fail(String(e), { error: 'The assistant is not answering right now. Try again shortly.' }, 502);
   }
 }
