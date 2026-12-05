@@ -2569,6 +2569,24 @@ function nearestStation(lat, lon) {
   }
   return best && best.d <= 20 ? best : null;
 }
+// v110: the tap readout out on open water uses an ocean-side station (pier, beach, jetty, inlet, cape, "(ocean)"),
+// not the closest back-bay bridge or creek, whose tide runs hours late and much smaller than the ocean's
+const BAYISH = /bridge|creek|river|\bbay\b|harbor|sound|marsh|landing|cove|canal|thorofare|basin|lake|ditch|slough|icww|neck|marina|narrows|bayou/i;
+const OCEANISH = /ocean|pier|beach|jetty|cape|inlet|\bpoint\b|island|light/i;
+function tideStationFor(lat, lon) {
+  let near = null, sea = null;
+  for (const r of TSTA || []) {
+    if (Math.abs(r[1] - lat) > 0.6 || Math.abs(r[2] - lon) > 0.75) continue;
+    const d = rangeBearing([lat, lon], [r[1], r[2]])[0], st = { id: r[0], name: r[3], d };
+    if (!near || d < near.d) near = st;
+    // pier, jetty, inlet and "(ocean)" stations win over a beach-town name up to 5 nm closer (North Palm Beach is on the lagoon)
+    if (OCEANISH.test(r[3]) && !BAYISH.test(r[3])) { const k = d - (/\(ocean\)|pier|jetty|inlet/i.test(r[3]) ? 5 : 0); if (!sea || k < sea.k) sea = { ...st, k }; }
+  }
+  const open = sample(S.data.bathy, lat, lon) < -10 && near && near.d >= 6;     // out past the beach, no station close by
+  if (open) return sea && sea.d <= 30 ? sea : null;
+  return near && near.d <= 20 ? near : null;
+}
+const tideName = (n) => (n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s(,-])\w/g, (c) => c.toUpperCase()) : n);
 const HILO = new Map();
 function hiloFor(id) {
   if (HILO.has(id)) return HILO.get(id);
@@ -4853,14 +4871,16 @@ function openReading(latlng, title, pick) {
   el.querySelector('table').append(...readings(lat, lng).flatMap(rowEls));
   // tide predictions at the nearest NOAA station (within 20 nm), added when they arrive
   tstaReady.then(() => {
-    const st = nearestStation(lat, lng); if (!st) return null;
+    const st = tideStationFor(lat, lng); if (!st) return null;
     return hiloFor(st.id).then((pts) => {
       if (!pts || !pop.isOpen()) return;
-      const now = Date.now(), nx = pts.filter((x) => x.t > now - 1800e3).slice(0, 4);
+      // stage now, when it last turned (if that was in the last 1.5 h), then only the turns still to come
+      const now = Date.now(), nx = pts.filter((x) => x.t > now).slice(0, 4);
       if (!nx.length) return;
-      const cur = pts.findIndex((x) => x.t > now), stage = cur > 0 ? (pts[cur - 1].k === 'high' ? 'Falling' : 'Rising') : null;
+      const cur = pts.findIndex((x) => x.t > now), prev = cur > 0 ? pts[cur - 1] : null;
+      const stage = prev ? `${prev.k === 'high' ? 'Falling' : 'Rising'} now${now - prev.t < 5400e3 ? ` (${prev.k} was ${hmT(prev.t)})` : ''}. Next: ` : 'Next: ';
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>Tide</td><td>${stage ? `${stage} now. ` : ''}${nx.map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${dayT(x.t)}${hmT(x.t)} (${x.ft.toFixed(1)} ft)`).join(' · ')}<br><small class="dim">NOAA ${esc(st.name)}, ${st.d.toFixed(0)} nm away</small></td>`;
+      tr.innerHTML = `<td>Tide</td><td>${stage}${nx.map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${dayT(x.t)}${hmT(x.t)} (${x.ft.toFixed(1)} ft)`).join(' · ')}<br><small class="dim">Predicted at NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small></td>`;
       el.querySelector('table').append(tr); pop.update();
     });
   }).catch(() => {});
