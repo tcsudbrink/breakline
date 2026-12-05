@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1622">
 <title>How to use Breakline · Tutorials for every feature</title>
-<meta name="description" content="Step-by-step tutorials for every Breakline feature: water temp, hourly scans, color, altimetry, currents, salinity, mixed layer, oxygen, fronts, Where to fish, Find your water, water alerts, Track my day, spots, Loran and offshore mode.">
+<meta name="description" content="Step-by-step tutorials for every Breakline feature: water temp and temperature breaks, 1, 3 and 7-day composites, hourly scans, color, altimetry, currents, tides, depth in feet, fathoms or meters, Where to fish, Find your water, water alerts, Track my day, spots, Loran and offshore mode.">
 <meta property="og:title" content="How to use Breakline">
 <meta property="og:description" content="Step-by-step tutorials for every feature, from reading a temp break to getting an email when your water shows up.">
 <meta property="og:image" content="https://www.breaklinefishing.com/img/sst.jpg">
@@ -86,6 +86,7 @@
   <h4>On the boat</h4>
   <a href="#trip">Track my day</a>
   <a href="#spots">Spots and GPX</a>
+  <a href="#units">Feet, fathoms or meters</a>
   <a href="#loran">Loran TDs</a>
   <a href="#measure">Measuring a run</a>
   <a href="#offshore">Offshore, no signal</a>
@@ -108,8 +109,8 @@
   <ol>
     <li>Go to <a href="/app?signup">breaklinefishing.com/app</a> and create your account. Pick your home port on the sign-up form.</li>
     <li>Your home port sits at the top left of the chart. Range, bearing, run limits and Where to fish are all measured from it, so change it whenever you trailer somewhere else.</li>
-    <li>Use <span class="btnlbl">Jump to…</span> beside it to fly to any fishing area: the canyons, the Gulf Stream off Hatteras, the Bahamas, Cabo, Costa Rica and more.</li>
-    <li>Pick a chart from the bar down the left side: <span class="btnlbl">Temp</span>, <span class="btnlbl">Hourly</span>, <span class="btnlbl">Color</span>, <span class="btnlbl">Altimetry</span> and so on. One chart shows at a time, like the paid chart services.</li>
+    <li>Use <span class="btnlbl">Jump to…</span> beside it to fly to any fishing area: the canyons, the Gulf Stream off Hatteras, the Bahamas, Cabo, Costa Rica and more. If that moves your home port to the nearest inlet, a note at the top says so; tap it to keep your old one.</li>
+    <li>Pick a chart from the bar down the left side: <span class="btnlbl">Temp</span>, <span class="btnlbl">Hourly</span>, <span class="btnlbl">Color</span>, <span class="btnlbl">Altimetry</span>, <span class="btnlbl">Currents</span>, <span class="btnlbl">Bottom temp</span>, <span class="btnlbl">Plankton</span>, <span class="btnlbl">Clarity</span> and so on. One chart shows at a time, like the paid chart services, and one panel opens at a time so the chart stays clear.</li>
     <li><b>Put it on your phone:</b> on iPhone, open the site in Safari, tap Share, then <b>Add to Home Screen</b>. On Android, open it in Chrome, tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>. It then opens full screen like an app.</li>
   </ol>
   <p class="tip"><b>Tip:</b> your spots, home port and settings are saved to your account, so they follow you to every phone and computer you sign in on.</p>
@@ -119,7 +120,8 @@
   <h2>Reading any spot</h2>
   <p class="for">Tap anywhere on the water and Breakline tells you everything it knows about that spot, in plain English.</p>
   <ol>
-    <li>Tap the chart. A box opens with the position, wind and seas right now, and every reading that's loaded: water temp, color, altimetry, current, depth and more.</li>
+    <li>Tap the chart. A box opens with the position, wind and seas right now, and every reading that's loaded: water temp, color, altimetry, current, depth, range and bearing from your port, and the tide.</li>
+    <li>The <b>Tide</b> row says whether the tide is rising or falling right now and lists the next four highs and lows, from the nearest NOAA tide station (its name and distance are shown underneath).</li>
     <li>Tap the small <span class="btnlbl">i</span> next to any reading to see what it means and what to expect there (for example, "you are on a temperature break, fish the warm side").</li>
     <li><span class="btnlbl">Best times here</span> shows the solunar periods, sunrise, sunset and tides for that spot. <span class="btnlbl">Weather forecast</span> shows wind and seas by the hour.</li>
     <li>Type a name and tap <span class="btnlbl">Save</span> to keep it as a spot.</li>
@@ -146,6 +148,8 @@
     <li>Use <span class="btnlbl">◀</span> and <span class="btnlbl">▶</span> at the top to step back and forward a day (an hour on Hourly). Tap the date to pick any day.</li>
     <li>Tap <span class="btnlbl">Charts ▾</span> to see every satellite pass and product for this area as thumbnails. Clouds show as blank, so you can pick the clearest look in one tap. Switch between <span class="btnlbl">Water temp</span>, <span class="btnlbl">Hourly temp</span> and <span class="btnlbl">Chlorophyll</span> along the top.</li>
     <li>On Currents, Temp and Hourly, keep tapping <span class="btnlbl">▶</span> past today to step into the forecast in 6-hour jumps (up to 7 days for currents, 3 days for temp).</li>
+    <li>If the newest cloud-free daily map is from yesterday (NOAA posts it about a day late), the date says <b>(newest daily)</b> so you know it isn't stuck.</li>
+    <li>On a 1, 3 or 7-day composite, tap the play button to cycle 1 day, 3 days, 7 days. The status line shows how much of the water each one covers, so you can see how far back you have to go to see through the clouds.</li>
     <li><span class="btnlbl">Latest</span> takes you back to now.</li>
   </ol>
 </section>
@@ -157,9 +161,9 @@
   <p class="for">The first chart most fishermen check: temperature breaks are where bait collects and predators hunt.</p>
   <ol>
     <li>Tap <span class="btnlbl">Temp</span>. Breaks show as places where the colors bunch up tight.</li>
-    <li>Open <span class="btnlbl">Charts ▾</span> to choose the source. Single passes (morning, afternoon, night) are the sharpest but have cloud holes. The cloud-free blends fill the holes but smooth out small breaks. The 1-day and 3-day composites keep the newest clear look for every spot.</li>
+    <li>Open <span class="btnlbl">Charts ▾</span> to choose the source. Single passes (morning, afternoon, night) are the sharpest but have cloud holes. The cloud-free blends fill the holes but smooth out small breaks. The 1, 3 and 7-day composites keep the newest clear look for every spot; press play to step through them.</li>
     <li>Drag the color bar handles around the temps your species likes so the breaks pop.</li>
-    <li>Turn on <b>Temperature breaks</b> in <span class="btnlbl">Layers</span> to have Breakline outline them for you. The sensitivity slider adds more or fewer.</li>
+    <li>Open <span class="btnlbl">Layers</span> and tick <b>Temperature breaks</b>, the first item on the list, to have Breakline outline them for you as black-and-white lines (thicker is stronger). The sensitivity slider adds more or fewer. If you tick it while on another chart, Breakline switches to Temp so you see them.</li>
   </ol>
   <p class="tip"><b>Tip:</b> work the warm side of a break, especially where it crosses a canyon head or the 100 fathom curve.</p>
 </section>
@@ -224,7 +228,7 @@
   <h2>Mixed layer</h2>
   <p class="for">How deep the warm surface layer goes before the water turns cold. It tells you how deep the fish can be.</p>
   <ol>
-    <li>Tap <span class="btnlbl">Mix layer</span>. Light colors are shallow, dark colors are deep.</li>
+    <li>Tap <span class="btnlbl">Mixed layer</span>. Light colors are shallow, dark colors are deep.</li>
     <li>Shallow (under about 100-150 ft): bait and fish are pinned near the surface. Good for trolling and topwater.</li>
     <li>Deep (200 ft and more): fish can spread out and go down. Run planers, downriggers or deep divers, or drop.</li>
   </ol>
@@ -278,7 +282,9 @@
   <p class="for">Stack extra information on top of whatever chart you're on.</p>
   <ol>
     <li>Tap <span class="btnlbl">Layers</span> on the left.</li>
-    <li>Tick what you want: temperature breaks, isotherms every 1°F, eddy rings, currents, depth lines, drop-offs, fishing spots and reefs, wrecks and fish havens, place names, live buoys and inlets.</li>
+    <li>Tick what you want: temperature breaks (first on the list), weedlines, isotherms every 1°F, eddy rings, currents, depth lines, drop-offs, fishing spots and reefs, wrecks and fish havens, place names, live buoys and inlets.</li>
+    <li>Weedlines need you zoomed in to the offshore water. If none show, the key at the bottom right says why: zoom in further, you are outside satellite coverage, or no weed was seen this week.</li>
+    <li>When you are zoomed out, spots and reefs bunch into green numbered circles and only the clearest names show. Zoom in and they spread out with their names.</li>
     <li>Under <b>Grid</b>, pick lat/long, Loran TDs, both or none.</li>
   </ol>
 </section>
@@ -365,6 +371,7 @@
     <li>Tap any spot and choose <span class="btnlbl">Best times here</span>, or look under <b>Best times</b> in the Where to fish panel.</li>
     <li>Major and minor solunar periods are marked, and the windows where they line up with a tide change or sunrise and sunset get a ★.</li>
     <li>Inshore picks list the tides at the nearest NOAA station and when to fish them.</li>
+    <li>For a quick look, tap any spot on the chart: the readout has a <b>Tide</b> row with rising or falling now and the next four turns.</li>
   </ol>
 </section>
 
@@ -389,7 +396,18 @@
   <ol>
     <li>Tap the chart, type a name, and tap <span class="btnlbl">Save</span>. Saved spots show as markers with their names.</li>
     <li>Tap <span class="btnlbl">Spots</span> on the left to see your list with lat/long, Loran TDs, water temp and depth when you saved it. Tap a name to fly there.</li>
+    <li>To delete a spot, tap the × beside it, then tap the red <b>Delete?</b> to confirm. Deleted by mistake? Tap <b>Undo</b> in the note at the top.</li>
     <li>Tap <span class="btnlbl">Export GPX</span> to download every spot as a GPX file you can load into most chartplotters (Garmin, Simrad, Lowrance, Raymarine) or Navionics.</li>
+  </ol>
+</section>
+
+<section class="tut" id="units">
+  <h2>Feet, fathoms or meters</h2>
+  <p class="for">Show depths the way your sounder and your logbook do.</p>
+  <ol>
+    <li>Open <span class="btnlbl">Settings</span> and find <b>Depth units</b>.</li>
+    <li>Pick <b>Fathoms offshore, feet inshore</b> (the default, like a paper chart), <b>Feet</b>, <b>Fathoms</b> or <b>Meters</b>.</li>
+    <li>The depth lines, the tap readout, your spots and the Where to fish reasons all switch at once.</li>
   </ol>
 </section>
 
@@ -429,6 +447,7 @@
   <p class="for">There's nothing to do: Breakline keeps its own copy of every chart.</p>
   <ol>
     <li>Breakline checks NOAA for new charts every 10 minutes and saves a copy.</li>
+    <li>If NOAA is slow, after about 12 seconds Breakline shows the last good chart and says it is still trying. If NOAA still has not answered after about 50 seconds, tap the note at the top to try again.</li>
     <li>If NOAA's servers stop answering, the app switches to the saved copy on its own, and the color bar says <b>saved copy</b>.</li>
   </ol>
 </section>

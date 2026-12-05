@@ -12,8 +12,8 @@ import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = 'https://www.breaklinefishing.com'
-UPDATED = '2026-12-04'
-UPDATED_TXT = 'December 4, 2026'
+UPDATED = '2026-12-05'
+UPDATED_TXT = 'December 5, 2026'
 
 # ---------- species table straight from app.js ----------
 src = open(os.path.join(ROOT, 'app.js'), encoding='utf-8').read()
@@ -481,7 +481,7 @@ def main():
     open(sm, 'w', encoding='utf-8', newline='\n').write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + '\n'.join(lines) + '\n</urlset>\n')
     # llms.txt: a plain map of the site for AI crawlers and answer engines
     ll = ['# Breakline', '',
-          '> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature, chlorophyll, altimetry, currents, weedlines and current shear, with species-tuned "Where to fish" picks for 40+ species from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).', '',
+          '> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).', '',
           '## Guides', *[f'- [{NAMES[k]}]({SITE}/{k}): {PAGES[k]["desc"]}' for k in PAGES], '',
           '## Product', f'- [Home and pricing]({SITE}/): what Breakline does, coverage and plans',
           f'- [How to use Breakline]({SITE}/guide): tutorials for every feature',
