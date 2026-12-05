@@ -760,7 +760,9 @@ const vOf = (p, t, [lo, hi]) => (p.log ? 10 ** (Math.log10(lo) + t * (Math.log10
 // ---------- Map ----------
 // Popups stay clear of the buttons on the right edge and the date bar / Jump to at the top
 const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110), keepInView: true,
-  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : 70, 24) });
+  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : Math.max(70, panelRightPad()), 24) });
+// v147: on desktop a new popup opens clear of an open right-side panel (Where to fish, Analysis...), so its buttons are never underneath it
+function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEach((e) => { if (e.hidden || e.offsetParent === null) return; const r = e.getBoundingClientRect(); if (r.width && r.left > innerWidth / 2) p = Math.max(p, innerWidth - r.left + 12); }); return p; }
 const map = L.map('map', {
   zoomControl: true, attributionControl: false, minZoom: 4, maxZoom: 16, zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
@@ -4989,7 +4991,7 @@ function openReading(latlng, title, pick) {
     const b = document.createElement('button'); b.className = 'ppi'; b.type = 'button'; b.textContent = 'i'; b.title = `What does ${k.toLowerCase()} mean?`;
     tr.firstChild.appendChild(b);
     const note = document.createElement('tr'); note.className = 'ppnote'; note.hidden = true; note.innerHTML = `<td colspan="2">${info}</td>`;
-    b.onclick = (e) => { e.stopPropagation(); note.hidden = !note.hidden; b.classList.toggle('on', !note.hidden); pop.update(); };
+    b.onclick = (e) => { e.stopPropagation(); note.hidden = !note.hidden; b.classList.toggle('on', !note.hidden); growPop(pop); };
     return [tr, note];
   };
   el.querySelector('table').append(...readings(lat, lng).flatMap(rowEls));
@@ -5005,7 +5007,7 @@ function openReading(latlng, title, pick) {
       const stage = prev ? `${prev.k === 'high' ? 'Falling' : 'Rising'} now${now - prev.t < 5400e3 ? ` (${prev.k} was ${hmT(prev.t)})` : ''}. Next: ` : 'Next: ';
       const tr = document.createElement('tr');
       tr.innerHTML = `<td>Tide</td><td>${stage}${nx.map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${dayT(x.t)}${hmT(x.t)} (${x.ft.toFixed(1)} ft)`).join(' · ')}<br><small class="dim">Predicted at NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small></td>`;
-      el.querySelector('table').append(tr); pop.update();
+      el.querySelector('table').append(tr); growPop(pop);   // v147: late rows grow the popup in place, never pan the map
     });
   }).catch(() => {});
   el.addEventListener('click', (e) => {
@@ -5020,7 +5022,7 @@ function openReading(latlng, title, pick) {
     nowConditions(lat, lng).then((r) => {
       if (!r.length) { ld.lastChild.textContent = 'unavailable right now'; return; }
       ld.replaceWith(...r.flatMap(rowEls));
-      pop.update();
+      growPop(pop);
     });
   }
   const wb = el.querySelector('.ppwx');
