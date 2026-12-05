@@ -159,6 +159,26 @@ const PORTS = [
   ['Iquique', -20.210, -70.155], ['Arica', -18.475, -70.325], ['Chaguaramas (Trinidad)', 10.680, -61.640], ['Crown Point (Tobago)', 11.150, -60.840], ["St. George's (Grenada)", 12.050, -61.750],
   ['Bahía Solano', 6.220, -77.400], ['Nuquí', 5.710, -77.270], ['Buenaventura', 3.880, -77.070], ['Tumaco', 1.800, -78.780],
   ['Utila', 16.090, -86.900], ['La Ceiba', 15.790, -86.790], ['Amapala (Gulf of Fonseca)', 13.290, -87.650],
+  // More U.S. inlets and harbors, Maine to Texas (v99, Tyler: Pawleys Island, Sebastian Inlet and the rest)
+  ['Bar Harbor', 44.390, -68.200], ['Boothbay Harbor', 43.830, -69.630], ['Portland, ME', 43.640, -70.225], ['Portsmouth, NH', 43.060, -70.700],
+  ['Newburyport (Merrimack River)', 42.820, -70.810], ['Scituate', 42.200, -70.715], ['Provincetown', 42.050, -70.180], ['Hyannis', 41.630, -70.280],
+  ['Westport, MA', 41.500, -71.070], ['Newport, RI', 41.470, -71.340], ['Block Island', 41.190, -71.590],
+  ['Moriches Inlet', 40.760, -72.751], ['Fire Island Inlet', 40.628, -73.290], ['Jones Inlet', 40.585, -73.570], ['East Rockaway Inlet', 40.590, -73.752],
+  ['Sandy Hook (Atlantic Highlands)', 40.460, -74.010], ['Shark River Inlet', 40.186, -74.008], ['Little Egg Inlet', 39.483, -74.296],
+  ['Great Egg Harbor Inlet (Ocean City, NJ)', 39.295, -74.545], ['Townsends Inlet', 39.118, -74.690], ['Hereford Inlet (Wildwood)', 39.007, -74.775],
+  ['Ocracoke Inlet', 35.070, -76.020], ['Bogue Inlet (Swansboro)', 34.643, -77.112], ['New River Inlet', 34.525, -77.335], ['New Topsail Inlet', 34.355, -77.650],
+  ['Carolina Beach Inlet', 34.078, -77.882], ['Southport (Cape Fear River)', 33.885, -78.010], ['Lockwoods Folly Inlet', 33.917, -78.230],
+  ['Shallotte Inlet', 33.900, -78.380], ['Little River Inlet', 33.847, -78.542], ['Murrells Inlet', 33.527, -79.030], ['Pawleys Island (Pawleys Inlet)', 33.400, -79.130],
+  ['Georgetown (Winyah Bay)', 33.200, -79.165], ['Edisto Beach', 32.490, -80.300], ['Hilton Head (Port Royal Sound)', 32.200, -80.630],
+  ['Savannah (Tybee)', 32.030, -80.850], ['St. Simons Sound', 31.115, -81.360], ['Fernandina (St. Marys Entrance)', 30.710, -81.400],
+  ['Mayport (St. Johns River)', 30.400, -81.380], ['St. Augustine Inlet', 29.913, -81.285], ['Matanzas Inlet', 29.705, -81.228], ['Ponce Inlet', 29.077, -80.913],
+  ['Sebastian Inlet', 27.861, -80.443], ['St. Lucie Inlet (Stuart)', 27.163, -80.150], ['Boynton Inlet', 26.545, -80.042], ['Hillsboro Inlet', 26.257, -80.080],
+  ['Haulover Inlet', 25.900, -80.123], ['Key Largo', 25.090, -80.440],
+  ['Marco Island', 25.940, -81.735], ['Fort Myers Beach (Matanzas Pass)', 26.455, -81.960], ['Venice Inlet', 27.113, -82.468], ['Sarasota (Big Pass)', 27.290, -82.565],
+  ['Tarpon Springs (Anclote)', 28.170, -82.840], ['Crystal River', 28.910, -82.760], ['Cedar Key', 29.130, -83.040], ['Steinhatchee', 29.665, -83.395],
+  ['Apalachicola (Bob Sikes Cut)', 29.610, -84.950], ['Port St. Joe', 29.870, -85.410], ['Mexico Beach', 29.940, -85.420],
+  ['Dauphin Island', 30.230, -88.030], ['Biloxi', 30.390, -88.870], ['Grand Isle', 29.270, -89.940], ['Port Fourchon', 29.100, -90.200],
+  ['Cameron (Calcasieu Pass)', 29.760, -93.340], ['Sabine Pass', 29.680, -93.830], ['Matagorda', 28.590, -95.980], ['Port Mansfield', 26.560, -97.270],
 ];
 
 const q = (s) => encodeURIComponent(s);
@@ -317,7 +337,7 @@ const store = {
   set: (k, v) => { localStorage.setItem('breakline.' + k, JSON.stringify(v)); if (SYNC_KEYS.includes(k)) ACCT_HOOK.settings?.(); },
 };
 // Settings saved to the signed-in account (everything else stays on this device)
-const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat'];
+const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz'];
 const ACCT_HOOK = {};
 const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
@@ -4190,6 +4210,7 @@ const hp = $('homePort');
 PORTS.forEach(([n]) => { const o = document.createElement('option'); o.value = o.textContent = n; hp.appendChild(o); });
 hp.value = S.home;
 const homeChanged = () => {
+  ACCT_HOOK.olHome?.();
   if (S.prod === 'fish') showFishTimes();
   if (fillSpecies() && S.prod === 'fish') { buildFish(); autoRange(true); renderRaster(); drawLegend(); }
   else if (S.prod === 'fish') { buildFish(); }
@@ -5167,6 +5188,9 @@ function gateMode(m) {
     }).join('');
     // a port can sit in two neighbouring areas: keep its first listing only
     const seen = new Set(); [...$('gPort').querySelectorAll('option')].forEach((o) => { if (o.value && seen.has(o.value)) o.remove(); else seen.add(o.value); });
+    // ports outside every area (Bar Harbor...) still need to be pickable
+    const rest = PORTS.filter((p) => !seen.has(p[0]));
+    if (rest.length) $('gPort').insertAdjacentHTML('beforeend', `<optgroup label="Other ports">${rest.map((p) => `<option>${p[0]}</option>`).join('')}</optgroup>`);
   }
   $('gEmail').hidden = m === 'recovery' || m === 'paywall'; $('gPass').hidden = m === 'forgot' || m === 'paywall';
   $('gPayLinks').hidden = m !== 'paywall';
@@ -6911,4 +6935,105 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__askTools = TOOLS;   // local testing only
 })();
+// ---------- Outlook (v99): inlet go/no-go, best times to cross the inlet, a score for each fishing day, your fish
+// patterns, and the good-day alert + daily/weekly/monthly/quarterly report settings. Scoring lives in outlook.js,
+// shared with the server's emails (api/trial-followup.js ?job=outlook), so the app and the emails agree. ----------
+const OL = { data: null, key: '', busy: null, inlets: null, sel: null };
+const olLimits = () => ({ ...BLOutlook.DEFAULT_LIMITS, ...store.get('limits', {}) });
+const olNotify = () => ({ good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, ...store.get('notify', {}) });
+const olTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; } };
+if (olTz() && store.get('tz', null) !== olTz()) store.set('tz', olTz());
+const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json').then((r) => r.json()).catch(() => ({})));
+const RATE_TXT = { go: 'Go', caution: 'Caution', nogo: 'No-go' };
+function olLoad(force) {
+  const p = portRow(S.home); if (!p || !window.BLOutlook) return Promise.resolve(null);
+  const k = `${p[0]}|${JSON.stringify(olLimits())}|${Math.floor(Date.now() / (30 * 60e3))}`;
+  if (!force && OL.key === k) return OL.busy || Promise.resolve(OL.data);
+  OL.key = k;
+  OL.busy = olInlets().then((inl) => BLOutlook.outlookFor('', p, inl[p[0]], { limits: olLimits(), tz: olTz(), runNm: 20 }))
+    .then((d) => { if (OL.key === k) OL.data = d; return d; })
+    .catch((e) => { console.warn('outlook', e); return null; })
+    .finally(() => { OL.busy = null; });
+  return OL.busy;
+}
+const olWin = (x) => (x ? `${BLOutlook.hmTxt(x.a, olTz(), x.lon)}-${BLOutlook.hmTxt(x.b, olTz(), x.lon)}` : '');
+function paintOlChip() {
+  const c = $('olChip'), d = OL.data;
+  if (!d || !d.now) { c.hidden = !d; if (d) c.innerHTML = '<i class="ol-dot"></i>Outlook'; return; }
+  const tom = d.days.find((x) => x.ymd > BLOutlook.localParts(Date.now(), olTz(), d.lon).ymd);
+  c.hidden = false; c.className = `ol-${d.now.rate}`;
+  c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow <b>${tom.score}</b>` : ''}`;
+  c.setAttribute('aria-label', `Inlet ${RATE_TXT[d.now.rate]} now${tom ? `, tomorrow scores ${tom.score}, ${tom.label}` : ''}. Tap for the outlook.`);
+}
+function olHourTxt(h, d) {
+  const tz = olTz();
+  return `<b>${BLOutlook.localParts(h.t, tz, d.lon).wd} ${BLOutlook.hmTxt(h.t, tz, d.lon)}: ${RATE_TXT[h.rate]}</b> · seas ${h.seas != null ? `${h.seas.toFixed(1)} ft${h.per ? ` @ ${Math.round(h.per)} s` : ''}${h.sdir != null ? ` from ${BLOutlook.card(h.sdir)}` : ''}` : 'n/a'}`
+    + ` · wind ${h.wind != null ? `${BLOutlook.card(h.wdir)} ${Math.round(h.wind)} kt` : 'n/a'}${h.stage ? ` · tide ${h.stage === 'falling' ? 'falling (outgoing)' : 'rising (incoming)'}` : ''}${h.why.length ? `<br><span class="dim">${h.why.join('; ')}</span>` : ''}`;
+}
+function renderOutlook() {
+  const d = OL.data, tz = olTz();
+  $('olPort').textContent = S.home ? `· ${S.home}` : '';
+  if (!d) { $('olInlet').innerHTML = `<p class="hint">${OL.busy ? 'Loading the inlet and the week ahead…' : 'No forecast for this port right now. Try again in a few minutes.'}</p>`; $('olDays').innerHTML = ''; olPatterns(); return; }
+  const now = Date.now(), hrs = d.hours.filter((h) => h.t >= now - 3600e3).slice(0, 48);
+  const today = BLOutlook.localParts(now, tz, d.lon).ymd, nowH = BLOutlook.localParts(now, tz, d.lon).h;
+  const td = d.days.find((x) => x.ymd === today), tm = d.days.find((x) => x.ymd > today);
+  const crossLine = (x, lbl) => (x?.cross ? `<li><b>${lbl}:</b> ${BLOutlook.crossTxt(x.cross, tz, d.lon) || 'no forecast'}</li>` : '');
+  const h0 = d.now;
+  $('olInlet').innerHTML = `${h0 ? `<p class="ol-now ol-${h0.rate}"><i class="ol-dot"></i>Inlet now: <b>${RATE_TXT[h0.rate]}</b>${h0.why.length ? ` <span class="dim">(${h0.why.join('; ')})</span>` : ''}</p>` : ''}`
+    + `<div class="ol-strip" role="img" aria-label="Inlet, next 48 hours">${hrs.map((h, i) => { const p = BLOutlook.localParts(h.t, tz, d.lon); return `<i class="ol-${h.rate}${p.h === 0 ? ' mid' : ''}" data-i="${i}" title="${p.wd} ${BLOutlook.hmTxt(h.t, tz, d.lon)}: ${RATE_TXT[h.rate]}">${p.h % 6 === 0 ? `<s>${p.h === 0 ? p.wd : BLOutlook.hmTxt(h.t, tz, d.lon).replace(':00', '')}</s>` : ''}</i>`; }).join('')}</div>`
+    + `<p id="olHour" class="hint">Tap an hour for details. Green go, amber caution, red no-go, judged against your limits (${olLimits().seas} ft, ${olLimits().wind} kt).</p>`
+    + `<h4>Best times through the inlet</h4><ul class="ol-cross">${nowH < 11 ? crossLine(td, 'Today') : ''}${crossLine(tm, 'Tomorrow')}</ul>`
+    + (d.tide ? `<p class="hint">Tides: ${esc(d.tide)}. Running out on the incoming tide is usually the gentler bar.</p>` : '<p class="hint">No NOAA tide station near this port, so the inlet call is wind and seas only.</p>');
+  $('olInlet').querySelector('.ol-strip').onclick = (e) => { const i = e.target.closest('i')?.dataset.i; if (i != null) $('olHour').innerHTML = olHourTxt(hrs[+i], d); };
+  $('olDays').innerHTML = d.days.length ? d.days.map((x) => `<div class="ol-day ol-${x.cls}"><b class="ol-sc">${x.score}</b><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}<br>`
+    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon)}` : ''}</small>${x.why.length ? `<br><small class="dim">${x.why.join('; ')}</small>` : ''}</div></div>`).join('')
+    : '<p class="hint">No forecast days yet.</p>';
+  olPatterns();
+}
+function olPatterns() {
+  const pts = BLOutlook.patterns((S.catches || []).map((c) => ({ ...c, deleted: c.deleted })), { home: portRow(S.home), tz: olTz() });
+  if (!pts.length) { $('olPat').innerHTML = '<p class="hint">Log your catches (Track my day, or Add a catch on the map) and Breakline learns the water you catch each species in: temperature, depth, breaks, color, current, time of day and moon. Patterns show after 3 catches of a species.</p>'; return; }
+  $('olPat').innerHTML = pts.map((P) => `<div class="ol-pat"><b>${esc(typeof spLabel === 'function' ? spLabel(P.species) : P.name)}</b> <small>${P.fish} fish, ${P.logs} log${P.logs === 1 ? '' : 's'}</small>`
+    + (P.ready ? `<ul>${P.insights.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : `<p class="hint">${3 - P.logs} more catch${3 - P.logs === 1 ? '' : 'es'} to see a pattern.</p>`) + '</div>').join('');
+}
+// settings: limits + email alerts/reports (synced to the account as 'limits' and 'notify')
+function olSettingsUi() {
+  const L = olLimits(), N = olNotify();
+  $('olSeas').value = L.seas; $('olWind').value = L.wind;
+  $('olGood').checked = !!N.good; $('olMin').value = String(N.min); $('olRepD').checked = !!N.daily; $('olRepW').checked = !!N.weekly; $('olRepM').checked = !!N.monthly; $('olRepQ').checked = !!N.quarterly;
+  $('olSignin').hidden = !!ACCT.user;
+}
+const olSaveLimits = () => { store.set('limits', { seas: clamp(+$('olSeas').value || 4, 1, 15), wind: clamp(+$('olWind').value || 18, 8, 40) }); olLoad(true).then(() => { renderOutlook(); paintOlChip(); }); renderOutlook(); };
+$('olSeas').onchange = olSaveLimits; $('olWind').onchange = olSaveLimits;
+for (const id of ['olGood', 'olMin', 'olRepD', 'olRepW', 'olRepM', 'olRepQ']) $(id).onchange = () => store.set('notify', { good: $('olGood').checked, min: +$('olMin').value, daily: $('olRepD').checked, weekly: $('olRepW').checked, monthly: $('olRepM').checked, quarterly: $('olRepQ').checked });
+// past reports (made by the server, kept in user_reports)
+async function olReports() {
+  const box = $('olReports'), sb = ACCT.sb;
+  if (!sb || !ACCT.user) { box.innerHTML = ''; return; }
+  const { data, error } = await sb.from('user_reports').select('id,kind,title,created_at').order('created_at', { ascending: false }).limit(24);
+  if (error || !data?.length) { box.innerHTML = error ? '' : '<p class="hint">Your reports will show here once the first one is sent.</p>'; return; }
+  box.innerHTML = `<h4>Your reports</h4><ul class="ol-reps">${data.map((r) => `<li><button class="ghost" data-id="${r.id}">${esc(r.title)}</button></li>`).join('')}</ul>`;
+}
+$('olReports').onclick = async (e) => {
+  const id = e.target.closest('[data-id]')?.dataset.id; if (!id || !ACCT.sb) return;
+  const { data } = await ACCT.sb.from('user_reports').select('title,html').eq('id', id).maybeSingle(); if (!data) return;
+  let m = $('olRepView');
+  if (!m) { m = document.createElement('div'); m.id = 'olRepView'; m.innerHTML = '<div class="ol-rv"><button class="x" aria-label="Close report">&times;</button><iframe sandbox="allow-popups allow-popups-to-escape-sandbox" title="Report"></iframe></div>'; document.body.appendChild(m); m.querySelector('.x').onclick = () => { m.hidden = true; }; m.onclick = (ev) => { if (ev.target === m) m.hidden = true; }; }
+  m.querySelector('iframe').srcdoc = data.html; m.hidden = false;
+};
+function olOpen(open = true) {
+  $('olPanel').hidden = !open; if (!open) return;
+  ['fishPanel', 'anaPanel', 'fwPanel', 'tripPanel'].forEach((x) => { if ($(x)) $(x).hidden = true; });
+  olSettingsUi(); renderOutlook(); olReports();
+  olLoad().then(() => { renderOutlook(); paintOlChip(); });
+}
+$('olChip').onclick = () => olOpen($('olPanel').hidden);
+$('olClose').onclick = () => olOpen(false);
+$('tripPat').onclick = () => { olOpen(true); setTimeout(() => $('olPat').scrollIntoView({ block: 'start' }), 50); };
+const olRefresh = () => olLoad().then(() => { paintOlChip(); if (!$('olPanel').hidden) renderOutlook(); });
+setTimeout(olRefresh, 2500);                                 // after the chart's first paint
+setInterval(olRefresh, 30 * 60e3);
+ACCT_HOOK.olHome = () => { OL.data = null; paintOlChip(); olRefresh(); };
+if (new URLSearchParams(location.search).has('outlook')) setTimeout(() => olOpen(true), 1500);
+
 })();

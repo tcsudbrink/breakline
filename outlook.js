@@ -1,0 +1,304 @@
+// Breakline outlook: inlet go/no-go, best times to cross, a score for each fishing day, and what your catches say
+// (your fish patterns). One file for both sides: the app loads it as a plain <script>, and the server (api/*.js) imports
+// it for the outlook alerts and the daily/weekly/monthly/quarterly reports, so the app and the emails always agree.
+// Everything hangs off globalThis.BLOutlook. No imports, no DOM.
+(function () {
+  const KT = 1.943844, FT = 3.28084;
+  const L360 = (lo) => ((lo % 360) + 360) % 360;
+  const SNAP = (x) => Math.round(x * 2) / 2;                   // the 0.5° model grid (one CDN copy per square per day)
+  const angDiff = (a, b) => { const d = Math.abs(((a - b) % 360) + 360) % 360; return d > 180 ? 360 - d : d; };
+  const CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const card = (d) => CARD[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
+  const DEFAULT_LIMITS = { seas: 4, wind: 18 };
+  const LABELS = [[80, 'Great day', 'great'], [62, 'Good day', 'good'], [45, 'Fishable, bumpy', 'fair'], [0, 'Stay in', 'poor']];
+  const labelOf = (s) => LABELS.find((x) => s >= x[0]);
+
+  // ---------- local time (by IANA zone; falls back to a fixed offset from the longitude) ----------
+  function localParts(t, tz, lon) {
+    if (tz) {
+      try {
+        const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' });
+        const p = Object.fromEntries(f.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+        return { ymd: `${p.year}-${p.month}-${p.day}`, h: +p.hour % 24, m: +p.minute, wd: p.weekday };
+      } catch (e) { /* bad zone: fall through */ }
+    }
+    const d = new Date(t + Math.round((lon ?? -75) / 15) * 3600e3);
+    return { ymd: d.toISOString().slice(0, 10), h: d.getUTCHours(), m: d.getUTCMinutes(), wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] };
+  }
+  const hmTxt = (t, tz, lon) => { const p = localParts(t, tz, lon); const h = p.h % 12 || 12; return `${h}${p.m ? `:${String(p.m).padStart(2, '0')}` : ''} ${p.h < 12 ? 'AM' : 'PM'}`; };
+  const dayTxt = (ymd) => new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+  // ---------- weather: NOAA GFS wind + rain, WaveWatch III seas/swell, read through Breakline's /erddap proxy ----------
+  // base = '' in the app, 'https://www.breaklinefishing.com' on the server
+  async function getJson(url, tries = 2) {
+    let last;
+    for (let k = 0; k < tries; k++) {
+      try { const r = await fetch(url); if (r.ok) return await r.json(); last = new Error(`${r.status}`); } catch (e) { last = e; }
+    }
+    throw last;
+  }
+  const day0 = () => `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+  async function fetchWx(base, lat, lon) {
+    const la = SNAP(lat), lo = L360(SNAP(lon)), d0 = day0();
+    const g = (v) => `${v}[(${d0}):1:(last)][(${la})][(${lo})]`;
+    const w = (v) => `${v}[(${d0}):1:(last)][(0.0)][(${la - 0.5}):1:(${la + 0.5})][(${L360(SNAP(lon) - 0.5)}):1:(${L360(SNAP(lon) + 0.5)})]`;
+    const enc = (q) => encodeURIComponent(q).replace(/%2C/g, ',');
+    const [G, W] = await Promise.all([
+      getJson(`${base}/erddap/pacioos/griddap/ncep_global.json?${enc(['ugrd10m', 'vgrd10m', 'pratesfc'].map(g).join(','))}`),
+      getJson(`${base}/erddap/pacioos/griddap/ww3_global.json?${enc(['Thgt', 'Tper', 'Tdir', 'shgt', 'sper', 'sdir'].map(w).join(','))}`).catch(() => null),
+    ]);
+    const gc = G.table.columnNames, gr = G.table.rows, gi = (n) => gc.indexOf(n);
+    const gT = gr.map((r) => Date.parse(r[0]));
+    // seas: the nearest wave-model cell that is sea
+    let wT = [], wv = null;
+    if (W) {
+      const wc = W.table.columnNames, wr = W.table.rows, ci = (n) => wc.indexOf(n);
+      const cells = new Map();
+      for (const r of wr) {
+        const k = `${r[ci('latitude')]},${r[ci('longitude')]}`;
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k).push(r);
+      }
+      let best = null, bd = 9;
+      for (const [k, rows] of cells) {
+        if (!rows.some((r) => r[ci('Thgt')] != null)) continue;
+        const [a, b] = k.split(',').map(Number), lo180 = b > 180 ? b - 360 : b;
+        const d = Math.hypot(a - lat, (lo180 - lon) * Math.cos(lat * Math.PI / 180));
+        if (d < bd) { bd = d; best = rows; }
+      }
+      if (best) {
+        wT = best.map((r) => Date.parse(r[0]));
+        wv = Object.fromEntries(['Thgt', 'Tper', 'Tdir', 'shgt', 'sper', 'sdir'].map((n) => [n, best.map((r) => r[ci(n)])]));
+      }
+    }
+    const t0 = gT[0], t1 = Math.max(gT[gT.length - 1], wT.length ? wT[wT.length - 1] : 0), hours = [];
+    for (let t = t0; t <= t1; t += 3600e3) hours.push(t);
+    const lerp = (T, V, t) => {
+      if (!T.length || !V || t < T[0] || t > T[T.length - 1]) return null;
+      let k = 0; while (k < T.length - 2 && T[k + 1] <= t) k++;
+      const a = V[k], b = V[k + 1] ?? a, f = T[k + 1] > T[k] ? (t - T[k]) / (T[k + 1] - T[k]) : 0;
+      return a != null && b != null ? a + (b - a) * f : f < 0.5 ? a : b;
+    };
+    const near = (T, V, t) => { if (!T.length || !V || t < T[0] || t > T[T.length - 1]) return null; let k = 0, bd2 = Infinity; T.forEach((x, i) => { const d = Math.abs(x - t); if (d < bd2) { bd2 = d; k = i; } }); return V[k]; };
+    const U = gr.map((r) => r[gi('ugrd10m')]), V = gr.map((r) => r[gi('vgrd10m')]), P = gr.map((r) => r[gi('pratesfc')]);
+    const o = { hours, lat, lon, ws: [], wd: [], rain: [], wh: [], wp: [], wdir: [], sh: [], sp: [], sdir: [] };
+    for (const t of hours) {
+      const u = lerp(gT, U, t), v = lerp(gT, V, t), p = lerp(gT, P, t);
+      o.ws.push(u == null ? null : Math.hypot(u, v) * KT);
+      o.wd.push(u == null ? null : (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360);      // where the wind comes FROM
+      o.rain.push(p == null ? null : p * 3600);                                             // mm per hour
+      const h = lerp(wT, wv?.Thgt, t); o.wh.push(h == null ? null : h * FT);
+      o.wp.push(lerp(wT, wv?.Tper, t)); o.wdir.push(near(wT, wv?.Tdir, t));
+      const s = lerp(wT, wv?.shgt, t); o.sh.push(s == null ? null : s * FT);
+      o.sp.push(lerp(wT, wv?.sper, t)); o.sdir.push(near(wT, wv?.sdir, t));
+    }
+    return o;
+  }
+
+  // ---------- tides: NOAA CO-OPS high/low predictions, 8 days ----------
+  async function fetchTides(station) {
+    if (!station) return [];
+    const t = new Date(Date.now() - 18 * 3600e3), ymd = t.toISOString().slice(0, 10).replace(/-/g, '');
+    try {
+      const d = await getJson(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${station}&product=predictions&datum=MLLW&interval=hilo&units=english&time_zone=gmt&format=json&begin_date=${ymd}&range=210&application=breakline`, 1);
+      return (d.predictions || []).map((x) => ({ t: Date.parse(x.t.replace(' ', 'T') + ':00Z'), ft: +x.v, k: x.type === 'H' ? 'high' : 'low' }));
+    } catch (e) { return []; }
+  }
+  // falling = outgoing (ebb) at an inlet, near enough; frac = how far through that tide (0.5 = mid-tide, strongest flow)
+  function tideAt(turns, t) {
+    if (!turns || turns.length < 2) return null;
+    for (let i = 0; i < turns.length - 1; i++) {
+      const a = turns[i], b = turns[i + 1];
+      if (t >= a.t && t < b.t) return { stage: a.k === 'high' ? 'falling' : 'rising', frac: (t - a.t) / (b.t - a.t), next: b };
+    }
+    return null;
+  }
+
+  // ---------- the inlet, hour by hour ----------
+  // The bar breaks when swell runs in against an outgoing tide; short-period seas stand up more; an onshore wind against
+  // the ebb makes it worse. Uses the offshore model seas (the inlet itself isn't modeled), so it is a guide, not a ruling.
+  function inletHours(wx, turns, inlet, limits) {
+    const L = { ...DEFAULT_LIMITS, ...(limits || {}) }, sea = inlet?.sea;
+    const out = [];
+    wx.hours.forEach((t, i) => {
+      const H = wx.wh[i], T = wx.wp[i], D = wx.wdir[i], W = wx.ws[i], WD = wx.wd[i];
+      if (H == null && W == null) return;
+      const why = [];
+      const onshore = sea != null && D != null ? angDiff(D, sea) <= 70 : true;
+      const onWind = sea != null && WD != null ? angDiff(WD, sea) <= 70 : false;
+      const td = tideAt(turns, t), ebb = td && td.stage === 'falling', midEbb = ebb && td.frac > 0.2 && td.frac < 0.85;
+      let hb = (H ?? 0) * (onshore ? 1 : 0.55);
+      if (T != null && T < 7) hb *= 1.15;
+      if (midEbb && onshore) { hb *= 1.45; why.push('outgoing tide into the swell'); }
+      else if (ebb && onshore) { hb *= 1.2; why.push('tide starting to fall'); }
+      if (midEbb && onWind && W != null && W >= 12) { hb *= 1.15; why.push('wind against the outgoing tide'); }
+      let rate = 'go';
+      if (hb >= L.seas || (W != null && W >= L.wind + 7)) rate = 'nogo';
+      else if (hb >= L.seas * 0.65 || (W != null && W >= L.wind)) rate = 'caution';
+      if (H != null && H >= L.seas) why.unshift(`${H.toFixed(1)} ft seas outside`);
+      if (W != null && W >= L.wind) why.unshift(`${Math.round(W)} kt wind`);
+      if (!ebb && td && onshore && rate !== 'go') why.push('incoming tide helps');
+      out.push({ t, rate, bar: hb, seas: H, per: T, sdir: D, wind: W, wdir: WD, stage: td ? td.stage : null, why });
+    });
+    return out;
+  }
+  const RATE_N = { go: 0, caution: 1, nogo: 2 };
+  // best hour to run out (4-10 AM) and to come back in (noon-6 PM) on one local day
+  function crossingTimes(hrs, ymd, tz, lon) {
+    const day = hrs.filter((h) => localParts(h.t, tz, lon).ymd === ymd);
+    const pick = (a, b) => {
+      const c = day.filter((h) => { const x = localParts(h.t, tz, lon).h; return x >= a && x <= b; });
+      if (!c.length) return null;
+      const best = c.slice().sort((x, y) => RATE_N[x.rate] - RATE_N[y.rate] || x.bar - y.bar || x.t - y.t)[0];
+      // stretch it into a window of neighbouring hours that are as good
+      let s = best.t, e = best.t;
+      for (const h of c) if (h.rate === best.rate && h.bar <= best.bar * 1.15 + 0.2) { if (h.t === s - 3600e3) s = h.t; }
+      for (const h of c) if (h.rate === best.rate && h.bar <= best.bar * 1.15 + 0.2) { if (h.t === e + 3600e3) e = h.t; }
+      return { ...best, a: s, b: e + 3600e3 };
+    };
+    return { out: pick(4, 10), back: pick(12, 18), worst: day.reduce((m, h) => Math.max(m, RATE_N[h.rate]), 0) };
+  }
+
+  // ---------- a score for each fishing day (6 AM-3 PM out there, plus getting out and back through the inlet) ----------
+  function dayScores(off, inletHrs, limits, tz, lon, nDays = 7) {
+    const L = { ...DEFAULT_LIMITS, ...(limits || {}) };
+    const byDay = new Map();
+    off.hours.forEach((t, i) => {
+      const p = localParts(t, tz, lon); if (p.h < 6 || p.h > 15) return;
+      if (!byDay.has(p.ymd)) byDay.set(p.ymd, []);
+      byDay.get(p.ymd).push(i);
+    });
+    const nowP = localParts(Date.now(), tz, lon), today = nowP.ymd, out = [];
+    for (const [ymd, idx] of byDay) {
+      if (ymd < today || (ymd === today && nowP.h >= 13) || out.length >= nDays || idx.length < 3) continue;
+      const v = (arr) => idx.map((i) => arr[i]).filter((x) => x != null);
+      const hs = v(off.wh), ws = v(off.ws), ps = v(off.wp), rn = v(off.rain), wd = v(off.wd);
+      if (!ws.length) continue;
+      const hMax = hs.length ? Math.max(...hs) : null, hMin = hs.length ? Math.min(...hs) : null;
+      const wMax = Math.max(...ws), wMin = Math.min(...ws), wAvg = ws.reduce((a, b) => a + b, 0) / ws.length;
+      const per = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null;
+      const rainMax = rn.length ? Math.max(...rn) : 0;
+      const wdAvg = (Math.atan2(wd.reduce((s, d) => s + Math.sin(d * Math.PI / 180), 0), wd.reduce((s, d) => s + Math.cos(d * Math.PI / 180), 0)) * 180 / Math.PI + 360) % 360;
+      let score = 100; const why = [];
+      if (hMax != null) {
+        const h = hMax * 0.6 + (hs.reduce((a, b) => a + b, 0) / hs.length) * 0.4;
+        if (h > 2) score -= Math.min(65, (h - 2) / Math.max(0.5, L.seas - 2) * 38);
+        if (hMax > L.seas * 1.25) score -= 20;
+        if (per != null && per < 7 && h > 2.5) { score -= 8; why.push('short, steep chop'); }
+        if (per != null && per >= 10 && h <= L.seas * 0.75) score += 4;
+      }
+      const w = wAvg * 0.6 + wMax * 0.4;
+      if (w > 10) score -= Math.min(55, (w - 10) / Math.max(2, L.wind - 10) * 40);
+      if (wMax > L.wind + 6) score -= 15;
+      if (rainMax > 3) { score -= 15; why.push('heavy rain or storms in the forecast'); } else if (rainMax > 1) { score -= 6; why.push('showers around'); }
+      const cx = inletHrs ? crossingTimes(inletHrs, ymd, tz, lon) : null;
+      if (cx?.out && cx.out.rate === 'nogo') { score -= 30; why.push('no good window to run out the inlet in the morning'); }
+      else if (cx?.out && cx.out.rate === 'caution') { score -= 8; why.push('a sporty inlet in the morning'); }
+      if (cx?.back && cx.back.rate === 'nogo') { score -= 25; why.push('a rough inlet coming home'); }
+      else if (cx?.back && cx.back.rate === 'caution') score -= 6;
+      score = Math.max(0, Math.min(100, Math.round(score)));
+      const lab = labelOf(score);
+      out.push({ ymd, day: dayTxt(ymd), score, label: lab[1], cls: lab[2],
+        seas: hMax != null ? [hMin, hMax] : null, per, wind: [wMin, wMax], wdir: wdAvg, wdirTxt: card(wdAvg), rain: rainMax, why, cross: cx });
+    }
+    return out;
+  }
+  const rng = (a, b) => (a === b ? `${a}` : `${a}-${b}`);
+  const seasTxt = (d) => (d.seas ? `${rng(Math.max(1, Math.round(d.seas[0])), Math.max(1, Math.round(d.seas[1])))} ft${d.per ? ` @ ${Math.round(d.per)} s` : ''}` : 'seas n/a');
+  const windTxt = (d) => `${d.wdirTxt} ${rng(Math.round(d.wind[0]), Math.round(d.wind[1]))} kt`;
+  const crossTxt = (c, tz, lon) => {
+    if (!c) return '';
+    const w = (x) => `${hmTxt(x.a, tz, lon)}-${hmTxt(x.b, tz, lon)}`;
+    const r = { go: '', caution: ' (sporty)', nogo: ' (rough)' };
+    return [c.out && `out ${w(c.out)}${r[c.out.rate]}`, c.back && `back in ${w(c.back)}${r[c.back.rate]}`].filter(Boolean).join(', ');
+  };
+
+  // ---------- one call: everything for a home port ----------
+  // port: [name, lat, lon]; inlet: data/inlets.json row ({sea, tide}); runNm: how far out to judge the day (default 20)
+  async function outlookFor(base, port, inlet, { limits, tz, runNm = 20, nDays = 7 } = {}) {
+    const [name, lat, lon] = port, sea = inlet?.sea;
+    const d = Math.min(40, Math.max(8, runNm)) / 60, b = (sea ?? 90) * Math.PI / 180;
+    const olat = lat + d * Math.cos(b), olon = lon + d * Math.sin(b) / Math.cos(lat * Math.PI / 180);
+    const [atInlet, offshore, turns] = await Promise.all([
+      fetchWx(base, lat, lon),
+      fetchWx(base, olat, olon).catch(() => null),
+      fetchTides(inlet?.tide),
+    ]);
+    const off = offshore && offshore.wh.some((x) => x != null) ? offshore : atInlet;
+    const hrs = inletHours(atInlet, turns, inlet, limits);
+    const days = dayScores(off, hrs, limits, tz, lon, nDays);
+    const now = hrs.find((h) => h.t >= Date.now() - 1800e3) || null;
+    return { port: name, lat, lon, sea, tide: inlet?.tideName || null, hours: hrs, days, now, turns, made: Date.now() };
+  }
+
+  // ---------- your fish patterns: what the water was like where you caught each species ----------
+  const pct = (a, p) => { const v = a.filter((x) => x != null && x === x).sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(p * (v.length - 1) + 0.5))] : null; };
+  const med = (a) => pct(a, 0.5);
+  // moon age in days (0 = new, ~14.8 = full)
+  const moonAge = (t) => { const syn = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14); return (((t - ref) / 864e5) % syn + syn) % syn; };
+  const moonName = (age) => (age < 1.85 || age >= 27.7 ? 'new moon' : age < 5.5 ? 'waxing crescent' : age < 9.2 ? 'first quarter' : age < 12.9 ? 'waxing gibbous' : age < 16.6 ? 'full moon' : age < 20.3 ? 'waning gibbous' : age < 24 ? 'last quarter' : 'waning crescent');
+  const SPN = { yellowfin: 'Yellowfin tuna', bluefin: 'Bluefin tuna', bigeye: 'Bigeye tuna', blackfin: 'Blackfin tuna', albacore: 'Albacore', mahi: 'Mahi', wahoo: 'Wahoo', blue_marlin: 'Blue marlin', white_marlin: 'White marlin', sailfish: 'Sailfish', swordfish: 'Swordfish', kingfish: 'King mackerel', cobia: 'Cobia', flounder: 'Flounder', striper: 'Striped bass', red_drum: 'Red drum', trout: 'Speckled trout', snook: 'Snook', tarpon: 'Tarpon' };
+  const spName = (k) => SPN[k] || String(k || 'Fish').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  function rangeBearing(a, b) {
+    const R = 3440.065, toR = Math.PI / 180, dLa = (b[0] - a[0]) * toR, dLo = (b[1] - a[1]) * toR;
+    const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * toR) * Math.cos(b[0] * toR) * Math.sin(dLo / 2) ** 2;
+    const y = Math.sin(dLo) * Math.cos(b[0] * toR), z = Math.cos(a[0] * toR) * Math.sin(b[0] * toR) - Math.sin(a[0] * toR) * Math.cos(b[0] * toR) * Math.cos(dLo);
+    return [2 * R * Math.asin(Math.sqrt(x)), (Math.atan2(y, z) / toR + 360) % 360];
+  }
+  // catches: [{species, n, lat, lon, t (ms) | caught_at, c|conditions: {T, fm, chl, kt, brk, sal}, why: [...]}]
+  function patterns(catches, { home, tz, minN = 3 } = {}) {
+    const rows = (catches || []).filter((c) => !c.deleted && !c.deleted_at).map((c) => ({
+      sp: c.species, n: c.n || 1, lat: c.lat, lon: c.lon, t: typeof c.t === 'number' ? c.t : Date.parse(c.t || c.caught_at), c: c.c || c.conditions || {}, why: c.why || [],
+    }));
+    const by = new Map();
+    for (const r of rows) { if (!by.has(r.sp)) by.set(r.sp, []); by.get(r.sp).push(r); }
+    const out = [];
+    for (const [sp, cs] of by) {
+      const fish = cs.reduce((s, c) => s + c.n, 0), P = { species: sp, name: spName(sp), logs: cs.length, fish, ready: cs.length >= minN, insights: [] };
+      if (!P.ready) { out.push(P); continue; }
+      const col = (k) => cs.map((c) => c.c[k]).filter((x) => x != null && x === x);
+      const T = col('T'), fm = col('fm'), chl = col('chl'), kt = col('kt'), brk = col('brk');
+      if (T.length >= minN) { P.T = [pct(T, 0.2), med(T), pct(T, 0.8)]; P.insights.push(`Water ${P.T[0].toFixed(1)}-${P.T[2].toFixed(1)}°F, sweet spot about ${P.T[1].toFixed(1)}°F`); }
+      if (fm.length >= minN) { P.fm = [pct(fm, 0.2), med(fm), pct(fm, 0.8)]; P.insights.push(`Depth ${Math.round(P.fm[0])}-${Math.round(P.fm[2])} fm`); }
+      if (brk.length >= minN) { P.onBreak = brk.filter((x) => x >= 0.27).length / brk.length; if (P.onBreak >= 0.5) P.insights.push(`${Math.round(P.onBreak * 100)}% came on a temperature break`); else if (P.onBreak <= 0.2) P.insights.push('Most came away from the temp breaks'); }
+      if (chl.length >= minN) { P.chl = [pct(chl, 0.2), med(chl), pct(chl, 0.8)]; const m = P.chl[1]; P.insights.push(m < 0.15 ? 'Clean blue water' : m < 0.35 ? `Blue-green edge water (about ${m.toFixed(2)} mg/m³)` : `Greener water (about ${m.toFixed(2)} mg/m³)`); }
+      if (kt.length >= minN) { P.kt = med(kt); P.insights.push(P.kt >= 1.2 ? `Moving water, about ${P.kt.toFixed(1)} kt of current` : P.kt <= 0.5 ? 'Slack, slow water' : `About ${P.kt.toFixed(1)} kt of current`); }
+      // time of day (local), month, moon
+      const hrs = cs.map((c) => localParts(c.t, tz, c.lon).h), bins = [[4, 8, 'early morning (4-8 AM)'], [8, 11, 'mid-morning (8-11 AM)'], [11, 14, 'midday (11 AM-2 PM)'], [14, 18, 'afternoon (2-6 PM)'], [18, 24, 'evening'], [0, 4, 'night']];
+      const hb = bins.map(([a, b, n]) => [n, hrs.filter((h) => h >= a && h < b).length]).sort((a, b) => b[1] - a[1]);
+      if (hb[0][1] / cs.length >= 0.45) { P.time = hb[0][0]; P.insights.push(`Bite was mostly ${P.time}`); }
+      const mons = {}; for (const c of cs) { const m = new Date(c.t).toLocaleString('en-US', { month: 'short', timeZone: tz || 'America/New_York' }); mons[m] = (mons[m] || 0) + c.n; }
+      P.months = Object.entries(mons).sort((a, b) => b[1] - a[1]).map(([m]) => m);
+      const ages = cs.map((c) => moonAge(c.t)), nearNF = ages.filter((a) => a < 4 || a > 25.5 || Math.abs(a - 14.77) < 3.7).length / cs.length;
+      if (cs.length >= 4 && nearNF >= 0.7) P.insights.push('Mostly around the new and full moons');
+      else if (cs.length >= 4 && nearNF <= 0.25) P.insights.push('Mostly on the quarter moons');
+      if (home) {
+        const d = cs.map((c) => rangeBearing([home[1], home[2]], [c.lat, c.lon]));
+        P.run = med(d.map((x) => x[0]));
+        const sx = d.reduce((s, x) => s + Math.sin(x[1] * Math.PI / 180), 0), sy = d.reduce((s, x) => s + Math.cos(x[1] * Math.PI / 180), 0);
+        P.brg = (Math.atan2(sx, sy) * 180 / Math.PI + 360) % 360;
+        P.insights.push(`Usually about ${Math.round(P.run)} nm ${card(P.brg)} of ${home[0]}`);
+      }
+      const tally = {}; for (const c of cs) for (const w of c.why) tally[w] = (tally[w] || 0) + 1;
+      const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+      if (top && top[1] / cs.length >= 0.4) P.insights.push(`You said "${top[0].toLowerCase()}" found the fish ${top[1]} of ${cs.length} times`);
+      out.push(P);
+    }
+    return out.sort((a, b) => b.fish - a.fish);
+  }
+  // how well a day's water matches your pattern for a species (0-1), from a reading {T, fm, chl, kt, brk}
+  function patternMatch(P, r) {
+    if (!P?.ready || !r) return null;
+    let s = 0, n = 0;
+    const band = (v, q, w) => { if (v == null || !q) return; n += w; const [lo, , hi] = q, pad = (hi - lo) * 0.5 + 0.5; s += w * (v >= lo && v <= hi ? 1 : v >= lo - pad && v <= hi + pad ? 0.5 : 0); };
+    band(r.T, P.T, 3); band(r.fm, P.fm, 1); band(r.chl, P.chl, 1);
+    if (P.onBreak != null && r.brk != null) { n += 1.5; s += 1.5 * (r.brk >= 0.27 ? P.onBreak : 1 - P.onBreak); }
+    return n ? s / n : null;
+  }
+
+  globalThis.BLOutlook = {
+    DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, seasTxt, windTxt, crossTxt,
+    fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor,
+    patterns, patternMatch, moonAge, moonName, spName, rangeBearing,
+  };
+})();

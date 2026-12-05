@@ -444,3 +444,39 @@ create table if not exists public.ai_log (
 );
 create index if not exists ai_log_at on public.ai_log (at);
 alter table public.ai_log enable row level security;   -- no policies: only the server (secret key) reads or writes it
+-- ---------- v99: Outlook. Good-day alerts + daily/weekly/monthly/quarterly reports (api/_outlook.js, run from
+-- api/trial-followup.js?job=outlook every 10 minutes). Each report is kept so the app can show it again. ----------
+create table if not exists public.user_reports (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  kind text not null,                      -- good | daily | weekly | monthly | quarterly
+  period text not null,                    -- 2026-12-06 (day), 2026-12-06 (week ending Sunday), 2026-11 (month), 2026-Q4
+  title text not null,
+  html text not null,
+  data jsonb,
+  emailed_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (user_id, kind, period)
+);
+create index if not exists user_reports_user on public.user_reports (user_id, created_at desc);
+alter table public.user_reports enable row level security;
+drop policy if exists "read own reports" on public.user_reports;
+create policy "read own reports" on public.user_reports for select to authenticated using (user_id = auth.uid());
+-- Everyone who can get outlook emails: confirmed email, with their settings (home, tz, limits, notify) and access
+create or replace function public.outlook_recipients()
+returns table (id uuid, email text, first_name text, home_port text, settings jsonb, access text)
+language sql stable security definer set search_path = public, auth as $$
+  select p.id, coalesce(p.email, u.email), p.first_name, coalesce(p.settings->>'home', p.home_port), p.settings,
+    case
+      when exists (select 1 from public.free_accounts f where lower(f.email) = lower(coalesce(p.email, u.email))) then 'free'
+      when exists (select 1 from public.subscriptions s where s.user_id = u.id and s.status in ('active', 'trialing', 'past_due')) then 'pro'
+      when u.created_at > now() - interval '5 days' then 'trial'
+      else 'expired' end
+  from public.profiles p join auth.users u on u.id = p.id
+  where u.email_confirmed_at is not null
+$$;
+revoke all on function public.outlook_recipients() from public, anon, authenticated;
+grant execute on function public.outlook_recipients() to service_role;
+select cron.unschedule('breakline-outlook') where exists (select 1 from cron.job where jobname = 'breakline-outlook');
+select cron.schedule('breakline-outlook', '*/10 * * * *',
+  $$select net.http_post(url := 'https://www.breaklinefishing.com/api/trial-followup?job=outlook', body := '{}'::jsonb, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000)$$);

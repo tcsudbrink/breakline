@@ -609,3 +609,35 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   .ask-panel { bottom: calc(var(--bar) + 6px + env(safe-area-inset-bottom)); }
   #settings { top: auto; }
 }
+
+/* ---------- Outlook (v99): inlet chip under the home port, the panel, day scores, patterns ---------- */
+#olChip { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 5px 10px;
+  font: 500 12px system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(6px); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#olChip b { color: #fff; }
+.ol-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #7d8ea3; flex: 0 0 auto; }
+.ol-go .ol-dot { background: #3ddc84; } .ol-caution .ol-dot { background: #ffb547; } .ol-nogo .ol-dot { background: #ff5d6c; }
+#olPanel { width: 340px; }
+.ol-now { margin: 2px 0 8px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.ol-now .ol-dot { transform: translateY(1px); }
+.ol-strip { display: flex; gap: 1px; height: 26px; margin: 4px 0 16px; cursor: pointer; }
+.ol-strip i { flex: 1; position: relative; border-radius: 2px; background: #7d8ea3; }
+.ol-strip i.ol-go { background: #2fb36c; } .ol-strip i.ol-caution { background: #e8a33d; } .ol-strip i.ol-nogo { background: #e04a59; }
+.ol-strip i.mid { box-shadow: -2px 0 0 #fff; }
+.ol-strip s { position: absolute; top: 28px; left: 0; font-size: 9.5px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.ol-cross { margin: 4px 0 6px; padding-left: 18px; font-size: 12.5px; }
+.ol-day { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.ol-day:last-child { border-bottom: 0; }
+.ol-sc { flex: 0 0 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; color: #08121f; background: #7d8ea3; }
+.ol-great .ol-sc { background: #3ddc84; } .ol-good .ol-sc { background: #9fe36a; } .ol-fair .ol-sc { background: #ffb547; } .ol-poor .ol-sc { background: #ff7a86; }
+.ol-day small { color: var(--muted); }
+#olPanel .dim, #olHour .dim { color: var(--muted); }
+#olPanel h4 { margin: 10px 0 4px; font-size: 12px; }
+#olPanel .row2 input[type=number] { max-width: 80px; }
+.ol-pat { margin: 6px 0 10px; font-size: 12.5px; } .ol-pat ul { margin: 4px 0 0; padding-left: 18px; } .ol-pat small { color: var(--muted); }
+.ol-reps { list-style: none; padding: 0; margin: 4px 0; } .ol-reps button { width: 100%; text-align: left; margin: 2px 0; }
+#olRepView { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.6); display: grid; place-items: center; }
+#olRepView[hidden] { display: none; }
+.ol-rv { position: relative; width: min(680px, 94vw); height: min(86vh, 900px); background: #fff; border-radius: 10px; overflow: hidden; }
+.ol-rv iframe { width: 100%; height: 100%; border: 0; }
+.ol-rv .x { position: absolute; top: 6px; right: 8px; z-index: 2; background: #fff; border: 1px solid #ccc; border-radius: 50%; width: 34px; height: 34px; font-size: 22px; line-height: 1; cursor: pointer; }
+@media (max-width: 900px) { #olChip { padding: 7px 12px; font-size: 13px; } #olPanel { width: auto; } }

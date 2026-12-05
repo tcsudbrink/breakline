@@ -125,6 +125,9 @@
     },
     "api/ask.js": {
       "maxDuration": 60
+    },
+    "api/trial-followup.js": {
+      "maxDuration": 60
     }
   }
 }

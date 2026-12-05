@@ -5,6 +5,7 @@
 import { env, json, sbAdmin, sendEmail } from './_lib.js';
 import { checkinPreview, runCheckins } from './_checkin.js';   // the ~3 h sign-up check-in rides along (Vercel's 12-function cap)
 import { runTrialWater, trialWaterPreview } from './_trialwater.js';   // so does the day-3 "your water showed up" email
+import { runOutlook, unsubscribe, unsubPage } from './_outlook.js';   // and the good-day alerts + reports (?job=outlook)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const REASONS = [
@@ -37,8 +38,26 @@ function message(first) {
   return { text, html };
 }
 
+// GET ?job=unsub: the one-click "stop these emails" links in the outlook emails
+export async function GET(request) {
+  const qs = new URL(request.url).searchParams;
+  if (qs.get('job') !== 'unsub' || !env.SUPABASE_SECRET_KEY) return new Response('Not found', { status: 404 });
+  const r = await unsubscribe(qs).catch(() => ({ ok: false }));
+  return new Response(unsubPage(r), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
 export async function POST(request) {
   if (!env.SUPABASE_SECRET_KEY || !env.RESEND_API_KEY) return json({ error: 'not_configured' }, 503);
+  {
+    // ?job=outlook: good-day alerts + reports (api/_outlook.js). Previews (?force=weekly&only=<user id>) go to our inbox only.
+    const qs = new URL(request.url).searchParams;
+    if (qs.get('job') === 'outlook') {
+      const force = qs.get('force'), only = qs.get('only');
+      if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);
+      return json(await runOutlook({ dry: !!qs.get('dry'), html: !!qs.get('html'), at: qs.get('at') || undefined,
+        ...(force ? { force, only: only || undefined, to: ['info@breaklinefishing.com'] } : {}), ...(only && !force ? { only } : {}) }));
+    }
+  }
   if (new URL(request.url).searchParams.get('checkin_preview')) return json(await checkinPreview());
   const qs = new URL(request.url).searchParams;
   if (qs.get('water_preview')) return json(await trialWaterPreview(qs.get('port') || undefined, qs.get('species') || undefined));
