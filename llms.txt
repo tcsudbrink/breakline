@@ -1,6 +1,6 @@
 # Breakline
 
-> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions, live and forecast weather radar, and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).
+> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions, live, looping and 12-hour forecast weather radar, weedlines colored by the day they were seen, cool (frontal) eddy detection, and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species (played forward 12 hours on the forecast currents; daytime swordfish scored on bottom temp, the wall and depth) from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).
 
 ## Guides
 - [How to read an SST chart for fishing](https://www.breaklinefishing.com/how-to-read-sst-charts): How to read a sea surface temperature (SST) chart for fishing: what the colors mean, how to spot a temp break, why clouds leave holes, and how to combine SST with color, altimetry and depth.
@@ -9,12 +9,14 @@
 - [Outer Banks fishing charts: Oregon Inlet and Hatteras](https://www.breaklinefishing.com/outer-banks-fishing-charts): Offshore fishing charts for the Outer Banks: Oregon Inlet and Hatteras Inlet water temp, the Gulf Stream, The Point, weedlines and bottom fishing, with species seasons and run distances.
 - [Mid-Atlantic canyons: Norfolk to Hudson](https://www.breaklinefishing.com/mid-atlantic-canyons): The Mid-Atlantic offshore canyons for tuna and marlin fishing: Norfolk, Washington, Poorman's, Baltimore, Wilmington, Spencer, Lindenkohl and Hudson, with distances from Virginia Beach, Ocean City, Cape May and Barnegat.
 - [Weedline and sargassum map](https://www.breaklinefishing.com/weedline-sargassum-map): Find weedlines offshore: a satellite sargassum map (AFAI) from the 1-day and 7-day passes, plus the temp breaks where currents push weed together. Where mahi, wahoo and billfish feed.
+- [Daytime swordfishing charts](https://www.breaklinefishing.com/swordfish-fishing-charts): Where to daytime swordfish: the depths (about 250-400 fathoms), bottom temperatures and steep walls swordfish hold on by day, why surface temp does not matter on the drop, and how night drifting differs.
+- [Offshore weather radar for fishing](https://www.breaklinefishing.com/offshore-weather-radar): Weather radar on your fishing chart: live rain, a one-hour loop to see where storms are heading, and NOAA HRRR forecast radar for the next 12 hours, out to about 100-150 miles offshore.
 - [Bottom fishing charts: snapper, grouper, tilefish and sea bass](https://www.breaklinefishing.com/bottom-fishing-charts): Bottom fishing charts for red snapper, gag and red grouper, gray triggerfish, black sea bass and blueline and golden tilefish: bottom temperature, depth and thousands of charted reefs and wrecks.
 - [Offshore fishing chart glossary](https://www.breaklinefishing.com/fishing-chart-glossary): Plain-English definitions of offshore fishing chart terms: SST, temp break, chlorophyll, altimetry, warm-core eddy, Gulf Stream wall, weedline, current shear, thermocline, fathom, Loran TDs.
 
 ## Product
 - [Home and pricing](https://www.breaklinefishing.com/): what Breakline does, coverage and plans
-- [How to use Breakline](https://www.breaklinefishing.com/guide): tutorials for every feature
+- [How to use Breakline](https://www.breaklinefishing.com/guide): tutorials for every feature (radar, Where to fish playback, Ocean analysis and eddies, weedlines, Find your water, alerts, Track my day, offshore mode)
 - [SST charts](https://www.breaklinefishing.com/sst-charts)
 - [Offshore fishing charts](https://www.breaklinefishing.com/offshore-fishing-charts)
 - [Tuna fishing charts](https://www.breaklinefishing.com/tuna-fishing-charts)

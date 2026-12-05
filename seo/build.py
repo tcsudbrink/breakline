@@ -166,6 +166,7 @@ PAGES['gulf-stream-chart'] = dict(
     faq=[('How fast is the Gulf Stream?', 'Often 2 to 4 knots at its core, and faster off southeast Florida. It slows and spreads out as it moves northeast past Cape Hatteras.'),
          ('How far offshore is the Gulf Stream?', 'Just a few miles off southeast Florida, roughly 40-70 miles off Georgia and the Carolinas, and often 20-40 miles off the Outer Banks. North of Hatteras it heads out to sea.'),
          ('What is the Gulf Stream wall?', 'The western edge of the Stream, where water temperature drops sharply over a short distance. It is a hard temp break that collects bait, weed and fish.'),
+         ('What is a frontal (cool) eddy?', 'A small eddy that spins up along the inside edge of the Gulf Stream, mostly south of Cape Hatteras: a cooler, often greener pocket ringed by warm Stream water over deep bottom. Its rim collects bait, and it can show up on water temp even when altimetry misses it.'),
          ('What is a warm-core eddy?', 'A ring of warm Gulf Stream water that breaks off and spins clockwise into cooler water. Its edges hold bait and are prime tuna and billfish water in the Mid-Atlantic.')],
     related=['outer-banks-fishing-charts', 'mid-atlantic-canyons', 'how-to-read-sst-charts', 'weedline-sargassum-map'],
 )
@@ -259,6 +260,15 @@ PAGES['weedline-sargassum-map'] = dict(
 <li><b>Masked out:</b> Breakline hides detections shallower than 30 fathoms and within about 4 miles of land, where sediment and the bottom fool the sensor.</li>
 </ul>
 <p>That is why Breakline also draws <b>likely weedlines</b>: temp breaks where the current field shows water converging, which is where small lines form even when the satellite cannot see them.</p>
+<h2>How old is the weed on the map?</h2>
+<p>Weed moves every day, so the date it was seen matters as much as where. Breakline colors each satellite detection by the day it was seen:</p>
+<ul>
+<li><b style="color:#fff15a">Yellow:</b> the newest satellite day, usually yesterday.</li>
+<li><b style="color:#ff9f1c">Orange:</b> the day before that.</li>
+<li><b style="color:#ff4d4d">Red:</b> the day before that.</li>
+<li><b style="color:#c9d3dd">Gray:</b> seen earlier in the week (the 7-day composite), so it has probably drifted.</li>
+</ul>
+<p>The map key lists the actual date for each color. Fresh yellow weed lying along a temp break is the best bet; gray weed tells you where the weed has been collecting this week.</p>
 <h2>How to fish a weedline</h2>
 <ul>
 <li>Troll along the edge of the line, not through it, so your baits stay clean.</li>
@@ -270,8 +280,70 @@ PAGES['weedline-sargassum-map'] = dict(
     faq=[('What is a weedline in fishing?', 'A line of floating sargassum seaweed that forms where ocean currents converge. Bait hides under it and mahi, wahoo, tuna and billfish feed along it.'),
          ('Can you see sargassum from satellites?', 'Yes, the larger mats and windrows. The Alternative Floating Algae Index (AFAI) from NASA and NOAA satellites detects floating weed in clear weather. Thin lines and anything under clouds are missed.'),
          ('Where do weedlines form?', 'Where currents push surface water together: along temp breaks, color edges, eddy edges and the edge of the Gulf Stream.'),
-         ('What fish live under weedlines?', 'Mahi above all, plus tripletail, wahoo, juvenile tuna and the billfish that hunt them.')],
+         ('What fish live under weedlines?', 'Mahi above all, plus tripletail, wahoo, juvenile tuna and the billfish that hunt them.'),
+         ('How old is satellite sargassum data?', 'The newest daily pass is usually from the day before. Breakline colors weed by the day it was seen: yellow for the newest day, orange the day before, red the day before that, and gray for earlier in the week.')],
     related=['gulf-stream-chart', 'how-to-read-sst-charts', 'outer-banks-fishing-charts', 'fishing-chart-glossary'],
+)
+
+PAGES['swordfish-fishing-charts'] = dict(
+    title='Daytime Swordfishing Charts: Depth, Bottom Temp and the Wall · Breakline',
+    desc='Where to daytime swordfish: the depths (about 250-400 fathoms), bottom temperatures and steep walls swordfish hold on by day, why surface temp does not matter on the drop, and how night drifting differs.',
+    h1='Daytime swordfishing charts',
+    answer='By day, swordfish sit deep, usually on or near the bottom in roughly <b>1,500 to 2,400 feet (250 to 400 fathoms)</b>, along steep walls and ledges. What matters is <b>bottom temperature</b> (about <b>44-56°F</b> is best), <b>steep bottom</b> and <b>depth</b>, not the surface. Breakline scores daytime swordfish on exactly those three, ignores surface temp, never picks water shallower than 200 fathoms, and lets picks sit in the Gulf Stream itself, which is where the drop is off South Florida.',
+    body='''
+<h2>Why surface temp does not matter by day</h2>
+<p>A daytime swordfish is feeding a quarter mile down, below the thermocline. The 80°F water on top tells you nothing about the 50°F water on the bottom where your bait is. That is why a regular SST chart is the wrong tool for the deep drop, and why Breakline's daytime swordfish picks give surface temperature no weight at all.</p>
+<h2>What Breakline scores</h2>
+<ul>
+<li><b>Bottom temperature:</b> from the Copernicus Marine ocean model, scored against a best window of about 44-56°F (fishable about 40-62°F).</li>
+<li><b>The wall:</b> steep bottom, where the depth drops fast. Swords hold on the edges of ledges, canyon walls and the slope.</li>
+<li><b>Depth:</b> 250 to 400 fathoms scores best. Nothing shallower than 200 fathoms is ever a pick.</li>
+<li><b>Current:</b> a drop is fishable in a few knots of current, so picks are allowed in the Gulf Stream. Scores fall off only when the current gets strong enough to make holding bottom hard.</li>
+<li><b>Run:</b> when two spots score close, the shorter run wins.</li>
+</ul>
+<h2>Where people daytime swordfish</h2>
+<ul>
+<li><b>South Florida and the Keys:</b> the drop is close in, often in the Stream itself, off Miami, Islamorada, Fort Lauderdale and the Palm Beaches. From Fort Pierce and Stuart the deep water is farther out, so expect a longer run.</li>
+<li><b>The Outer Banks and the Mid-Atlantic canyons:</b> the canyon walls and the slope in 250 to 400 fathoms. See the <a href="/mid-atlantic-canyons">canyons guide</a>.</li>
+<li><b>The Gulf:</b> the slope and the edges of the deep canyons and knolls.</li>
+</ul>
+<h2>Night drifting is different</h2>
+<p>At night swordfish rise to feed, so night drifts fish shallower baits over deep water, often 100 to 600 fathoms, and surface temp and temp breaks matter again. Breakline treats them as two species: <b>Swordfish (daytime, deep drop)</b> and <b>Swordfish (night, drift)</b>.</p>
+''',
+    faq=[('How deep do you fish for swordfish during the day?', 'Usually on or near the bottom in about 1,500 to 2,400 feet (250 to 400 fathoms). Breakline never picks water shallower than 200 fathoms for daytime swordfish.'),
+         ('Does water temperature matter for daytime swordfishing?', 'Surface temperature does not. Bottom temperature does: about 44-56°F is the best window. Breakline scores daytime swords on bottom temp, steep bottom and depth only.'),
+         ('Can you daytime swordfish in the Gulf Stream?', 'Yes. Off South Florida the drop is often in the Stream itself. Drifting a deep bait works in a few knots of current, so Breakline allows picks there.'),
+         ('What is the wall in swordfishing?', 'Steep bottom where the depth drops fast, like a ledge, canyon wall or the continental slope. Swordfish hold along it by day.')],
+    related=['mid-atlantic-canyons', 'gulf-stream-chart', 'fish-water-temperature-chart', 'bottom-fishing-charts'],
+)
+
+PAGES['offshore-weather-radar'] = dict(
+    title='Offshore Weather Radar for Fishing: Live, Loop and 12-Hour Forecast · Breakline',
+    desc='Weather radar on your fishing chart: live rain, a one-hour loop to see where storms are heading, and NOAA HRRR forecast radar for the next 12 hours, out to about 100-150 miles offshore.',
+    h1='Offshore weather radar for fishing',
+    answer='Shore-based NOAA NEXRAD radar sees rain and storms out to about <b>100 to 150 nautical miles</b> offshore. Breakline lays it right on your fishing chart in three ways: <b>rain now</b>, a <b>one-hour loop</b> to see which way storms are moving, and NOAA\'s <b>HRRR forecast radar</b> played hour by hour for the <b>next 12 hours</b> in U.S. waters. Outside the U.S. (the Bahamas, the Caribbean, Mexico and beyond) it uses a worldwide radar composite.',
+    body='''
+<h2>Rain now, the last hour, the next 12</h2>
+<ul>
+<li><b>Rain now:</b> the latest radar scan over whatever chart you are on, so you can see a storm next to the temp break you want to fish.</li>
+<li><b>Last hour:</b> a loop of the past hour. The direction the cells move is the best short-term forecast there is.</li>
+<li><b>Next 12 hours:</b> NOAA's HRRR model forecast of what the radar will show, hour by hour. Use it to plan the run home before the afternoon storms build.</li>
+</ul>
+<p>In Breakline each tap of the radar button moves to the next one (rain now, last hour, next 12 hours, off), and a label beside the button says which you are seeing. With radar on you can also jump it six hours ahead, or step it an hour at a time out to about 18 hours.</p>
+<h2>What radar does not see</h2>
+<ul>
+<li><b>Range:</b> past about 100 to 150 nm the beam is too high to see low rain. Far offshore, a clear radar does not mean clear skies.</li>
+<li><b>Wind and seas:</b> radar shows rain, not wind. Check the wind and wave forecast too.</li>
+<li><b>Forecast radar is a model:</b> it gets the pattern right more often than the exact cell. Trust the trend, not the pixel.</li>
+</ul>
+<h2>Summer storms offshore</h2>
+<p>From Florida to the Carolinas, summer thunderstorms often build over land in the afternoon and push off the beach toward evening. Watch the loop and the forecast together: if cells are building between you and the inlet, start in early.</p>
+''',
+    faq=[('How far offshore does weather radar reach?', 'NOAA NEXRAD sees rain out to about 100 to 150 nautical miles offshore. Farther out the beam passes over low rain, so a clear radar far offshore does not guarantee clear skies.'),
+         ('Is there a forecast weather radar?', 'Yes. NOAA\'s HRRR model forecasts what the radar will look like each hour. Breakline plays it for the next 12 hours over your fishing chart in U.S. waters.'),
+         ('Can I see radar in the Bahamas?', 'Breakline uses a worldwide radar composite outside the U.S., including the Bahamas, the Caribbean and Mexico.'),
+         ('Does weather radar show wind?', 'No, it shows rain and storms. Use a wind and wave forecast alongside it, and always check the NOAA marine forecast before you go.')],
+    related=['gulf-stream-chart', 'outer-banks-fishing-charts', 'how-to-read-sst-charts', 'fishing-chart-glossary'],
 )
 
 PAGES['bottom-fishing-charts'] = dict(
@@ -322,6 +394,9 @@ GLOSS = [
     ('Altimetry (SSH)', 'Sea surface height from radar satellites. Warm eddies stand higher, cold eddies lower. It sees through clouds.'),
     ('Warm-core eddy (ring)', 'A ring of warm Gulf Stream water spinning clockwise into cooler water. Its edges are prime tuna and billfish water.'),
     ('Cold-core eddy', 'A ring of cool water spinning counterclockwise. Upwelling on its edges can bring food up.'),
+    ('Cool (frontal) eddy', 'A cooler pocket ringed by warmer water over deep bottom, like the frontal eddies on the inside edge of the Gulf Stream south of Hatteras. It can read above normal and still be cooler and greener than the water around it. Fish the rim.'),
+    ('The wall', 'Steep bottom where the depth drops fast, like a canyon wall or the edge of the shelf. Daytime swordfish and deep-drop bottom fish hold on it.'),
+    ('HRRR', 'NOAA High-Resolution Rapid Refresh, an hourly weather model. Breakline uses its forecast radar to show where rain and storms will be over the next 12 to 18 hours in U.S. waters.'),
     ('Gulf Stream wall', 'The sharp western edge of the Gulf Stream, a hard temp break.'),
     ('Convergence', 'Where surface currents push into each other. Weed and bait collect there.'),
     ('Weedline', 'A line of floating sargassum that forms on a convergence. Mahi live under it.'),
@@ -456,7 +531,7 @@ def page(slug, p):
 def hub():
     cards = ''.join(f'<a href="/{k}"><b>{html.escape(NAMES[k])}</b><span>{html.escape(v["desc"])}</span></a>' for k, v in PAGES.items())
     p = dict(title='Offshore Fishing Guides: Charts, Temps, Canyons and Weedlines · Breakline',
-             desc='Free guides to reading offshore fishing charts: SST, the Gulf Stream, the Mid-Atlantic canyons, the Outer Banks, weedlines, bottom fishing and the water temperatures each species likes.')
+             desc='Free guides to reading offshore fishing charts: SST, the Gulf Stream, the Mid-Atlantic canyons, the Outer Banks, weedlines, daytime swordfishing, offshore weather radar, bottom fishing and the water temperatures each species likes.')
     body = f'''<style>.hub {{ display: grid; gap: 12px; margin-top: 20px; }} .hub a {{ display: block; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; text-decoration: none; background: var(--card); }} .hub a:hover {{ border-color: var(--accent); }} .hub b {{ color: #fff; font-size: 18px; display: block; }} .hub span {{ color: var(--muted); font-size: 14.5px; }}</style>
 <div class="hub">{cards}</div>'''
     ld = {'@context': 'https://schema.org', '@type': 'CollectionPage', 'name': 'Breakline fishing guides', 'url': f'{SITE}/fishing-guides',
@@ -481,10 +556,10 @@ def main():
     open(sm, 'w', encoding='utf-8', newline='\n').write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + '\n'.join(lines) + '\n</urlset>\n')
     # llms.txt: a plain map of the site for AI crawlers and answer engines
     ll = ['# Breakline', '',
-          '> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions, live and forecast weather radar, and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).', '',
+          '> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions, live, looping and 12-hour forecast weather radar, weedlines colored by the day they were seen, cool (frontal) eddy detection, and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species (played forward 12 hours on the forecast currents; daytime swordfish scored on bottom temp, the wall and depth) from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).', '',
           '## Guides', *[f'- [{NAMES[k]}]({SITE}/{k}): {PAGES[k]["desc"]}' for k in PAGES], '',
           '## Product', f'- [Home and pricing]({SITE}/): what Breakline does, coverage and plans',
-          f'- [How to use Breakline]({SITE}/guide): tutorials for every feature',
+          f'- [How to use Breakline]({SITE}/guide): tutorials for every feature (radar, Where to fish playback, Ocean analysis and eddies, weedlines, Find your water, alerts, Track my day, offshore mode)',
           f'- [SST charts]({SITE}/sst-charts)', f'- [Offshore fishing charts]({SITE}/offshore-fishing-charts)',
           f'- [Tuna fishing charts]({SITE}/tuna-fishing-charts)', f'- [Marlin fishing charts]({SITE}/marlin-fishing-charts)', '',
           '## Data sources', '- NOAA GOES-19 hourly SST, VIIRS passes and NASA JPL MUR; NOAA CoastWatch chlorophyll and blended altimetry; Copernicus Marine ocean model (temperature at depth and on the bottom, plankton, clarity, currents); HF radar surface currents; USF / NOAA AOML AFAI sargassum; NOAA bathymetry and ENC wrecks.', '']
