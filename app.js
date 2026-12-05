@@ -2893,7 +2893,7 @@ function buildAnalysis() {
       const abs = isMax ? v >= 12 : v <= -12, relOk = Math.abs(rel) >= 6 && encl >= 0.75;
       if (!abs && !relOk) continue;
       const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
-      if (!inView(la, lo, 0.05) || !(sample(S.data.bathy, la, lo) < (abs ? -200 : -150))) continue;
+      if (!inView(la, lo, 0.6) || !(sample(S.data.bathy, la, lo) < (abs ? -200 : -150))) continue;
       if (ed.some((e) => rangeBearing([e.lat, e.lon], [la, lo])[0] < 35)) continue;
       ed.push({ lat: la, lon: lo, v, rel, warm: isMax, relOnly: !abs, t: sample(T, la, lo) });
     }
@@ -2904,9 +2904,9 @@ function buildAnalysis() {
   // Charleston Gyre. Shelf water is left out of the ring, so a pocket tucked against the shelf break still counts, but
   // the long cool band between the shelf and the Stream doesn't (water along the band is no warmer).
   {
-    const b = map.getBounds(), deepAt = (la, lo) => sample(S.data.bathy, la, lo) < -100;
+    const b = map.getBounds().pad(0.5), deepAt = (la, lo) => sample(S.data.bathy, la, lo) < -100;   // v118: half a screen past each edge, so an eddy you just panned off stays on the list
     const tAt = (la, lo) => sample(T, la, lo);
-    const step = Math.max(0.03, (b.getEast() - b.getWest()) / 110), cands = [];
+    const step = Math.max(0.03, (b.getEast() - b.getWest()) / 160), cands = [];
     for (let la = b.getSouth() + step / 2; la < b.getNorth(); la += step) {
       const cs = Math.cos(la * Math.PI / 180);
       for (let lo = b.getWest() + step / 2; lo < b.getEast(); lo += step) {
@@ -3171,8 +3171,20 @@ function drawAnalysis(ctx, size, boxes) {
   line(ANA.colorLines, '#5dff9e', [9, 6], 'color edge');
   line(ANA.curLines, '#ff6ad5', [3, 5], '1.5 kt current');
   ctx.font = '800 11px system-ui, sans-serif';
+  const msz = map.getSize();
   for (const e of ANA.eddies) {
     const [x, y] = project(e.lat, e.lon), col = e.warm ? '#c0392b' : '#2457c5';
+    if (x < 0 || y < 0 || x > msz.x || y > msz.y) {
+      // off screen: a chip on the edge pointing at it, with the distance from the middle of the chart
+      if (e.warm) continue;
+      const c = map.getCenter(), [d, br] = rangeBearing([c.lat, c.lng], [e.lat, e.lon]);
+      const ARW = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][Math.round(br / 45) % 8];
+      const ex = Math.min(msz.x - 150, Math.max(80, x)), ey = Math.min(msz.y - 120, Math.max(70, y));
+      const txt = `${ARW} ${eddyName(e).toUpperCase()} ${d.toFixed(0)} nm ${card(br)}`;
+      ctx.font = '800 11px system-ui, sans-serif';
+      tag(ctx, txt, ex, ey, x < 0 ? 'left' : x > msz.x ? 'right' : 'center', col, '#fff');
+      continue;
+    }
     ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
     ctx.font = '800 11px system-ui, sans-serif'; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(e.warm ? 'W' : 'C', x, y + 0.5);
     const txt = eddyName(e).toUpperCase() + ' ' + eddyCm(e);
@@ -3222,7 +3234,7 @@ function renderAnalysis() {
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
   const onRim = (e) => { const n = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => `#${i + 1}`); return n.length ? ` <b>Picks ${n.join(', ')} are on its edge.</b>` : ''; };
-  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}</small></li>`).join('')}</ul>`);
+  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · just off your screen'}</small></li>`).join('')}</ul>`);
   // Where to go
   const sp = S.fishSpots || [];
   if (sp.length) {

@@ -704,3 +704,12 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 /* v113: radar button on the map */
 .radar-btn { color: var(--text); display: grid; place-items: center; }
 .radar-btn.on { background: #3ddc84 !important; color: #04150b; }
+
+/* v118: desktop/tablet rail is two columns wide (like the phone's two rows) so nothing scrolls */
+@media (min-width: 641px) {
+  :root { --rail: 124px; }
+  #rail { display: grid; grid-template-columns: 1fr 1fr; align-content: start; overflow-y: auto; scrollbar-width: thin; }
+  #rail .brand, #rail .sep { grid-column: 1 / -1; }
+  #rail .prods { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }
+  #rail button { padding: 6px 2px; }
+}
