@@ -697,6 +697,6 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 
 /* v111: the two day scores carry their names */
 .ol-lab { flex: 0 0 46px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.ol-lab .ol-fs { margin-left: 0; }
+.ol-lab .ol-sc, .ol-lab .ol-fs { flex: none; width: 38px; height: 38px; margin-left: 0; }
 .ol-lab em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .ol-day .dim b { color: #c4d1de; }
