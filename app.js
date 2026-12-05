@@ -1316,7 +1316,7 @@ function drawWeed(ctx, size, sstProd) {
       ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
     }
     ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.stroke();
-    ctx.fillStyle = fresh ? '#fff15a' : '#e9c23a'; ctx.fill();
+    ctx.fillStyle = fresh ? '#fff15a' : '#f07a2a'; ctx.fill();
   }
   ctx.restore();
 }
@@ -4321,7 +4321,7 @@ document.querySelectorAll('.prod').forEach((b) => {
       if (S.weedOnly) return;
       setWeedOnly(true); S.prod = 'sst'; store.set('prod', 'sst'); S.auto = true; if (S.fc) S.fc = 0;
       markActiveProd(); if (reliefLayer) { map.removeLayer(reliefLayer); reliefLayer = null; }
-      status('Weedlines: bright yellow dots = weed the satellite saw today, darker = earlier this week, dashed lines = temp breaks the current is pushing together. The temp chart is faded behind them.');
+      status('Weedlines: yellow dots = weed the satellite saw today, orange = earlier this week, dashed lines = temp breaks the current is pushing together. The temp chart is faded behind them.');
       refresh(); return;
     }
     setWeedOnly(false);
@@ -4747,7 +4747,7 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
   warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
   cold: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4" stroke-dasharray="7 5"/><path d="M2 7 L32 7" stroke="#0f2a7a" stroke-width="1.6" stroke-dasharray="7 5"/></svg>',
   weed1: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#fff15a" stroke="#000" stroke-width="2"/></svg>',
-  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#e9c23a" stroke="#000" stroke-width="2"/></svg>',
+  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#f07a2a" stroke="#000" stroke-width="2"/></svg>',
   weedL: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(30,20,0,.9)" stroke-width="6" stroke-dasharray="9 6"/><path d="M2 7 L32 7" stroke="#ffc83a" stroke-width="3.2" stroke-dasharray="9 6"/></svg>',
   cur: '<svg viewBox="0 0 34 14"><path d="M4 7 L26 7 M20 3 L27 7 L20 11" stroke="#fff" stroke-width="1.8" fill="none"/></svg>',
   depth: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="rgba(10,30,60,.9)" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/></svg>',
