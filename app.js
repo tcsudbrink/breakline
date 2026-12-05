@@ -4981,6 +4981,7 @@ function openReading(latlng, title, pick) {
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="Spot name" value="${esc(pick ? pick.name : `Spot ${S.wpts.length + 1}`)}"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
+  L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);   // v143: taps inside the popup never reach the map
   const pop = L.popup(POP_OPTS()).setLatLng(latlng).setContent(el);
   const rowEls = ([k, v, info]) => {
     const tr = document.createElement('tr'); tr.innerHTML = `<td>${k}</td><td>${v}</td>`;
@@ -5240,6 +5241,7 @@ function mob() {
 }
 
 map.on('click', (e) => {
+  if (e.originalEvent?.target?.closest?.('.leaflet-popup, .leaflet-control')) return;   // v143: a tap on a popup button is not a tap on the chart
   if (TRIP.pinning) return;                       // Track my day: this tap places a catch
   if (MEAS.on) { routeTap(e.latlng); return; }
   const eh = ANA_HIT.find((h) => e.containerPoint.x >= h.b[0] && e.containerPoint.x <= h.b[2] && e.containerPoint.y >= h.b[1] && e.containerPoint.y <= h.b[3]);
