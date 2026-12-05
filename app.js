@@ -2899,6 +2899,44 @@ function buildAnalysis() {
     }
   }
   A.eddies = ed.sort((a, b) => Math.max(Math.abs(b.v), Math.abs(b.rel)) - Math.max(Math.abs(a.v), Math.abs(a.rel))).slice(0, 5);
+  // v116: cool eddies from the water temp itself (about 2 km, vs 15+ nm for altimetry): a pocket of cooler water ringed
+  // by warmer water over deep bottom, like the frontal eddies on the inside edge of the Gulf Stream off Hatteras and the
+  // Charleston Gyre. Shelf water is left out of the ring, so a pocket tucked against the shelf break still counts, but
+  // the long cool band between the shelf and the Stream doesn't (water along the band is no warmer).
+  {
+    const b = map.getBounds(), deepAt = (la, lo) => sample(S.data.bathy, la, lo) < -100;
+    const tAt = (la, lo) => sample(T, la, lo);
+    const step = Math.max(0.03, (b.getEast() - b.getWest()) / 110), cands = [];
+    for (let la = b.getSouth() + step / 2; la < b.getNorth(); la += step) {
+      const cs = Math.cos(la * Math.PI / 180);
+      for (let lo = b.getWest() + step / 2; lo < b.getEast(); lo += step) {
+        if (!deepAt(la, lo)) continue;
+        const cv = [tAt(la, lo), tAt(la + 0.03, lo), tAt(la - 0.03, lo), tAt(la, lo + 0.03), tAt(la, lo - 0.03)].filter((x) => x === x);
+        if (cv.length < 4) continue;
+        const c = cv.reduce((x, y) => x + y, 0) / cv.length;
+        let best = null;
+        for (const r of [0.12, 0.22, 0.35]) {
+          const ring = [];
+          for (let k = 0; k < 16; k++) {
+            const an = k * Math.PI / 8, pl = la + r * Math.sin(an), po = lo + r * Math.cos(an) / cs;
+            if (!deepAt(pl, po)) continue;
+            const x = tAt(pl, po); if (x === x) ring.push(x);
+          }
+          if (ring.length < 11) continue;
+          const mean = ring.reduce((x, y) => x + y, 0) / ring.length, warmer = ring.filter((x) => x - c >= 0.8).length / ring.length;
+          if (warmer >= 0.75 && mean - c >= 1.5 && (!best || mean - c > best.dT)) best = { dT: mean - c, r };
+        }
+        if (best) cands.push({ lat: la, lon: lo, t: c, ...best });
+      }
+    }
+    cands.sort((x, y) => y.dT - x.dT);
+    let n = 0;
+    for (const q of cands) {
+      if (n >= 3) break;
+      if (A.eddies.some((e) => rangeBearing([e.lat, e.lon], [q.lat, q.lon])[0] < 25)) continue;
+      A.eddies.push({ lat: q.lat, lon: q.lon, v: 0, rel: 0, warm: false, relOnly: true, sst: true, dT: q.dT, t: q.t }); n++;
+    }
+  }
   // color: blue/green edge (0.25 mg/m3 where both exist, else the median of the view)
   const c = S.data.chl; A.chl = null; A.colorLines = [];
   if (c) {
@@ -3183,7 +3221,7 @@ function renderAnalysis() {
     h.push(`<h4>Temperature breaks</h4><ul>${A.breaks.map((b) => `<li data-ll="${b.lat},${b.lon}"><b>${b.id}</b> ${b.tc === b.tc ? `${f1(b.tc)}→${f1(b.tw)}°F, warm side to the ${b.warmSide}` : ''}, ${b.str.toFixed(1)}°F/nm, about ${b.len.toFixed(0)} nm long${b.fm === b.fm ? `, ${Math.round(b.fm).toLocaleString()} fm` : ''}.${ageText(b)}<br><small>${where(b.lat, b.lon)} · ${pos(b.lat, b.lon)}</small></li>`).join('')}</ul>`);
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
-  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}<br><small>${where(e.lat, e.lon)}</small></li>`).join('')}</ul>`);
+  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}<br><small>${where(e.lat, e.lon)}</small></li>`).join('')}</ul>`);
   // Where to go
   const sp = S.fishSpots || [];
   if (sp.length) {
@@ -7454,5 +7492,5 @@ document.querySelector('#layers [data-ov="breaks"]')?.addEventListener('change',
 });
 // ---------- Eddy names for Analysis (v108): relative lows ringed by higher water are "cool eddies" ----------
 function eddyName(e) { return e.warm ? 'Warm eddy' : e.relOnly ? 'Cool eddy' : 'Cold eddy'; }
-function eddyCm(e) { return e.relOnly ? `${Math.round(Math.abs(e.rel))} cm ${e.warm ? 'above' : 'below'} its rim` : `${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm`; }
+function eddyCm(e) { return e.sst ? `${e.dT.toFixed(1)}°F cooler than the water around it` : e.relOnly ? `${Math.round(Math.abs(e.rel))} cm ${e.warm ? 'above' : 'below'} its rim` : `${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm`; }
 })();
