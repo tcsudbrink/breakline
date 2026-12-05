@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=105">
+<link rel="stylesheet" href="style.css?v=106">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -44,7 +44,6 @@
   <div class="prods">
     <button class="prod" data-prod="sst"><span class="ico">SST</span><span>Temp</span></button>
     <button class="prod" data-prod="goes"><span class="ico">HR</span><span>Hourly</span></button>
-    <button id="btnBreaks" class="tool brk" title="Temperature breaks: where the water temp changes fast (on top of Temp or Hourly)"><span class="ico">&#8776;</span><span>Temp breaks</span></button>
     <button class="prod" data-prod="chl"><span class="ico">CHL</span><span>Color</span></button>
     <button class="prod" data-prod="ssh"><span class="ico">SSH</span><span>Altimetry</span></button>
     <button class="prod" data-prod="cur"><span class="ico">&#10148;</span><span>Currents</span></button>
@@ -105,7 +104,7 @@
 <section id="layers" class="panel" hidden>
   <div class="pinx"><button id="layersClose" class="x" data-close="layers" aria-label="Close layers" title="Close">&times;</button></div>
   <h3>Overlays</h3>
-  <label><input type="checkbox" data-ov="breaks"> Temperature breaks</label>
+  <label><input type="checkbox" data-ov="breaks"> <b>Temperature breaks</b>: where the water temp changes fast (shows on Temp or Hourly)</label>
   <div class="row2 indent"><span class="lbl">Sensitivity</span><input id="brkThr" type="range" min="0.1" max="1.5" step="0.05" title="Right = more breaks"><span id="brkVal" class="val"></span></div>
   <label><input type="checkbox" data-ov="weed"> Weedlines: gold dots = weed seen by satellite (last 7 days, brighter = last day); gold dashes = temp breaks the current is pushing water onto</label>
   <label><input type="checkbox" data-ov="iso"> Isotherms (every 1°F)</label>
@@ -427,9 +426,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=105"></script>
+<script src="outlook.js?v=106"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=105"></script>
+<script src="app.js?v=106"></script>
 </body>
 </html>

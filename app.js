@@ -7329,19 +7329,9 @@ async function wrShare() {
   map.on('popupopen', () => { if (innerWidth < 760 && !busy) { busy = true; try { for (const s of SOLO) if ($(s) && !$(s).hidden && s !== 'keyPanel') $(s).hidden = true; syncBtns(); } finally { busy = false; } } });
 })();
 
-// ---------- Temp breaks on the main menu (v104): the feature people come for, one tap ----------
-function paintBreaksBtn() { const b = $('btnBreaks'); if (b) b.classList.toggle('open', !!S.ov.breaks && !!PRODUCTS[S.prod]?.sst && !S.weedOnly); }
-$('btnBreaks').onclick = () => {
-  const cb = document.querySelector('#layers [data-ov="breaks"]');
-  const onTemp = PRODUCTS[S.prod]?.sst && !S.weedOnly;
-  const want = onTemp ? !S.ov.breaks : true;
-  if (cb && cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change')); } else { S.ov.breaks = want; store.set('ov', S.ov); }
-  if (!onTemp) document.querySelector('.prod[data-prod="sst"]')?.click();
-  else chart.draw();
-  paintBreaksBtn();
-  status(want ? 'Temp breaks on: the black-and-white lines are where the water temp changes fast. Thicker = stronger.' : 'Temp breaks off.');
-  setTimeout(() => { if (/^Temp breaks/.test($('status').textContent)) status(''); }, 5000);
-};
-document.querySelector('#layers [data-ov="breaks"]')?.addEventListener('change', paintBreaksBtn);
-paintBreaksBtn();
+// ---------- Temp breaks live in Layers (v106): ticking it while on another product switches to Temp so you see them ----------
+function paintBreaksBtn() {}
+document.querySelector('#layers [data-ov="breaks"]')?.addEventListener('change', (e) => {
+  if (e.target.checked && (!PRODUCTS[S.prod]?.sst || S.weedOnly)) document.querySelector('.prod[data-prod="sst"]')?.click();
+});
 })();
