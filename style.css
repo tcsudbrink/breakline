@@ -694,3 +694,9 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   #homeTop[data-rate]::after { content: ''; width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: #7d8ea3; order: 3; }
   #homeTop[data-rate="go"]::after { background: #3ddc84; } #homeTop[data-rate="caution"]::after { background: #ffb547; } #homeTop[data-rate="nogo"]::after { background: #ff5d6c; }
 }
+
+/* v111: the two day scores carry their names */
+.ol-lab { flex: 0 0 46px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.ol-lab .ol-fs { margin-left: 0; }
+.ol-lab em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.ol-day .dim b { color: #c4d1de; }

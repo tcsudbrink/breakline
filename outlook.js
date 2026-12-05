@@ -203,6 +203,15 @@
       rp += wet * 20; if (wet >= 0.6 && rainMax < 7) why.push('rain much of the day');
       score -= Math.min(40, rp);
       if (wMax >= L.wind * 0.8) why.unshift(`wind to ${Math.round(wMax)} kt`);
+      // v111: say when the wind builds (or eases) over the fishing day: morning hours vs afternoon hours
+      if (ws.length >= 6) {
+        const ix = idx.filter((i) => off.ws[i] != null), avg = (k) => k.reduce((a, i) => a + off.ws[i], 0) / k.length;
+        const early = avg(ix.slice(0, 3)), late = avg(ix.slice(-3)), hr = (i) => hmTxt(off.hours[i], tz, lon).replace(':00', '');
+        if (late - early >= 5 && late >= 12) {
+          const iMax = ix.reduce((b, i) => (off.ws[i] > off.ws[b] ? i : b), ix[0]);
+          why.unshift(`wind building over the day: ${Math.round(early)} kt early, ${Math.round(off.ws[iMax])} kt by ${hr(iMax)}`);
+        } else if (early - late >= 5 && early >= 12) why.unshift(`wind easing over the day: ${Math.round(early)} kt early, ${Math.round(late)} kt by afternoon`);
+      }
       if (hMax != null && hMax >= L.seas * 0.8) why.unshift(`seas to ${Math.round(hMax)} ft`);
       const cx = inletHrs ? crossingTimes(inletHrs, ymd, tz, lon) : null;
       if (cx?.out && cx.out.rate === 'nogo') { score -= 30; why.push('no good window to run out the inlet in the morning'); }
@@ -381,7 +390,6 @@
         const v = mine.nm2 >= 5 ? clamp(70 + mine.nm2 / 50, 0, 95) : 30;
         parts.push(['pm', fade(v)]); why.push(mine.nm2 >= 5 ? `${Math.round(mine.nm2)} sq nm of water that matches where you catch them` : 'none of the water you usually catch them in is close');
       }
-      if (!mine) why.push(`no catch history yet for ${(spLabel || water?.label || 'this species').toLowerCase()}`);
       let sw = 0, sv = 0; for (const [k, v] of parts) { sw += W[k]; sv += W[k] * v; }
       const score = sw ? Math.round(clamp(sv / sw, 0, 100)) : null, lab = score == null ? null : fishLabelOf(score);
       return { ymd: d.ymd, score, label: lab?.[1] || null, cls: lab?.[2] || null, why, water: !!wp };
