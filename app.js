@@ -2857,21 +2857,25 @@ function buildAnalysis() {
   // +20-25 cm all round it still spins like a cold eddy and pulls cooler, greener water up), and the matching bumps.
   const ed = [], g = S.data.ssh;
   if (g) {
-    const R = Math.max(2, Math.round(0.35 / g.dlat)), at = (j, i) => g.v[j * g.nx + i];
+    // shelf cells (shallower than ~55 fm) are left out: altimetry is unreliable there, and a frontal eddy tucked
+    // against the shelf break (common south of Hatteras) is only closed on its offshore side
+    const R = Math.max(2, Math.round(0.35 / Math.abs(g.dlat))), deep = new Uint8Array(g.nx * g.ny);
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) deep[j * g.nx + i] = sample(S.data.bathy, g.lat0 + j * g.dlat, g.lon0 + i * g.dlon) < -100 ? 1 : 0;
+    const at = (j, i) => (deep[j * g.nx + i] ? g.v[j * g.nx + i] : NaN);
     const rim = (j, i) => { const r = []; for (let k = -R; k <= R; k++) for (const [dj, di] of [[-R, k], [R, k], [k, -R], [k, R]]) { const x = at(j + dj, i + di); if (x === x) r.push(x); } return r; };
     for (let j = R; j < g.ny - R; j++) for (let i = R; i < g.nx - R; i++) {
       const v = at(j, i); if (v !== v) continue;
       let isMax = true, isMin = true;
       for (let dj = -R; dj <= R && (isMax || isMin); dj++) for (let di = -R; di <= R; di++) { const x = at(j + dj, i + di); if (x !== x) continue; if (x > v) isMax = false; if (x < v) isMin = false; }
       if (!isMax && !isMin) continue;
-      const rr = rim(j, i); if (rr.length < 8 * R * 0.6) continue;
+      const rr = rim(j, i); if (rr.length < 8 * R * 0.45) continue;
       const mean = rr.reduce((a, b) => a + b, 0) / rr.length, rel = v - mean;
-      // enclosed: most of the rim at least 5 cm higher (a low) or lower (a high) than the center
-      const encl = rr.filter((x) => (isMin ? x - v : v - x) >= 5).length / rr.length;
-      const abs = isMax ? v >= 12 : v <= -12, relOk = Math.abs(rel) >= 8 && encl >= 0.7;
+      // enclosed: most of the rim at least 4 cm higher (a low) or lower (a high) than the center
+      const encl = rr.filter((x) => (isMin ? x - v : v - x) >= 4).length / rr.length;
+      const abs = isMax ? v >= 12 : v <= -12, relOk = Math.abs(rel) >= 6 && encl >= 0.75;
       if (!abs && !relOk) continue;
       const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
-      if (!inView(la, lo, 0.05) || !(sample(S.data.bathy, la, lo) < -200)) continue;
+      if (!inView(la, lo, 0.05) || !(sample(S.data.bathy, la, lo) < (abs ? -200 : -150))) continue;
       if (ed.some((e) => rangeBearing([e.lat, e.lon], [la, lo])[0] < 35)) continue;
       ed.push({ lat: la, lon: lo, v, rel, warm: isMax, relOnly: !abs, t: sample(T, la, lo) });
     }
