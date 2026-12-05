@@ -56,6 +56,21 @@
   </figure>
 </section>
 
+<section id="live" class="band demo">
+  <p class="kicker">Try it now, no account</p>
+  <h2>Today's water, live</h2>
+  <p class="sub">The same satellite water temperature the app uses, from the newest cloud-free map. Drag it, zoom it, tap the water for a reading.</p>
+  <div id="demoAreas" role="group" aria-label="Pick an area">
+    <button data-a="ma" class="on">Mid-Atlantic &amp; Outer Banks</button><button data-a="fl">Florida &amp; Bahamas</button><button data-a="gulf">Northern Gulf</button>
+  </div>
+  <div class="demo-wrap shot">
+    <div id="demoMap" aria-label="Live water temperature demo chart"></div>
+    <div id="demoLegend" class="demo-legend"></div>
+  </div>
+  <p id="demoNote" class="demo-note">Today's chart loads as you scroll here.</p>
+  <p class="demo-cta"><a class="btn big" href="/app?signup">Open the full chart: 5 days free</a></p>
+</section>
+
 <section id="how" class="band">
   <p class="kicker">How it works</p>
   <h2>Three steps from the dock to the bite</h2>
@@ -283,5 +298,11 @@
   <p>&copy; 2026 Breakline</p>
 </footer>
 
+<script src="demo.js" defer></script>
+<script>
+  // Screenshots below the fold load lazily (fast first paint), then all of them shortly after the page settles,
+  // so a quick scroll or a full-page capture never shows empty frames.
+  addEventListener('load', () => setTimeout(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; }), 1200));
+</script>
 </body>
 </html>

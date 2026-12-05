@@ -244,6 +244,7 @@ const SRC = {
     amnight: { label: 'Night passes (AM)', who: 'NOAA ACSPO, 2 km, clouds', host: 'cw', id: 'noaacwLEOACSPOSSTL3SnrtAMNight', v: 'sea_surface_temperature', res: 0.02, asc: false, t: '12:00:00Z' },
     comp1: { label: '1-day composite', who: 'GOES-19 hourly + polar passes, last 24 h', comp: 1, v: 'sst', res: 0.02, cells: 300 },
     comp3: { label: '3-day composite', who: 'GOES-19 hourly + polar passes, last 72 h', comp: 3, v: 'sst', res: 0.02, cells: 300 },
+    comp7: { label: '7-day composite', who: 'Polar passes, last 7 days (fills in behind clouds; older water)', comp: 7, v: 'sst', res: 0.02, cells: 300 },
   },
   chl: {
     cm_l4: { label: 'Gap-free (Copernicus)', who: 'EU Copernicus multi-sensor, 4 km, cloud-filled', cm: 'chl_l4', res: 0.0417, gap: true },
@@ -255,6 +256,7 @@ const SRC = {
     // n20 (NOAA-20 VIIRS) removed Dec 2026: NOAA stopped publishing it on Nov 17, so it only ever showed old water
     comp1: { label: '1-day composite', who: 'VIIRS + OLCI passes, newest day', comp: 1, v: 'chlor_a', res: 0.02 },
     comp3: { label: '3-day composite', who: 'VIIRS + OLCI passes, last 3 days', comp: 3, v: 'chlor_a', res: 0.02 },
+    comp7: { label: '7-day composite', who: 'VIIRS + OLCI passes, last 7 days', comp: 7, v: 'chlor_a', res: 0.02 },
   },
 };
 // Depth levels for salinity and oxygen (the Copernicus model's own levels, in meters below the surface)
@@ -1648,7 +1650,7 @@ function drawLegend() {
   const p = PRODUCTS[S.prod], g = PG(), rng = S.range[S.prod];
   let when = '';
   if ((p.hourly || S.prod === 'fish' || S.prod === 'ana') && g?.times?.length) when = `${S.prod === 'fish' || S.prod === 'ana' ? 'Now · temps ' : ''}${niceHour(g.times[g.times.length - 1])}`;
-  else if (g?.comp && p.family) when = `${g.comp === 1 ? '24 h' : '3 days'} to ${niceHour(g.times[0])} · ${g.looks} looks`;
+  else if (g?.comp && p.family) when = `${g.comp === 1 ? '24 h' : `${g.comp} days`} to ${niceHour(g.times[0])} · ${g.looks} looks`;
   else if (g?.date) when = g.baseDate ? `${nice(g.date)} · gaps from ${nice(g.baseDate).replace(/^\w+, /, '')}` : nice(g.date);
   if (S.fc > 0) when = `${niceHour(fcTime(S.fc))} (+${S.fc} h forecast)`;
   const via = g?.via && !p.family ? ' · Copernicus' : (!g?.via && ['ssh', 'mld', 'sss'].includes(S.prod) ? ' · NOAA' : '');
@@ -2012,7 +2014,7 @@ async function loadComposite(fam, days, win, zone) {
     // the prefetch's ready-made composite (one file) when it was built from the newest saved hours/passes
     const ce = !S.date && preEntry(`${zone}/comp/${fam}${days}/latest`);
     if (ce?.file && ce.sig) {
-      const hourLast = fam === 'sst' ? keys.filter((k) => k.split('/')[1] === 'goes').sort().pop()?.split('/')[2] || null : null;
+      const hourLast = fam === 'sst' && days < 7 ? keys.filter((k) => k.split('/')[1] === 'goes').sort().pop()?.split('/')[2] || null : null;
       const dayLast = keys.filter((k) => { const [, f, src] = k.split('/'); return f === fam && COMP_PARTS[fam].includes(src); }).map((k) => k.split('/')[3]).sort().pop() || null;
       if (ce.sig.hourLast === hourLast && ce.sig.dayLast === dayLast) {
         const g = await preGrid(ce, conv);
@@ -2020,7 +2022,7 @@ async function loadComposite(fam, days, win, zone) {
       }
     }
     let pick = [];
-    if (fam === 'sst') {
+    if (fam === 'sst' && days < 7) {
       const hrs = keys.filter((k) => k.split('/')[1] === 'goes').sort(), last = hrs[hrs.length - 1];
       if (last) { const from = hourAdd(last.split('/')[2], -(24 * days - 1)); pick = hrs.filter((k) => k.split('/')[2] >= from); }
     }
@@ -3675,7 +3677,7 @@ async function refresh() {
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
-    else if (gg?.comp && p.family) status(`${gg.comp === 1 ? '1-day' : '3-day'} composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
+    else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
     else if (p.hourly && gg && gg.anyPct < 3) status('Clouds: GOES has had almost no clear view here in the last 24 hours. Use daily Temp.', true);
     else if (p.hourly && gg) status(`${gg.clearPct}% clear this hour · rest filled from the last 24 h`);
     else if (S.prod === 'mld' && gg && !gg.via && viewValues(gg).length < 0.3 * gg.nx * gg.ny * 0.5) status('NOAA only computes mixed layer depth in warm (Gulf Stream) water; blank elsewhere.', true);
@@ -3724,13 +3726,14 @@ function updateDate() {
     const shown = g?.date || S.date;
     $('dLabel').textContent = shown ? nice(shown) : 'Latest';
     // the cloud-free daily maps post a day or two late: say it's the newest, and where today's water is
-    if (!S.date && shown && shown < isoDate(new Date()) && p.family === 'sst') { $('dLabel').textContent = `${nice(shown)} (newest daily)`; $('dLabel').title = "NOAA and NASA post the cloud-free daily maps a day or two late. For today's water use Hourly; ▶ steps the newest map ahead on the currents."; }
+    if (!S.date && shown && shown < isoDate(new Date()) && p.family === 'sst' && curSrc('sst').gap) { $('dLabel').textContent = `${nice(shown)} (newest daily)`; $('dLabel').title = "NOAA and NASA post the cloud-free daily maps a day or two late. For today's water use Hourly; ▶ steps the newest map ahead on the currents."; }
     else $('dLabel').title = '';
     $('dNext').disabled = PRODUCTS[S.prod].future ? (S.date || isoDate(new Date())) >= addDays(isoDate(new Date()), PRODUCTS[S.prod].future) : !canFc && !S.date;
     if (PRODUCTS[S.prod].future && S.date > isoDate(new Date())) $('dLabel').textContent = `${nice(S.date)} (forecast)`;
     $('dLatest').hidden = !S.date;
   }
   $('dNext').title = canFc ? 'Forecast: step ahead 6 hours' : 'Next';
+  paintPlayBtn();
 }
 function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'shear', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
 
@@ -3758,7 +3761,7 @@ function pickerItems(fam) {
     const old = stale(key, s);
     if (old) { items.push({ fam, key, day: null, t: null, stale: old, label: s.label, who: s.who, when: `NOAA stopped sending this after ${nice(old)}`, s }); continue; }
     for (let d = 1; d <= days; d++) {
-      if (s.comp) { if (d === 1) items.push({ fam, key, day: null, t: null, latest: true, label: s.label, who: s.who, when: s.comp === 1 ? 'Last 24 h' : 'Last 3 days', s }); continue; }
+      if (s.comp) { if (d === 1) items.push({ fam, key, day: null, t: null, latest: true, label: s.label, who: s.who, when: s.comp === 1 ? 'Last 24 h' : `Last ${s.comp} days`, s }); continue; }
       if (key === 'dineof' && d > 1) break;      // gap-filled: just the latest blend
       const day = addDays(today, -d);
       items.push({ fam, key, day: key === 'dineof' ? null : day, t: key === 'dineof' ? null : `${day}T${s.t}`, label: s.label, who: s.who, when: key === 'dineof' ? 'Latest' : nice(day), s });
@@ -5544,7 +5547,25 @@ function radarPlay() {
 
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 let PLAY = null;
-function playStop() { if (!PLAY) return; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').title = 'Play the last 24 hours'; }
+function playStop() { if (!PLAY) return; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; paintPlayBtn(); }
+// on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
+function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
+function paintPlayBtn() { try { if (!PLAY) $('dPlay').title = compFam() ? 'Play the 1, 3 and 7-day composites' : 'Play the last 24 hours'; } catch (e) { /* before PLAY exists (first paint) */ } }
+async function playComposite() {
+  const fam = compFam(); if (!fam) return;
+  const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
+  PLAY = { i: Math.max(0, keys.indexOf(start)), comp: true }; $('dPlay').textContent = '■'; $('dPlay').title = 'Stop';
+  const step = async () => {
+    if (!PLAY || compFam() !== fam) { playStop(); return; }
+    S.src[fam] = keys[PLAY.i]; store.set('src2', S.src); invalidateTimeData(); await refresh();
+    if (!PLAY) return;
+    const g = S.data[S.prod];
+    status(`${keys[PLAY.i].slice(4)}-day composite${g?.coverPct != null ? `: ${g.coverPct}% of the area covered` : ''}. ${PLAY.i === 0 ? 'Newest water, most cloud gaps.' : PLAY.i === 1 ? 'More of the gaps filled.' : 'Fullest picture, but the oldest water: breaks may have moved.'}`);
+    PLAY.i = (PLAY.i + 1) % keys.length;
+    PLAY.t = setTimeout(step, 2600);
+  };
+  step();
+}
 async function playHourly() {
   if (PLAY) { playStop(); return; }
   if (S.prod !== 'goes') { document.querySelector('[data-prod="goes"]')?.click(); await new Promise((r) => setTimeout(r, 400)); }
@@ -5611,7 +5632,7 @@ document.querySelectorAll('#layers [data-ov]').forEach((cb) => cb.addEventListen
 $('photoSat').value = S.ov.photoSat || 'n20';
 $('photoSat').onchange = () => { S.ov.photoSat = $('photoSat').value; store.set('ov', S.ov); syncPhoto(); };
 $('radarPlay').onclick = radarPlay;
-$('dPlay').onclick = playHourly;
+$('dPlay').onclick = () => (PLAY ? playStop() : compFam() ? playComposite() : playHourly());
 syncXover(); syncPhoto(); syncRadar(); if (S.ov.flow) setTimeout(syncFlow, 3000);
 
 // ---- print this chart ----

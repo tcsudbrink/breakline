@@ -133,3 +133,21 @@ footer .brand { font-size: 16px; }
 .phones figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; line-height: 1.45; }
 .phones figcaption b { display: block; color: var(--text); font-size: 16px; margin-bottom: 2px; }
 @media (max-width: 960px) { .phones { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 62%; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; } .phones figure { scroll-snap-align: start; } }
+
+/* v104: placeholder behind every screenshot so a frame is never an empty black box while it loads */
+.shot { background: linear-gradient(135deg, #0d2236 0%, #10314a 50%, #0b1a2a 100%); }
+.shot img { display: block; width: 100%; height: auto; }
+
+/* v104: live demo chart */
+.demo #demoAreas { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 14px; }
+.demo #demoAreas button { font: inherit; font-size: 14px; font-weight: 650; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+.demo #demoAreas button.on { color: #04121d; background: var(--accent); border-color: var(--accent); }
+.demo-wrap { position: relative; }
+#demoMap { height: clamp(340px, 56vh, 560px); background: #0b1622; }
+.demo-legend { position: absolute; z-index: 500; right: 12px; bottom: 26px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: rgba(8, 16, 26, .88); color: #e8eef4; font-size: 12px; font-weight: 700; }
+.demo-legend:empty { display: none; }
+.demo-legend i { display: block; width: 150px; height: 10px; border-radius: 3px; }
+.demo-note { color: var(--muted); font-size: 14px; margin: 12px 0 0; }
+.demo-cta { margin: 18px 0 0; }
+.demo-pop .leaflet-popup-content { margin: 8px 12px; font-size: 14px; line-height: 1.4; }
+.demo-pop a { font-weight: 700; }

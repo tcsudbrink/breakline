@@ -310,15 +310,15 @@ def _bilinear(v, e, lat, lon):
 
 
 def build_composites(items):
-    """Ready-made 1-day and 3-day composites per zone (same recipe as stackComposite() in app.js: hourly GOES + polar
+    """Ready-made 1-, 3- and 7-day composites per zone (same recipe as stackComposite() in app.js: hourly GOES + polar
     passes for temp, the passes for color). The app stacked up to ~100 saved images itself (~5 MB on a phone)."""
     changed = False
     for z in ZONES:
         keys = [k for k, e in items.items() if k.startswith(f"{z}/") and e.get("file")]
         for fam in ("sst", "chl"):
-            for days in (1, 3):
-                pick, hour_last = [], None
-                if fam == "sst":
+            for days in (1, 3, 7):                      # 7-day: the polar passes of the last week only, so it rebuilds once a
+                pick, hour_last = [], None              # day (with the 72 hourly scans it would redo ~100 images every hour)
+                if fam == "sst" and days < 7:
                     hrs = sorted(k for k in keys if k.split("/")[1] == "goes")
                     if hrs:
                         hour_last = hrs[-1].split("/")[2]
