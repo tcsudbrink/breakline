@@ -5815,10 +5815,13 @@ new RadarCtl().addTo(map);
 
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 let PLAY = null;
-function playStop() { if (!PLAY) return; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn(); }
+function playStop() {
+  if (!PLAY) return; const wasFish = PLAY.fish; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn();
+  if (wasFish && S.prod === 'fish') { buildFish(); renderRaster(); chart.draw(); updateDate(); status(''); }
+}
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
 function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
-function paintPlayBtn() { try { if (!PLAY) { const c = !!compFam(); $('dPlay').title = c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
+function paintPlayBtn() { try { if (!PLAY) { const fi = S.prod === 'fish', c = !fi && !!compFam(); $('dPlay').title = fi ? 'Play where to fish over the next 12 hours' : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi ? '▶ Next 12 h' : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
 async function playComposite() {
   const fam = compFam(); if (!fam) return;
   const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
@@ -5901,7 +5904,8 @@ $('photoSat').value = S.ov.photoSat || 'n20';
 $('photoSat').onchange = () => { S.ov.photoSat = $('photoSat').value; store.set('ov', S.ov); syncPhoto(); };
 $('radarPlay').onclick = radarPlay;
 $('dRad6').onclick = () => radarAhead(6);
-$('dPlay').onclick = () => (PLAY ? playStop() : compFam() ? playComposite() : playHourly());
+$('dPlay').onclick = () => (PLAY ? playStop() : S.prod === 'fish' ? playFish() : compFam() ? playComposite() : playHourly());
+map.on('dragstart', () => { if (PLAY?.fish) playStop(); });
 syncXover(); syncPhoto(); syncRadar(); if (S.ov.flow) setTimeout(syncFlow, 3000);
 
 // ---- print this chart ----
@@ -7649,4 +7653,38 @@ function fitRail() {
 }
 addEventListener('resize', () => { clearTimeout(fitRail.t); fitRail.t = setTimeout(fitRail, 150); });
 setTimeout(fitRail, 0); setTimeout(fitRail, 1500);
+// v142: Where to fish, the next 12 hours. Today's water is carried along the NOAA forecast currents (the same drift
+// the Temp forecast uses), the picks are re-scored every 2 hours on it, then played like a movie.
+async function playFish() {
+  const sst0 = S.data.sst, goes0 = S.data.goes; if (!sst0 || S.date) { status('Go to Now first, then play.', true); return; }
+  PLAY = { fish: true, i: 0 }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = 'Stop';
+  status('Working out where to fish for the next 12 hours…');
+  const win = windowFor(0.083, 300), OFF = [0, 2, 4, 6, 8, 10, 12];
+  let frames; try { frames = await Promise.all([0, 6, 12].map((h) => fcFrame(h, win))); } catch (e) { status("The current forecast isn't answering right now. Try again in a minute.", true); playStop(); return; }
+  const states = [], curfc0 = S.data.curfc;
+  try {
+    for (const o of OFF) {
+      if (!PLAY?.fish || S.prod !== 'fish') break;
+      if (o) { S.fc = o; S.data.curfc = frames[Math.min(2, Math.round(o / 6))]; S.data.sst = computeDrift(sst0, frames, o); S.data.goes = goes0 ? computeDrift(goes0, frames, o) : goes0; }
+      buildFish();
+      states.push({ o, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, info: S.fishInfo });
+      S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0;
+      status(`Working out where to fish for the next 12 hours… ${states.length} of ${OFF.length}`);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally { S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0; }
+  if (!PLAY?.fish || S.prod !== 'fish' || !states.length) { if (PLAY?.fish) playStop(); return; }
+  const hr = (o) => new Date(Date.now() + o * 3600e3).toLocaleTimeString('en-US', { hour: 'numeric' });
+  const step = () => {
+    if (!PLAY?.fish || S.prod !== 'fish') { playStop(); return; }
+    const st = states[PLAY.i];
+    S.data.fish = st.fish; S.fishSpots = st.spots; S.fishT = st.T; S.fishCur = st.cur; S.fishX = st.X; S.fishInfo = st.info;
+    renderSpots(); renderRaster(); chart.draw();
+    $('dLabel').textContent = st.o ? `Where to fish +${st.o} h · ${hr(st.o)}` : `Where to fish · now`;
+    status(st.o ? `+${st.o} h (${hr(st.o)}): today's water moved by the forecast currents, picks re-scored. Tap ■ to stop.` : 'Now. Then every 2 hours out to 12, as the forecast currents move the water.');
+    PLAY.i = (PLAY.i + 1) % states.length;
+    PLAY.t = setTimeout(step, PLAY.i === 0 ? 2600 : 1600);
+  };
+  step();
+}
 })();
