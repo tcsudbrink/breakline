@@ -256,7 +256,7 @@
   const moonAge = (t) => { const syn = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14); return (((t - ref) / 864e5) % syn + syn) % syn; };
   const moonTxt = (age) => {
     const dNew = Math.min(age, 29.530588853 - age), dFull = Math.abs(age - 14.77);
-    if (dNew < 0.75) return 'new moon'; if (dFull < 0.75) return 'full moon';
+    if (dNew < 0.5) return 'new moon'; if (dFull < 0.5) return 'full moon';
     if (dNew < 2.5) return 'near new moon'; if (dFull < 2.5) return 'near full moon';
     return moonName(age);
   };
