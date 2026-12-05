@@ -5686,7 +5686,7 @@ async function syncRadar() {
   }, 300000);
 }
 map.on('moveend', () => { if (S.ov.radar && radarOn && !radarFuture() && radarSrc() !== radarOn) syncRadar(); });
-function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; }
+function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); }
 async function radarPlay() {
   if (radarLoop) { radarStop(); return; }
   let frames;
@@ -5700,7 +5700,7 @@ async function radarPlay() {
     status(i === layers.length - 1 ? 'Radar: now' : `Radar: ${frames[i].ago} min ago`);
     i = (i + 1) % layers.length;
   }, 700) };
-  $('radarPlay').innerHTML = '<i class="loop-ic stop">■</i> Stop radar loop';
+  $('radarPlay').innerHTML = '<i class="loop-ic stop">■</i> Stop radar loop'; RadarBtn?.classList.add('looping');
 }
 // the radar button on the map (under the key): one tap on, one tap off; it ticks the Layers box so both stay in step
 let RadarBtn = null;
@@ -5708,15 +5708,17 @@ const RadarCtl = L.Control.extend({
   options: { position: 'topright' },
   onAdd() {
     const b = L.DomUtil.create('button', 'locate-btn radar-btn');
-    b.title = 'Weather radar: rain and storms, live'; b.setAttribute('aria-label', 'Weather radar');
+    b.title = 'Weather radar: tap once for rain, twice to loop it, three times for off'; b.setAttribute('aria-label', 'Weather radar');
     b.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 12 19 5"/><path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="M8.5 15.5a5 5 0 1 1 7 0"/></svg>';
     L.DomEvent.disableClickPropagation(b);
+    // v119: tap 1 shows the rain, tap 2 loops the last ~hour, tap 3 turns it off (in the forecast there's no loop: tap 2 is off)
     b.onclick = () => {
+      if (S.ov.radar && !radarLoop && !radarFuture() && radarLayer) { radarPlay(); status('Radar looping the last hour. Tap the radar button again to turn it off.'); return; }
       const cb = document.querySelector('#layers [data-ov="radar"]'), want = !S.ov.radar;
       if (!want && S.rfH) { S.rfH = 0; setTimeout(updateDate, 0); }
       if (cb) { cb.checked = want; cb.dispatchEvent(new Event('change')); } else { S.ov.radar = want; store.set('ov', S.ov); syncRadar(); }
-      status(want ? `Radar on: rain and storms in the last 10 minutes${radarSrc() === 'nexrad' ? ' (NOAA NEXRAD)' : ''}. Loop it from Layers.` : 'Radar off.');
-      setTimeout(() => { if (/^Radar (on|off)/.test($('status').textContent)) status(''); }, 5000);
+      status(want ? `Radar on: rain and storms in the last 10 minutes${radarSrc() === 'nexrad' ? ' (NOAA NEXRAD)' : ''}. ${radarFuture() ? 'Showing the forecast for this step.' : 'Tap again to loop it, a third time to turn it off.'}` : 'Radar off.');
+      setTimeout(() => { if (/^Radar (on|off|looping)/.test($('status').textContent)) status(''); }, 5000);
     };
     RadarBtn = b; b.classList.toggle('on', !!S.ov.radar); return b;
   },
