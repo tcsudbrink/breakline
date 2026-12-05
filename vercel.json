@@ -87,6 +87,14 @@
       "destination": "/weedline-sargassum-map.html"
     },
     {
+      "source": "/swordfish-fishing-charts",
+      "destination": "/swordfish-fishing-charts.html"
+    },
+    {
+      "source": "/offshore-weather-radar",
+      "destination": "/offshore-weather-radar.html"
+    },
+    {
       "source": "/bottom-fishing-charts",
       "destination": "/bottom-fishing-charts.html"
     },
