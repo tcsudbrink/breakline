@@ -672,3 +672,10 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .wr-nav .wr-prev, .wr-nav .wr-next { width: 52px; height: 52px; border-radius: 50%; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 30px; cursor: pointer; }
 .wr-nav .wr-prev:disabled { opacity: .3; }
 .wr-share { flex: 1; max-width: 320px; margin: 0 auto; padding: 14px; border: 0; border-radius: 26px; background: #fff; color: #062238; font-weight: 800; font-size: 16px; cursor: pointer; }
+/* v104: the Ask Breakline map pin (was Leaflet's default image, which isn't shipped) */
+.ask-pin i { display: block; width: 18px; height: 18px; margin: 0 auto; background: #ff7a1a; border: 2px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+#status.retry { cursor: pointer; text-decoration: underline; }
+/* v104: a bigger delete target that asks first */
+#wList li button.wDel { min-width: 32px; min-height: 32px; font-size: 20px; line-height: 1; border-radius: 8px; }
+#wList li button.wDel.arm { font-size: 12px; font-weight: 700; color: #fff; background: #c43c4b; border-color: #c43c4b; padding: 2px 8px; }
+#rail .brk .ico { font-size: 18px; color: #fff; }

@@ -118,7 +118,11 @@ const DEPTHS_MAJOR = [50, 100, 500, 1000];
 const DEPTHS_MINOR = [10, 20, 30, 40, 200, 300, 1500, 2000];
 // Inshore lines, in fathoms (labelled in feet like an inshore chart): 6, 12, 18, 30 ft
 const DEPTHS_INSHORE = [1, 2, 3, 5];
-const depthTxt = (m) => { const fm = -m / FATHOM; return fm < 10 ? `${Math.round(fm * 6)} ft` : `${Math.round(fm).toLocaleString()} fm`; };
+// depth units (Settings): auto = fathoms offshore, feet inshore (the old behavior); or all feet, fathoms or meters
+let DEPTH_UNIT = (() => { try { return JSON.parse(localStorage.getItem('breakline.depthUnit')) || 'auto'; } catch (e) { return 'auto'; } })();
+const fmTxt = (fm) => (DEPTH_UNIT === 'ft' || (DEPTH_UNIT === 'auto' && fm < 10) ? `${Math.round(fm * 6).toLocaleString()} ft`
+  : DEPTH_UNIT === 'm' ? `${Math.round(fm * FATHOM).toLocaleString()} m` : `${Math.round(fm).toLocaleString()} fm`);
+const depthTxt = (m) => fmTxt(-m / FATHOM);
 
 // Inlet positions are approximate (within ~0.5 nm), for range/bearing only.
 const PORTS = [
@@ -411,7 +415,11 @@ const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drif
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 if (NATIVE) document.documentElement.classList.add('native');
 const $ = (id) => document.getElementById(id);
-const status = (msg, err) => { const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err); if (err && msg) USE_HOOK.warn?.(msg); };
+const status = (msg, err, retry) => {
+  const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
+  el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); retry(); } : null;
+  if (err && msg) USE_HOOK.warn?.(msg);
+};
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 const imerc = (y) => (2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180 / Math.PI;
 const isoDate = (d) => d.toISOString().slice(0, 10);
@@ -1033,14 +1041,14 @@ function drawChart(ctx, size) {
         ctx.strokeStyle = 'rgba(10,30,60,.9)'; ctx.lineWidth = 0.8; ctx.setLineDash([4, 3]);
         const spots = strokeRings(ctx, c.rings, 140); ctx.setLineDash([]);
         ctx.font = 'italic 600 10.5px system-ui, sans-serif';
-        placeLabels(ctx, spots, `${c.fm * 6}'`, boxes, size, 420);
+        placeLabels(ctx, spots, DEPTH_UNIT === 'm' ? `${Math.round(c.fm * FATHOM)}m` : DEPTH_UNIT === 'fm' ? `${c.fm}` : `${c.fm * 6}'`, boxes, size, 420);
         continue;
       }
       ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = major ? 3.4 : 2.4; strokeRings(ctx, c.rings);
       ctx.strokeStyle = 'rgba(10,10,10,.95)'; ctx.lineWidth = major ? 1.4 : 0.9;
       const spots = strokeRings(ctx, c.rings, 180);
       ctx.font = `${major ? 700 : 600} 11px system-ui, sans-serif`;
-      placeLabels(ctx, spots, `${c.fm}`, boxes, size, major ? 300 : 380);
+      placeLabels(ctx, spots, DEPTH_UNIT === 'ft' ? `${(c.fm * 6).toLocaleString()}'` : DEPTH_UNIT === 'm' ? `${Math.round(c.fm * FATHOM).toLocaleString()}m` : `${c.fm}`, boxes, size, major ? 300 : 380);
     }
   }
 
@@ -1239,10 +1247,21 @@ function weedDetect(g7, g1) {
 // any land within about 4 nm (coastal water and beaches read high on the algae index)
 function nearLand(la, lo) { const d = 0.067, cl = Math.cos(la * Math.PI / 180); for (const [a, b] of [[d, 0], [-d, 0], [0, d / cl], [0, -d / cl], [d * 0.7, d * 0.7 / cl], [-d * 0.7, d * 0.7 / cl], [d * 0.7, -d * 0.7 / cl], [-d * 0.7, -d * 0.7 / cl]]) { const z = depthAt(la + a, lo + b); if (z === z && z >= 0) return true; } return false; }
 function weedPts() { if (WEED && !WEED.pts && S.data.bathy) WEED.pts = weedDetect(WEED.g7, WEED.g1); return WEED?.pts || []; }
+// What the weed layer can say about the screen right now (never a silent blank)
+function weedNote() {
+  if (!weedWin()) return 'Weedlines cover the Atlantic, Gulf and Caribbean only (NOAA AOML sargassum).';
+  if (map.getZoom() < WEED_MINZ) return 'Zoom in a little to see weed.';
+  if (!WEED) return null;
+  const n = weedPts().length, l = PRODUCTS[S.prod].sst && !S.date ? likelyWeed().length : 0;
+  if (!n && !l) return `No weed seen by satellite on screen this week (to ${WEED.date ? new Date(WEED.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'today'}), and no likely weedlines. Weed near the beach and over the banks is left off on purpose (the satellite misreads shallow water).`;
+  return null;
+}
 function weedSideLoad(my) {
   const draw = () => { if (my === loading) chart.draw(); };
+  const note = () => { if (my !== loading || !S.weedOnly) return; const t = weedNote(); if (t) status(t); };
   firstDraw.then(() => {
-    loadWeed().then(draw, (e) => console.warn('weed', e));
+    if (map.getZoom() < WEED_MINZ || !weedWin()) { note(); return; }
+    loadWeed().then(() => { draw(); if (S.weedOnly) drawLegend(); setTimeout(note, 800); }, (e) => { console.warn('weed', e); if (my === loading && S.weedOnly) status("Weed data didn't load (NOAA AOML isn't answering). Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); });
     if (PRODUCTS[S.prod].sst && !S.date && S.fc === 0) {    // the likely lines need currents on the temp layers too
       if (!covers(S.data.curb, 0.25, 999)) loadCurrents(1).then((c) => { if (!covers(S.data.curb, 0.25, 999)) S.data.curb = c; draw(); }).catch(() => {});
       if (Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) loadHF(false).then((h) => { S.data.hf = h; draw(); }).catch(() => { hfCool = Date.now() + 5 * 60e3; });
@@ -1354,12 +1373,13 @@ let firstDrawDone = null; const firstDraw = new Promise((r) => { firstDrawDone =
 firstDraw.then(() => fetch('data/wrecks.json')).then((r) => r.json()).then((d) => { WRECKS = d.rows; chart?.draw(); }).catch(() => {});
 function drawWrecks(ctx, size, z) {
   if (!WRECKS || z < 8) return;
-  const b = map.getBounds().pad(0.05);
+  const b = map.getBounds().pad(0.05), occ = new Set();
   ctx.save(); ctx.lineWidth = 1.4;
   for (const [la, lo, t] of WRECKS) {
     if (la < b.getSouth() || la > b.getNorth() || lo < b.getWest() || lo > b.getEast()) continue;
     if ((t === 'O' && z < 9.5) || (t === 'W' && z < 8.5)) continue;
     const [x, y] = project(la, lo);
+    if (z < 10.5) { const k = `${Math.floor(x / 16)},${Math.floor(y / 16)}`; if (occ.has(k)) continue; occ.add(k); }   // thin the carpet until you zoom in
     if (t === 'W') {      // chart-style wreck: hull line with three masts
       ctx.strokeStyle = '#000'; ctx.lineWidth = 3.6; wreckGlyph(ctx, x, y); ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 1.6; wreckGlyph(ctx, x, y);
     } else if (t === 'F') {   // fish haven / artificial reef
@@ -1434,6 +1454,10 @@ function drawSpots(ctx, size, z, boxes) {
   const b = map.getBounds().pad(0.02);
   ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   let n = 0;
+  // labels: a few at a time zoomed out, more as you zoom in (hundreds of names made the Mid-Atlantic unreadable)
+  const cap = z < 8.5 ? 35 : z < 9.5 ? 70 : z < 10.5 ? 140 : 260;
+  // markers whose name doesn't fit: below zoom 12 they gather into one numbered marker per ~44 px instead of a carpet
+  const CL = new Map(), clusterZ = z < 12;
   // fishermen's named spots first (bigger, orange), then reefs (green, only when zoomed in)
   for (const pass of ['named', 'reef', 'inshore']) {
     if (pass === 'reef' && z < 9) continue;
@@ -1441,15 +1465,15 @@ function drawSpots(ctx, size, z, boxes) {
     if (pass === 'named' && z < 7.5) continue;
     ctx.font = pass === 'named' ? 'italic 700 11.5px system-ui, sans-serif' : '600 10.5px system-ui, sans-serif';
     for (const r of SPOTS) {
-      if (n > 260) break;
       const [la, lo, name] = r, named = pass === 'named';
       if (spotPass(r) !== pass) continue;
       if (la < b.getSouth() || la > b.getNorth() || lo < b.getWest() || lo > b.getEast()) continue;
       const [x, y] = project(la, lo);
       // zoomed out, a spot shows only where its name fits (no piles of unlabeled diamonds); zoomed in, every spot shows
       const w = ctx.measureText(name).width, bx = [x + 8, y - 8, x + 12 + w, y + 8];
-      const fits = !(bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100) && !boxes.some((o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]));
+      const fits = n < cap && !(bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100) && !boxes.some((o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]));
       if (!fits && (z < 9 || (pass === 'inshore' && z < 11))) continue;
+      if (!fits && clusterZ) { const k = `${Math.floor(x / 44)},${Math.floor(y / 44)}`, c = CL.get(k); if (c) { c.n++; c.x += x; c.y += y; } else CL.set(k, { n: 1, x, y, r, pass }); continue; }
       if (pass === 'inshore') { ctx.fillStyle = '#5fd3ff'; ctx.fillRect(x - 3.5, y - 3.5, 7, 7); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.strokeRect(x - 3.5, y - 3.5, 7, 7); }
       else if (named) { ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath(); ctx.fillStyle = '#ffb347'; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = '#000'; ctx.stroke(); }
       else { ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.fillStyle = '#2ecc71'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.stroke(); }
@@ -1458,6 +1482,20 @@ function drawSpots(ctx, size, z, boxes) {
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(name, x + 9, y);
       ctx.fillStyle = named ? '#ffd28a' : pass === 'inshore' ? '#bfeeff' : '#b8f5cf'; ctx.fillText(name, x + 9, y);
     }
+  }
+  // the gathered markers: a lone one draws as itself, a group as a green disc with the count (zoom in to split it)
+  ctx.textAlign = 'center'; ctx.font = '800 10px system-ui, sans-serif';
+  for (const c of CL.values()) {
+    const x = c.x / c.n, y = c.y / c.n;
+    if (c.n === 1) {
+      if (c.pass === 'named') { ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath(); ctx.fillStyle = '#ffb347'; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = '#000'; ctx.stroke(); }
+      else if (c.pass === 'inshore') { ctx.fillStyle = '#5fd3ff'; ctx.fillRect(x - 3.5, y - 3.5, 7, 7); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.strokeRect(x - 3.5, y - 3.5, 7, 7); }
+      else { ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.fillStyle = '#2ecc71'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.stroke(); }
+      continue;
+    }
+    const r = c.n < 10 ? 8 : c.n < 100 ? 10 : 12;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = 'rgba(46,204,113,.85)'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#000'; ctx.stroke();
+    ctx.fillStyle = '#04210f'; ctx.fillText(String(c.n), x, y + 0.5);
   }
   ctx.restore(); ctx.textAlign = 'center';
 }
@@ -1616,7 +1654,8 @@ function drawLegend() {
   const via = g?.via && !p.family ? ' · Copernicus' : (!g?.via && ['ssh', 'mld', 'sss'].includes(S.prod) ? ' · NOAA' : '');
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
   const bk = g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked every 10 minutes)">saved copy</b>' : '';
-  $('lgTitle').innerHTML = `<span>${p.name}${p.unit ? ` (${p.unit})` : ''}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
+  const wn = S.weedOnly ? weedNote() : null;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
   if (!rng || !S.domain) { $('lgBar').style.background = `linear-gradient(90deg, ${p.stops.join(',')})`; return; }
@@ -2491,7 +2530,7 @@ function buildFish() {
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
     if (pb > 0.6) why.push('on a temp break'); if (pc > 0.6) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6) why.push('eddy edge'); if (ph > 0.6) why.push('on charted reefs / wrecks');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
-    why.push(`${Math.round(-dep[k] / FATHOM).toLocaleString()} fm`);
+    why.push(fmTxt(-dep[k] / FATHOM));
     if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [sp.sub[1][1], sp.sub[1][2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
@@ -3535,6 +3574,19 @@ let loading = 0, hfCool = 0, drawnAt = 0;   // drawnAt: when the current load la
 async function refresh() {
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
+  // NOAA can hang for a minute or more. Never sit on "Loading…": at 12 s say so and show the last good chart
+  // (this device's copy or Breakline's saved one); at 50 s offer a retry. The live load keeps going underneath.
+  const t0 = drawnAt;
+  const stuck = () => my === loading && drawnAt === t0;
+  setTimeout(async () => {
+    if (!stuck()) return;
+    let g = null;
+    if (!p.computed) { try { const h = await sharpGet(prod0); g = h ? h.g : await preForView(prod0, true); } catch (e) { g = null; } }
+    if (!stuck()) return;
+    if (g && !S.data[prod0]) { S.data[prod0] = g; if (p.sst) buildSstGeo(g); drawnAt = performance.now(); autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); firstDrawDone(); }
+    status(g ? 'NOAA is slow to answer. Showing the last good chart while we keep trying…' : 'NOAA is slow to answer. Still trying…', !g);
+  }, 12000);
+  setTimeout(() => { if (my === loading && $('status').textContent.startsWith('NOAA is slow')) status("NOAA still isn't responding. Tap here to try again.", true, refresh); }, 50000);
   try {
     const jobs = [];
     const add = (name, pr) => jobs.push(pr.catch((e) => { console.error(name, e); e.message = `${name}: ${e.message}`; throw e; }));
@@ -3619,7 +3671,7 @@ async function refresh() {
     built = true; firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod];
-    if (fail) status(`Some data didn't load (${fail.reason.message}).`, true);
+    if (fail) status(`Some data didn't load (${fail.reason.message}). ${S.data[S.prod] ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, refresh);
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
@@ -3629,7 +3681,7 @@ async function refresh() {
     else if (S.prod === 'mld' && gg && !gg.via && viewValues(gg).length < 0.3 * gg.nx * gg.ny * 0.5) status('NOAA only computes mixed layer depth in warm (Gulf Stream) water; blank elsewhere.', true);
     else status('');
   } catch (e) {
-    console.error(e); if (my === loading) status(`Couldn't load data (${e.message}).`, true);
+    console.error(e); if (my === loading) status(`Couldn't load data (${e.message}). Tap here to try again.`, true, refresh);
   }
 }
 
@@ -3671,6 +3723,9 @@ function updateDate() {
   } else {
     const shown = g?.date || S.date;
     $('dLabel').textContent = shown ? nice(shown) : 'Latest';
+    // the cloud-free daily maps post a day or two late: say it's the newest, and where today's water is
+    if (!S.date && shown && shown < isoDate(new Date()) && p.family === 'sst') { $('dLabel').textContent = `${nice(shown)} (newest daily)`; $('dLabel').title = "NOAA and NASA post the cloud-free daily maps a day or two late. For today's water use Hourly; ▶ steps the newest map ahead on the currents."; }
+    else $('dLabel').title = '';
     $('dNext').disabled = PRODUCTS[S.prod].future ? (S.date || isoDate(new Date())) >= addDays(isoDate(new Date()), PRODUCTS[S.prod].future) : !canFc && !S.date;
     if (PRODUCTS[S.prod].future && S.date > isoDate(new Date())) $('dLabel').textContent = `${nice(S.date)} (forecast)`;
     $('dLatest').hidden = !S.date;
@@ -3780,8 +3835,26 @@ function preGrid(entry, conv) {
   if (!PRE_CACHE.has(src)) PRE_CACHE.set(src, preGridNet(entry, conv, src).catch((e) => { PRE_CACHE.delete(src); throw e; }));
   return PRE_CACHE.get(src);
 }
+// A 404 means our manifest is older than the files (the prefetch replaced them): fetch a fresh manifest once and
+// retry with the new file name for the same chart, instead of greying the layer out.
+let preFresh = 0;
+async function preRefresh() {
+  if (Date.now() - preFresh < 60e3) return false;
+  preFresh = Date.now();
+  try { const r = await fetch(`${LIVE_BASE}manifest.json?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) { PRE = await r.json(); return true; } } catch (e) { /* offline */ }
+  return false;
+}
 async function preGridNet(entry, conv, src) {
-  const r = await fetch(src); if (!r.ok) throw new Error('prefetched file missing');
+  let r = await fetch(src).catch(() => null);
+  if (r && r.status === 404 && !entry.url && PRE) {
+    const id = Object.keys(PRE.items).find((k) => PRE.items[k] === entry || PRE.items[k]?.file === entry.file);
+    if (id) {
+      await preRefresh();                 // at most once a minute; a refresh another chart already did counts too
+      const ne = PRE.items[id];
+      if (ne?.file && ne.file !== entry.file) { entry = ne; r = await fetch(`${LIVE_BASE}${ne.file}`).catch(() => null); }
+    }
+  }
+  if (!r || !r.ok) throw new Error('prefetched file missing');
   const bmp = await createImageBitmap(await r.blob()), c = document.createElement('canvas'); c.width = entry.nx; c.height = entry.ny;
   const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0);
   const px = ctx.getImageData(0, 0, entry.nx, entry.ny).data, [lo0, hi0, log] = PRE.enc[entry.enc];
@@ -4129,6 +4202,7 @@ S.weedOnly = S.prod === 'sst' && store.get('weedOnly', false);
 if (S.weedOnly) { S.ovKeep = store.get('ovKeep', null) || { ...S.ov }; S.ov = { ...WEED_OV }; document.body.classList.add('weedonly'); }
 function markActiveProd() {
   document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', S.weedOnly ? x.dataset.prod === 'weed' : x.dataset.prod === S.prod));
+  paintBreaksBtn();
   if (!$('keyPanel').hidden) openKey();                       // the key follows the chart you switch to
 }
 function setWeedOnly(on) {
@@ -4226,6 +4300,8 @@ const gm = $('gridMode'); gm.value = S.grid;
 const showTdRow = () => { $('tdRow').style.display = S.grid === 'td' || S.grid === 'both' ? '' : 'none'; };
 showTdRow();
 gm.onchange = () => { S.grid = gm.value; store.set('grid', S.grid); showTdRow(); chart.draw(); };
+$('depthUnit').value = DEPTH_UNIT;
+$('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
 const tp = $('tdPair');
 for (const [k, l] of [['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
   ['WY', 'W & Y — Caribou / Carolina Beach (13xxx / 42xxx)'], ['YZ', 'Y & Z — Carolina Beach / Dana (42xxx / 59xxx)'], ['XZ', 'X & Z — Nantucket / Dana']]) {
@@ -4340,16 +4416,14 @@ let homeAutoT;
 map.on('moveend', () => { clearTimeout(homeAutoT); homeAutoT = setTimeout(autoHome, 700); });
 setTimeout(autoHome, 1200);   // also on opening the app where you left the chart
 function autoHome() {
-  if (!store.get('homeAuto', true) || NAV.on) return;
+  if (!store.get('homeAuto', true) || NAV.on || homeKept) return;
   const b = map.getBounds(); if (b.getEast() - b.getWest() > 14) return;          // zoomed out to a whole coast: leave it alone
   const c = map.getCenter(), ks = zonesAt(c.lat, c.lng); if (!ks.length) return;
   const p = portRow(S.home);
   if (p && (ks.some((k) => inZoneView(k, p[1], p[2], 1.5)) || b.pad(0.25).contains([p[1], p[2]]))) return;   // home is in this area
   const k = ks.find((z) => portRow(zoneHome[z])) || ks[0], saved = portRow(zoneHome[k]), name = saved ? saved[0] : ZONES[k].home;
   if (!portRow(name) || name === S.home) return;
-  setHome(name, { remember: false });
-  const msg = `Home port: ${name}, ${saved ? 'your' : 'the usual'} port for ${zoneName(k)}. Tap it to change.`;
-  status(msg); setTimeout(() => { if ($('status').textContent === msg) status(''); }, 6000);
+  homeSwapNote(S.home, name, zoneName(k));
 }
 
 // Zone switcher: jump the view and set that zone's home port (for range/bearing and the hot-spot run limit)
@@ -4368,12 +4442,24 @@ for (const [label, keys] of ZONE_GROUPS) {
 zs.onchange = () => {
   const z = ZONES[zs.value]; if (!z) return;
   store.set('lastZone', zs.value);
+  // a jump is a move: stop following the GPS dot, or the next fix drags the chart straight back to where you are
+  if (ME.follow) { ME.follow = false; paintLocate(); }
+  homeKept = false; map.stop(); map.fitBounds(z.view, { animate: false });
   if (store.get('homeAuto', true)) {          // with auto-switch off, jumping around never moves your home port
     const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home;
-    if (name !== S.home) { setHome(name, { remember: false }); const msg = `Home port: ${name} for ${zoneName(zs.value)}. Tap it to change.`; status(msg); setTimeout(() => { if ($('status').textContent === msg) status(''); }, 6000); }
+    if (name !== S.home) homeSwapNote(S.home, name, zoneName(zs.value));
   }
-  map.fitBounds(z.view); zs.value = '';
+  zs.value = '';
 };
+// Changing the home port changes every range and bearing, so say so plainly, with a one-tap way to keep the old one
+function homeSwapNote(old, name, where) {
+
+  setHome(name, { remember: false });
+  const msg = `Ranges and bearings are now from ${name} (${where}).${old ? ` Tap here to keep ${old}.` : ''}`;
+  status(msg, false, old ? () => { homeKept = true; setHome(old, { remember: false }); status(`Ranges and bearings stay from ${old}.`); setTimeout(() => status(''), 4000); } : null);
+  setTimeout(() => { if ($('status').textContent === msg) status(''); }, 10000);
+}
+let homeKept = false;   // homeKept: you chose to keep your port here; no more auto-switching until your next jump
 
 let moveTimer;
 map.on('moveend', () => {
@@ -4584,7 +4670,7 @@ function keyHtml() {
   if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
   if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> (sea height above normal). Fish its edges.'); row('cold', '<b>Cold eddy</b> (sea height below normal).'); }
   if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
-  if (S.ov.depth) row('depth', 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore.');
+  if (S.ov.depth) row('depth', DEPTH_UNIT === 'ft' ? 'Depth line, in feet.' : DEPTH_UNIT === 'm' ? 'Depth line, in meters.' : DEPTH_UNIT === 'fm' ? 'Depth line, in fathoms (1 fm = 6 ft).' : 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore. Change it in Settings.');
   if (S.ov.drop) row('drop', 'Drop-off: steep bottom (zoom in to see).');
   if (S.prod === 'fish') row('pick', '<b>Where to fish pick.</b> 1 = best water for your species inside your run.');
   if (S.ov.spots) { row('spot', 'Named fishing spot (lump, hill, canyon tip...).'); row('reef', 'Artificial reef or charted fishing mark.'); row('ins', 'Inshore mark (zoom in).'); }
@@ -4747,6 +4833,19 @@ function openReading(latlng, title, pick) {
     return [tr, note];
   };
   el.querySelector('table').append(...readings(lat, lng).flatMap(rowEls));
+  // tide predictions at the nearest NOAA station (within 20 nm), added when they arrive
+  tstaReady.then(() => {
+    const st = nearestStation(lat, lng); if (!st) return null;
+    return hiloFor(st.id).then((pts) => {
+      if (!pts || !pop.isOpen()) return;
+      const now = Date.now(), nx = pts.filter((x) => x.t > now - 1800e3).slice(0, 4);
+      if (!nx.length) return;
+      const cur = pts.findIndex((x) => x.t > now), stage = cur > 0 ? (pts[cur - 1].k === 'high' ? 'Falling' : 'Rising') : null;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>Tide</td><td>${stage ? `${stage} now. ` : ''}${nx.map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${dayT(x.t)}${hmT(x.t)} (${x.ft.toFixed(1)} ft)`).join(' · ')}<br><small class="dim">NOAA ${esc(st.name)}, ${st.d.toFixed(0)} nm away</small></td>`;
+      el.querySelector('table').append(tr); pop.update();
+    });
+  }).catch(() => {});
   el.addEventListener('click', (e) => {
     if (!e.target.closest('.ppSpecies')) return;
     e.preventDefault(); map.closePopup(pop);
@@ -5010,7 +5109,14 @@ function drawWpts() {
     li.innerHTML = `<b>${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button>`;
     li.querySelector('b').onclick = () => map.setView([w.lat, w.lon], Math.max(map.getZoom(), 9));
     li.querySelector('.wGo').onclick = () => { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); startNav([{ lat: w.lat, lon: w.lon, name: w.name }], w.name); };
-    li.querySelector('.wDel').onclick = () => { S.wpts.splice(i, 1); saveWpts(); };
+    // two taps to delete (the first turns the x into "Delete?"), then a few seconds to undo
+    li.querySelector('.wDel').onclick = (e) => {
+      const btn = e.currentTarget;
+      if (!btn.classList.contains('arm')) { btn.classList.add('arm'); btn.textContent = 'Delete?'; setTimeout(() => { if (btn.isConnected) { btn.classList.remove('arm'); btn.innerHTML = '&times;'; } }, 4000); return; }
+      const gone = S.wpts.splice(i, 1)[0]; saveWpts();
+      status(`Deleted "${gone.name}". Tap here to undo.`, false, () => { const g = store.get('wptsGone', {}); delete g[gone.id]; store.set('wptsGone', g); S.wpts.splice(Math.min(i, S.wpts.length), 0, { ...gone, u: Date.now() }); saveWpts(); status(`"${gone.name}" is back.`); setTimeout(() => status(''), 3000); });
+      setTimeout(() => { if ($('status').textContent.startsWith(`Deleted "${gone.name}"`)) status(''); }, 8000);
+    };
     list.appendChild(li);
   });
 }
@@ -5208,7 +5314,7 @@ function showGate(on) { $('gate').hidden = !on; document.body.classList.toggle('
 function gateMode(m) {
   G.mode = m; gMsg('');
   const T = {
-    signin: ['Sign in', 'Welcome back. Your spots and settings are waiting.', 'Sign in', 'current-password'],
+    signin: ['Sign in', 'Welcome back. Your spots and settings are waiting. New to Breakline? Create an account below: 5 days free, no card needed.', 'Sign in', 'current-password'],
     signup: ['Start your free trial', '5 days free, no card needed, Ask Breakline included. Then $100 a year, or $200 with the AI assistant. Your spots and settings follow you to every device. We use your phone and email for your account and to check in about your trial.', 'Create account', 'new-password'],
     forgot: ['Reset your password', 'Enter your email and we will send you a link to set a new password.', 'Email me a reset link', ''],
     recovery: ['Set a new password', 'Choose a new password for your account.', 'Save password', 'new-password'],
@@ -6885,7 +6991,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     async show_on_map({ lat, lon, label }) {
       goTo(lat, lon, Math.max(map.getZoom(), 9));
       if (ASK.pin) map.removeLayer(ASK.pin);
-      ASK.pin = L.marker([lat, lon], { title: label }).addTo(map);
+      ASK.pin = L.marker([lat, lon], { title: label, icon: L.divIcon({ className: 'ask-pin', html: '<i></i>', iconSize: [22, 22], iconAnchor: [11, 22] }) }).addTo(map);
       setTimeout(() => openReading(L.latLng(lat, lon), sx(label)), 400);
       return { shown: true, position: fmtLL(lat, lon), from_home: where(lat, lon) };
     },
@@ -7175,4 +7281,46 @@ async function wrShare() {
   if (qy != null) { WR.year = +qy || wrYear() || new Date().getFullYear(); const go = (n) => (ACCT.user ? wrOpen(WR.year) : n > 0 && setTimeout(() => go(n - 1), 1000)); setTimeout(() => go(8), 1500); }
 }
 
+
+// ---------- One panel at a time (v104) ----------
+// Spots, Trip, Find water, Settings, Layers, the key, Outlook and Ask Breakline used to stack on top of each other
+// (and over the ruler), leaving a sliver of chart on a phone. Opening any one now closes the others and the tap
+// readout popup. Where to fish / Analysis fold away too (tap their layer button to bring them back).
+(() => {
+  const SOLO = ['layers', 'settings', 'keyPanel', 'wpts', 'askPanel', 'fwPanel', 'olPanel', 'tripPanel', 'locHelp'];
+  let busy = false;
+  const BTN = { layers: ['btnLayers', 'open'], wpts: ['btnWpts', 'open'], fwPanel: ['btnFind', 'open'], settings: ['btnSettings', 'open'], askPanel: ['btnAsk', 'active'] };
+  const syncBtns = () => { for (const [id, [b, c]] of Object.entries(BTN)) if ($(b) && $(id)) $(b).classList.toggle(c, !$(id).hidden); };
+  const closeOthers = (keep) => {
+    if (busy) return; busy = true;
+    try {
+      for (const id of SOLO) { const el = $(id); if (id !== keep && el && !el.hidden) { el.hidden = true; syncBtns(); } }
+      if (!$('fishPanel').hidden) setFishCollapsed(true);
+      if (!$('anaPanel').hidden) setAnaCollapsed(true);
+      syncBtns(); map.closePopup();
+    } finally { busy = false; }
+  };
+  const mo = new MutationObserver((recs) => { for (const r of recs) if (!r.target.hidden) closeOthers(r.target.id); });
+  for (const id of SOLO) { const el = $(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] }); }
+  // and the other way: bringing Where to fish / Analysis back closes whatever was open
+  for (const id of ['fishPanel', 'anaPanel']) new MutationObserver(() => { if (!$(id).hidden && !busy) { busy = true; try { for (const s of SOLO) if ($(s) && !$(s).hidden) $(s).hidden = true; syncBtns(); } finally { busy = false; } } }).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+  // a new tap readout closes the panels on a phone, where they cover the chart
+  map.on('popupopen', () => { if (innerWidth < 760 && !busy) { busy = true; try { for (const s of SOLO) if ($(s) && !$(s).hidden && s !== 'keyPanel') $(s).hidden = true; syncBtns(); } finally { busy = false; } } });
+})();
+
+// ---------- Temp breaks on the main menu (v104): the feature people come for, one tap ----------
+function paintBreaksBtn() { const b = $('btnBreaks'); if (b) b.classList.toggle('open', !!S.ov.breaks && !!PRODUCTS[S.prod]?.sst && !S.weedOnly); }
+$('btnBreaks').onclick = () => {
+  const cb = document.querySelector('#layers [data-ov="breaks"]');
+  const onTemp = PRODUCTS[S.prod]?.sst && !S.weedOnly;
+  const want = onTemp ? !S.ov.breaks : true;
+  if (cb && cb.checked !== want) { cb.checked = want; cb.dispatchEvent(new Event('change')); } else { S.ov.breaks = want; store.set('ov', S.ov); }
+  if (!onTemp) document.querySelector('.prod[data-prod="sst"]')?.click();
+  else chart.draw();
+  paintBreaksBtn();
+  status(want ? 'Temp breaks on: the black-and-white lines are where the water temp changes fast. Thicker = stronger.' : 'Temp breaks off.');
+  setTimeout(() => { if (/^Temp breaks/.test($('status').textContent)) status(''); }, 5000);
+};
+document.querySelector('#layers [data-ov="breaks"]')?.addEventListener('change', paintBreaksBtn);
+paintBreaksBtn();
 })();

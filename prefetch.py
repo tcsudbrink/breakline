@@ -270,7 +270,7 @@ def build_goes_fill(items):
         fn = f"{z}_goesfill_{hours[-1].replace(':', '').replace('-', '')}.png"
         Image.fromarray(q, "L").save(os.path.join(OUT, fn), optimize=True)
         if old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
-            os.remove(os.path.join(OUT, old["file"]))
+            retire(old["file"])
         n = q.size
         items[ident] = {**{k: new[k] for k in ("enc", "time", "lat0", "dlat", "lon0", "dlon", "nx", "ny")}, "file": fn, "hours": hours,
                         "clearPct": round(100 * int((arrs[-1] > 1).sum()) / n), "anyPct": round(100 * int((q > 1).sum()) / n), "got": now_iso()}
@@ -367,7 +367,7 @@ def build_composites(items):
                 fn = f"{z}_comp_{fam}{days}_{t1.replace(':', '').replace('-', '')}_{len(pick)}.png"
                 Image.fromarray(encode(fam, out), "L").save(os.path.join(OUT, fn), optimize=True)
                 if old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
-                    os.remove(os.path.join(OUT, old["file"]))
+                    retire(old["file"])
                 items[ident] = {"file": fn, "enc": fam, "time": t1, "lat0": be["lat0"], "dlat": be["dlat"], "lon0": be["lon0"], "dlon": be["dlon"],
                                 "nx": be["nx"], "ny": be["ny"], "looks": looks, "coverPct": round(100 * int((cnt > 0).sum()) / n), "noPolar": polar == 0,
                                 "sig": sig, "got": now_iso()}
@@ -398,7 +398,7 @@ def run_models(items, deadline):
                 old = items.get(ident)
                 e = models.entry(OUT, zone, m, part, lat, lon, a, t, encode, now_iso)
                 if old and old.get("file") and old["file"] != e["file"] and os.path.exists(os.path.join(OUT, old["file"])):
-                    os.remove(os.path.join(OUT, old["file"]))
+                    retire(old["file"])
                 items[ident] = e
             changed = True
             print("OK  ", f"{zone}/cur/{m}", t.isoformat(), flush=True)
@@ -522,7 +522,7 @@ def run_cmems(items, deadline):
         try:
             e, old = cm_fetch(zone, key), items.get(ident)
             if old and old.get("file") and old["file"] != e["file"] and os.path.exists(os.path.join(OUT, old["file"])):
-                os.remove(os.path.join(OUT, old["file"]))
+                retire(old["file"])
             items[ident] = e; changed = True
             print("OK  ", ident, e["time"][:10], f"prev-day tiles {e.get('prevFill', 0)}", flush=True)
         except Exception as ex:  # noqa: BLE001
@@ -553,6 +553,31 @@ def seed(base):
     man["items"] = {k: e for k, e in man["items"].items() if not e.get("file") or ok.get(e["file"])}
     json.dump(man, open(os.path.join(OUT, "manifest.json"), "w"), separators=(",", ":"))
     print(f"seeded {sum(ok.values())} files from {base}")
+
+
+# Replaced files are not deleted right away: browsers can hold a manifest up to ~20 minutes old (the app's 10-minute
+# cache bucket plus GitHub Pages' own cache), and it still names the old file. Deleting it at once gave those
+# browsers a 404 and a greyed-out layer. Retired files stay ~45 minutes, then go.
+RETIRED = []
+RETIRE_S = 45 * 60
+
+
+def retire(fn):
+    RETIRED.append({"file": fn, "at": int(time.time())})
+
+
+def sweep_retired(man):
+    now_s, keep = int(time.time()), []
+    live = {e.get("file") for e in man.get("items", {}).values() if isinstance(e, dict)}
+    for r in man.get("retired", []) + RETIRED:
+        if r["file"] in live:
+            continue                                  # back in use (same name rebuilt)
+        if now_s - r["at"] >= RETIRE_S:
+            if os.path.exists(os.path.join(OUT, r["file"])):
+                os.remove(os.path.join(OUT, r["file"]))
+        elif r["file"] not in {k["file"] for k in keep}:
+            keep.append(r)
+    man["retired"] = keep
 
 
 def main():
@@ -638,7 +663,7 @@ def main():
             if e is not None:
                 old = items.get(ident)
                 if old and old.get("file") and e.get("file") and old["file"] != e["file"] and os.path.exists(os.path.join(OUT, old["file"])):
-                    os.remove(os.path.join(OUT, old["file"]))      # replaced "latest" copy
+                    retire(old["file"])      # replaced "latest" copy
                 if old and old.get("file") and not e.get("file"):
                     continue                                       # NOAA came back empty: keep the copy we have
                 items[ident] = e
@@ -669,6 +694,7 @@ def main():
                 os.remove(os.path.join(OUT, fn))
             del items[ident]
             changed = True
+    sweep_retired(man)
     man.update(updated=now.strftime("%Y-%m-%dT%H:%M:%SZ"), zones=ZONES, enc=ENC)
     json.dump(man, open(mpath, "w"), separators=(",", ":"))
     ok = sum(1 for e in items.values() if not e.get("none"))

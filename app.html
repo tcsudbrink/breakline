@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=103">
+<link rel="stylesheet" href="style.css?v=104">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -44,21 +44,22 @@
   <div class="prods">
     <button class="prod" data-prod="sst"><span class="ico">SST</span><span>Temp</span></button>
     <button class="prod" data-prod="goes"><span class="ico">HR</span><span>Hourly</span></button>
+    <button id="btnBreaks" class="tool brk" title="Temperature breaks: where the water temp changes fast (on top of Temp or Hourly)"><span class="ico">&#8776;</span><span>Temp breaks</span></button>
     <button class="prod" data-prod="chl"><span class="ico">CHL</span><span>Color</span></button>
     <button class="prod" data-prod="ssh"><span class="ico">SSH</span><span>Altimetry</span></button>
     <button class="prod" data-prod="cur"><span class="ico">&#10148;</span><span>Currents</span></button>
     <button class="prod" data-prod="sss"><span class="ico">SAL</span><span>Salinity</span></button>
-    <button class="prod" data-prod="mld"><span class="ico">MLD</span><span>Mix layer</span></button>
+    <button class="prod" data-prod="mld"><span class="ico">MLD</span><span>Mixed layer</span></button>
     <button class="prod" data-prod="o2"><span class="ico">O&#8322;</span><span>Oxygen</span></button>
     <button class="prod" data-prod="tdep"><span class="ico">T&#8595;</span><span>Temp deep</span></button>
-    <button class="prod" data-prod="tbot"><span class="ico">TB</span><span>Bottom temp</span></button>
-    <button class="prod" data-prod="phyc"><span class="ico">PHY</span><span>Plankton</span></button>
-    <button class="prod" data-prod="zsd"><span class="ico">VIS</span><span>Clarity</span></button>
+    <button class="prod" data-prod="tbot"><span class="ico">BOT&deg;</span><span>Bottom temp</span></button>
+    <button class="prod" data-prod="phyc"><span class="ico">PLNK</span><span>Plankton</span></button>
+    <button class="prod" data-prod="zsd"><span class="ico">CLR</span><span>Clarity</span></button>
     <button class="prod" data-prod="ftle"><span class="ico">FSLE</span><span>Fronts</span></button>
-    <button class="prod" data-prod="shear"><span class="ico">RIP</span><span>Shear</span></button>
-    <button class="prod" data-prod="weed"><span class="ico">WD</span><span>Weedlines</span></button>
+    <button class="prod" data-prod="shear"><span class="ico">RIP</span><span>Rips (shear)</span></button>
+    <button class="prod" data-prod="weed"><span class="ico">WEED</span><span>Weedlines</span></button>
     <button class="prod" data-prod="wx"><span class="ico">&#9729;</span><span>Weather</span></button>
-    <button class="prod" data-prod="bottom"><span class="ico">&#9650;</span><span>Bottom</span></button>
+    <button class="prod" data-prod="bottom"><span class="ico">&#9650;</span><span>Depth/bottom</span></button>
     <button class="prod hot" data-prod="fish"><span class="ico">&#9733;</span><span>Where to fish</span></button>
     <button class="prod" data-prod="ana"><span class="ico">AN</span><span>Analysis</span></button>
   </div>
@@ -150,6 +151,14 @@
     <option value="td">Loran TDs</option>
     <option value="both">Both</option>
     <option value="off">Off</option>
+  </select>
+  <h3>Depth units</h3>
+  <p class="hint">For the depth lines, the readout and your spots.</p>
+  <select id="depthUnit">
+    <option value="auto">Fathoms offshore, feet inshore</option>
+    <option value="ft">Feet</option>
+    <option value="fm">Fathoms</option>
+    <option value="m">Meters</option>
   </select>
   <div id="tdRow" class="row2">
     <label class="lbl">TD pair</label>
@@ -418,9 +427,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=103"></script>
+<script src="outlook.js?v=104"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=103"></script>
+<script src="app.js?v=104"></script>
 </body>
 </html>
