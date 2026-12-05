@@ -752,3 +752,8 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   #homeTop[data-rate]::after { width: auto; height: auto; border-radius: 9px; padding: 1px 7px; font: 800 10.5px system-ui, sans-serif; color: #04150b; }
   #homeTop[data-rate="go"]::after { content: 'Go'; } #homeTop[data-rate="caution"]::after { content: 'Caution'; } #homeTop[data-rate="nogo"]::after { content: 'No-go'; color: #fff; }
 }
+/* v134: phone tool labels show in full (Find water was cut off) */
+@media (max-width: 640px) {
+  #rail .tool span:last-child { max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap; font-size: 10px; letter-spacing: -.15px; }
+  #rail .tool { padding-left: 0; padding-right: 0; }
+}
