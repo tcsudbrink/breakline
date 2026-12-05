@@ -405,7 +405,7 @@ const S = {
 if (!PRODUCTS[S.prod]) S.prod = 'sst';
 store.set('wpts', S.wpts); if (!store.get('wptsIds', null)) store.set('wptsIds', S.wpts.map((w) => w.id));   // pin the ids given to older spots
 S.fc = 0;   // forecast hours ahead of now (0 = now)
-S.wxMode = store.get('wxMode', 'wind'); S.wxH = 0;
+S.wxMode = store.get('wxMode', 'wind'); S.wxH = 0; S.rfH = 0;   // rfH: radar-only forecast hours (charts with no forecast of their own)
 S.curSrc = CUR_SRC[store.get('curSrc', 'sat')] ? store.get('curSrc', 'sat') : 'sat';   // currents: satellite, HYCOM or RTOFS
 S.zlev = Math.min(ZLEV.length - 1, Math.max(0, store.get('zlev', 0) | 0));          // depth level for salinity / oxygen   // weather: wind or waves, hours ahead
 // the grid on screen: the temp-drift forecast when one is showing, otherwise the loaded data
@@ -3234,7 +3234,7 @@ function renderAnalysis() {
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
   const onRim = (e) => { const n = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => `#${i + 1}`); return n.length ? ` <b>Picks ${n.join(', ')} are on its edge.</b>` : ''; };
-  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · just off your screen'}</small></li>`).join('')}</ul>`);
+  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · off your screen, tap to go there'}</small></li>`).join('')}</ul>`);
   // Where to go
   const sp = S.fishSpots || [];
   if (sp.length) {
@@ -3789,15 +3789,23 @@ function updateDate() {
     return;
   }
   $('dPrev').disabled = false;
+  // v119: on charts with no forecast of their own (Analysis, Where to fish, Color...), with radar on, ▶ steps the radar alone
+  const rOnly = radarOnlyFc();
+  if (!rOnly) S.rfH = 0;
+  $('datebar').classList.toggle('forecast', S.fc > 0 || S.rfH > 0);
+  if (rOnly && S.rfH > 0) {
+    $('dLabel').textContent = `Radar forecast ${niceHour(rfTime())} (+${S.rfH} h) · chart at now`;
+    $('dNext').disabled = S.rfH >= 18; $('dNext').title = 'Radar forecast: step ahead 1 hour';
+    $('dLatest').hidden = false; $('dLatest').textContent = 'Now'; paintPlayBtn(); return;
+  }
   // Where to fish is "as of now": label it with the newest hourly temp and current it used, not yesterday's daily map
   if ((S.prod === 'fish' || S.prod === 'ana') && !S.date) {
     const th = S.data.goes?.times?.slice(-1)[0], tc = S.data.hf?.time;
     const t = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
     $('dLabel').textContent = `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
-    $('dNext').disabled = true; $('dLatest').hidden = true; return;
+    $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; return;
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
-  $('datebar').classList.toggle('forecast', S.fc > 0);
   if (S.fc > 0) {
     $('dLabel').textContent = `Forecast ${niceHour(fcTime(S.fc))} (+${S.fc} h)`;
     $('dNext').disabled = S.fc >= FC_MAX[S.prod]; $('dLatest').hidden = false; $('dLatest').textContent = 'Now';
@@ -3820,6 +3828,7 @@ function updateDate() {
     $('dLatest').hidden = !S.date;
   }
   $('dNext').title = canFc ? 'Forecast: step ahead 6 hours' : 'Next';
+  if (rOnly) { $('dNext').disabled = false; $('dNext').title = 'Radar forecast: step ahead 1 hour'; }
   paintPlayBtn();
 }
 function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'shear', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
@@ -4206,6 +4215,7 @@ function stepTime(dir) {
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   // forecast steps: 6 hours at a time from "now" (no data reload needed for the base chart)
   if (S.prod === 'wx') { S.wxH = clamp(S.wxH + 3 * dir, 0, 165); buildWx(); autoRange(); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
+  if (radarOnlyFc() && (S.rfH > 0 || dir > 0)) { S.rfH = clamp(S.rfH + dir, 0, 18); updateDate(); return; }
   if (FC_MAX[S.prod] && !S.date && !S.hour && (S.fc > 0 || dir > 0)) {
     S.fc = clamp(S.fc + 6 * dir, 0, FC_MAX[S.prod]); refresh(); return;
   }
@@ -4241,7 +4251,7 @@ dp.onchange = () => {
   invalidateTimeData(); refresh();
 };
 $('dNext').onclick = () => stepTime(1);
-$('dLatest').onclick = () => { if (S.fc) { S.fc = 0; refresh(); return; } S.date = null; S.hour = null; invalidateTimeData(); refresh(); };
+$('dLatest').onclick = () => { if (S.rfH) { S.rfH = 0; updateDate(); return; } if (S.fc) { S.fc = 0; refresh(); return; } S.date = null; S.hour = null; invalidateTimeData(); refresh(); };
 
 // Currents source and depth level pickers
 document.querySelectorAll('#curMode button').forEach((b) => {
@@ -4792,8 +4802,8 @@ new KeyCtl().addTo(map);
 const LocateCtl = L.Control.extend({
   options: { position: 'topright' },
   onAdd() {
-    const b = L.DomUtil.create('button', 'locate-btn');
-    b.title = 'Show my location'; b.setAttribute('aria-label', 'Show my location'); b.innerHTML = '<span></span>';
+    const b = L.DomUtil.create('button', 'locate-btn me-btn');
+    b.title = 'Show my location'; b.setAttribute('aria-label', 'Show my location'); b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M3.5 10.8 20.5 3.5 13.2 20.5 11.2 12.8Z" stroke-width="2" stroke-linejoin="round"/></svg>';
     L.DomEvent.disableClickPropagation(b);
     b.onclick = () => {
       if (ME.watch == null) startLocate();
@@ -5635,7 +5645,9 @@ async function hrrrInit() {
   const d = await (await fetch('https://mesonet.agron.iastate.edu/data/gis/images/4326/hrrr/refd_0000.json')).json();
   HRRR.init = Date.parse(d.model_init_utc); HRRR.at = Date.now(); return HRRR.init;
 }
-const radarFuture = () => (S.prod === 'wx' && S.wxH > 0 ? Date.now() + S.wxH * 3600e3 : S.fc > 0 && FC_MAX[S.prod] ? Date.parse(fcTime(S.fc)) : null);
+function radarOnlyFc() { return !!S.ov?.radar && S.prod !== 'wx' && S.prod !== 'bottom' && !FC_MAX[S.prod] && !S.date && !S.hour && !PRODUCTS[S.prod]?.future; }
+function rfTime() { return new Date(Math.round(Date.now() / 3600e3) * 3600e3 + S.rfH * 3600e3).toISOString().slice(0, 13) + ':00:00Z'; }
+const radarFuture = () => (S.rfH > 0 && radarOnlyFc() ? Date.parse(rfTime()) : S.prod === 'wx' && S.wxH > 0 ? Date.now() + S.wxH * 3600e3 : S.fc > 0 && FC_MAX[S.prod] ? Date.parse(fcTime(S.fc)) : null);
 let radarNote = '';
 async function syncRadar() {
   RadarBtn?.classList.toggle('on', !!S.ov.radar);
@@ -5674,7 +5686,7 @@ async function syncRadar() {
   }, 300000);
 }
 map.on('moveend', () => { if (S.ov.radar && radarOn && !radarFuture() && radarSrc() !== radarOn) syncRadar(); });
-function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').textContent = '▶ Radar loop'; }
+function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; }
 async function radarPlay() {
   if (radarLoop) { radarStop(); return; }
   let frames;
@@ -5688,7 +5700,7 @@ async function radarPlay() {
     status(i === layers.length - 1 ? 'Radar: now' : `Radar: ${frames[i].ago} min ago`);
     i = (i + 1) % layers.length;
   }, 700) };
-  $('radarPlay').textContent = '■ Stop radar loop';
+  $('radarPlay').innerHTML = '<i class="loop-ic stop">■</i> Stop radar loop';
 }
 // the radar button on the map (under the key): one tap on, one tap off; it ticks the Layers box so both stay in step
 let RadarBtn = null;
@@ -5701,6 +5713,7 @@ const RadarCtl = L.Control.extend({
     L.DomEvent.disableClickPropagation(b);
     b.onclick = () => {
       const cb = document.querySelector('#layers [data-ov="radar"]'), want = !S.ov.radar;
+      if (!want && S.rfH) { S.rfH = 0; setTimeout(updateDate, 0); }
       if (cb) { cb.checked = want; cb.dispatchEvent(new Event('change')); } else { S.ov.radar = want; store.set('ov', S.ov); syncRadar(); }
       status(want ? `Radar on: rain and storms in the last 10 minutes${radarSrc() === 'nexrad' ? ' (NOAA NEXRAD)' : ''}. Loop it from Layers.` : 'Radar off.');
       setTimeout(() => { if (/^Radar (on|off)/.test($('status').textContent)) status(''); }, 5000);
@@ -5712,14 +5725,14 @@ new RadarCtl().addTo(map);
 
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 let PLAY = null;
-function playStop() { if (!PLAY) return; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; paintPlayBtn(); }
+function playStop() { if (!PLAY) return; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn(); }
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
 function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
-function paintPlayBtn() { try { if (!PLAY) $('dPlay').title = compFam() ? 'Play the 1, 3 and 7-day composites' : 'Play the last 24 hours'; } catch (e) { /* before PLAY exists (first paint) */ } }
+function paintPlayBtn() { try { if (!PLAY) $('dPlay').title = compFam() ? 'Loop the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; } catch (e) { /* before PLAY exists (first paint) */ } }
 async function playComposite() {
   const fam = compFam(); if (!fam) return;
   const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
-  PLAY = { i: Math.max(0, keys.indexOf(start)), comp: true }; $('dPlay').textContent = '■'; $('dPlay').title = 'Stop';
+  PLAY = { i: Math.max(0, keys.indexOf(start)), comp: true }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').title = 'Stop the loop';
   const step = async () => {
     if (!PLAY || compFam() !== fam) { playStop(); return; }
     S.src[fam] = keys[PLAY.i]; store.set('src2', S.src); invalidateTimeData(); await refresh();
@@ -5735,7 +5748,7 @@ async function playHourly() {
   if (PLAY) { playStop(); return; }
   if (S.prod !== 'goes') { document.querySelector('[data-prod="goes"]')?.click(); await new Promise((r) => setTimeout(r, 400)); }
   const hours = goesHours().slice(-24); if (hours.length < 2) { status('Not enough saved hours here to play.', true); return; }
-  PLAY = { i: 0 }; $('dPlay').textContent = '■'; $('dPlay').title = 'Stop';
+  PLAY = { i: 0 }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').title = 'Stop the loop';
   const step = async () => {
     if (!PLAY) return;
     const h = hours[PLAY.i]; S.hour = PLAY.i === hours.length - 1 ? null : h;
