@@ -704,14 +704,25 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .radar-btn { color: var(--text); display: grid; place-items: center; }
 .radar-btn.on { background: #3ddc84 !important; color: #04150b; }
 
-/* v118: desktop/tablet rail is two columns wide (like the phone's two rows) so nothing scrolls */
+/* v121: desktop/tablet gets two bars side by side, like the phone's two rows: charts on the left, tools on the right */
+.tools { display: contents; }
 @media (min-width: 641px) {
-  :root { --rail: 124px; }
-  #rail { display: grid; grid-template-columns: 1fr 1fr; align-content: start; overflow-y: auto; scrollbar-width: thin; }
-  #rail .brand, #rail .sep { grid-column: 1 / -1; }
-  #rail .prods { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; overflow: visible; }
-  #rail button { padding: 6px 2px; }
+  :root { --rail: 132px; }
+  #rail { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 52px minmax(0, 1fr); overflow: hidden; }
+  #rail .brand { grid-column: 1 / -1; }
+  #rail .sep { display: none; }
+  #rail .prods { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-right: 1px solid var(--line); padding-bottom: 8px; }
+  #rail .tools { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; background: #0b1724; padding-bottom: 8px; }
+  #rail button { padding: 7px 2px; }
 }
+
+/* v121: thin scrollbars in the app's colors, not the default gray blocks */
+* { scrollbar-width: thin; scrollbar-color: #2b4864 transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2b4864; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #3d6489; background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
 
 /* v119: loop buttons read as loops. Circle around the play arrow = loop it; square = stop it */
 #datebar #dPlay { width: 26px; min-width: 26px; height: 26px; margin: 0 3px; border: 2px solid currentColor; border-radius: 50%; font-size: 10px; padding: 0 0 0 2px; line-height: 1; }
