@@ -700,3 +700,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .ol-lab .ol-sc, .ol-lab .ol-fs { flex: none; width: 38px; height: 38px; margin-left: 0; }
 .ol-lab em { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .ol-day .dim b { color: #c4d1de; }
+
+/* v113: radar button on the map */
+.radar-btn { color: var(--text); display: grid; place-items: center; }
+.radar-btn.on { background: #3ddc84 !important; color: #04150b; }
