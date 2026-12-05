@@ -1197,6 +1197,12 @@ function drawCurrents(ctx, size) {
 // last day draws brighter. Shallow banks, the coast and cloud edges read high on this index too, so they're masked out.
 // Likely: the temp breaks on screen where the currents push water together across the break (weed, foam and bait collect
 // there), from HF radar near shore and satellite currents offshore. Never holds the chart: it draws when it lands.
+const WEED_COL = ['#fff15a', '#ff9f1c', '#ff4d4d', '#c9d3dd'];   // newest day, day before, 2 days before, earlier this week
+// which day a weed dot was seen: "Fri, Dec 4" (from the satellite file's own date), or "earlier this week"
+function weedDay(age) {
+  const g = WEED?.g1s?.[age]; if (age >= 3 || !g?.date) return age >= 3 ? 'earlier this week' : 'in the last few days';
+  return 'on ' + new Date(g.date.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
 const WEED_BOX = { s: 0, n: 38, w: -98, e: -38 }, WEED_MINZ = 6.5, WEED_T = 8e-4, WEED_CONV = 0.1;   // AFAI threshold; convergence per day
 let WEED = null, WEED_KEY = '', LW = { key: null, segs: [] };
 function weedWin() {
@@ -1220,14 +1226,16 @@ async function loadWeed() {
   if (map.getZoom() < WEED_MINZ || weedCovers()) return;
   const w = weedWin(); if (!w) return;
   const key = JSON.stringify(w); if (key === WEED_KEY) return; WEED_KEY = key;
-  const url = (d) => `/erddap/aoml/griddap/noaa_aoml_atlantic_oceanwatch_AFAI_${d}.asc?${q(`AFAI[(last)][${latRange(w, true)}][${lonRange(w)}]`)}`;
+  const url = (d, t = '(last)') => `/erddap/aoml/griddap/noaa_aoml_atlantic_oceanwatch_AFAI_${d}.asc?${q(`AFAI[${t}][${latRange(w, true)}][${lonRange(w)}]`)}`;
   try {
-    const [g7, g1] = await Promise.all([getText(url('7D')).then((t) => toGrid(parseAsc(t), 'AFAI')), getText(url('1D')).then((t) => toGrid(parseAsc(t), 'AFAI')).catch(() => null)]);
+    // v136: the 7-day stack plus each of the newest three days, so every dot says which day the satellite saw it
+    const day = (i) => getText(url('1D', i ? `last-${i}` : '(last)')).then((t) => toGrid(parseAsc(t), 'AFAI')).catch(() => null);
+    const [g7, ...g1s] = await Promise.all([getText(url('7D')).then((t) => toGrid(parseAsc(t), 'AFAI')), day(0), day(1), day(2)]);
     if (key !== WEED_KEY) return;
-    WEED = { win: w, g7, g1, pts: null, date: g7.date };
+    WEED = { win: w, g7, g1s, pts: null, date: g7.date };
   } catch (e) { if (key === WEED_KEY) WEED_KEY = ''; throw e; }
 }
-function weedDetect(g7, g1) {
+function weedDetect(g7, g1s) {
   const { nx, ny, v } = g7, out = [];
   const hi = (i, j) => v[j * nx + i] > WEED_T;
   for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
@@ -1241,14 +1249,14 @@ function weedDetect(g7, g1) {
     if (edge || (!nb && x < 2e-3)) continue;                                   // a lone faint pixel is noise
     const la = g7.lat0 + j * g7.dlat, lo = g7.lon0 + i * g7.dlon, z = depthAt(la, lo);
     if (!(z === z && z < -30 * FATHOM) || nearLand(la, lo)) continue;          // bottom, banks and coastal water read high on this index
-    const f = g1 ? sample(g1, la, lo) : NaN;
-    out.push([la, lo, f > WEED_T ? 1 : 0]);
+    let age = 3; for (let d = 0; d < 3; d++) if (g1s[d] && sample(g1s[d], la, lo) > WEED_T) { age = d; break; }
+    out.push([la, lo, age]);   // 0 = newest day, 1 = the day before, 2 = the day before that, 3 = earlier in the week
   }
   return out;
 }
 // any land within about 4 nm (coastal water and beaches read high on the algae index)
 function nearLand(la, lo) { const d = 0.067, cl = Math.cos(la * Math.PI / 180); for (const [a, b] of [[d, 0], [-d, 0], [0, d / cl], [0, -d / cl], [d * 0.7, d * 0.7 / cl], [-d * 0.7, d * 0.7 / cl], [d * 0.7, -d * 0.7 / cl], [-d * 0.7, -d * 0.7 / cl]]) { const z = depthAt(la + a, lo + b); if (z === z && z >= 0) return true; } return false; }
-function weedPts() { if (WEED && !WEED.pts && S.data.bathy) WEED.pts = weedDetect(WEED.g7, WEED.g1); return WEED?.pts || []; }
+function weedPts() { if (WEED && !WEED.pts && S.data.bathy) WEED.pts = weedDetect(WEED.g7, WEED.g1s); return WEED?.pts || []; }
 // What the weed layer can say about the screen right now (never a silent blank)
 function weedNote() {
   if (!weedWin()) return 'Weedlines cover the Atlantic, Gulf and Caribbean only (NOAA AOML sargassum).';
@@ -1308,15 +1316,15 @@ function drawWeed(ctx, size, sstProd) {
   const st = WEED.win.stride * 0.015, a = project(WEED.win.s, WEED.win.w), c = project(WEED.win.s + st, WEED.win.w + st);
   const r = clamp(Math.abs(c[0] - a[0]) * 0.6, 3, 6);
   ctx.save();
-  for (const fresh of [0, 1]) {
+  for (const age of [3, 2, 1, 0]) {
     ctx.beginPath();
     for (const [la, lo, f] of pts) {
-      if (f !== fresh) continue;
+      if (f !== age) continue;
       const [x, y] = project(la, lo); if (x < -10 || y < -10 || x > size.x + 10 || y > size.y + 10) continue;
       ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 7);
     }
     ctx.lineWidth = 2.2; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.stroke();
-    ctx.fillStyle = fresh ? '#fff15a' : '#f07a2a'; ctx.fill();
+    ctx.fillStyle = WEED_COL[age]; ctx.fill();
   }
   ctx.restore();
 }
@@ -1325,7 +1333,7 @@ function weedNear(lat, lon) {
   const cl = Math.cos(lat * Math.PI / 180); let best = null, bd = 1e9;
   for (const p of pts) { const d = Math.hypot((p[0] - lat) * 60, (p[1] - lon) * 60 * cl); if (d < bd) { bd = d; best = p; } }
   if (bd > 3) return null;
-  return { fresh: !!best[2], txt: `${best[2] ? 'Seen by satellite in the last day' : 'Seen by satellite in the last 7 days'}, ${bd < 0.8 ? 'right here' : `${bd.toFixed(1)} nm away`}` };
+  return { fresh: best[2] === 0, age: best[2], txt: `Seen by satellite ${weedDay(best[2])}, ${bd < 0.8 ? 'right here' : `${bd.toFixed(1)} nm away`}` };
 }
 map.on('moveend', () => { if (S.ov.weed && !weedCovers()) loadWeed().then(() => chart.draw(), () => {}); });
 
@@ -3210,6 +3218,7 @@ function drawAnalysis(ctx, size, boxes) {
     const [x, y] = project(ANA_HL.e.lat, ANA_HL.e.lon);
     ctx.setLineDash([6, 5]); ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.beginPath(); ctx.arc(x, y, 38, 0, 7); ctx.stroke();
     ctx.lineWidth = 2.4; ctx.strokeStyle = '#7fb4ff'; ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = '800 12px system-ui, sans-serif'; tag(ctx, ANA_HL.msg, x, y - 52, 'center', '#2457c5', '#fff');
     for (const i of ANA_HL.idx) {
       const sp = (S.fishSpots || [])[i]; if (!sp) continue; const [px, py] = project(sp.lat, sp.lon);
       ctx.beginPath(); ctx.arc(px, py, 18, 0, 7); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff15a'; ctx.stroke();
@@ -4347,7 +4356,7 @@ document.querySelectorAll('.prod').forEach((b) => {
       if (S.weedOnly) return;
       setWeedOnly(true); S.prod = 'sst'; store.set('prod', 'sst'); S.auto = true; if (S.fc) S.fc = 0;
       markActiveProd(); if (reliefLayer) { map.removeLayer(reliefLayer); reliefLayer = null; }
-      status('Weedlines: yellow dots = weed the satellite saw today, orange = earlier this week, dashed lines = temp breaks the current is pushing together. The temp chart is faded behind them.');
+      status('Weedlines: dots = weed the satellite saw: yellow the newest day, orange the day before, red the day before that, gray earlier this week (tap one for the date), dashed lines = temp breaks the current is pushing together. The temp chart is faded behind them.');
       refresh(); return;
     }
     setWeedOnly(false);
@@ -4686,7 +4695,7 @@ const INFO = {
   },
   weed(w) {
     return P3('Floating weed (sargassum) seen from space with the floating algae index (USF, NOAA AOML), about 1 mile detail, last 7 days. Clouds hide it, and thin lines narrower than a few hundred yards are often missed.',
-      w.fresh ? 'Weed was seen here in the last day.' : 'Weed was seen here in the last week; it drifts with the current, so expect it nearby rather than in the exact spot.',
+      `Weed was seen here ${weedDay(w.age)}.${w.age ? ' It drifts with the current, so expect it nearby rather than in the exact spot.' : ''}`,
       'Mahi, wahoo, tuna and billfish feed under weed lines and patches. Work the edges and any break in the line.');
   },
   ftle(v) {
@@ -4791,8 +4800,10 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
   iso: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 2 32 8" stroke="rgba(0,0,0,.7)" stroke-width="1.2" fill="none"/></svg>',
   warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
   cold: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4" stroke-dasharray="7 5"/><path d="M2 7 L32 7" stroke="#0f2a7a" stroke-width="1.6" stroke-dasharray="7 5"/></svg>',
-  weed1: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#fff15a" stroke="#000" stroke-width="2"/></svg>',
-  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#f07a2a" stroke="#000" stroke-width="2"/></svg>',
+  weed0: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#fff15a" stroke="#000" stroke-width="2"/></svg>',
+  weed1: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#ff9f1c" stroke="#000" stroke-width="2"/></svg>',
+  weed2: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#ff4d4d" stroke="#000" stroke-width="2"/></svg>',
+  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#c9d3dd" stroke="#000" stroke-width="2"/></svg>',
   weedL: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(30,20,0,.9)" stroke-width="6" stroke-dasharray="9 6"/><path d="M2 7 L32 7" stroke="#ffc83a" stroke-width="3.2" stroke-dasharray="9 6"/></svg>',
   cur: '<svg viewBox="0 0 34 14"><path d="M4 7 L26 7 M20 3 L27 7 L20 11" stroke="#fff" stroke-width="1.8" fill="none"/></svg>',
   depth: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="rgba(10,30,60,.9)" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/></svg>',
@@ -4810,8 +4821,9 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
 };
 function keyHtml() {
   const p = PRODUCTS[S.prod] || {}, g = LAYER_GUIDE[S.prod], sst = !!p.sst, rows = [], row = (sw, txt) => rows.push(`<li><span class="ksw">${KSW[sw]}</span><span>${txt}</span></li>`);
-  if (S.weedOnly) { row('weed1', '<b>Weed seen today</b> by satellite (floating sargassum).'); row('weed7', '<b>Weed seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
-  if (!S.weedOnly && S.ov.weed && sst) { row('weed1', 'Weed seen by satellite today'); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
+  const wd = (a) => weedDay(a).replace(/^on /, '');
+  if (S.weedOnly) { row('weed0', `<b>Weed seen ${wd(0)}</b> by satellite (floating sargassum), the newest pass.`); row('weed1', `<b>Seen ${wd(1)}</b>`); row('weed2', `<b>Seen ${wd(2)}</b>`); row('weed7', '<b>Seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
+  if (!S.weedOnly && S.ov.weed && sst) { row('weed0', `Weed seen ${wd(0)}`); row('weed1', `Weed seen ${wd(1)}`); row('weed2', `Weed seen ${wd(2)}`); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
   if (S.prod === 'ana') { row('bands', '<b>Temp bands.</b> Each color is one band of water temp; the thin labeled lines are the band edges (°F).'); row('hatch', '<b>Green water</b> (off-color, higher chlorophyll). Unhatched is the cleaner blue water.'); }
   if ((S.ov.breaks || S.prod === 'ana') && sst) row('brk', '<b>Temperature break.</b> Water temp changes fast across it. Thicker line = stronger break.');
   if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
@@ -7590,10 +7602,11 @@ function eddyJump(e) {
   if (!e) return;
   const idx = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => i);
   const pts = [[e.lat, e.lon], ...idx.map((i) => [S.fishSpots[i].lat, S.fishSpots[i].lon])];
-  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.8), { maxZoom: 9 });
-  else map.setView([e.lat, e.lon], Math.max(map.getZoom(), 8));
-  ANA_HL = { e, idx, until: Date.now() + 9000 };
+  const side = [...document.querySelectorAll('.panel:not([hidden])')].reduce((m, p) => Math.max(m, p.getBoundingClientRect().width), 0);
+  const pad = innerWidth > 640 ? { paddingTopLeft: [40, 90], paddingBottomRight: [side + 40, 110] } : { paddingTopLeft: [20, 120], paddingBottomRight: [20, 260] };
+  map.fitBounds(L.latLngBounds(pts.length > 1 ? pts : [[e.lat - 0.3, e.lon - 0.3], [e.lat + 0.3, e.lon + 0.3]]), { ...pad, maxZoom: 9 });
+  ANA_HL = { e, idx, until: Date.now() + 12000, msg: `${eddyName(e).toUpperCase()}${idx.length ? `: PICKS ${idx.map((i) => `#${i + 1}`).join(', ')} ON ITS EDGE` : ''}` };
   status(`${eddyName(e)} (dashed ring)${idx.length ? `: picks ${idx.map((i) => `#${i + 1}`).join(', ')} are on its edge (yellow circles)` : ''}. Fish the rim where it meets the warm water.`);
-  setTimeout(() => { chart.draw(); if (/dashed ring/.test($('status').textContent)) status(''); }, 9100);
+  setTimeout(() => { chart.draw(); if (/dashed ring/.test($('status').textContent)) status(''); }, 12100);
 }
 })();
