@@ -770,3 +770,5 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   .leaflet-popup-content { max-height: calc(100dvh - 330px); overflow: auto; }
   body.pp-open #foot, body.pp-open .modebar, body.pp-open #wxMode { display: none !important; }
 }
+/* v138: an open popup sits above the map buttons and top bars, so its X is never under the radar button */
+.leaflet-popup-pane { z-index: 1003; }

@@ -760,7 +760,7 @@ const vOf = (p, t, [lo, hi]) => (p.log ? 10 ** (Math.log10(lo) + t * (Math.log10
 // ---------- Map ----------
 // Popups stay clear of the buttons on the right edge and the date bar / Jump to at the top
 const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110), keepInView: true,
-  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 16 : 70, 24) });
+  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : 70, 24) });
 const map = L.map('map', {
   zoomControl: true, attributionControl: false, minZoom: 4, maxZoom: 16, zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
