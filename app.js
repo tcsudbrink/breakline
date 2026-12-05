@@ -4983,7 +4983,9 @@ function openReading(latlng, title, pick) {
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="Spot name" value="${esc(pick ? pick.name : `Spot ${S.wpts.length + 1}`)}"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
-  L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);   // v143: taps inside the popup never reach the map
+  L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
+  // v148: a button that removes itself on click (Weather forecast) left Leaflet unable to tell the click came from the popup; stop it here
+  ['click', 'dblclick', 'mousedown', 'pointerdown', 'touchstart'].forEach((t) => el.addEventListener(t, (ev) => ev.stopPropagation()));   // v143: taps inside the popup never reach the map
   const pop = L.popup(POP_OPTS()).setLatLng(latlng).setContent(el);
   const rowEls = ([k, v, info]) => {
     const tr = document.createElement('tr'); tr.innerHTML = `<td>${k}</td><td>${v}</td>`;
@@ -5028,7 +5030,7 @@ function openReading(latlng, title, pick) {
   const wb = el.querySelector('.ppwx');
   wb.onclick = async () => {
     wb.disabled = true; wb.textContent = 'Loading forecast…';
-    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); wb.remove(); growPop(pop); }
+    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); setTimeout(() => { wb.remove(); growPop(pop); }, 0); }
     catch (e) { wb.disabled = false; wb.textContent = `${/overloaded|busy|responding/.test(e.message) ? 'Weather service busy' : 'Forecast unavailable'}: tap to try again`; }
   };
   const bb = el.querySelector('.ppbt');
@@ -5243,7 +5245,7 @@ function mob() {
 }
 
 map.on('click', (e) => {
-  if (e.originalEvent?.target?.closest?.('.leaflet-popup, .leaflet-control')) return;   // v143: a tap on a popup button is not a tap on the chart
+  if ((e.originalEvent?.composedPath?.() || [e.originalEvent?.target]).some((n) => n?.classList?.contains('leaflet-popup') || n?.classList?.contains('leaflet-control'))) return;   // v143/v148: a tap on a popup button is not a tap on the chart, even if the button is gone by now
   if (TRIP.pinning) return;                       // Track my day: this tap places a catch
   if (MEAS.on) { routeTap(e.latlng); return; }
   const eh = ANA_HIT.find((h) => e.containerPoint.x >= h.b[0] && e.containerPoint.x <= h.b[2] && e.containerPoint.y >= h.b[1] && e.containerPoint.y <= h.b[3]);
