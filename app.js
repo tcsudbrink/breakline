@@ -7634,4 +7634,19 @@ function growPop(pop) {
   c.style.maxHeight = `${Math.max(220, room)}px`; c.style.overflow = 'auto';
   const ap = pop.options.autoPan; pop.options.autoPan = room < 220; pop.update(); pop.options.autoPan = ap;
 }
+// v141: the desktop rail never scrolls: tighten it a step at a time, only as far as this window needs
+function fitRail() {
+  const b = document.body, p = document.querySelector('#rail .prods'); if (!p) return;
+  b.classList.remove('rail-c1', 'rail-c2', 'rail-c3');
+  if (innerWidth <= 640) return;
+  const n = p.querySelectorAll('button').length, rows = (cols) => Math.ceil(n / cols);
+  document.documentElement.style.setProperty('--rows', rows(2));
+  for (const c of ['rail-c1', 'rail-c2', 'rail-c3']) {
+    if (p.scrollHeight <= p.clientHeight + 1) break;
+    b.classList.add(c); if (c === 'rail-c3') document.documentElement.style.setProperty('--rows', rows(3));
+  }
+  map.invalidateSize();
+}
+addEventListener('resize', () => { clearTimeout(fitRail.t); fitRail.t = setTimeout(fitRail, 150); });
+setTimeout(fitRail, 0); setTimeout(fitRail, 1500);
 })();

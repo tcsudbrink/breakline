@@ -776,20 +776,21 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 @media (min-width: 641px) {
   #rail .prods, #rail .tools { overflow-y: hidden; }
 }
-@media (min-width: 641px) and (max-height: 860px) {
-  #rail { grid-template-rows: 40px minmax(0, 1fr); }
-  #rail .brand { height: 40px; }
-  #rail button { padding: 4px 2px; gap: 2px; font-size: 10px; }
-  #rail button .ico { height: 24px; }
-  #rail .prods::before, #rail .tools::before { padding: 5px 0 2px; }
+/* v141: only tighten when it would actually overflow (app.js fitRail measures and sets rail-c1..3) */
+@media (min-width: 641px) {
+  body.rail-c1 #rail { grid-template-rows: 40px minmax(0, 1fr); }
+  body.rail-c1 #rail .brand { height: 40px; }
+  body.rail-c1 #rail button { padding: 4px 2px; gap: 2px; }
+  body.rail-c1 #rail .prods::before, body.rail-c1 #rail .tools::before { padding: 5px 0 2px; }
+  body.rail-c2 #rail button .ico { height: 24px; }
+  body.rail-c2 #rail button { font-size: 10px; }
+  body.rail-c3 { --rail: 236px; }
+  body.rail-c3 #rail { grid-template-columns: 3fr 1fr; }
+  body.rail-c3 #rail .prods { grid-template-columns: 1fr 1fr 1fr; }
 }
-@media (min-width: 641px) and (max-height: 680px) {
-  #rail button { padding: 2px 1px; gap: 1px; font-size: 9.5px; line-height: 1.1; }
-  #rail button .ico { height: 20px; width: 34px; font-size: 10px; }
-  #rail .prods::before, #rail .tools::before { display: none; }
-}
-@media (min-width: 641px) and (max-height: 560px) {
-  :root { --rail: 236px; }
-  #rail { grid-template-columns: 3fr 1fr; }
-  #rail .prods { grid-template-columns: 1fr 1fr 1fr; }
+/* v141: the two bars fill the full height: chart and tool buttons share the same row height, no empty space, no scroll */
+@media (min-width: 641px) {
+  #rail .prods { grid-template-rows: auto repeat(var(--rows, 11), minmax(min-content, 1fr)); align-content: stretch; }
+  #rail .tools { display: grid; grid-template-columns: 1fr; grid-template-rows: auto repeat(var(--rows, 11), minmax(min-content, 1fr)); align-content: stretch; }
+  #rail .prods button, #rail .tools button { justify-content: center; }
 }
