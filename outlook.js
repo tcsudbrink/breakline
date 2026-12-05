@@ -202,6 +202,8 @@
       else if (rainMax >= 1) { rp += 8; why.push('showers around'); } else if (rainMax >= 0.3) rp += 3;
       rp += wet * 20; if (wet >= 0.6 && rainMax < 7) why.push('rain much of the day');
       score -= Math.min(40, rp);
+      if (wMax >= L.wind * 0.8) why.unshift(`wind to ${Math.round(wMax)} kt`);
+      if (hMax != null && hMax >= L.seas * 0.8) why.unshift(`seas to ${Math.round(hMax)} ft`);
       const cx = inletHrs ? crossingTimes(inletHrs, ymd, tz, lon) : null;
       if (cx?.out && cx.out.rate === 'nogo') { score -= 30; why.push('no good window to run out the inlet in the morning'); }
       else if (cx?.out && cx.out.rate === 'caution') { score -= 8; why.push('a sporty inlet in the morning'); }
@@ -218,11 +220,15 @@
   const seasTxt = (d) => (d.seas ? `${rng(Math.max(1, Math.round(d.seas[0])), Math.max(1, Math.round(d.seas[1])))} ft${d.per ? ` @ ${Math.round(d.per)} s` : ''}` : 'seas n/a');
   const windTxt = (d) => `${d.wdirTxt} ${rng(Math.round(d.wind[0]), Math.round(d.wind[1]))} kt`;
   const rainTxt = (d) => (d.rain >= 7 ? 'storms' : d.rain >= 3 ? 'heavy rain' : d.rain >= 1 ? (d.wet >= 0.5 ? 'rainy' : 'showers') : d.rain >= 0.3 ? 'a few sprinkles' : 'dry');
-  const crossTxt = (c, tz, lon) => {
+  // One crossing decision everywhere (app, emails): a Stay-in day gets no crossing times, and a no-go leg says
+  // "no safe window" instead of printing a time.
+  const crossTxt = (c, tz, lon, day) => {
     if (!c) return '';
+    if (day && day.cls === 'poor') return 'stay in, no safe window out';
     const w = (x) => `${hmTxt(x.a, tz, lon)}-${hmTxt(x.b, tz, lon)}`;
-    const r = { go: '', caution: ' (sporty)', nogo: ' (rough)' };
-    return [c.out && `out ${w(c.out)}${r[c.out.rate]}`, c.back && `back in ${w(c.back)}${r[c.back.rate]}`].filter(Boolean).join(', ');
+    if (c.out && c.out.rate === 'nogo') return 'no safe window out';
+    return [c.out && `out ${w(c.out)}${c.out.rate === 'caution' ? ' (sporty)' : ''}`,
+      c.back && (c.back.rate === 'nogo' ? 'no safe window back in' : `back in ${w(c.back)}${c.back.rate === 'caution' ? ' (sporty)' : ''}`)].filter(Boolean).join(', ');
   };
 
   // ---------- one call: everything for a home port ----------
@@ -248,6 +254,12 @@
   const med = (a) => pct(a, 0.5);
   // moon age in days (0 = new, ~14.8 = full)
   const moonAge = (t) => { const syn = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14); return (((t - ref) / 864e5) % syn + syn) % syn; };
+  const moonTxt = (age) => {
+    const dNew = Math.min(age, 29.530588853 - age), dFull = Math.abs(age - 14.77);
+    if (dNew < 0.75) return 'new moon'; if (dFull < 0.75) return 'full moon';
+    if (dNew < 2.5) return 'near new moon'; if (dFull < 2.5) return 'near full moon';
+    return moonName(age);
+  };
   const moonName = (age) => (age < 1.85 || age >= 27.7 ? 'new moon' : age < 5.5 ? 'waxing crescent' : age < 9.2 ? 'first quarter' : age < 12.9 ? 'waxing gibbous' : age < 16.6 ? 'full moon' : age < 20.3 ? 'waning gibbous' : age < 24 ? 'last quarter' : 'waning crescent');
   const SPN = { yellowfin: 'Yellowfin tuna', bluefin: 'Bluefin tuna', bigeye: 'Bigeye tuna', blackfin: 'Blackfin tuna', albacore: 'Albacore', mahi: 'Mahi', wahoo: 'Wahoo', blue_marlin: 'Blue marlin', white_marlin: 'White marlin', sailfish: 'Sailfish', swordfish: 'Swordfish', kingfish: 'King mackerel', cobia: 'Cobia', flounder: 'Flounder', striper: 'Striped bass', red_drum: 'Red drum', trout: 'Speckled trout', snook: 'Snook', tarpon: 'Tarpon' };
   const spName = (k) => SPN[k] || String(k || 'Fish').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -330,8 +342,15 @@
     if (now == null || then == null) return null;
     return (now - then) * (24 / span);
   }
+  function waterLine(water, run, tz, lon) {
+    const wp = waterPts(water, run); if (!wp) return '';
+    const iso = String(water.asof || '').match(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?/)?.[0], t = iso ? Date.parse(iso) : NaN;
+    const at = Number.isFinite(t) ? ` (charts as of ${localParts(t, tz, lon).wd} ${hmTxt(t, tz, lon)})` : '';
+    return `Water, from today's charts${at}: ${wp.txt}. It moves, so it counts less each day out.`;
+  }
   function fishScores(days, ctx = {}) {
-    const { water, pres, turns, tz, lon, P, inshore, run } = ctx;
+    const { water, pres, turns, tz, lon, P, inshore, run, tideName, spLabel } = ctx;
+    const stn = tideName ? ` (${String(tideName).split(',')[0]})` : '';
     const wp = waterPts(water, run), mine = water?.mine;
     const W = inshore ? { w: 0.30, p: 0.20, m: 0.15, pm: 0.15, t: 0.20 } : { w: 0.45, p: 0.20, m: 0.15, pm: 0.15, t: 0.05 };
     const ranges = []; for (let i = 0; i < (turns || []).length - 1; i++) if (turns[i].k !== turns[i + 1].k) ranges.push(Math.abs(turns[i].ft - turns[i + 1].ft));
@@ -339,7 +358,7 @@
     return days.map((d, i) => {
       const parts = [], why = [];
       const fade = (v) => 50 + (v - 50) * Math.max(0.35, 1 - 0.15 * i);
-      if (wp) { parts.push(['w', fade(wp.v)]); why.push(i ? `${wp.txt} on today's charts` : wp.txt); }
+      if (wp) parts.push(['w', fade(wp.v)]);
       // barometer at about 7 AM local that day
       const t7 = Date.parse(d.ymd + 'T07:00:00Z') - ((lon ?? -75) / 15) * 3600e3;   // ~7 AM local (solar time is close enough)
       const dp = presTrend(pres, t7);
@@ -350,16 +369,19 @@
       }
       const age = moonAge(Date.parse(d.ymd + 'T17:00:00Z')), nf = age < 2.5 || age > 27 || Math.abs(age - 14.77) < 2.5, q = Math.abs(age - 7.4) < 2.5 || Math.abs(age - 22.1) < 2.5;
       const mv = P?.moon === 'nf' ? (nf ? 92 : q ? 35 : 60) : P?.moon === 'q' ? (q ? 90 : nf ? 40 : 60) : (nf ? 78 : q ? 48 : 60);
-      parts.push(['m', mv]); if (nf || q || P?.moon) why.push(`${moonName(age)}${P?.moon && ((P.moon === 'nf' && nf) || (P.moon === 'q' && q)) ? ', your best moon' : ''}`);
+      parts.push(['m', mv]); if (nf || q || P?.moon) why.push(`${moonTxt(age)}${P?.moon && ((P.moon === 'nf' && nf) || (P.moon === 'q' && q)) ? ', your best moon' : ''}`);
+      if (!avgRange) why.push('tide: no NOAA station nearby');
       if (avgRange) {                       // the day's average tide swing vs the week's
         const dayT = turns.filter((x) => localParts(x.t, tz, lon).ymd === d.ymd);
         const rs = []; for (let k = 0; k < dayT.length - 1; k++) if (dayT[k].k !== dayT[k + 1].k) rs.push(Math.abs(dayT[k].ft - dayT[k + 1].ft));
-        if (rs.length) { const r = rs.reduce((x, y) => x + y, 0) / rs.length / avgRange; parts.push(['t', clamp(55 + (r - 1) * 80, 25, 90)]); if (r >= 1.15) why.push('big tides, strong current'); else if (r <= 0.8) why.push('weak tides, slow current'); }
+        if (rs.length) { const r = rs.reduce((x, y) => x + y, 0) / rs.length / avgRange; parts.push(['t', clamp(55 + (r - 1) * 80, 25, 90)]); why.push((r >= 1.15 ? 'big tides, strong current' : r <= 0.8 ? 'weak tides, slow current' : 'average tides') + stn); }
+        else why.push(`tide: no full swing that day${stn}`);
       }
       if (mine) {
         const v = mine.nm2 >= 5 ? clamp(70 + mine.nm2 / 50, 0, 95) : 30;
         parts.push(['pm', fade(v)]); why.push(mine.nm2 >= 5 ? `${Math.round(mine.nm2)} sq nm of water that matches where you catch them` : 'none of the water you usually catch them in is close');
       }
+      if (!mine) why.push(`no catch history yet for ${(spLabel || water?.label || 'this species').toLowerCase()}`);
       let sw = 0, sv = 0; for (const [k, v] of parts) { sw += W[k]; sv += W[k] * v; }
       const score = sw ? Math.round(clamp(sv / sw, 0, 100)) : null, lab = score == null ? null : fishLabelOf(score);
       return { ymd: d.ymd, score, label: lab?.[1] || null, cls: lab?.[2] || null, why, water: !!wp };
@@ -369,6 +391,6 @@
   globalThis.BLOutlook = {
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor,
-    patterns, patternMatch, moonAge, moonName, spName, rangeBearing,
+    patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,
   };
 })();

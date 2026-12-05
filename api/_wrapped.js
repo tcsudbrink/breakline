@@ -14,7 +14,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const top = (o, n = 3) => Object.entries(o).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
 const add = (o, k, v) => { o[k] = (o[k] || 0) + v; };
-const pctBelow = (all, mine) => (all.length > 1 ? Math.round(100 * all.filter((x) => x < mine).length / (all.length - 1)) : null);
+// percentiles only mean something with a real cohort: at least 10 anglers with any of it
+const pctBelow = (all, mine) => (all.length >= 10 ? Math.round(100 * all.filter((x) => x < mine).length / (all.length - 1)) : null);
 
 // how good the water a fish came out of was for that species, 0-100: temperature in its sweet spot (70%), on a temp
 // break (30%). From the conditions the app saved with the catch.
@@ -112,11 +113,11 @@ function persona(W) {
   if (f.onBreakPct != null && f.onBreakPct >= 60 && f.n >= 5) return { name: 'The Break Hunter', line: `${f.onBreakPct}% of your fish came off a temperature break. You find the edge and work it.` };
   if (t.n >= 3 && t.nm / t.n >= 70) return { name: 'The Long Runner', line: `You averaged ${Math.round(t.nm / t.n)} nm a trip. If the water is out there, you go get it.` };
   if (W.ask >= 40) return { name: 'The Strategist', line: `${W.ask} questions to Ask Breakline. You plan the day before you leave the dock.` };
-  if (h != null && h >= 3 && h <= 6) return { name: 'The Before-Dawn Planner', line: `Your busiest hour on Breakline was ${h} AM. Coffee, charts, then the boat.` };
-  if (h != null && (h >= 21 || h <= 1)) return { name: 'The Night Scout', line: `Your busiest hour on Breakline was ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}. Tomorrow gets planned tonight.` };
+  if (h != null && h >= 3 && h <= 6) return { name: 'The Before-Dawn Planner', line: `Your busiest hour on Breakline was ${h} AM (your time). Coffee, charts, then the boat.` };
+  if (h != null && (h >= 21 || h <= 1)) return { name: 'The Night Scout', line: `Your busiest hour on Breakline was ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'} (your time). Tomorrow gets planned tonight.` };
   if (W.app.topCharts.length >= 3 && W.app.minutes >= 300) return { name: 'The Chart Reader', line: `${W.app.hours} hours on the charts. You read the water like a book.` };
   if (f.n >= 10) return { name: 'The Fish Finder', line: `${f.n} fish logged. The numbers speak for themselves.` };
-  return { name: 'The Scout', line: 'You spent the year learning the water. Next season, it pays off.' };
+  return { name: 'The Scout', line: 'You spent the year learning the water. Next season you know where to start looking.' };
 }
 
 // ---------- the year-end email ----------
@@ -127,16 +128,17 @@ export function wrappedCards(W) {
   // the same cards the app shows, as [kicker, big, line] (empty ones are dropped)
   const c = [], a = W.app, t = W.trips, f = W.fish;
   c.push([`Your ${W.year} on Breakline`, W.first ? `${W.first}, this was your year on the water.` : 'This was your year on the water.', W.port ? `Home port: ${W.port}` : '']);
-  if (a.days) c.push(['On the charts', `${a.days} day${a.days === 1 ? '' : 's'}`, `${a.hours} hours reading the water${a.streak > 1 ? `, with a ${a.streak}-day streak` : ''}.${a.pctMinutes != null && a.users > 2 ? ` More time on the charts than ${a.pctMinutes}% of Breakline anglers.` : ''}`]);
+  if (a.days) c.push(['On the charts', `${a.days} day${a.days === 1 ? '' : 's'}`, `${a.hours} hours reading the water${a.streak > 1 ? `, with a ${a.streak}-day streak` : ''}.${a.pctMinutes != null && a.users >= 10 ? (a.pctMinutes >= 100 ? ' More time on the charts than any other Breakline angler.' : a.pctMinutes >= 50 ? ` More time on the charts than ${a.pctMinutes}% of Breakline anglers.` : '') : ''}`]);
   if (a.topCharts.length) c.push(['Your go-to chart', a.topCharts[0][0], a.topCharts.length > 1 ? `Then ${a.topCharts.slice(1).map((x) => x[0].toLowerCase()).join(' and ')}.` : '']);
-  if (a.topArea) c.push(['The water you watched most', `Off ${a.topArea}`, a.peakHour != null ? `Your busiest hour on Breakline: ${hourTxt(a.peakHour)}.` : '']);
-  if (W.ask || W.spots || W.alerts) c.push(['Working the plan', [W.ask && `${W.ask} question${W.ask === 1 ? '' : 's'} to Ask Breakline`, W.spots && `${W.spots} spot${W.spots === 1 ? '' : 's'} saved`, W.alerts && `${W.alerts} water alert${W.alerts === 1 ? '' : 's'}`].filter(Boolean).join(' · '), '']);
+  if (a.topArea) c.push(['The water you watched most', `Off ${a.topArea}`, a.peakHour != null ? `Your busiest hour on Breakline: ${hourTxt(a.peakHour)} (your time).` : '']);
+  if (W.ask || W.spots || W.alerts) c.push(['Working the plan', [W.ask && `You asked Breakline ${W.ask} question${W.ask === 1 ? '' : 's'}`, W.spots && `${W.spots} spot${W.spots === 1 ? '' : 's'} saved`, W.alerts && `${W.alerts} water alert${W.alerts === 1 ? '' : 's'}`].filter(Boolean).join(' · '), '']);
+  if (!t.n && !W.spots) c.push(['On the water', 'No trips or spots logged yet', 'Start a trip when you leave the dock and Breakline tracks the run for you.']);
   if (t.n) c.push(['On the water', `${t.n} trip${t.n === 1 ? '' : 's'} · ${t.nm.toLocaleString()} nm`, [t.hours && `${t.hours} hours tracked`, t.farthest && `farthest out: ${t.farthest.nm} nm ${O.card(t.farthest.brg)} of ${W.port}`, t.longest && `longest run: ${t.longest.nm} nm on ${dayTxt(t.longest.ymd)}`].filter(Boolean).join(', ') + '.']);
   if (f.n) {
-    c.push(['What you caught', `${f.n} fish`, `${f.species.map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ')}.${f.bestDay && f.bestDay.n > 1 ? ` Best day: ${f.bestDay.n} on ${dayTxt(f.bestDay.ymd)}.` : ''}${f.pctFish != null && f.pctFish >= 50 ? ` More fish than ${f.pctFish}% of Breakline anglers.` : ''}`]);
+    c.push(['What you caught', `${f.n} fish`, `${f.species.map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ')}.${f.bestDay && f.bestDay.n > 1 ? ` Best day: ${f.bestDay.n} on ${dayTxt(f.bestDay.ymd)}.` : ''}${f.pctFish != null && f.pctFish >= 50 ? (f.pctFish >= 100 ? ' More fish than any other Breakline angler.' : ` More fish than ${f.pctFish}% of Breakline anglers.`) : ''}`]);
     if (f.scoreAvg != null) c.push(['Your catch score', `${f.scoreAvg} / 100`, `How good the water your fish came out of was for each species (temperature in its sweet spot, on a break). ${f.pct70}% came from water scoring 70 or better.${f.best ? ` Top score: a ${f.best.sp.toLowerCase()} on ${dayTxt(f.best.ymd)}, ${f.best.sc}/100${f.best.T != null ? ` in ${(+f.best.T).toFixed(1)}°F` : ''}.` : ''}`]);
     if (f.patterns.length) c.push(['Breakline learned your water', f.patterns.join(', '), 'Enough catches to map the water you catch them in. Your patterns now feed your fishing score.']);
-  } else c.push(['Your logbook', 'Empty, for now', 'Log your catches next season (Trip, then Add a catch) and next year your Wrapped scores every fish.']);
+  } else c.push(['Your logbook', 'No catches logged yet', 'Log your catches next season (Trip, then Add a catch) and next year your Wrapped scores every fish.']);
   c.push(['Your angler type', W.persona.name, W.persona.line]);
   return c;
 }

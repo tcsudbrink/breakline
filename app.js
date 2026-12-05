@@ -206,7 +206,7 @@ const PORTS = [
   ['San Pedro (Ambergris Caye)', 17.920, -87.960], ['Caye Caulker', 17.740, -88.030], ['Placencia', 16.510, -88.370], ['Guanaja', 16.450, -85.890],
   ['Playa del Carmen', 20.620, -87.070], ['Puerto Morelos', 20.850, -86.870], ['Holbox', 21.520, -87.380], ['Mahahual', 18.710, -87.710],
   ['La Paz', 24.160, -110.320], ['Loreto', 26.010, -111.340], ['Los Barriles (East Cape)', 23.680, -109.700], ['Mazatlán', 23.190, -106.430],
-  ['Puerto Vallarta (Marina Vallarta)', 20.660, -105.250], ['La Cruz de Huanacaxtle (Punta Mita)', 20.750, -105.380], ['Barra de Navidad', 19.200, -104.680], ['Manzanillo', 19.060, -104.320],
+  ['Puerto Vallarta (Marina Vallarta)', 20.660, -105.250], ['La Cruz de Huanacaxtle (Punta Mita)', 20.750, -105.380], ['Nuevo Vallarta', 20.700, -105.300], ['Barra de Navidad', 19.200, -104.680], ['Manzanillo', 19.060, -104.320],
   ['Ixtapa-Zihuatanejo', 17.640, -101.560], ['Acapulco', 16.850, -99.900], ['Puerto Escondido', 15.860, -97.070], ['Huatulco', 15.750, -96.130],
   ['San Juan del Sur (Nicaragua)', 11.250, -85.880], ['Tamarindo', 10.300, -85.840], ['Playas del Coco', 10.550, -85.700], ['Puntarenas', 9.970, -84.830],
   ['Drake Bay', 8.690, -83.670], ['Puerto Jiménez', 8.530, -83.310],
@@ -217,7 +217,7 @@ const PORTS = [
   ['Funchal (Madeira)', 32.645, -16.910], ['Calheta (Madeira)', 32.720, -17.180], ['Quinta do Lorde (Madeira)', 32.740, -16.710], ['Porto Santo', 33.060, -16.320],
   ['Cascais', 38.690, -9.420], ['Sesimbra', 38.440, -9.100], ['Lagos (Portugal)', 37.100, -8.670], ['Portimão', 37.120, -8.530], ['Vilamoura', 37.070, -8.120],
   ['Tazacorte (La Palma)', 28.640, -17.940], ['San Sebastián (La Gomera)', 28.090, -17.110],
-  ['Black River (Mauritius)', -20.360, 57.370], ['Grand Baie (Mauritius)', -20.010, 57.580], ['Trou d’Eau Douce (Mauritius)', -20.240, 57.790], ['Saint-Gilles (Réunion)', -21.050, 55.220], ['Saint-Pierre (Réunion)', -21.340, 55.480],
+  ['Black River (Mauritius)', -20.360, 57.370], ['Grand Baie (Mauritius)', -20.010, 57.580], ['Trou d’Eau Douce (Mauritius)', -20.240, 57.790], ['Le Morne (Mauritius)', -20.450, 57.310], ['Saint-Gilles (Réunion)', -21.050, 55.220], ['Le Port (Réunion)', -20.930, 55.290], ['Saint-Pierre (Réunion)', -21.340, 55.480],
   ['Russell (Bay of Islands)', -35.260, 174.120], ['Whangaroa', -35.050, 173.750], ['Mangonui', -34.990, 173.530], ['Tutukaka', -35.610, 174.530],
   ['Auckland (Westhaven)', -36.840, 174.750], ['Whitianga', -36.830, 175.710], ['Tauranga', -37.640, 176.170], ['Waihau Bay', -37.620, 177.920],
 ];
@@ -7008,7 +7008,8 @@ function olLoad(force) {
     .then(async (d) => {
       if (!d) return d;
       const w = await water; d.water = w;
-      const fish = BLOutlook.fishScores(d.days, { water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun });
+      const fish = BLOutlook.fishScores(d.days, { water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun, tideName: d.tide, spLabel: w?.label });
+      d.waterLine = BLOutlook.waterLine(w, w?.run || S.maxRun, olTz(), p[2]);
       d.days = d.days.map((x, i) => ({ ...x, fish: fish[i] }));
       return d;
     })
@@ -7039,7 +7040,7 @@ function renderOutlook() {
   const now = Date.now(), hrs = d.hours.filter((h) => h.t >= now - 3600e3).slice(0, 48);
   const today = BLOutlook.localParts(now, tz, d.lon).ymd, nowH = BLOutlook.localParts(now, tz, d.lon).h;
   const td = d.days.find((x) => x.ymd === today), tm = d.days.find((x) => x.ymd > today);
-  const crossLine = (x, lbl) => (x?.cross ? `<li><b>${lbl}:</b> ${BLOutlook.crossTxt(x.cross, tz, d.lon) || 'no forecast'}</li>` : '');
+  const crossLine = (x, lbl) => (x?.cross ? `<li><b>${lbl}:</b> ${BLOutlook.crossTxt(x.cross, tz, d.lon, x) || 'no forecast'}</li>` : '');
   const h0 = d.now;
   $('olInlet').innerHTML = `${h0 ? `<p class="ol-now ol-${h0.rate}"><i class="ol-dot"></i>Inlet now: <b>${RATE_TXT[h0.rate]}</b>${h0.why.length ? ` <span class="dim">(${h0.why.join('; ')})</span>` : ''}</p>` : ''}`
     + `<div class="ol-strip" role="img" aria-label="Inlet, next 48 hours">${hrs.map((h, i) => { const p = BLOutlook.localParts(h.t, tz, d.lon); return `<i class="ol-${h.rate}${p.h === 0 ? ' mid' : ''}" data-i="${i}" title="${p.wd} ${BLOutlook.hmTxt(h.t, tz, d.lon)}: ${RATE_TXT[h.rate]}">${p.h % 6 === 0 ? `<s>${p.h === 0 ? p.wd : BLOutlook.hmTxt(h.t, tz, d.lon).replace(':00', '')}</s>` : ''}</i>`; }).join('')}</div>`
@@ -7049,8 +7050,9 @@ function renderOutlook() {
   $('olInlet').querySelector('.ol-strip').onclick = (e) => { const i = e.target.closest('i')?.dataset.i; if (i != null) $('olHour').innerHTML = olHourTxt(hrs[+i], d); };
   const spN = esc(d.water?.label || (typeof spLabel === 'function' ? spLabel(S.species) : S.species));
   $('olDays').innerHTML = d.days.length ? `<p class="hint ol-key"><i class="ol-sc ol-k"></i> Weather: seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> Fishing (${spN}): the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
+    + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
     + d.days.map((x) => `<div class="ol-day"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
-    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon)}` : ''}</small>${x.why.length ? `<br><small class="dim">Weather: ${x.why.join('; ')}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim">Fishing: ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
+    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim">Weather: ${x.why.join('; ')}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim">Fishing: ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
     : '<p class="hint">No forecast days yet.</p>';
   olPatterns();
 }
@@ -7105,8 +7107,12 @@ if (new URLSearchParams(location.search).has('outlook')) setTimeout(() => olOpen
 // The server builds it (api/_wrapped.js: app use, trips, catches and a score for each fish) so the app and the Dec 31
 // email match. The button shows Dec 26 to Jan 31; ?wrapped=2026 opens it any time (the email links there).
 const WR = { data: null, i: 0, year: null };
+// Wrapped is public from the 2027 season; before that only the preview account sees it (server enforces this too).
+const WR_LAUNCH = 2027, WR_PREVIEW = ['7ca1903d-caa0-4bdc-8d08-190b9bd53aef'];
+const wrOpenFor = (y) => !!ACCT.user && (y >= WR_LAUNCH || WR_PREVIEW.includes(ACCT.user.id));
 const wrYear = () => { const n = new Date(), m = n.getMonth(), d = n.getDate(); return m === 11 && d >= 26 ? n.getFullYear() : m === 0 ? n.getFullYear() - 1 : null; };
-function wrButton() { const y = WR.year || wrYear(); $('olWrapped').hidden = !(y && ACCT.user); if (y) $('olWY').textContent = y; }
+function wrButton() { const y = WR.year || wrYear(); $('olWrapped').hidden = !(y && wrOpenFor(y)); if (y) $('olWY').textContent = y;
+  $('olRepYL').hidden = !wrOpenFor(new Date().getFullYear()); }
 async function wrOpen(year) {
   if (!ACCT.user || !ACCT.sb) { status('Sign in to see your Breakline Wrapped.'); return; }
   const v = $('wrView'); WR.year = year; v.hidden = false; WR.i = 0;

@@ -57,11 +57,11 @@ const H = (t) => `<h3 style="font-size:15px;margin:22px 0 8px;color:#0b3a5c">${e
 const COL = { great: '#1f9d55', good: '#5aa832', fair: '#d4880f', poor: '#c43c4b' };
 // two badges per day: WEATHER (round) and FISHING (square), each with its own reasons
 const badge = (n, cls, sq, cap) => `<div style="width:40px;text-align:center;display:inline-block;vertical-align:top;margin-right:6px"><div style="width:38px;height:38px;border-radius:${sq ? 8 : 19}px;background:${n == null ? '#9aa4ae' : COL[cls]};color:#fff;font-weight:bold;text-align:center;line-height:38px">${n == null ? '-' : n}</div><div style="font-size:10px;color:#777;margin-top:2px">${cap}</div></div>`;
-function dayRows(days, tz, lon) {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px">${days.map((d) => `<tr>
+function dayRows(days, tz, lon, wl) {
+  return `${wl ? `<p style="margin:0 0 8px;color:#555;font-size:13px">${esc(wl)}</p>` : ''}<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px">${days.map((d) => `<tr>
 <td style="padding:7px 8px 7px 0;vertical-align:top;width:96px;white-space:nowrap">${badge(d.score, d.cls, false, 'weather')}${badge(d.fish?.score, d.fish?.cls, true, 'fishing')}</td>
 <td style="padding:7px 0;vertical-align:top;border-bottom:1px solid #e6e9ee"><b>${esc(d.day)}</b> &middot; ${esc(d.label)}${d.fish?.label ? ` &middot; fishing ${esc(d.fish.label.toLowerCase())}` : ''}<br>
-<span style="color:#555">${esc(O.seasTxt(d))} &middot; ${esc(O.windTxt(d))} &middot; ${esc(O.rainTxt(d))}${d.cross ? ` &middot; inlet ${esc(O.crossTxt(d.cross, tz, lon))}` : ''}</span>${d.why.length ? `<br><span style="color:#888;font-size:13px">Weather: ${esc(d.why.join('; '))}</span>` : ''}${d.fish?.why?.length ? `<br><span style="color:#888;font-size:13px">Fishing: ${esc(d.fish.why.join('; '))}</span>` : ''}</td></tr>`).join('')}</table>
+<span style="color:#555">${esc(O.seasTxt(d))} &middot; ${esc(O.windTxt(d))} &middot; ${esc(O.rainTxt(d))}${d.cross ? ` &middot; inlet ${esc(O.crossTxt(d.cross, tz, lon, d))}` : ''}</span>${d.why.length ? `<br><span style="color:#888;font-size:13px">Weather: ${esc(d.why.join('; '))}</span>` : ''}${d.fish?.why?.length ? `<br><span style="color:#888;font-size:13px">Fishing: ${esc(d.fish.why.join('; '))}</span>` : ''}</td></tr>`).join('')}</table>
 <p style="margin:6px 0 12px;color:#888;font-size:12px">Round = weather (seas, wind, rain, the inlet). Square = fishing (the water on today's charts, barometer, moon, tide, your patterns).</p>`;
 }
 function patternHtml(pts) {
@@ -103,6 +103,9 @@ Don't want these? <a href="${unsubUrl(u.id, 'reports')}" style="color:#888">Stop
 const text = (html) => html.replace(/<br>/g, '\n').replace(/<\/(p|h2|h3|li|tr)>/g, '\n').replace(/<li[^>]*>/g, '- ').replace(/<[^>]+>/g, '').replace(/&middot;/g, '·').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim();
 
 // ---------- what's due for one user right now ----------
+// Wrapped goes public for the 2027 season (sent Jan 1 2028). Until then only the preview accounts get it.
+const WRAPPED_LAUNCH = 2027, WRAPPED_PREVIEW = new Set(['7ca1903d-caa0-4bdc-8d08-190b9bd53aef']);
+export const wrappedOpen = (u, year) => year >= WRAPPED_LAUNCH || WRAPPED_PREVIEW.has(u.id);
 const ymdAdd = (ymd, n) => new Date(Date.parse(ymd + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 function dueKinds(u, now) {
   const tz = u.settings?.tz || 'America/New_York', n = { ...NOTIFY_DEFAULT, ...(u.settings?.notify || {}) };
@@ -112,12 +115,12 @@ function dueKinds(u, now) {
   if (n.weekly && p.wd === 'Sun' && p.h === 18) k.push('weekly');
   if (n.monthly && dom === 1 && p.h === 8) k.push('monthly');
   if (n.quarterly && dom === 1 && [1, 4, 7, 10].includes(mon) && p.h === 8) k.push('quarterly');
-  if (n.wrapped && mon === 12 && dom === 31 && p.h === 10) k.push('wrapped');          // Breakline Wrapped, New Year's Eve morning
+  if (n.wrapped && mon === 1 && dom === 1 && p.h === 10 && wrappedOpen(u, +p.ymd.slice(0, 4) - 1)) k.push('wrapped');   // Breakline Wrapped, New Year's Day morning
   return { kinds: k, tz, n, p };
 }
 function periodOf(kind, p) {
   if (kind === 'good' || kind === 'daily' || kind === 'weekly') return p.ymd;
-  if (kind === 'wrapped') return p.ymd.slice(0, 4);
+  if (kind === 'wrapped') return String(+p.ymd.slice(0, 4) - 1);              // the year that just ended
   const y = +p.ymd.slice(0, 4), m = +p.ymd.slice(5, 7), pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
   if (kind === 'monthly') return `${py}-${String(pm).padStart(2, '0')}`;
   const q = Math.floor((pm - 1) / 3) + 1; return `${py}-Q${q}`;
@@ -149,7 +152,7 @@ async function build(u, kind, period, p, tz, n, ol, port) {
     const done = new Set((prev || []).flatMap((r) => r.data?.days || []));
     const fresh = ahead.filter((d) => !done.has(d.ymd));
     if (!fresh.length) return null;
-    const body = `<p style="${P}">${fresh.length === 1 ? `${esc(fresh[0].day)} is shaping up` : 'These days are shaping up'} to be good weather to fish out of ${esc(port[0])}, inside your limits (${ol.limits.seas} ft, ${ol.limits.wind} kt). The square is the fishing score for the same day:</p>${dayRows(fresh, tz, port[2])}
+    const body = `<p style="${P}">${fresh.length === 1 ? `${esc(fresh[0].day)} is shaping up` : 'These days are shaping up'} to be good weather to fish out of ${esc(port[0])}, inside your limits (${ol.limits.seas} ft, ${ol.limits.wind} kt). The square is the fishing score for the same day:</p>${dayRows(fresh, tz, port[2], ol.waterLine)}
 <p style="${P};margin-top:12px">Forecasts move, so check it again the night before. The app has the hour-by-hour inlet call and where the water is.</p>`;
     return { title: titleOf('good', period, port[0], fresh), body, data: { days: fresh.map((d) => d.ymd), scores: fresh.map((d) => d.score), fish: fresh.map((d) => d.fish?.score ?? null) } };
   }
@@ -172,7 +175,7 @@ async function build(u, kind, period, p, tz, n, ol, port) {
   const wa = (alerts || []).filter((a) => a.last_match);
   if (wa.length) body += H('Your saved water') + `<ul style="margin:0 0 12px;padding-left:20px">${wa.slice(0, 5).map((a) => `<li>${esc(a.name)}: ${a.last_match.nm2 ? `${Math.round(a.last_match.nm2)} sq nm` : 'showing'}${a.last_match.dist ? `, ${Math.round(a.last_match.dist)} nm ${O.card(a.last_match.brg || 0)} of port` : ''}</li>`).join('')}</ul>`;
   const ahead = kind === 'daily' ? days.filter((d) => d.ymd > today).slice(0, 2) : days.filter((d) => d.ymd > today).slice(0, 7);
-  if (ahead.length) body += H(kind === 'daily' ? `Tomorrow out of ${port[0]}` : `The week ahead out of ${port[0]}`) + dayRows(ahead, tz, port[2]);
+  if (ahead.length) body += H(kind === 'daily' ? `Tomorrow out of ${port[0]}` : `The week ahead out of ${port[0]}`) + dayRows(ahead, tz, port[2], ol.waterLine);
   else body += H('The days ahead') + `<p style="${P}">No forecast for ${esc(port[0])} right now.</p>`;
   return { title: titleOf(kind, period, port[0]), body, data: { trips: (trips || []).length, catches: (catches || []).length, ready: pts.filter((x) => x.ready).map((x) => x.species) } };
 }
@@ -188,8 +191,8 @@ async function withFishing(u, ol, port, tz, res) {
     const wk = `${port[0]}|${sp}|${Math.round(run / 10)}|${lo}|${hi}`;
     if (!WATER.has(wk)) WATER.set(wk, fishWater({ port: port[0], sp, run, lo, hi }).catch((e) => { res.errors.push(`water ${port[0]}: ${String(e).slice(0, 80)}`); return null; }));
     const w = await WATER.get(wk), water = w && !w.none ? w : null;
-    const fish = O.fishScores(ol.days, { water, pres: ol.pres, turns: ol.turns, tz, lon: port[2], P, inshore: water?.inshore, run: water?.run || run });
-    return { ...ol, days: ol.days.map((d, i) => ({ ...d, fish: fish[i] })) };
+    const fish = O.fishScores(ol.days, { water, pres: ol.pres, turns: ol.turns, tz, lon: port[2], P, inshore: water?.inshore, run: water?.run || run, tideName: ol.tide, spLabel: water?.label || O.spName(sp) });
+    return { ...ol, waterLine: O.waterLine(water, water?.run || run, tz, port[2]), days: ol.days.map((d, i) => ({ ...d, fish: fish[i] })) };
   } catch (e) { res.errors.push(`fishing ${u.id.slice(0, 8)}: ${String(e).slice(0, 80)}`); return ol; }
 }
 

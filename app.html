@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=101">
+<link rel="stylesheet" href="style.css?v=102">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -310,7 +310,7 @@
   <label><input type="checkbox" id="olRepW"> Weekly report (Sunday evening)</label>
   <label><input type="checkbox" id="olRepM"> Monthly report</label>
   <label><input type="checkbox" id="olRepQ"> Quarterly report</label>
-  <label><input type="checkbox" id="olRepY"> My year-end Breakline Wrapped (Dec 31)</label>
+  <label id="olRepYL" hidden><input type="checkbox" id="olRepY"> My year-end Breakline Wrapped (Jan 1)</label>
   <p id="olSignin" class="hint" hidden>Sign in to get alerts and reports by email.</p>
   <div id="olReports"></div>
   <p class="hint">A guide from NOAA's wind, wave and tide forecasts, not a ruling. The inlet itself isn't modeled: always look at the bar yourself and follow Coast Guard restrictions.</p>
@@ -418,9 +418,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=101"></script>
+<script src="outlook.js?v=102"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=101"></script>
+<script src="app.js?v=102"></script>
 </body>
 </html>

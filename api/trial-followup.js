@@ -5,7 +5,7 @@
 import { env, json, sbAdmin, sendEmail } from './_lib.js';
 import { checkinPreview, runCheckins } from './_checkin.js';   // the ~3 h sign-up check-in rides along (Vercel's 12-function cap)
 import { runTrialWater, trialWaterPreview } from './_trialwater.js';   // so does the day-3 "your water showed up" email
-import { runOutlook, unsubscribe, unsubPage } from './_outlook.js';   // and the good-day alerts + reports (?job=outlook)
+import { runOutlook, unsubscribe, unsubPage, wrappedOpen } from './_outlook.js';   // and the good-day alerts + reports (?job=outlook)
 import { fishWater } from './_fishwater.js';   // the water half of the fishing score (GET ?job=water)
 import { wrappedFor, wrappedCards } from './_wrapped.js';     // Breakline Wrapped, the year in review (GET ?job=wrapped, signed in)
 import { userFrom } from './_lib.js';
@@ -55,6 +55,7 @@ export async function GET(request) {
     const user = await userFrom(request);
     if (!user || !env.SUPABASE_SECRET_KEY) return json({ error: 'Sign in to see your Wrapped.' }, 401);
     const y = Math.max(2026, Math.min(new Date().getUTCFullYear(), +qs.get('year') || new Date().getUTCFullYear()));
+    if (!wrappedOpen(user, y)) return json({ error: 'Breakline Wrapped arrives with the 2027 season.' }, 403);
     try { const W = await wrappedFor(user.id, y); return new Response(JSON.stringify({ ...W, cards: wrappedCards(W) }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } }); }
     catch (e) { console.error('wrapped', String(e).slice(0, 200)); return json({ error: "Couldn't build your Wrapped right now. Try again in a minute." }, 500); }
   }
