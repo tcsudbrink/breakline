@@ -704,14 +704,14 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .radar-btn { color: var(--text); display: grid; place-items: center; }
 .radar-btn.on { background: #3ddc84 !important; color: #04150b; }
 
-/* v121: desktop/tablet gets two bars side by side, like the phone's two rows: charts on the left, tools on the right */
+/* v125: three columns: charts in two on the left, tools on the right. v121: desktop/tablet gets two bars side by side, like the phone's two rows: charts on the left, tools on the right */
 .tools { display: contents; }
 @media (min-width: 641px) {
-  :root { --rail: 132px; }
-  #rail { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 52px minmax(0, 1fr); overflow: hidden; }
+  :root { --rail: 186px; }
+  #rail { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 52px minmax(0, 1fr); overflow: hidden; }
   #rail .brand { grid-column: 1 / -1; }
   #rail .sep { display: none; }
-  #rail .prods { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; border-right: 1px solid var(--line); padding-bottom: 8px; }
+  #rail .prods { grid-column: 1; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; align-content: start; overflow-y: auto; overflow-x: hidden; border-right: 1px solid var(--line); padding-bottom: 8px; }
   #rail .tools { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; background: #0b1724; padding-bottom: 8px; }
   #rail button { padding: 7px 2px; }
 }
