@@ -679,3 +679,18 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 #wList li button.wDel { min-width: 32px; min-height: 32px; font-size: 20px; line-height: 1; border-radius: 8px; }
 #wList li button.wDel.arm { font-size: 12px; font-weight: 700; color: #fff; background: #c43c4b; border-color: #c43c4b; padding: 2px 8px; }
 #rail .brk .ico { font-size: 18px; color: #fff; }
+
+/* v108: home port box gets a title + close X; on a phone the inlet go / no-go moves inside it */
+#homePick .hp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#homePick .hp-head b { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#homePick .hp-head .x { font-size: 22px; line-height: 1; padding: 2px 8px; background: none; border: 0; color: var(--text); cursor: pointer; }
+#hpOl { display: none; }
+#homeTop::after { content: none; }
+@media (max-width: 760px) {
+  #topLeft > #olChip { display: none !important; }
+  #hpOl:not([hidden]) { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; text-align: left; background: rgba(255,255,255,.05);
+    color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 500 13px system-ui, sans-serif; cursor: pointer; }
+  #hpOl b { color: #fff; }
+  #homeTop[data-rate]::after { content: ''; width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: #7d8ea3; order: 3; }
+  #homeTop[data-rate="go"]::after { background: #3ddc84; } #homeTop[data-rate="caution"]::after { background: #ffb547; } #homeTop[data-rate="nogo"]::after { background: #ff5d6c; }
+}

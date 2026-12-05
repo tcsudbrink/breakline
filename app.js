@@ -2852,22 +2852,31 @@ function buildAnalysis() {
   }
   brks.sort((a, b) => b.score - a.score);
   A.breaks = brks.slice(0, 5).map((b, i) => ({ ...b, id: `B${i + 1}` }));
-  // eddies: altimetry highs (warm core) and lows (cold core) over deep water
+  // eddies: altimetry highs (warm core) and lows (cold core) over deep water. v108: also the relative ones, a dip
+  // ringed by higher water even when the whole area reads above normal (a cool eddy off the Stream at +5 cm with
+  // +20-25 cm all round it still spins like a cold eddy and pulls cooler, greener water up), and the matching bumps.
   const ed = [], g = S.data.ssh;
   if (g) {
-    const R = Math.max(2, Math.round(0.35 / g.dlat));
+    const R = Math.max(2, Math.round(0.35 / g.dlat)), at = (j, i) => g.v[j * g.nx + i];
+    const rim = (j, i) => { const r = []; for (let k = -R; k <= R; k++) for (const [dj, di] of [[-R, k], [R, k], [k, -R], [k, R]]) { const x = at(j + dj, i + di); if (x === x) r.push(x); } return r; };
     for (let j = R; j < g.ny - R; j++) for (let i = R; i < g.nx - R; i++) {
-      const v = g.v[j * g.nx + i]; if (!(Math.abs(v) >= 12)) continue;
-      let ext = true;
-      for (let dj = -R; dj <= R && ext; dj++) for (let di = -R; di <= R; di++) { const x = g.v[(j + dj) * g.nx + i + di]; if (x === x && (v > 0 ? x > v : x < v)) { ext = false; break; } }
-      if (!ext) continue;
+      const v = at(j, i); if (v !== v) continue;
+      let isMax = true, isMin = true;
+      for (let dj = -R; dj <= R && (isMax || isMin); dj++) for (let di = -R; di <= R; di++) { const x = at(j + dj, i + di); if (x !== x) continue; if (x > v) isMax = false; if (x < v) isMin = false; }
+      if (!isMax && !isMin) continue;
+      const rr = rim(j, i); if (rr.length < 8 * R * 0.6) continue;
+      const mean = rr.reduce((a, b) => a + b, 0) / rr.length, rel = v - mean;
+      // enclosed: most of the rim at least 5 cm higher (a low) or lower (a high) than the center
+      const encl = rr.filter((x) => (isMin ? x - v : v - x) >= 5).length / rr.length;
+      const abs = isMax ? v >= 12 : v <= -12, relOk = Math.abs(rel) >= 8 && encl >= 0.7;
+      if (!abs && !relOk) continue;
       const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
       if (!inView(la, lo, 0.05) || !(sample(S.data.bathy, la, lo) < -200)) continue;
       if (ed.some((e) => rangeBearing([e.lat, e.lon], [la, lo])[0] < 35)) continue;
-      ed.push({ lat: la, lon: lo, v, warm: v > 0, t: sample(T, la, lo) });
+      ed.push({ lat: la, lon: lo, v, rel, warm: isMax, relOnly: !abs, t: sample(T, la, lo) });
     }
   }
-  A.eddies = ed.sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 5);
+  A.eddies = ed.sort((a, b) => Math.max(Math.abs(b.v), Math.abs(b.rel)) - Math.max(Math.abs(a.v), Math.abs(a.rel))).slice(0, 5);
   // color: blue/green edge (0.25 mg/m3 where both exist, else the median of the view)
   const c = S.data.chl; A.chl = null; A.colorLines = [];
   if (c) {
@@ -3106,7 +3115,7 @@ function drawAnalysis(ctx, size, boxes) {
     const [x, y] = project(e.lat, e.lon), col = e.warm ? '#c0392b' : '#2457c5';
     ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
     ctx.font = '800 11px system-ui, sans-serif'; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(e.warm ? 'W' : 'C', x, y + 0.5);
-    const txt = `${e.warm ? 'WARM' : 'COLD'} EDDY ${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm`;
+    const txt = eddyName(e).toUpperCase() + ' ' + eddyCm(e);
     tag(ctx, txt, x + 13, y, 'left', col, '#fff'); boxes.push([x - 10, y - 10, x + 20 + ctx.measureText(txt).width, y + 10]);
   }
   for (const b of ANA.breaks) {
@@ -3152,7 +3161,7 @@ function renderAnalysis() {
     h.push(`<h4>Temperature breaks</h4><ul>${A.breaks.map((b) => `<li data-ll="${b.lat},${b.lon}"><b>${b.id}</b> ${b.tc === b.tc ? `${f1(b.tc)}→${f1(b.tw)}°F, warm side to the ${b.warmSide}` : ''}, ${b.str.toFixed(1)}°F/nm, about ${b.len.toFixed(0)} nm long${b.fm === b.fm ? `, ${Math.round(b.fm).toLocaleString()} fm` : ''}.${ageText(b)}<br><small>${where(b.lat, b.lon)} · ${pos(b.lat, b.lon)}</small></li>`).join('')}</ul>`);
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
-  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${e.warm ? 'Warm' : 'Cold'} eddy</b> ${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : 'Upwelling: look for the color and temp edge on its rim.'}<br><small>${where(e.lat, e.lon)}</small></li>`).join('')}</ul>`);
+  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}<br><small>${where(e.lat, e.lon)}</small></li>`).join('')}</ul>`);
   // Where to go
   const sp = S.fishSpots || [];
   if (sp.length) {
@@ -4400,6 +4409,8 @@ function hpOpen(open) {
   if (!matchMedia('(hover: none)').matches) setTimeout(() => hpQ.focus(), 0);
 }
 ht.onclick = (e) => { e.stopPropagation(); hpOpen(hpBox.hidden); };
+$('hpClose').onclick = (e) => { e.stopPropagation(); hpOpen(false); };
+$('hpOl').onclick = (e) => { e.stopPropagation(); hpOpen(false); olOpen(true); };
 hpQ.oninput = hpRender;
 hpQ.onkeydown = (e) => { if (e.key === 'Enter') hpL.querySelector('.hp-row')?.click(); if (e.key === 'Escape') hpOpen(false); };
 hpL.onclick = (e) => { const b = e.target.closest('.hp-row'); if (!b) return; hpOpen(false); setHome(b.dataset.p, { fly: true }); };
@@ -7146,13 +7157,21 @@ function olLoad(force) {
   return OL.busy;
 }
 const olWin = (x) => (x ? `${BLOutlook.hmTxt(x.a, olTz(), x.lon)}-${BLOutlook.hmTxt(x.b, olTz(), x.lon)}` : '');
+// v108: on a phone the inlet chip lives inside the home port box (the map was getting crowded); the home port
+// button carries a go / caution / no-go dot so the call is still one glance away
+function olMirror(c, rate) {
+  const m = $('hpOl'), h = $('homeTop'); if (!m || !h) return;
+  m.hidden = c.hidden; m.className = c.className; m.innerHTML = c.innerHTML;
+  if (rate) h.dataset.rate = rate; else delete h.dataset.rate;
+}
 function paintOlChip() {
   const c = $('olChip'), d = OL.data;
-  if (!d || !d.now) { c.hidden = !d; if (d) c.innerHTML = '<i class="ol-dot"></i>Outlook'; return; }
+  if (!d || !d.now) { c.hidden = !d; if (d) c.innerHTML = '<i class="ol-dot"></i>Outlook'; olMirror(c); return; }
   const tom = d.days.find((x) => x.ymd > BLOutlook.localParts(Date.now(), olTz(), d.lon).ymd);
   c.hidden = false; c.className = `ol-${d.now.rate}`;
   const fs = tom?.fish?.score;
   c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow <span class="ol-ck">weather <b>${tom.score}</b>${fs != null ? ` · fishing <b>${fs}</b>` : ''}</span>` : ''}`;
+  olMirror(c, d.now.rate);
   c.setAttribute('aria-label', `Inlet ${RATE_TXT[d.now.rate]} now${tom ? `, tomorrow's weather scores ${tom.score}, ${tom.label}${fs != null ? `, fishing scores ${fs}, ${tom.fish.label}` : ''}` : ''}. Tap for the outlook.`);
 }
 function olHourTxt(h, d) {
@@ -7334,4 +7353,7 @@ function paintBreaksBtn() {}
 document.querySelector('#layers [data-ov="breaks"]')?.addEventListener('change', (e) => {
   if (e.target.checked && (!PRODUCTS[S.prod]?.sst || S.weedOnly)) document.querySelector('.prod[data-prod="sst"]')?.click();
 });
+// ---------- Eddy names for Analysis (v108): relative lows ringed by higher water are "cool eddies" ----------
+function eddyName(e) { return e.warm ? 'Warm eddy' : e.relOnly ? 'Cool eddy' : 'Cold eddy'; }
+function eddyCm(e) { return e.relOnly ? `${Math.round(Math.abs(e.rel))} cm ${e.warm ? 'above' : 'below'} its rim` : `${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm`; }
 })();

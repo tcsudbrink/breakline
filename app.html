@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=107">
+<link rel="stylesheet" href="style.css?v=108">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -76,6 +76,8 @@
   <select id="zone" aria-label="Jump to a fishing zone"><option value="">Jump to…</option></select>
   <button id="homeTop" type="button" aria-haspopup="dialog" title="Home port: range, bearing and the run limit are measured from here. Tap to search."></button>
   <div id="homePick" hidden>
+    <div class="hp-head"><b>Home port</b><button id="hpClose" type="button" class="x" aria-label="Close home port" title="Close">&times;</button></div>
+    <button id="hpOl" type="button" hidden></button>
     <input id="hpSearch" type="search" placeholder="Search ports, towns, areas" autocomplete="off" aria-label="Search home ports">
     <button id="hpNear" type="button" class="hp-near">Nearest port to me</button>
     <div id="hpList"></div>
@@ -426,9 +428,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=107"></script>
+<script src="outlook.js?v=108"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=107"></script>
+<script src="app.js?v=108"></script>
 </body>
 </html>
