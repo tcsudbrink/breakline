@@ -5765,15 +5765,20 @@ async function radarFuturePlay() {
   const base = Math.round((Date.now() - init) / 60e3 / 15) * 15, frames = [];
   for (let h = 1; h <= 12; h++) { const m = base + h * 60; if (m > 1080) break; frames.push({ h, m, url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F${String(m).padStart(4, '0')}-0/{z}/{x}/{y}.png` }); }
   if (!frames.length) return;
-  const layers = frames.map((f) => L.tileLayer(f.url, { pane: 'radar', opacity: 0, maxNativeZoom: 9, maxZoom: 16 }).addTo(map));
+  const layers = frames.map((f) => L.tileLayer(f.url, { pane: 'radar', opacity: 0, maxNativeZoom: 9, maxZoom: 16, keepBuffer: 4 }).addTo(map));
+  // v144: load every hour first (with a count), so the loop plays smoothly instead of flashing half-drawn frames
+  radarLoop = { layers, fut: true, t: null };
+  RadarBtn?.classList.add('looping'); paintRadarBtn();
+  let done = 0;
+  await Promise.all(layers.map((l) => new Promise((ok) => { const fin = () => { done++; status(`Loading the forecast radar… ${done} of ${layers.length} hours`); ok(); }; l.once('load', fin); setTimeout(ok, 15000); })));
+  if (radarLoop?.layers !== layers) return;   // stopped while loading
   if (radarLayer) radarLayer.setOpacity(0);
   const hr = (h) => new Date(Date.now() + h * 3600e3).toLocaleTimeString('en-US', { hour: 'numeric' });
-  let i = 0; radarLoop = { layers, fut: true, t: setInterval(() => {
+  let i = 0; radarLoop.t = setInterval(() => {
     layers.forEach((l, k) => l.setOpacity(k === i ? 0.7 : 0));
     status(`Radar forecast: +${frames[i].h} h (${hr(frames[i].h)}), NOAA HRRR model. Tap radar again for off.`);
     i = (i + 1) % layers.length;
-  }, 900) };
-  RadarBtn?.classList.add('looping'); paintRadarBtn();
+  }, 1100);
 }
 function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); paintRadarBtn(); }
 async function radarPlay() {
