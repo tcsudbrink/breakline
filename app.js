@@ -3159,7 +3159,9 @@ function drawAnaShading(ctx, size, boxes) {
   });
   ctx.restore(); (window.__perf ||= {}).shade = performance.now() - T0;
 }
+let ANA_HIT = [], ANA_HL = null;
 function drawAnalysis(ctx, size, boxes) {
+  ANA_HIT = [];
   if (!ANA) return;
   ctx.save(); ctx.font = '700 10.5px system-ui, sans-serif';
   const line = (rings, col, dash, label) => {
@@ -3178,17 +3180,30 @@ function drawAnalysis(ctx, size, boxes) {
       // off screen: a chip on the edge pointing at it, with the distance from the middle of the chart
       if (e.warm) continue;
       const c = map.getCenter(), [d, br] = rangeBearing([c.lat, c.lng], [e.lat, e.lon]);
+      if (d > 150) continue;   // v129: only eddies you could reasonably run to from what you're looking at
       const ARW = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][Math.round(br / 45) % 8];
       const ex = Math.min(msz.x - 150, Math.max(80, x)), ey = Math.min(msz.y - 120, Math.max(70, y));
-      const txt = `${ARW} ${eddyName(e).toUpperCase()} ${d.toFixed(0)} nm ${card(br)}`;
+      const txt = `${ARW} ${eddyName(e).toUpperCase()} ${d.toFixed(0)} nm ${card(br)} · TAP TO SEE`;
       ctx.font = '800 11px system-ui, sans-serif';
-      tag(ctx, txt, ex, ey, x < 0 ? 'left' : x > msz.x ? 'right' : 'center', col, '#fff');
+      const al = x < 0 ? 'left' : 'center', tw = ctx.measureText(txt).width + 10, bx = al === 'left' ? ex : ex - tw / 2;
+      tag(ctx, txt, ex, ey, al, col, '#fff');
+      ANA_HIT.push({ b: [bx - 4, ey - 13, bx + tw + 4, ey + 13], e }); boxes.push([bx, ey - 9, bx + tw, ey + 9]);
       continue;
     }
     ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
     ctx.font = '800 11px system-ui, sans-serif'; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(e.warm ? 'W' : 'C', x, y + 0.5);
     const txt = eddyName(e).toUpperCase() + ' ' + eddyCm(e);
     tag(ctx, txt, x + 13, y, 'left', col, '#fff'); boxes.push([x - 10, y - 10, x + 20 + ctx.measureText(txt).width, y + 10]);
+  }
+  // v129: after "tap to see", ring the eddy and circle the picks on its edge for a few seconds
+  if (ANA_HL && Date.now() < ANA_HL.until) {
+    const [x, y] = project(ANA_HL.e.lat, ANA_HL.e.lon);
+    ctx.setLineDash([6, 5]); ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.beginPath(); ctx.arc(x, y, 38, 0, 7); ctx.stroke();
+    ctx.lineWidth = 2.4; ctx.strokeStyle = '#7fb4ff'; ctx.stroke(); ctx.setLineDash([]);
+    for (const i of ANA_HL.idx) {
+      const sp = (S.fishSpots || [])[i]; if (!sp) continue; const [px, py] = project(sp.lat, sp.lon);
+      ctx.beginPath(); ctx.arc(px, py, 18, 0, 7); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff15a'; ctx.stroke();
+    }
   }
   for (const b of ANA.breaks) {
     const [x, y] = project(b.lat, b.lon);
@@ -3234,7 +3249,7 @@ function renderAnalysis() {
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
   const onRim = (e) => { const n = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => `#${i + 1}`); return n.length ? ` <b>Picks ${n.join(', ')} are on its edge.</b>` : ''; };
-  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e) => `<li data-ll="${e.lat},${e.lon}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · off your screen, tap to go there'}</small></li>`).join('')}</ul>`);
+  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e, k) => `<li data-ll="${e.lat},${e.lon}" data-ed="${k}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · off your screen, tap to go there'}</small></li>`).join('')}</ul>`);
   // Where to go
   const sp = S.fishSpots || [];
   if (sp.length) {
@@ -3253,6 +3268,7 @@ function renderAnalysis() {
   el.innerHTML = h.join('');
   el.querySelectorAll('[data-ll]').forEach((li) => {
     if (li.tagName !== 'LI') return;
+    if (li.dataset.ed) { li.onclick = () => eddyJump(A.eddies[+li.dataset.ed]); return; }
     li.onclick = () => { const [la, lo] = li.dataset.ll.split(',').map(Number); map.setView([la, lo], Math.max(map.getZoom(), 9)); openReading(L.latLng(la, lo), 'Analysis'); };
   });
   buildTomorrow();
@@ -4491,8 +4507,27 @@ function hpRender() {
   hpL.innerHTML = (mine.length ? `<h4>Your home ports</h4>${mine.map(([k, n]) => row(portRow(n), `Home for ${hesc(zoneName(k))}`)).join('')}` : '')
     + `<h4>Near the chart</h4>${near.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('')}`;
 }
+// v129: today's tides for the home port, right in the home port box
+let hpTideTok = 0;
+function hpTideFill() {
+  const el = $('hpTide'), p = PORTS.find((x) => x[0] === S.home); if (!el) return;
+  if (!p) { el.hidden = true; return; }
+  const my = ++hpTideTok; el.hidden = false; el.innerHTML = `<b>Tides at ${hesc(S.home)}</b><span class="dim">Loading…</span>`;
+  tstaReady.then(() => {
+    const st = tideStationFor(p[1], p[2]) || nearestStation(p[1], p[2]);
+    if (!st) { if (my === hpTideTok) el.innerHTML = `<b>Tides at ${hesc(S.home)}</b><span class="dim">No NOAA tide station near this port.</span>`; return null; }
+    return hiloFor(st.id).then((pts) => {
+      if (my !== hpTideTok) return;
+      const now = Date.now(), nx = (pts || []).filter((x) => x.t > now).slice(0, 4);
+      if (!nx.length) { el.innerHTML = `<b>Tides at ${hesc(S.home)}</b><span class="dim">Tide forecast unavailable right now.</span>`; return; }
+      const cur = pts.findIndex((x) => x.t > now), prev = cur > 0 ? pts[cur - 1] : null;
+      el.innerHTML = `<b>Tides at ${hesc(S.home)}</b>${prev ? `<span>${prev.k === 'high' ? 'Falling' : 'Rising'} now</span>` : ''}<span>${nx.map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${dayT(x.t)}${hmT(x.t)} (${x.ft.toFixed(1)} ft)`).join(' · ')}</span><small class="dim">NOAA ${hesc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small>`;
+    });
+  }).catch(() => { if (my === hpTideTok) el.innerHTML = `<b>Tides at ${hesc(S.home)}</b><span class="dim">Tide forecast unavailable right now.</span>`; });
+}
 function hpOpen(open) {
   hpBox.hidden = !open; if (!open) return;
+  hpTideFill();
   hpQ.value = ''; $('hpAuto').checked = store.get('homeAuto', true); hpRender();
   if (!matchMedia('(hover: none)').matches) setTimeout(() => hpQ.focus(), 0);
 }
@@ -4792,7 +4827,7 @@ const KeyCtl = L.Control.extend({
   options: { position: 'topright' },
   onAdd() {
     const b = L.DomUtil.create('button', 'locate-btn key-btn');
-    b.title = 'Map key: what the colors, lines and marks mean'; b.setAttribute('aria-label', 'Map key'); b.textContent = '🔑';
+    b.title = 'Map key: what the colors, lines and marks mean'; b.setAttribute('aria-label', 'Map key'); b.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4.5" width="4" height="3.4" rx="1" fill="#35c2ff" stroke="none"/><rect x="3" y="10.3" width="4" height="3.4" rx="1" fill="#f2e030" stroke="none"/><rect x="3" y="16.1" width="4" height="3.4" rx="1" fill="#e9472a" stroke="none"/><path d="M10 6.2h11M10 12h11M10 17.8h11" stroke="currentColor"/></svg>';
     L.DomEvent.disableClickPropagation(b);
     b.onclick = () => { if ($('keyPanel').hidden) openKey(); else $('keyPanel').hidden = true; };
     return b;
@@ -5185,6 +5220,8 @@ function mob() {
 map.on('click', (e) => {
   if (TRIP.pinning) return;                       // Track my day: this tap places a catch
   if (MEAS.on) { routeTap(e.latlng); return; }
+  const eh = ANA_HIT.find((h) => e.containerPoint.x >= h.b[0] && e.containerPoint.x <= h.b[2] && e.containerPoint.y >= h.b[1] && e.containerPoint.y <= h.b[3]);
+  if (eh) { eddyJump(eh.e); return; }
   const pk = pickAt(e.containerPoint); if (pk) { openPick(pk); return; }
   openReading(e.latlng);
 });
@@ -5649,8 +5686,20 @@ function radarOnlyFc() { return !!S.ov?.radar && S.prod !== 'wx' && S.prod !== '
 function rfTime() { return new Date(Math.round(Date.now() / 3600e3) * 3600e3 + S.rfH * 3600e3).toISOString().slice(0, 13) + ':00:00Z'; }
 const radarFuture = () => (S.rfH > 0 && radarOnlyFc() ? Date.parse(rfTime()) : S.prod === 'wx' && S.wxH > 0 ? Date.now() + S.wxH * 3600e3 : S.fc > 0 && FC_MAX[S.prod] ? Date.parse(fcTime(S.fc)) : null);
 let radarNote = '';
+function paintRadarBtn() {
+  const st = !S.ov?.radar ? '' : radarLoop ? 'Looping' : radarFuture() ? 'Forecast' : 'Rain now';
+  if (RadarBtn) { RadarBtn.classList.toggle('on', !!S.ov?.radar); if (st) RadarBtn.dataset.st = st; else delete RadarBtn.dataset.st; }
+  const b = $('dRad6'); if (b) b.hidden = !S.ov?.radar || !!radarFuture() || !!S.date || !!S.hour || S.prod === 'bottom';
+}
+// v129: one tap to the radar 6 hours ahead (Weather and the forecast charts step the whole chart; the rest step the radar alone)
+function radarAhead(h) {
+  if (S.prod === 'wx') { S.wxH = h; buildWx(); autoRange(); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
+  if (FC_MAX[S.prod] && !S.date && !S.hour) { S.fc = h; refresh(); return; }
+  if (radarOnlyFc()) { S.rfH = h; updateDate(); return; }
+  status('Go back to Now first, then the radar can step ahead.', true);
+}
 async function syncRadar() {
-  RadarBtn?.classList.toggle('on', !!S.ov.radar);
+  paintRadarBtn();
   const off = () => { radarStop(); if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; };
   if (!S.ov.radar) { off(); radarOn = null; clearInterval(radarTick); radarTick = null; $('radarPlay').hidden = true; return; }
   const src = radarSrc(), fut = radarFuture();
@@ -5665,7 +5714,7 @@ async function syncRadar() {
       } catch { key = 'nofc'; note = 'Forecast radar isn\'t answering right now.'; }
     }
   }
-  $('radarPlay').hidden = !!fut;
+  $('radarPlay').hidden = !!fut; paintRadarBtn();
   if (radarLayer && radarOn === key) return;
   off(); radarOn = key;
   if (note && note !== radarNote) { status(note); setTimeout(() => { if ($('status').textContent === note) status(''); }, 6000); }
@@ -5686,7 +5735,7 @@ async function syncRadar() {
   }, 300000);
 }
 map.on('moveend', () => { if (S.ov.radar && radarOn && !radarFuture() && radarSrc() !== radarOn) syncRadar(); });
-function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); }
+function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); paintRadarBtn(); }
 async function radarPlay() {
   if (radarLoop) { radarStop(); return; }
   let frames;
@@ -5700,7 +5749,7 @@ async function radarPlay() {
     status(i === layers.length - 1 ? 'Radar: now' : `Radar: ${frames[i].ago} min ago`);
     i = (i + 1) % layers.length;
   }, 700) };
-  $('radarPlay').innerHTML = '<i class="loop-ic stop">■</i> Stop radar loop'; RadarBtn?.classList.add('looping');
+  $('radarPlay').innerHTML = '<i class="loop-ic stop">■</i> Stop radar loop'; RadarBtn?.classList.add('looping'); paintRadarBtn();
 }
 // the radar button on the map (under the key): one tap on, one tap off; it ticks the Layers box so both stay in step
 let RadarBtn = null;
@@ -5730,7 +5779,7 @@ let PLAY = null;
 function playStop() { if (!PLAY) return; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn(); }
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
 function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
-function paintPlayBtn() { try { if (!PLAY) $('dPlay').title = compFam() ? 'Loop the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; } catch (e) { /* before PLAY exists (first paint) */ } }
+function paintPlayBtn() { try { if (!PLAY) { const c = !!compFam(); $('dPlay').title = c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
 async function playComposite() {
   const fam = compFam(); if (!fam) return;
   const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
@@ -5812,6 +5861,7 @@ document.querySelectorAll('#layers [data-ov]').forEach((cb) => cb.addEventListen
 $('photoSat').value = S.ov.photoSat || 'n20';
 $('photoSat').onchange = () => { S.ov.photoSat = $('photoSat').value; store.set('ov', S.ov); syncPhoto(); };
 $('radarPlay').onclick = radarPlay;
+$('dRad6').onclick = () => radarAhead(6);
 $('dPlay').onclick = () => (PLAY ? playStop() : compFam() ? playComposite() : playHourly());
 syncXover(); syncPhoto(); syncRadar(); if (S.ov.flow) setTimeout(syncFlow, 3000);
 
@@ -7525,4 +7575,15 @@ document.querySelector('#layers [data-ov="breaks"]')?.addEventListener('change',
 // ---------- Eddy names for Analysis (v108): relative lows ringed by higher water are "cool eddies" ----------
 function eddyName(e) { return e.warm ? 'Warm eddy' : e.relOnly ? 'Cool eddy' : 'Cold eddy'; }
 function eddyCm(e) { return e.sst ? `${e.dT.toFixed(1)}°F cooler than the water around it` : e.relOnly ? `${Math.round(Math.abs(e.rel))} cm ${e.warm ? 'above' : 'below'} its rim` : `${e.v > 0 ? '+' : ''}${Math.round(e.v)} cm`; }
+// v129: "tap to see" on an eddy: bring the eddy and the picks on its edge into view, and circle them for a few seconds
+function eddyJump(e) {
+  if (!e) return;
+  const idx = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => i);
+  const pts = [[e.lat, e.lon], ...idx.map((i) => [S.fishSpots[i].lat, S.fishSpots[i].lon])];
+  if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(0.8), { maxZoom: 9 });
+  else map.setView([e.lat, e.lon], Math.max(map.getZoom(), 8));
+  ANA_HL = { e, idx, until: Date.now() + 9000 };
+  status(`${eddyName(e)} (dashed ring)${idx.length ? `: picks ${idx.map((i) => `#${i + 1}`).join(', ')} are on its edge (yellow circles)` : ''}. Fish the rim where it meets the warm water.`);
+  setTimeout(() => { chart.draw(); if (/dashed ring/.test($('status').textContent)) status(''); }, 9100);
+}
 })();

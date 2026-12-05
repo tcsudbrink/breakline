@@ -732,3 +732,23 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .radar-btn.looping { box-shadow: 0 0 0 2px var(--accent); }
 .radar-btn.looping svg path:first-of-type { transform-origin: 12px 12px; animation: radarSweep 1.6s linear infinite; }
 @keyframes radarSweep { to { transform: rotate(360deg); } }
+
+/* v129: usability fixes */
+.radar-btn { position: relative; overflow: visible; }
+.radar-btn[data-st]::after { content: attr(data-st); position: absolute; right: 40px; top: 50%; transform: translateY(-50%); white-space: nowrap;
+  background: rgba(8,17,27,.9); color: #3ddc84; border: 1px solid #3ddc84; border-radius: 10px; padding: 2px 8px; font: 700 11px system-ui, sans-serif; pointer-events: none; }
+#datebar #dPlay.wide { width: auto; min-width: 0; border-radius: 14px; padding: 0 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+#datebar .rad6 { font-size: 11px; font-weight: 700; color: #3ddc84; border: 1px solid #3ddc84; border-radius: 14px; height: 24px; padding: 0 8px; margin: 0 3px; white-space: nowrap; }
+.hp-tide { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin: 0 0 8px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 12px; line-height: 1.4; }
+.hp-tide b { color: #fff; font-size: 12.5px; }
+.key-btn svg { color: var(--text); }
+@media (min-width: 641px) {
+  #rail .prods::before, #rail .tools::before { grid-column: 1 / -1; display: block; text-align: center; font: 800 9.5px system-ui, sans-serif; letter-spacing: 1.2px; color: var(--accent); padding: 8px 0 3px; }
+  #rail .prods::before { content: 'CHARTS'; }
+  #rail .tools::before { content: 'TOOLS'; }
+  #rail .tools { border-left: 2px solid #17304a; }
+}
+@media (max-width: 760px) {
+  #homeTop[data-rate]::after { width: auto; height: auto; border-radius: 9px; padding: 1px 7px; font: 800 10.5px system-ui, sans-serif; color: #04150b; }
+  #homeTop[data-rate="go"]::after { content: 'Go'; } #homeTop[data-rate="caution"]::after { content: 'Caution'; } #homeTop[data-rate="nogo"]::after { content: 'No-go'; color: #fff; }
+}

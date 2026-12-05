@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=128">
+<link rel="stylesheet" href="style.css?v=129">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -80,6 +80,7 @@
   <div id="homePick" hidden>
     <div class="hp-head"><b>Home port</b><button id="hpClose" type="button" class="x" aria-label="Close home port" title="Close">&times;</button></div>
     <button id="hpOl" type="button" hidden></button>
+    <div id="hpTide" class="hp-tide" hidden></div>
     <input id="hpSearch" type="search" placeholder="Search ports, towns, areas" autocomplete="off" aria-label="Search home ports">
     <button id="hpNear" type="button" class="hp-near">Nearest port to me</button>
     <div id="hpList"></div>
@@ -94,6 +95,7 @@
   <input id="datePick" type="date" aria-label="Pick a date" tabindex="-1">
   <button id="dNext" aria-label="Forward">&#9654;</button>
   <button id="dLatest" class="ghost">Latest</button>
+  <button id="dRad6" class="ghost rad6" hidden title="Forecast radar 6 hours from now">Radar +6 h</button>
   <button id="dPlay" class="ghost" title="Loop the last 24 hours" aria-label="Loop">&#9654;</button>
   <button id="dPick" class="ghost" title="Every satellite pass for this area, as thumbnails">Charts &#9662;</button>
 </div>
@@ -430,9 +432,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=128"></script>
+<script src="outlook.js?v=129"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=128"></script>
+<script src="app.js?v=129"></script>
 </body>
 </html>
