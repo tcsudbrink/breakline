@@ -3720,6 +3720,7 @@ async function refresh() {
 
 // ---------- UI ----------
 function updateDate() {
+  if (S.ov?.radar && typeof syncRadar === 'function') setTimeout(syncRadar, 0);   // forecast radar follows the date
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   $('datebar').classList.toggle('static', S.prod === 'bottom');
   if (S.prod === 'bottom') { $('dLabel').textContent = 'Seafloor · NOAA ETOPO 2022'; return; }
@@ -5571,27 +5572,53 @@ async function rvFrames() {
 }
 const radarSrc = () => { const c = map.getCenter(); return c.lat > 23 && c.lat < 50.5 && c.lng > -126 && c.lng < -64.5 ? 'nexrad' : 'world'; };
 let radarLayer = null, radarLoop = null, radarTick = null, radarOn = null;
+// v115: forecast radar. Step the chart into the future (▶ on Temp, Hourly, Currents or Weather) and the radar steps
+// with it: NOAA's HRRR model reflectivity (what the radar is forecast to show), U.S. only, out to 18 hours.
+const HRRR = { at: 0, init: 0 };
+async function hrrrInit() {
+  if (Date.now() - HRRR.at < 10 * 60e3 && HRRR.init) return HRRR.init;
+  const d = await (await fetch('https://mesonet.agron.iastate.edu/data/gis/images/4326/hrrr/refd_0000.json')).json();
+  HRRR.init = Date.parse(d.model_init_utc); HRRR.at = Date.now(); return HRRR.init;
+}
+const radarFuture = () => (S.prod === 'wx' && S.wxH > 0 ? Date.now() + S.wxH * 3600e3 : S.fc > 0 && FC_MAX[S.prod] ? Date.parse(fcTime(S.fc)) : null);
+let radarNote = '';
 async function syncRadar() {
   RadarBtn?.classList.toggle('on', !!S.ov.radar);
-  if (!S.ov.radar) { if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; radarOn = null; radarStop(); clearInterval(radarTick); radarTick = null; $('radarPlay').hidden = true; return; }
-  $('radarPlay').hidden = false;
-  const src = radarSrc();
-  if (radarLayer && radarOn === src) return;
-  radarStop(); if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; radarOn = src;
-  if (src === 'nexrad') radarLayer = L.tileLayer(radarUrl(''), { pane: 'radar', opacity: 0.7, maxNativeZoom: 10, maxZoom: 16, attribution: 'NEXRAD via Iowa Env. Mesonet' }).addTo(map);
+  const off = () => { radarStop(); if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; };
+  if (!S.ov.radar) { off(); radarOn = null; clearInterval(radarTick); radarTick = null; $('radarPlay').hidden = true; return; }
+  const src = radarSrc(), fut = radarFuture();
+  let key = src, url = null, nz = 10, attr = 'NEXRAD via Iowa Env. Mesonet', note = '';
+  if (fut) {
+    if (src !== 'nexrad') { key = 'nofc'; note = 'Forecast radar covers U.S. waters only. Back at Now, the live radar shows here.'; }
+    else {
+      try {
+        const init = await hrrrInit(), min = Math.round((fut - init) / 60e3 / 15) * 15;
+        if (min > 1080) { key = 'nofc'; note = 'Forecast radar reaches about 18 hours ahead; this step is past it.'; }
+        else { const m = Math.max(15, min); key = `hrrr|${init}|${m}`; url = `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F${String(m).padStart(4, '0')}-0/{z}/{x}/{y}.png`; attr = 'Radar forecast: NOAA HRRR via Iowa Env. Mesonet'; note = 'Radar: forecast (NOAA HRRR model), not live.'; }
+      } catch { key = 'nofc'; note = 'Forecast radar isn\'t answering right now.'; }
+    }
+  }
+  $('radarPlay').hidden = !!fut;
+  if (radarLayer && radarOn === key) return;
+  off(); radarOn = key;
+  if (note && note !== radarNote) { status(note); setTimeout(() => { if ($('status').textContent === note) status(''); }, 6000); }
+  radarNote = note;
+  if (key === 'nofc') return;
+  if (url) radarLayer = L.tileLayer(url, { pane: 'radar', opacity: 0.7, maxNativeZoom: 9, maxZoom: 16, attribution: attr }).addTo(map);
+  else if (src === 'nexrad') radarLayer = L.tileLayer(radarUrl(''), { pane: 'radar', opacity: 0.7, maxNativeZoom: nz, maxZoom: 16, attribution: attr }).addTo(map);
   else {
     try {
-      const f = await rvFrames(); if (!f.length || !S.ov.radar || radarOn !== src) return;
+      const f = await rvFrames(); if (!f.length || !S.ov.radar || radarOn !== key) return;
       radarLayer = L.tileLayer(rvUrl(f[f.length - 1].path), { pane: 'radar', opacity: 0.7, maxNativeZoom: 7, maxZoom: 16, attribution: 'Radar: RainViewer' }).addTo(map);
     } catch { status('Radar for this area isn\'t answering right now. Try again in a few minutes.', true); radarOn = null; return; }
   }
   if (!radarTick) radarTick = setInterval(async () => {
-    if (!radarLayer || radarLoop) return;
+    if (!radarLayer || radarLoop || radarFuture()) return;
     if (radarOn === 'nexrad') radarLayer.setUrl(`${radarUrl('')}?t=${Math.floor(Date.now() / 300000)}`);
-    else { try { const f = await rvFrames(); if (f.length) radarLayer.setUrl(rvUrl(f[f.length - 1].path)); } catch { /* keep the last frame */ } }
+    else if (radarOn === 'world') { try { const f = await rvFrames(); if (f.length) radarLayer.setUrl(rvUrl(f[f.length - 1].path)); } catch { /* keep the last frame */ } }
   }, 300000);
 }
-map.on('moveend', () => { if (S.ov.radar && radarOn && radarSrc() !== radarOn) syncRadar(); });
+map.on('moveend', () => { if (S.ov.radar && radarOn && !radarFuture() && radarSrc() !== radarOn) syncRadar(); });
 function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').textContent = '▶ Radar loop'; }
 async function radarPlay() {
   if (radarLoop) { radarStop(); return; }

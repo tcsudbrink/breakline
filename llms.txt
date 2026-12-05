@@ -1,6 +1,6 @@
 # Breakline
 
-> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).
+> Breakline (breaklinefishing.com) is a satellite fishing chart app for offshore and inshore anglers: hourly sea surface temperature with automatic temperature breaks and 1, 3 and 7-day composites, chlorophyll, altimetry, currents, weedlines, current shear, NOAA tide predictions, live and forecast weather radar, and depths in feet, fathoms or meters, with species-tuned "Where to fish" picks for 40+ species from Maine to Brazil and Chile, plus Hawaii, California, Africa and Australia. Web app on phone, tablet and computer; works offline. 5-day free trial, then $100 a year (Pro) or $200 a year (Pro + AI assistant).
 
 ## Guides
 - [How to read an SST chart for fishing](https://www.breaklinefishing.com/how-to-read-sst-charts): How to read a sea surface temperature (SST) chart for fishing: what the colors mean, how to spot a temp break, why clouds leave holes, and how to combine SST with color, altimetry and depth.
