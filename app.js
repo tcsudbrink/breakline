@@ -2518,7 +2518,12 @@ function buildFish() {
     score[k] = s;
   }
   // top spots: best cells at least 8 nm apart, within the run limit from the home inlet
-  const order = Array.from(score.keys()).filter((k) => score[k] > 25).sort((a, b) => score[b] - score[a]);
+  let order = Array.from(score.keys()).filter((k) => score[k] > 25).sort((a, b) => score[b] - score[a]);
+  // v131: daytime swords: when two walls score about the same, the shorter run wins (don't cross to the Bahamas edge for nothing)
+  if (sp.fmHard && home) {
+    const adj = new Map(order.slice(0, 4000).map((k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon, d = rangeBearing([home[1], home[2]], [la, lo])[0]; return [k, score[k] * (1 - 0.006 * Math.max(0, d - 20))]; }));
+    order = [...adj.keys()].sort((a, b) => adj.get(b) - adj.get(a));
+  }
   const spots = [];
   for (const k of order) {
     const j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
