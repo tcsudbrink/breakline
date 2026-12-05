@@ -168,12 +168,13 @@
       if (!byDay.has(p.ymd)) byDay.set(p.ymd, []);
       byDay.get(p.ymd).push(i);
     });
-    const nowP = localParts(Date.now(), tz, lon), today = nowP.ymd, out = [];
+    const nowP = localParts(Date.now(), tz, lon), today = nowP.ymd, out = [], hasSeas = off.wh.some((x) => x != null);
     for (const [ymd, idx] of byDay) {
       if (ymd < today || (ymd === today && nowP.h >= 13) || out.length >= nDays || idx.length < 3) continue;
       const v = (arr) => idx.map((i) => arr[i]).filter((x) => x != null);
       const hs = v(off.wh), ws = v(off.ws), ps = v(off.wp), rn = v(off.rain), wd = v(off.wd);
       if (!ws.length) continue;
+      if (!hs.length && hasSeas) continue;          // past the wave model's reach: don't score a day on wind alone
       const hMax = hs.length ? Math.max(...hs) : null, hMin = hs.length ? Math.min(...hs) : null;
       const wMax = Math.max(...ws), wMin = Math.min(...ws), wAvg = ws.reduce((a, b) => a + b, 0) / ws.length;
       const per = ps.length ? ps.reduce((a, b) => a + b, 0) / ps.length : null;
