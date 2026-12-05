@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=100">
+<link rel="stylesheet" href="style.css?v=101">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -292,8 +292,9 @@
 <section id="olPanel" class="panel side" hidden>
   <div class="pinx"><button class="x" id="olClose" aria-label="Close outlook" title="Close">&times;</button></div>
   <h3>Outlook <span id="olPort"></span></h3>
+  <button id="olWrapped" class="ol-wbtn" hidden>Your <span id="olWY"></span> Breakline Wrapped</button>
   <div id="olInlet"><p class="hint">Loading the inlet and the week ahead…</p></div>
-  <h3>Fishing days</h3>
+  <h3>Weather &amp; fishing scores</h3>
   <div id="olDays"></div>
   <details id="olLimitsBox">
     <summary class="hint">My boat's limits (what counts as rough)</summary>
@@ -303,16 +304,24 @@
   <h3>Your fish patterns</h3>
   <div id="olPat"></div>
   <h3>Alerts &amp; reports by email</h3>
-  <label><input type="checkbox" id="olGood"> Tell me when a good fishing day is coming</label>
-  <div class="row2 indent"><span class="lbl">Good means a score of</span><select id="olMin"><option value="62">62+ (good)</option><option value="70">70+</option><option value="80">80+ (great)</option></select></div>
+  <label><input type="checkbox" id="olGood"> Tell me when a good weather day is coming</label>
+  <div class="row2 indent"><span class="lbl">Good means a weather score of</span><select id="olMin"><option value="62">62+ (good)</option><option value="70">70+</option><option value="80">80+ (great)</option></select></div>
   <label><input type="checkbox" id="olRepD"> Daily report (evening: today's fishing + tomorrow)</label>
   <label><input type="checkbox" id="olRepW"> Weekly report (Sunday evening)</label>
   <label><input type="checkbox" id="olRepM"> Monthly report</label>
   <label><input type="checkbox" id="olRepQ"> Quarterly report</label>
+  <label><input type="checkbox" id="olRepY"> My year-end Breakline Wrapped (Dec 31)</label>
   <p id="olSignin" class="hint" hidden>Sign in to get alerts and reports by email.</p>
   <div id="olReports"></div>
   <p class="hint">A guide from NOAA's wind, wave and tide forecasts, not a ruling. The inlet itself isn't modeled: always look at the bar yourself and follow Coast Guard restrictions.</p>
 </section>
+
+<div id="wrView" hidden role="dialog" aria-modal="true" aria-label="Breakline Wrapped">
+  <div class="wr-bars"></div>
+  <button class="wr-x" aria-label="Close Wrapped">&times;</button>
+  <div class="wr-card"><div class="wr-k"></div><div class="wr-big"></div><div class="wr-line"></div></div>
+  <div class="wr-nav"><button class="wr-prev" aria-label="Back">&lsaquo;</button><button class="wr-share" hidden>Share my Wrapped</button><button class="wr-next" aria-label="Next">&rsaquo;</button></div>
+</div>
 
 <section id="tripPanel" class="panel side" hidden>
   <h3>Track my day <button id="tripClose" class="x" aria-label="Close">&times;</button></h3>
@@ -409,9 +418,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=100"></script>
+<script src="outlook.js?v=101"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=100"></script>
+<script src="app.js?v=101"></script>
 </body>
 </html>

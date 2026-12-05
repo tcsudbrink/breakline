@@ -13,7 +13,7 @@ const FROM = 'Tyler at Breakline <info@breaklinefishing.com>';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let APPDATA = null;
-async function appData() {
+export async function appData() {
   if (APPDATA) return APPDATA;
   const src = await (await fetch(`${SITE}/app.js?t=${Date.now()}`)).text();
   const ports = {}, species = {};
@@ -21,7 +21,7 @@ async function appData() {
   const block = src.slice(src.indexOf('const SPECIES = {'), src.indexOf('const REGION_OK'));
   for (const m of block.matchAll(/^\s{2}(\w+): \{ label: '([^']+)',(.*)$/gm)) {
     const t = m[3].match(/\bt: \[(\d+), (\d+), (\d+), (\d+)\]/); if (!t) continue;
-    species[m[1]] = { label: m[2], best: [+t[2], +t[3]], inshore: /inshore: true/.test(m[3]), bottom: /bottom: true/.test(m[3]) };
+    species[m[1]] = { label: m[2], best: [+t[2], +t[3]], hard: [+t[1], +t[4]], inshore: /inshore: true/.test(m[3]), bottom: /bottom: true/.test(m[3]) };
   }
   APPDATA = { ports, species };
   return APPDATA;

@@ -480,3 +480,40 @@ grant execute on function public.outlook_recipients() to service_role;
 select cron.unschedule('breakline-outlook') where exists (select 1 from cron.job where jobname = 'breakline-outlook');
 select cron.schedule('breakline-outlook', '*/10 * * * *',
   $$select net.http_post(url := 'https://www.breaklinefishing.com/api/trial-followup?job=outlook', body := '{}'::jsonb, headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 60000)$$);
+-- ---------- v101: daily usage rollup (kept for Breakline Wrapped; usage_events itself is pruned after 90 days) ----------
+-- One row per user per UTC day: app opens, active minutes, minutes on each chart, nearest ports looked at, and active
+-- minutes by UTC hour. api/daily-recap.js refreshes the last 3 days every evening before it prunes usage_events.
+create table if not exists public.usage_daily (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  opens int not null default 0,
+  active_min int not null default 0,
+  charts jsonb not null default '{}'::jsonb,      -- chart -> active minutes
+  areas jsonb not null default '{}'::jsonb,       -- nearest port to the map -> minutes
+  hours jsonb not null default '{}'::jsonb,       -- UTC hour -> minutes
+  platform text,
+  primary key (user_id, day)
+);
+alter table public.usage_daily enable row level security;   -- no policies: server only
+create or replace function public.usage_rollup(since timestamptz) returns int
+language sql security definer set search_path = public as $$
+  with e as (
+    select user_id, (at at time zone 'utc')::date d, kind, prod, area, extract(hour from at at time zone 'utc')::int h, platform
+    from public.usage_events where user_id is not null and at >= date_trunc('day', since at time zone 'utc') at time zone 'utc'),
+  base as (select user_id, d, count(*) filter (where kind = 'open') opens, count(*) filter (where kind = 'active') act,
+             mode() within group (order by platform) plat from e group by 1, 2),
+  ch as (select user_id, d, jsonb_object_agg(prod, n) j from (select user_id, d, prod, count(*) n from e where kind = 'active' and prod is not null group by 1, 2, 3) x group by 1, 2),
+  ar as (select user_id, d, jsonb_object_agg(area, n) j from (select user_id, d, area, count(*) n from e where kind = 'active' and area is not null group by 1, 2, 3) x group by 1, 2),
+  hr as (select user_id, d, jsonb_object_agg(h::text, n) j from (select user_id, d, h, count(*) n from e where kind in ('open', 'active') group by 1, 2, 3) x group by 1, 2),
+  up as (
+    insert into public.usage_daily (user_id, day, opens, active_min, charts, areas, hours, platform)
+    select b.user_id, b.d, b.opens, b.act, coalesce(ch.j, '{}'), coalesce(ar.j, '{}'), coalesce(hr.j, '{}'), b.plat
+    from base b left join ch using (user_id, d) left join ar using (user_id, d) left join hr using (user_id, d)
+    on conflict (user_id, day) do update set opens = excluded.opens, active_min = excluded.active_min, charts = excluded.charts,
+      areas = excluded.areas, hours = excluded.hours, platform = excluded.platform
+    returning 1)
+  select count(*)::int from up
+$$;
+revoke all on function public.usage_rollup(timestamptz) from public, anon, authenticated;
+grant execute on function public.usage_rollup(timestamptz) to service_role;
+select public.usage_rollup('2026-01-01');

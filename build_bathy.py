@@ -41,6 +41,13 @@ ZONES = {   # keep in sync with PRE_BOX in app.js and ZONES in prefetch.py
     "per": dict(s=-14.0, n=-3.0, w=-82.5, e=-76.0),
     "chi": dict(s=-24.5, n=-17.5, w=-73.5, e=-69.5),
     "col": dict(s=1.0, n=7.5, w=-81.0, e=-76.5),
+    "pr": dict(s=16.5, n=20.0, w=-68.5, e=-63.5),   # only for build_inlets.py (the app reads PR depths from its other files)
+    "mxp": dict(s=15.5, n=23.8, w=-107.5, e=-98.5),
+    "lee": dict(s=15.5, n=19.0, w=-64.0, e=-60.5),
+    "bba": dict(s=-18.8, n=-9.2, w=-40.5, e=-34.8),
+    "mad": dict(s=31.5, n=34.0, w=-18.5, e=-15.5),
+    "mus": dict(s=-22.0, n=-19.0, w=54.8, e=58.3),
+    "nz": dict(s=-38.5, n=-34.0, w=172.0, e=179.0),
 }
 
 

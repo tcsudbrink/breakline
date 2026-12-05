@@ -629,6 +629,13 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .ol-day:last-child { border-bottom: 0; }
 .ol-sc { flex: 0 0 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; color: #08121f; background: #7d8ea3; }
 .ol-great .ol-sc { background: #3ddc84; } .ol-good .ol-sc { background: #9fe36a; } .ol-fair .ol-sc { background: #ffb547; } .ol-poor .ol-sc { background: #ff7a86; }
+/* v101: two scores a day. Round = weather, square = fishing */
+.ol-sc.ol-great, .ol-fs.ol-great { background: #3ddc84; } .ol-sc.ol-good, .ol-fs.ol-good { background: #9fe36a; } .ol-sc.ol-fair, .ol-fs.ol-fair { background: #ffb547; } .ol-sc.ol-poor, .ol-fs.ol-poor { background: #ff7a86; }
+.ol-fs { flex: 0 0 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; color: #08121f; background: #7d8ea3; margin-left: -4px; }
+.ol-k { display: inline-block; width: 11px; height: 11px; flex: none; vertical-align: -1px; background: #9fe36a; margin: 0 2px 0 0; font-size: 0; }
+.ol-key { margin: 0 0 4px; } .ol-fs.ol-k { border-radius: 2px; margin-left: 4px; } .ol-sc.ol-k { border-radius: 50%; }
+#olChip .ol-ck { opacity: .95; }
+@media (max-width: 420px) { #olChip .ol-ck { font-size: 12px; } }
 .ol-day small { color: var(--muted); }
 #olPanel .dim, #olHour .dim { color: var(--muted); }
 #olPanel h4 { margin: 10px 0 4px; font-size: 12px; }
@@ -641,3 +648,27 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .ol-rv iframe { width: 100%; height: 100%; border: 0; }
 .ol-rv .x { position: absolute; top: 6px; right: 8px; z-index: 2; background: #fff; border: 1px solid #ccc; border-radius: 50%; width: 34px; height: 34px; font-size: 22px; line-height: 1; cursor: pointer; }
 @media (max-width: 900px) { #olChip { padding: 7px 12px; font-size: 13px; } #olPanel { width: auto; } }
+
+/* ---------- Breakline Wrapped (v101) ---------- */
+.ol-wbtn { width: 100%; margin: 2px 0 10px; padding: 10px 12px; border: 0; border-radius: 10px; font-weight: 700; cursor: pointer;
+  color: #04121d; background: linear-gradient(90deg, #35c2ff, #3ddc84); }
+#wrView { position: fixed; inset: 0; z-index: 4000; display: flex; flex-direction: column; color: #fff; user-select: none;
+  background: linear-gradient(160deg, #062238, #0e4f73 60%, #12636b); transition: background .3s; }
+#wrView[hidden] { display: none; }
+#wrView[data-n="1"] { background: linear-gradient(160deg, #0b2b4a, #14628f 60%, #1f8a9e); }
+#wrView[data-n="2"] { background: linear-gradient(160deg, #0b3324, #1b5e44 60%, #2f8f5d); }
+#wrView[data-n="3"] { background: linear-gradient(160deg, #1d2457, #3a4f86 60%, #4f74b8); }
+#wrView[data-n="4"] { background: linear-gradient(160deg, #2a1d4f, #5b3f86 60%, #8a5bb0); }
+#wrView[data-n="5"] { background: linear-gradient(160deg, #3a1a1a, #8a3b2a 60%, #c46a2c); }
+.wr-bars { display: flex; gap: 4px; padding: max(12px, env(safe-area-inset-top)) 14px 0; }
+.wr-bars i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.3); } .wr-bars i.on { background: #fff; }
+.wr-x { position: absolute; top: max(20px, calc(env(safe-area-inset-top) + 8px)); right: 14px; width: 40px; height: 40px; border-radius: 50%; border: 0;
+  background: rgba(0,0,0,.25); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.wr-card { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0 max(28px, 8vw); max-width: 760px; width: 100%; margin: 0 auto; box-sizing: border-box; cursor: pointer; }
+.wr-k { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; opacity: .85; }
+.wr-big { font-size: clamp(34px, 8vw, 64px); font-weight: 800; line-height: 1.08; margin: 10px 0 16px; }
+.wr-line { font-size: clamp(16px, 3.6vw, 21px); line-height: 1.5; opacity: .93; }
+.wr-nav { display: flex; justify-content: space-between; align-items: center; padding: 0 16px max(20px, env(safe-area-inset-bottom)); gap: 10px; }
+.wr-nav .wr-prev, .wr-nav .wr-next { width: 52px; height: 52px; border-radius: 50%; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 30px; cursor: pointer; }
+.wr-nav .wr-prev:disabled { opacity: .3; }
+.wr-share { flex: 1; max-width: 320px; margin: 0 auto; padding: 14px; border: 0; border-radius: 26px; background: #fff; color: #062238; font-weight: 800; font-size: 16px; cursor: pointer; }

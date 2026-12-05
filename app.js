@@ -58,6 +58,13 @@ const ZONES = {
   sey: { label: 'Seychelles: Mahé, Praslin, Denis, Bird', view: [[-6.0, 54.2], [-3.0, 57.0]], home: 'Victoria (Mahé)', box: 'sey' },
   haw: { label: 'Hawaii: Kona, Oahu, Maui, Kauai', view: [[18.5, -160.5], [22.6, -154.5]], home: 'Kona (Honokohau Harbor)', box: 'haw' },
   cal: { label: 'Southern California & northern Baja', view: [[31.4, -121.0], [34.6, -116.8]], home: 'San Diego (Point Loma)', box: 'cal' },
+  // v101: Mexico Pacific, Leeward Islands, Bahia, Madeira, Mauritius & Réunion, New Zealand
+  mxp: { label: 'Mexico Pacific: Mazatlán, Puerto Vallarta, Manzanillo, Ixtapa, Acapulco', view: [[16.4, -106.8], [21.4, -99.4]], home: 'Puerto Vallarta (Marina Vallarta)', box: 'mxp' },
+  lee: { label: 'Leeward Islands: Antigua, St. Maarten, St. Barth, St. Kitts', view: [[16.6, -63.4], [18.4, -61.2]], home: 'Antigua (Falmouth Harbour)', box: 'lee' },
+  bba: { label: 'Brazil: Bahia (Salvador, Canavieiras, Porto Seguro)', view: [[-17.0, -39.6], [-12.6, -37.2]], home: 'Canavieiras', box: 'bba' },
+  mad: { label: 'Madeira & Porto Santo', view: [[32.3, -17.6], [33.2, -16.0]], home: 'Funchal (Madeira)', box: 'mad' },
+  mus: { label: 'Mauritius & Réunion', view: [[-21.5, 55.1], [-19.7, 58.0]], home: 'Black River (Mauritius)', box: 'mus' },
+  nz: { label: 'New Zealand: Bay of Islands, Tutukaka, Whitianga', view: [[-37.4, 173.4], [-34.6, 176.6]], home: 'Russell (Bay of Islands)', box: 'nz' },
   zaf: { label: 'South Africa: Cape Point, Struisbaai, KZN', view: [[-35.6, 17.0], [-28.0, 33.0]], home: 'Cape Town (V&A Waterfront)', box: 'zaf' },
   ken: { label: 'Kenya & Tanzania: Watamu, Malindi, Pemba', view: [[-7.5, 38.8], [-2.2, 41.8]], home: 'Watamu', box: 'ken' },
   moz: { label: 'Mozambique: Bazaruto, Tofo, Ponta do Ouro', view: [[-27.0, 32.6], [-20.5, 36.5]], home: 'Vilanculos', box: 'moz' },
@@ -95,9 +102,15 @@ const PRE_BOX = {
   per: { s: -14.0, n: -3.0, w: -82.5, e: -76.0 },
   chi: { s: -24.5, n: -17.5, w: -73.5, e: -69.5 },
   col: { s: 1.0, n: 7.5, w: -81.0, e: -76.5 },
+  mxp: { s: 15.5, n: 23.8, w: -107.5, e: -98.5 },
+  lee: { s: 15.5, n: 19.0, w: -64.0, e: -60.5 },
+  bba: { s: -18.8, n: -9.2, w: -40.5, e: -34.8 },
+  mad: { s: 31.5, n: 34.0, w: -18.5, e: -15.5 },
+  mus: { s: -22.0, n: -19.0, w: 54.8, e: 58.3 },
+  nz: { s: -38.5, n: -34.0, w: 172.0, e: 179.0 },
 };
 // Boxes the hourly satellite can't see (GOES-19/18 only cover the Americas): hourly temps aren't offered there
-const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
+const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey', 'mad', 'mus', 'nz']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
 // older areas share big saved boxes (east, fl...), so their home-port lists group by the Jump-to view; new areas by their own box
 const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'se', 'fl', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
 const FATHOM = 1.8288;
@@ -179,6 +192,34 @@ const PORTS = [
   ['Apalachicola (Bob Sikes Cut)', 29.610, -84.950], ['Port St. Joe', 29.870, -85.410], ['Mexico Beach', 29.940, -85.420],
   ['Dauphin Island', 30.230, -88.030], ['Biloxi', 30.390, -88.870], ['Grand Isle', 29.270, -89.940], ['Port Fourchon', 29.100, -90.200],
   ['Cameron (Calcasieu Pass)', 29.760, -93.340], ['Sabine Pass', 29.680, -93.830], ['Matagorda', 28.590, -95.980], ['Port Mansfield', 26.560, -97.270],
+  // Latin America, the Caribbean and abroad: the main sport fishing ports (v101)
+  ['Walkers Cay', 27.260, -78.400], ['Green Turtle Cay', 26.760, -77.330], ['Treasure Cay', 26.670, -77.290], ['Hope Town (Abaco)', 26.540, -76.960],
+  ['West End (Grand Bahama)', 26.690, -78.970], ['Port Lucaya (Grand Bahama)', 26.510, -78.650], ['Cat Cay', 25.550, -79.270], ['Great Harbour Cay (Berry Islands)', 25.750, -77.860],
+  ['Harbour Island', 25.500, -76.640], ['Spanish Wells', 25.540, -76.750], ['Cape Eleuthera', 24.840, -76.340], ['Highbourne Cay (Exumas)', 24.710, -76.820],
+  ['Staniel Cay (Exumas)', 24.170, -76.440], ['George Town (Exuma)', 23.510, -75.770], ['Fresh Creek (Andros)', 24.730, -77.790], ['Stella Maris (Long Island)', 23.560, -75.270], ['San Salvador (Riding Rock)', 24.060, -74.530],
+  ['Casa de Campo (La Romana)', 18.400, -68.900], ['Puerto Plata (Ocean World)', 19.830, -70.730], ['Samaná (Puerto Bahía)', 19.200, -69.360], ['Santo Domingo (Boca Chica)', 18.450, -69.610],
+  ['Rincón', 18.340, -67.260], ['Palmas del Mar', 18.080, -65.790], ['Ponce', 17.970, -66.620], ['Boquerón', 18.020, -67.180], ['Christiansted (St. Croix)', 17.750, -64.700], ['Virgin Gorda (North Sound)', 18.500, -64.360],
+  ['Antigua (Falmouth Harbour)', 17.010, -61.770], ['Jolly Harbour (Antigua)', 17.070, -61.890], ['Simpson Bay (St. Maarten)', 18.030, -63.100], ['Gustavia (St. Barth)', 17.900, -62.850],
+  ['Basseterre (St. Kitts)', 17.290, -62.720], ['Anguilla (Sandy Ground)', 18.200, -63.090], ['Pointe-à-Pitre (Guadeloupe)', 16.220, -61.530],
+  ['Le Marin (Martinique)', 14.470, -60.870], ['Port St. Charles (Barbados)', 13.260, -59.640], ['Bridgetown (Barbados)', 13.100, -59.630], ['Blue Lagoon (St. Vincent)', 13.130, -61.200], ['Roseau (Dominica)', 15.300, -61.390],
+  ['Montego Bay', 18.470, -77.930], ['Ocho Rios', 18.410, -77.100], ['Kingston (Port Royal)', 17.940, -76.840],
+  ['San Pedro (Ambergris Caye)', 17.920, -87.960], ['Caye Caulker', 17.740, -88.030], ['Placencia', 16.510, -88.370], ['Guanaja', 16.450, -85.890],
+  ['Playa del Carmen', 20.620, -87.070], ['Puerto Morelos', 20.850, -86.870], ['Holbox', 21.520, -87.380], ['Mahahual', 18.710, -87.710],
+  ['La Paz', 24.160, -110.320], ['Loreto', 26.010, -111.340], ['Los Barriles (East Cape)', 23.680, -109.700], ['Mazatlán', 23.190, -106.430],
+  ['Puerto Vallarta (Marina Vallarta)', 20.660, -105.250], ['La Cruz de Huanacaxtle (Punta Mita)', 20.750, -105.380], ['Barra de Navidad', 19.200, -104.680], ['Manzanillo', 19.060, -104.320],
+  ['Ixtapa-Zihuatanejo', 17.640, -101.560], ['Acapulco', 16.850, -99.900], ['Puerto Escondido', 15.860, -97.070], ['Huatulco', 15.750, -96.130],
+  ['San Juan del Sur (Nicaragua)', 11.250, -85.880], ['Tamarindo', 10.300, -85.840], ['Playas del Coco', 10.550, -85.700], ['Puntarenas', 9.970, -84.830],
+  ['Drake Bay', 8.690, -83.670], ['Puerto Jiménez', 8.530, -83.310],
+  ['Panama City (Flamenco Marina)', 8.910, -79.520], ['Contadora (Pearl Islands)', 8.630, -79.030], ['Boca Chica (Chiriquí)', 8.220, -82.210], ['Santa Catalina (Coiba)', 7.630, -81.250], ['Shelter Bay (Colón)', 9.370, -79.950],
+  ['Puerto López', -1.560, -80.810], ['Tocopilla', -22.090, -70.210], ['Antofagasta', -23.650, -70.400],
+  ['Ubatuba', -23.500, -45.070], ['Angra dos Reis', -23.010, -44.320], ['Búzios', -22.750, -41.880], ['Guarujá (Santos)', -24.000, -46.260], ['João Pessoa', -7.110, -34.830],
+  ['Salvador', -12.970, -38.510], ['Canavieiras', -15.680, -38.950], ['Ilhéus', -14.790, -39.030], ['Porto Seguro', -16.450, -39.060], ['Itacaré', -14.280, -38.990], ['Maceió', -9.670, -35.720],
+  ['Funchal (Madeira)', 32.645, -16.910], ['Calheta (Madeira)', 32.720, -17.180], ['Quinta do Lorde (Madeira)', 32.740, -16.710], ['Porto Santo', 33.060, -16.320],
+  ['Cascais', 38.690, -9.420], ['Sesimbra', 38.440, -9.100], ['Lagos (Portugal)', 37.100, -8.670], ['Portimão', 37.120, -8.530], ['Vilamoura', 37.070, -8.120],
+  ['Tazacorte (La Palma)', 28.640, -17.940], ['San Sebastián (La Gomera)', 28.090, -17.110],
+  ['Black River (Mauritius)', -20.360, 57.370], ['Grand Baie (Mauritius)', -20.010, 57.580], ['Trou d’Eau Douce (Mauritius)', -20.240, 57.790], ['Saint-Gilles (Réunion)', -21.050, 55.220], ['Saint-Pierre (Réunion)', -21.340, 55.480],
+  ['Russell (Bay of Islands)', -35.260, 174.120], ['Whangaroa', -35.050, 173.750], ['Mangonui', -34.990, 173.530], ['Tutukaka', -35.610, 174.530],
+  ['Auckland (Westhaven)', -36.840, 174.750], ['Whitianga', -36.830, 175.710], ['Tauranga', -37.640, 176.170], ['Waihau Bay', -37.620, 177.920],
 ];
 
 const q = (s) => encodeURIComponent(s);
@@ -1981,7 +2022,7 @@ async function loadComposite(fam, days, win, zone) {
 const BATHY2 = [];
 // Only the depth file(s) for the water on screen: loading all 22 regions up front was ~3.5 MB on every app open,
 // and on a phone that held up the first chart by seconds. The index files are tiny; each .bin loads once, when needed.
-const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey', 'cam', 'pan', 'hon', 'ven', 'ecu', 'brn', 'brs', 'per', 'chi', 'col'];
+const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey', 'cam', 'pan', 'hon', 'ven', 'ecu', 'brn', 'brs', 'per', 'chi', 'col', 'mxp', 'lee', 'bba', 'mad', 'mus', 'nz'];
 const bathy2Meta = Promise.all(B2_NAMES.map((n) => fetch(`data/bathy_${n}.json`).then((r) => r.json()).then((m) => ({ ...m, n })).catch((e) => { console.warn('static bathy', n, e); return null; })))
   .then((a) => a.filter(Boolean));
 const B2_BIN = new Map();
@@ -2292,7 +2333,8 @@ function oceanAt(lat, lon) {
   if (lat < 13.5 && lon < -87.5) return 'pac';     // El Salvador, Gulf of Fonseca, Nicaragua
   if (lat < 11.2 && lon < -84.2) return 'pac';     // Guanacaste, Nicoya, central Pacific Costa Rica
   if (lat < 9.6 && lon < -82.8) return 'pac';      // Osa, Golfito
-  if (lat < 8.6 && lon < -77.5) return 'pac';      // Pacific Panama
+  if (lat < 9.05 && lon < -77.5) return 'pac';     // Pacific Panama (Panama City sits at 8.9N)
+  if (lat < 7.5 && lon > -60) return 'atl';       // Brazil (v101: it was getting the Pacific species list)
   if (lat < 7.5) return 'pac';                      // south of the isthmus: Gulf of Panama and beyond
   return 'atl';
 }
@@ -4313,11 +4355,11 @@ function autoHome() {
 // Zone switcher: jump the view and set that zone's home port (for range/bearing and the hot-spot run limit)
 const zs = $('zone');
 const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'se', 'fl']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
-  ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'roa', 'jam']],
+  ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'lee', 'cancun', 'roa', 'jam']],
   ['Venezuela, Colombia, the ABCs & Trinidad', ['ven', 'ctg', 'abc', 'tt']],
-  ['Eastern Atlantic', ['azo', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
-  ['Mexico, Central & South America (Pacific)', ['cabo', 'chiapas', 'guat', 'sal', 'cr', 'crs', 'pan', 'ecu', 'col', 'gal', 'per', 'lim', 'chi']], ['Brazil', ['brn', 'vix', 'rio']],
-  ['Hawaii & California', ['haw', 'cal']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey']], ['Australia', ['qld', 'nsw', 'vic', 'wa']]];
+  ['Eastern Atlantic', ['azo', 'mad', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
+  ['Mexico, Central & South America (Pacific)', ['cabo', 'mxp', 'chiapas', 'guat', 'sal', 'cr', 'crs', 'pan', 'ecu', 'col', 'gal', 'per', 'lim', 'chi']], ['Brazil', ['brn', 'bba', 'vix', 'rio']],
+  ['Hawaii & California', ['haw', 'cal']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey', 'mus']], ['Australia & New Zealand', ['qld', 'nsw', 'vic', 'wa', 'nz']]];
 for (const [label, keys] of ZONE_GROUPS) {
   const og = document.createElement('optgroup'); og.label = label;
   for (const k of keys) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }
@@ -6940,17 +6982,36 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
 // shared with the server's emails (api/trial-followup.js ?job=outlook), so the app and the emails agree. ----------
 const OL = { data: null, key: '', busy: null, inlets: null, sel: null };
 const olLimits = () => ({ ...BLOutlook.DEFAULT_LIMITS, ...store.get('limits', {}) });
-const olNotify = () => ({ good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, ...store.get('notify', {}) });
+const olNotify = () => ({ good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, wrapped: true, ...store.get('notify', {}) });
 const olTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; } };
 if (olTz() && store.get('tz', null) !== olTz()) store.set('tz', olTz());
 const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json').then((r) => r.json()).catch(() => ({})));
 const RATE_TXT = { go: 'Go', caution: 'Caution', nogo: 'No-go' };
+// the FISHING score's water half: what today's charts show inside your run for your species (api/_fishwater.js, the same
+// reader the emails use), plus your own temperature band once you have a pattern for that species
+function olPattern() {
+  try { return BLOutlook.patterns(S.catches || [], { home: portRow(S.home), tz: olTz() }).find((x) => x.species === S.species && x.ready) || null; } catch (e) { return null; }
+}
+function olWater(p, P) {
+  const q = new URLSearchParams({ job: 'water', port: p[0], sp: S.species || 'yellowfin', run: String(Math.round((S.maxRun || 60) / 10) * 10) });
+  if (P?.T) { q.set('lo', P.T[0].toFixed(1)); q.set('hi', P.T[2].toFixed(1)); }
+  return fetch(`/api/trial-followup?${q}`).then((r) => (r.ok ? r.json() : null)).then((w) => (w && !w.none ? w : null)).catch(() => null);
+}
 function olLoad(force) {
   const p = portRow(S.home); if (!p || !window.BLOutlook) return Promise.resolve(null);
-  const k = `${p[0]}|${JSON.stringify(olLimits())}|${Math.floor(Date.now() / (30 * 60e3))}`;
+  const P = olPattern();
+  const k = `${p[0]}|${JSON.stringify(olLimits())}|${S.species}|${S.maxRun}|${P?.T || ''}|${Math.floor(Date.now() / (30 * 60e3))}`;
   if (!force && OL.key === k) return OL.busy || Promise.resolve(OL.data);
   OL.key = k;
+  const water = olWater(p, P);
   OL.busy = olInlets().then((inl) => BLOutlook.outlookFor('', p, inl[p[0]], { limits: olLimits(), tz: olTz(), runNm: 20 }))
+    .then(async (d) => {
+      if (!d) return d;
+      const w = await water; d.water = w;
+      const fish = BLOutlook.fishScores(d.days, { water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun });
+      d.days = d.days.map((x, i) => ({ ...x, fish: fish[i] }));
+      return d;
+    })
     .then((d) => { if (OL.key === k) OL.data = d; return d; })
     .catch((e) => { console.warn('outlook', e); return null; })
     .finally(() => { OL.busy = null; });
@@ -6962,8 +7023,9 @@ function paintOlChip() {
   if (!d || !d.now) { c.hidden = !d; if (d) c.innerHTML = '<i class="ol-dot"></i>Outlook'; return; }
   const tom = d.days.find((x) => x.ymd > BLOutlook.localParts(Date.now(), olTz(), d.lon).ymd);
   c.hidden = false; c.className = `ol-${d.now.rate}`;
-  c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow <b>${tom.score}</b>` : ''}`;
-  c.setAttribute('aria-label', `Inlet ${RATE_TXT[d.now.rate]} now${tom ? `, tomorrow scores ${tom.score}, ${tom.label}` : ''}. Tap for the outlook.`);
+  const fs = tom?.fish?.score;
+  c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow <span class="ol-ck">weather <b>${tom.score}</b>${fs != null ? ` · fishing <b>${fs}</b>` : ''}</span>` : ''}`;
+  c.setAttribute('aria-label', `Inlet ${RATE_TXT[d.now.rate]} now${tom ? `, tomorrow's weather scores ${tom.score}, ${tom.label}${fs != null ? `, fishing scores ${fs}, ${tom.fish.label}` : ''}` : ''}. Tap for the outlook.`);
 }
 function olHourTxt(h, d) {
   const tz = olTz();
@@ -6985,8 +7047,10 @@ function renderOutlook() {
     + `<h4>Best times through the inlet</h4><ul class="ol-cross">${nowH < 11 ? crossLine(td, 'Today') : ''}${crossLine(tm, 'Tomorrow')}</ul>`
     + (d.tide ? `<p class="hint">Tides: ${esc(d.tide)}. Running out on the incoming tide is usually the gentler bar.</p>` : '<p class="hint">No NOAA tide station near this port, so the inlet call is wind and seas only.</p>');
   $('olInlet').querySelector('.ol-strip').onclick = (e) => { const i = e.target.closest('i')?.dataset.i; if (i != null) $('olHour').innerHTML = olHourTxt(hrs[+i], d); };
-  $('olDays').innerHTML = d.days.length ? d.days.map((x) => `<div class="ol-day ol-${x.cls}"><b class="ol-sc">${x.score}</b><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}<br>`
-    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon)}` : ''}</small>${x.why.length ? `<br><small class="dim">${x.why.join('; ')}</small>` : ''}</div></div>`).join('')
+  const spN = esc(d.water?.label || (typeof spLabel === 'function' ? spLabel(S.species) : S.species));
+  $('olDays').innerHTML = d.days.length ? `<p class="hint ol-key"><i class="ol-sc ol-k"></i> Weather: seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> Fishing (${spN}): the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
+    + d.days.map((x) => `<div class="ol-day"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
+    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon)}` : ''}</small>${x.why.length ? `<br><small class="dim">Weather: ${x.why.join('; ')}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim">Fishing: ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
     : '<p class="hint">No forecast days yet.</p>';
   olPatterns();
 }
@@ -7000,12 +7064,12 @@ function olPatterns() {
 function olSettingsUi() {
   const L = olLimits(), N = olNotify();
   $('olSeas').value = L.seas; $('olWind').value = L.wind;
-  $('olGood').checked = !!N.good; $('olMin').value = String(N.min); $('olRepD').checked = !!N.daily; $('olRepW').checked = !!N.weekly; $('olRepM').checked = !!N.monthly; $('olRepQ').checked = !!N.quarterly;
+  $('olGood').checked = !!N.good; $('olMin').value = String(N.min); $('olRepD').checked = !!N.daily; $('olRepW').checked = !!N.weekly; $('olRepM').checked = !!N.monthly; $('olRepQ').checked = !!N.quarterly; $('olRepY').checked = N.wrapped !== false;
   $('olSignin').hidden = !!ACCT.user;
 }
 const olSaveLimits = () => { store.set('limits', { seas: clamp(+$('olSeas').value || 4, 1, 15), wind: clamp(+$('olWind').value || 18, 8, 40) }); olLoad(true).then(() => { renderOutlook(); paintOlChip(); }); renderOutlook(); };
 $('olSeas').onchange = olSaveLimits; $('olWind').onchange = olSaveLimits;
-for (const id of ['olGood', 'olMin', 'olRepD', 'olRepW', 'olRepM', 'olRepQ']) $(id).onchange = () => store.set('notify', { good: $('olGood').checked, min: +$('olMin').value, daily: $('olRepD').checked, weekly: $('olRepW').checked, monthly: $('olRepM').checked, quarterly: $('olRepQ').checked });
+for (const id of ['olGood', 'olMin', 'olRepD', 'olRepW', 'olRepM', 'olRepQ', 'olRepY']) $(id).onchange = () => store.set('notify', { good: $('olGood').checked, min: +$('olMin').value, daily: $('olRepD').checked, weekly: $('olRepW').checked, monthly: $('olRepM').checked, quarterly: $('olRepQ').checked, wrapped: $('olRepY').checked });
 // past reports (made by the server, kept in user_reports)
 async function olReports() {
   const box = $('olReports'), sb = ACCT.sb;
@@ -7024,7 +7088,7 @@ $('olReports').onclick = async (e) => {
 function olOpen(open = true) {
   $('olPanel').hidden = !open; if (!open) return;
   ['fishPanel', 'anaPanel', 'fwPanel', 'tripPanel'].forEach((x) => { if ($(x)) $(x).hidden = true; });
-  olSettingsUi(); renderOutlook(); olReports();
+  olSettingsUi(); renderOutlook(); olReports(); wrButton();
   olLoad().then(() => { renderOutlook(); paintOlChip(); });
 }
 $('olChip').onclick = () => olOpen($('olPanel').hidden);
@@ -7034,6 +7098,75 @@ const olRefresh = () => olLoad().then(() => { paintOlChip(); if (!$('olPanel').h
 setTimeout(olRefresh, 2500);                                 // after the chart's first paint
 setInterval(olRefresh, 30 * 60e3);
 ACCT_HOOK.olHome = () => { OL.data = null; paintOlChip(); olRefresh(); };
+spSel.addEventListener('change', () => setTimeout(olRefresh, 300));     // a new species changes the fishing score
 if (new URLSearchParams(location.search).has('outlook')) setTimeout(() => olOpen(true), 1500);
+
+// ---------- Breakline Wrapped (v101): the year in review, story cards like Spotify Wrapped ----------
+// The server builds it (api/_wrapped.js: app use, trips, catches and a score for each fish) so the app and the Dec 31
+// email match. The button shows Dec 26 to Jan 31; ?wrapped=2026 opens it any time (the email links there).
+const WR = { data: null, i: 0, year: null };
+const wrYear = () => { const n = new Date(), m = n.getMonth(), d = n.getDate(); return m === 11 && d >= 26 ? n.getFullYear() : m === 0 ? n.getFullYear() - 1 : null; };
+function wrButton() { const y = WR.year || wrYear(); $('olWrapped').hidden = !(y && ACCT.user); if (y) $('olWY').textContent = y; }
+async function wrOpen(year) {
+  if (!ACCT.user || !ACCT.sb) { status('Sign in to see your Breakline Wrapped.'); return; }
+  const v = $('wrView'); WR.year = year; v.hidden = false; WR.i = 0;
+  if (!WR.data || WR.data.year !== year) {
+    wrShow(['Breakline Wrapped', 'Pulling your year together…', '']);
+    try {
+      const { data } = await ACCT.sb.auth.getSession();
+      const r = await fetch(`/api/trial-followup?job=wrapped&year=${year}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } });
+      const j = await r.json(); if (!r.ok || !j.cards) throw new Error(j.error || 'no data');
+      WR.data = j;
+    } catch (e) { wrShow(['Breakline Wrapped', "Couldn't load it right now", String(e.message || e)]); return; }
+  }
+  wrPaint();
+}
+function wrShow([k, big, line]) {
+  const v = $('wrView'); v.querySelector('.wr-k').textContent = k; v.querySelector('.wr-big').textContent = big; v.querySelector('.wr-line').textContent = line || '';
+}
+function wrPaint() {
+  const c = WR.data.cards, v = $('wrView'), i = WR.i = clamp(WR.i, 0, c.length - 1);
+  wrShow(c[i]); v.dataset.n = String(i % 6);
+  v.querySelector('.wr-bars').innerHTML = c.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('');
+  v.querySelector('.wr-prev').disabled = i === 0; v.querySelector('.wr-next').hidden = i === c.length - 1; v.querySelector('.wr-share').hidden = i !== c.length - 1;
+}
+const wrStep = (d) => { if (WR.data) { WR.i += d; wrPaint(); } };
+// one shareable picture of the year (1080 x 1920, story size)
+function wrImage() {
+  const W = WR.data, cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1920;
+  const g = cv.getContext('2d'), grd = g.createLinearGradient(0, 0, 1080, 1920);
+  grd.addColorStop(0, '#062238'); grd.addColorStop(0.55, '#0e4f73'); grd.addColorStop(1, '#12636b'); g.fillStyle = grd; g.fillRect(0, 0, 1080, 1920);
+  const t = (txt, x, y, size, w = 'bold', col = '#fff') => { g.fillStyle = col; g.font = `${w} ${size}px system-ui, -apple-system, Segoe UI, sans-serif`; g.fillText(txt, x, y); };
+  t('BREAKLINE', 90, 170, 40, 'bold', '#35c2ff'); t(`My ${W.year} Wrapped`, 90, 270, 84);
+  const rows = [
+    W.app.days && [`${W.app.days}`, `day${W.app.days === 1 ? '' : 's'} on the charts`],
+    W.app.hours && [`${W.app.hours}`, 'hours reading the water'],
+    W.trips.n && [`${W.trips.n}`, `trip${W.trips.n === 1 ? '' : 's'}, ${W.trips.nm.toLocaleString()} nm`],
+    W.fish.n && [`${W.fish.n}`, `fish${W.fish.species[0] ? `, mostly ${W.fish.species[0][0].toLowerCase()}` : ''}`],
+    W.fish.scoreAvg != null && [`${W.fish.scoreAvg}`, 'average catch score'],
+  ].filter(Boolean).slice(0, 5);
+  rows.forEach(([n, l], k) => { const y = 520 + k * 230; t(n, 90, y, 150); t(l, 90, y + 70, 44, '500', '#cfe9f7'); });
+  t('My angler type', 90, 1650, 40, '500', '#cfe9f7'); t(W.persona.name, 90, 1730, 72);
+  t('breaklinefishing.com', 90, 1840, 36, '500', '#35c2ff');
+  return new Promise((res) => cv.toBlob(res, 'image/png'));
+}
+async function wrShare() {
+  const blob = await wrImage(); if (!blob) return;
+  const file = new File([blob], `breakline-wrapped-${WR.data.year}.png`, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: `My ${WR.data.year} Breakline Wrapped` }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+{
+  const v = $('wrView');
+  v.querySelector('.wr-x').onclick = () => { v.hidden = true; };
+  v.querySelector('.wr-prev').onclick = (e) => { e.stopPropagation(); wrStep(-1); };
+  v.querySelector('.wr-next').onclick = (e) => { e.stopPropagation(); wrStep(1); };
+  v.querySelector('.wr-share').onclick = (e) => { e.stopPropagation(); wrShare(); };
+  v.querySelector('.wr-card').onclick = (e) => { const r = v.getBoundingClientRect(); wrStep(e.clientX - r.left < r.width / 3 ? -1 : 1); };
+  document.addEventListener('keydown', (e) => { if (v.hidden) return; if (e.key === 'Escape') v.hidden = true; else if (e.key === 'ArrowRight') wrStep(1); else if (e.key === 'ArrowLeft') wrStep(-1); });
+  $('olWrapped').onclick = () => wrOpen(WR.year || wrYear());
+  const qy = new URLSearchParams(location.search).get('wrapped');
+  if (qy != null) { WR.year = +qy || wrYear() || new Date().getFullYear(); const go = (n) => (ACCT.user ? wrOpen(WR.year) : n > 0 && setTimeout(() => go(n - 1), 1000)); setTimeout(() => go(8), 1500); }
+}
 
 })();

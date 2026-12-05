@@ -6,6 +6,9 @@ import { env, json, sbAdmin, sendEmail } from './_lib.js';
 import { checkinPreview, runCheckins } from './_checkin.js';   // the ~3 h sign-up check-in rides along (Vercel's 12-function cap)
 import { runTrialWater, trialWaterPreview } from './_trialwater.js';   // so does the day-3 "your water showed up" email
 import { runOutlook, unsubscribe, unsubPage } from './_outlook.js';   // and the good-day alerts + reports (?job=outlook)
+import { fishWater } from './_fishwater.js';   // the water half of the fishing score (GET ?job=water)
+import { wrappedFor, wrappedCards } from './_wrapped.js';     // Breakline Wrapped, the year in review (GET ?job=wrapped, signed in)
+import { userFrom } from './_lib.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const REASONS = [
@@ -41,6 +44,20 @@ function message(first) {
 // GET ?job=unsub: the one-click "stop these emails" links in the outlook emails
 export async function GET(request) {
   const qs = new URL(request.url).searchParams;
+  // GET ?job=water&port=&sp=&run=[&lo=&hi=]: today's water for the fishing score (api/_fishwater.js). Public chart
+  // data only (no user data), cached at the CDN for 30 minutes per port/species/run.
+  if (qs.get('job') === 'water') {
+    const r = await fishWater({ port: qs.get('port'), sp: qs.get('sp'), run: qs.get('run'), lo: qs.get('lo'), hi: qs.get('hi') })
+      .catch((e) => ({ none: 'error', err: String(e).slice(0, 120) }));
+    return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json', 'Cache-Control': r.err ? 'no-store' : 'public, max-age=600, s-maxage=1800, stale-while-revalidate=3600' } });
+  }
+  if (qs.get('job') === 'wrapped') {
+    const user = await userFrom(request);
+    if (!user || !env.SUPABASE_SECRET_KEY) return json({ error: 'Sign in to see your Wrapped.' }, 401);
+    const y = Math.max(2026, Math.min(new Date().getUTCFullYear(), +qs.get('year') || new Date().getUTCFullYear()));
+    try { const W = await wrappedFor(user.id, y); return new Response(JSON.stringify({ ...W, cards: wrappedCards(W) }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } }); }
+    catch (e) { console.error('wrapped', String(e).slice(0, 200)); return json({ error: "Couldn't build your Wrapped right now. Try again in a minute." }, 500); }
+  }
   if (qs.get('job') !== 'unsub' || !env.SUPABASE_SECRET_KEY) return new Response('Not found', { status: 404 });
   const r = await unsubscribe(qs).catch(() => ({ ok: false }));
   return new Response(unsubPage(r), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -53,7 +70,7 @@ export async function POST(request) {
     const qs = new URL(request.url).searchParams;
     if (qs.get('job') === 'outlook') {
       const force = qs.get('force'), only = qs.get('only');
-      if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);
+      if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly', 'wrapped'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);
       return json(await runOutlook({ dry: !!qs.get('dry'), html: !!qs.get('html'), at: qs.get('at') || undefined,
         ...(force ? { force, only: only || undefined, to: ['info@breaklinefishing.com'] } : {}), ...(only && !force ? { only } : {}) }));
     }

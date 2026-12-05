@@ -10,13 +10,15 @@
 import crypto from 'node:crypto';
 import { env, sbAdmin, sendEmail } from './_lib.js';
 import '../outlook.js';
+import { fishWater } from './_fishwater.js';
+import { wrappedFor, wrappedHtml } from './_wrapped.js';
 
 const O = globalThis.BLOutlook;
 const SITE = 'https://www.breaklinefishing.com';
 const APP = `${SITE}/app`;
 const FROM = 'Breakline <alerts@breaklinefishing.com>';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const NOTIFY_DEFAULT = { good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true };
+const NOTIFY_DEFAULT = { good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, wrapped: true };
 
 let PORTS = null, INLETS = null;
 async function ports() {
@@ -38,7 +40,7 @@ export async function unsubscribe(qs) {
   const rows = await sbAdmin(`profiles?id=eq.${u}&select=settings`);
   const st = rows?.[0]?.settings || {}, n = { ...NOTIFY_DEFAULT, ...(st.notify || {}) };
   if (w === 'good' || w === 'all') n.good = false;
-  if (w === 'reports' || w === 'all') Object.assign(n, { daily: false, weekly: false, monthly: false, quarterly: false });
+  if (w === 'reports' || w === 'all') Object.assign(n, { daily: false, weekly: false, monthly: false, quarterly: false, wrapped: false });
   await sbAdmin(`profiles?id=eq.${u}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ settings: { ...st, notify: n }, updated_at: new Date().toISOString() }) });
   return { ok: true, w };
 }
@@ -53,11 +55,14 @@ export const unsubPage = (r) => `<!doctype html><meta name="viewport" content="w
 const P = 'margin:0 0 12px;';
 const H = (t) => `<h3 style="font-size:15px;margin:22px 0 8px;color:#0b3a5c">${esc(t)}</h3>`;
 const COL = { great: '#1f9d55', good: '#5aa832', fair: '#d4880f', poor: '#c43c4b' };
+// two badges per day: WEATHER (round) and FISHING (square), each with its own reasons
+const badge = (n, cls, sq, cap) => `<div style="width:40px;text-align:center;display:inline-block;vertical-align:top;margin-right:6px"><div style="width:38px;height:38px;border-radius:${sq ? 8 : 19}px;background:${n == null ? '#9aa4ae' : COL[cls]};color:#fff;font-weight:bold;text-align:center;line-height:38px">${n == null ? '-' : n}</div><div style="font-size:10px;color:#777;margin-top:2px">${cap}</div></div>`;
 function dayRows(days, tz, lon) {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px">${days.map((d) => `<tr>
-<td style="padding:7px 10px 7px 0;vertical-align:top;width:44px"><div style="width:38px;height:38px;border-radius:19px;background:${COL[d.cls]};color:#fff;font-weight:bold;text-align:center;line-height:38px">${d.score}</div></td>
-<td style="padding:7px 0;vertical-align:top;border-bottom:1px solid #e6e9ee"><b>${esc(d.day)}</b> &middot; ${esc(d.label)}<br>
-<span style="color:#555">${esc(O.seasTxt(d))} &middot; ${esc(O.windTxt(d))}${d.cross ? ` &middot; inlet ${esc(O.crossTxt(d.cross, tz, lon))}` : ''}</span>${d.why.length ? `<br><span style="color:#888;font-size:13px">${esc(d.why.join('; '))}</span>` : ''}</td></tr>`).join('')}</table>`;
+<td style="padding:7px 8px 7px 0;vertical-align:top;width:96px;white-space:nowrap">${badge(d.score, d.cls, false, 'weather')}${badge(d.fish?.score, d.fish?.cls, true, 'fishing')}</td>
+<td style="padding:7px 0;vertical-align:top;border-bottom:1px solid #e6e9ee"><b>${esc(d.day)}</b> &middot; ${esc(d.label)}${d.fish?.label ? ` &middot; fishing ${esc(d.fish.label.toLowerCase())}` : ''}<br>
+<span style="color:#555">${esc(O.seasTxt(d))} &middot; ${esc(O.windTxt(d))} &middot; ${esc(O.rainTxt(d))}${d.cross ? ` &middot; inlet ${esc(O.crossTxt(d.cross, tz, lon))}` : ''}</span>${d.why.length ? `<br><span style="color:#888;font-size:13px">Weather: ${esc(d.why.join('; '))}</span>` : ''}${d.fish?.why?.length ? `<br><span style="color:#888;font-size:13px">Fishing: ${esc(d.fish.why.join('; '))}</span>` : ''}</td></tr>`).join('')}</table>
+<p style="margin:6px 0 12px;color:#888;font-size:12px">Round = weather (seas, wind, rain, the inlet). Square = fishing (the water on today's charts, barometer, moon, tide, your patterns).</p>`;
 }
 function patternHtml(pts) {
   const ready = pts.filter((p) => p.ready);
@@ -75,7 +80,8 @@ function fishingHtml(trips, catches, label) {
   const days = new Set(catches.map((c) => c.caught_at.slice(0, 10))).size;
   return `<p style="${P}">${trips.length ? `${trips.length} trip${trips.length === 1 ? '' : 's'}${nm ? `, ${Math.round(nm)} nm run` : ''}. ` : ''}${catches.length ? `Caught ${sp.join(', ')}${days > 1 ? ` over ${days} days` : ''}.` : 'No catches logged.'}</p>`;
 }
-function wrap(u, title, body) {
+function wrap(u, title, body, kind) {
+  if (kind === 'wrapped') return wrapW(u, title, body);
   const hi = (u.first_name || '').trim();
   return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:600px">
 <p style="margin:0 0 4px;color:#0b3a5c;font-weight:bold;font-size:12px;letter-spacing:1px">BREAKLINE</p>
@@ -84,6 +90,15 @@ ${hi ? `<p style="${P}">Hi ${esc(hi)},</p>` : ''}${body}
 <p style="margin:22px 0 10px"><a href="${APP}?outlook" style="background:#0b6fb8;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;display:inline-block">Open the outlook in Breakline</a></p>
 <p style="margin:18px 0 0;color:#888;font-size:12px">A guide from NOAA's wind, wave and tide forecasts, not a ruling: always look at the bar yourself and follow Coast Guard restrictions.<br>
 Change which emails you get in the app (inlet chip under your home port, then Alerts &amp; reports), or <a href="${unsubUrl(u.id, 'good')}" style="color:#888">stop good-day alerts</a> &middot; <a href="${unsubUrl(u.id, 'reports')}" style="color:#888">stop reports</a>.</p></div>`;
+}
+function wrapW(u, title, body) {
+  const hi = (u.first_name || '').trim();
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:600px">
+<p style="margin:0 0 4px;color:#0b3a5c;font-weight:bold;font-size:12px;letter-spacing:1px">BREAKLINE</p>
+<h2 style="margin:0 0 14px;font-size:22px">${esc(title)}</h2>
+${hi ? `<p style="${P}">Hi ${esc(hi)}, here's your year on the water. Thanks for fishing with Breakline.</p>` : `<p style="${P}">Here's your year on the water. Thanks for fishing with Breakline.</p>`}${body}
+<p style="margin:18px 0 0;color:#888;font-size:12px">From your own Breakline account: app use, trips and the catches you logged. Only you see it.<br>
+Don't want these? <a href="${unsubUrl(u.id, 'reports')}" style="color:#888">Stop Breakline reports</a>.</p></div>`;
 }
 const text = (html) => html.replace(/<br>/g, '\n').replace(/<\/(p|h2|h3|li|tr)>/g, '\n').replace(/<li[^>]*>/g, '- ').replace(/<[^>]+>/g, '').replace(/&middot;/g, '·').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim();
 
@@ -97,10 +112,12 @@ function dueKinds(u, now) {
   if (n.weekly && p.wd === 'Sun' && p.h === 18) k.push('weekly');
   if (n.monthly && dom === 1 && p.h === 8) k.push('monthly');
   if (n.quarterly && dom === 1 && [1, 4, 7, 10].includes(mon) && p.h === 8) k.push('quarterly');
+  if (n.wrapped && mon === 12 && dom === 31 && p.h === 10) k.push('wrapped');          // Breakline Wrapped, New Year's Eve morning
   return { kinds: k, tz, n, p };
 }
 function periodOf(kind, p) {
   if (kind === 'good' || kind === 'daily' || kind === 'weekly') return p.ymd;
+  if (kind === 'wrapped') return p.ymd.slice(0, 4);
   const y = +p.ymd.slice(0, 4), m = +p.ymd.slice(5, 7), pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
   if (kind === 'monthly') return `${py}-${String(pm).padStart(2, '0')}`;
   const q = Math.floor((pm - 1) / 3) + 1; return `${py}-Q${q}`;
@@ -114,10 +131,11 @@ function rangeOf(kind, period, p) {           // [fromISO, toISO) in UTC, close 
 }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function titleOf(kind, period, port, days) {
-  if (kind === 'good') return days.length === 1 ? `${days[0].day.split(',')[0]} looks ${days[0].score >= 80 ? 'great' : 'good'} out of ${port}` : `Good fishing days coming out of ${port}`;
+  if (kind === 'good') return days.length === 1 ? `${days[0].day.split(',')[0]} looks ${days[0].score >= 80 ? 'great' : 'good'} out of ${port}` : `Good weather days coming out of ${port}`;
   if (kind === 'daily') return `Daily report: ${O.dayTxt(period)}`;
   if (kind === 'weekly') return `Weekly report: week ending ${O.dayTxt(period).split(', ').slice(1).join(', ')}`;
   if (kind === 'monthly') return `Monthly report: ${MONTHS[+period.slice(5) - 1]} ${period.slice(0, 4)}`;
+  if (kind === 'wrapped') return `Your ${period} Breakline Wrapped`;
   return `Quarterly report: ${period.replace('-', ' ')}`;
 }
 
@@ -131,9 +149,13 @@ async function build(u, kind, period, p, tz, n, ol, port) {
     const done = new Set((prev || []).flatMap((r) => r.data?.days || []));
     const fresh = ahead.filter((d) => !done.has(d.ymd));
     if (!fresh.length) return null;
-    const body = `<p style="${P}">${fresh.length === 1 ? `${esc(fresh[0].day)} is shaping up` : 'These days are shaping up'} to be a good one to fish out of ${esc(port[0])}, inside your limits (${ol.limits.seas} ft, ${ol.limits.wind} kt):</p>${dayRows(fresh, tz, port[2])}
+    const body = `<p style="${P}">${fresh.length === 1 ? `${esc(fresh[0].day)} is shaping up` : 'These days are shaping up'} to be good weather to fish out of ${esc(port[0])}, inside your limits (${ol.limits.seas} ft, ${ol.limits.wind} kt). The square is the fishing score for the same day:</p>${dayRows(fresh, tz, port[2])}
 <p style="${P};margin-top:12px">Forecasts move, so check it again the night before. The app has the hour-by-hour inlet call and where the water is.</p>`;
-    return { title: titleOf('good', period, port[0], fresh), body, data: { days: fresh.map((d) => d.ymd), scores: fresh.map((d) => d.score) } };
+    return { title: titleOf('good', period, port[0], fresh), body, data: { days: fresh.map((d) => d.ymd), scores: fresh.map((d) => d.score), fish: fresh.map((d) => d.fish?.score ?? null) } };
+  }
+  if (kind === 'wrapped') {
+    const W = await wrappedFor(u.id, +period);
+    return { title: titleOf('wrapped', period, port[0]), body: wrappedHtml(W, APP), data: W };
   }
   // reports: the user's own fishing in the period + patterns + what's ahead
   const [from, to] = rangeOf(kind, period, p);
@@ -153,6 +175,22 @@ async function build(u, kind, period, p, tz, n, ol, port) {
   if (ahead.length) body += H(kind === 'daily' ? `Tomorrow out of ${port[0]}` : `The week ahead out of ${port[0]}`) + dayRows(ahead, tz, port[2]);
   else body += H('The days ahead') + `<p style="${P}">No forecast for ${esc(port[0])} right now.</p>`;
   return { title: titleOf(kind, period, port[0]), body, data: { trips: (trips || []).length, catches: (catches || []).length, ready: pts.filter((x) => x.ready).map((x) => x.species) } };
+}
+
+// ---------- the fishing score (v101): the water on today's charts + barometer, moon, tide and the user's patterns ----------
+const WATER = new Map();
+async function withFishing(u, ol, port, tz, res) {
+  try {
+    const sp = u.settings?.species || 'yellowfin', run = u.settings?.maxRun || 60;
+    const cs = await sbAdmin(`catches?user_id=eq.${u.id}&deleted_at=is.null&species=eq.${encodeURIComponent(sp)}&select=species,n,lat,lon,caught_at,conditions,why&limit=500`).catch(() => []);
+    const P = O.patterns(cs || [], { home: port, tz }).find((x) => x.species === sp && x.ready) || null;
+    const lo = P?.T ? +P.T[0].toFixed(1) : null, hi = P?.T ? +P.T[2].toFixed(1) : null;
+    const wk = `${port[0]}|${sp}|${Math.round(run / 10)}|${lo}|${hi}`;
+    if (!WATER.has(wk)) WATER.set(wk, fishWater({ port: port[0], sp, run, lo, hi }).catch((e) => { res.errors.push(`water ${port[0]}: ${String(e).slice(0, 80)}`); return null; }));
+    const w = await WATER.get(wk), water = w && !w.none ? w : null;
+    const fish = O.fishScores(ol.days, { water, pres: ol.pres, turns: ol.turns, tz, lon: port[2], P, inshore: water?.inshore, run: water?.run || run });
+    return { ...ol, days: ol.days.map((d, i) => ({ ...d, fish: fish[i] })) };
+  } catch (e) { res.errors.push(`fishing ${u.id.slice(0, 8)}: ${String(e).slice(0, 80)}`); return ol; }
 }
 
 // ---------- the run ----------
@@ -175,7 +213,8 @@ export async function runOutlook(opts = {}) {
     const limits = { ...O.DEFAULT_LIMITS, ...(u.settings?.limits || {}) };
     const key = `${port[0]}|${limits.seas}|${limits.wind}|${tz}`;
     if (!cache.has(key)) cache.set(key, O.outlookFor(SITE, port, IN[port[0]], { limits, tz, runNm: 20 }).then((o) => ({ ...o, limits })).catch((e) => { res.errors.push(`wx ${port[0]}: ${String(e).slice(0, 80)}`); return null; }));
-    const ol = await cache.get(key);
+    const ol0 = await cache.get(key);
+    const ol = ol0 ? await withFishing(u, ol0, port, tz, res) : null;
     for (const kind of kinds) {
       const period = periodOf(kind, p);
       try {
@@ -186,7 +225,7 @@ export async function runOutlook(opts = {}) {
         if (kind === 'good' && !ol) continue;
         const r = await build(u, kind, period, p, tz, n, ol, port);
         if (!r) continue;
-        const html = wrap(u, r.title, r.body);
+        const html = wrap(u, r.title, r.body, kind);
         if (opts.dry) { res.sent.push({ u: u.id, kind, period, title: r.title, html: opts.html ? html : undefined }); continue; }
         const to = opts.to || [u.email];
         if (!opts.force) {

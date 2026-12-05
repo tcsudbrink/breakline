@@ -56,7 +56,8 @@ async function run(request) {
   try {
     const r = await build(now, request);
     await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + r.subject, html: r.html, text: r.text });
-    // keep 90 days of usage events
+    // roll the last 3 days into usage_daily (kept for Breakline Wrapped), then keep 90 days of raw usage events
+    await sbAdmin('rpc/usage_rollup', { method: 'POST', body: JSON.stringify({ since: new Date(now - 3 * 864e5).toISOString() }) }).catch((e) => console.error('usage_rollup', String(e).slice(0, 200)));
     await sbAdmin(`usage_events?at=lt.${new Date(now - 90 * 864e5).toISOString()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
     await sbAdmin(`ai_log?at=lt.${new Date(now - 90 * 864e5).toISOString()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
     return json({ ok: true, subject: r.subject });

@@ -64,11 +64,18 @@ ZONES = {
     "per": dict(s=-14.0, n=-3.0, w=-82.5, e=-76.0),
     "chi": dict(s=-24.5, n=-17.5, w=-73.5, e=-69.5),
     "col": dict(s=1.0, n=7.5, w=-81.0, e=-76.5),
+    # v101: Mexico Pacific, Leeward Islands, Bahia, Madeira, Mauritius & Reunion, New Zealand
+    "mxp": dict(s=15.5, n=23.8, w=-107.5, e=-98.5),
+    "lee": dict(s=15.5, n=19.0, w=-64.0, e=-60.5),
+    "bba": dict(s=-18.8, n=-9.2, w=-40.5, e=-34.8),
+    "mad": dict(s=31.5, n=34.0, w=-18.5, e=-15.5),
+    "mus": dict(s=-22.0, n=-19.0, w=54.8, e=58.3),
+    "nz": dict(s=-38.5, n=-34.0, w=172.0, e=179.0),
 }
 # Which GOES satellite sees each zone hourly (none: outside the Americas, no hourly SST)
 GOES_SAT = {z: 19 for z in ZONES}
 GOES_SAT.update(haw=18, cal=18)
-for z in ("zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"):
+for z in ("zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey", "mad", "mus", "nz"):
     GOES_SAT.pop(z)
 CELL = 0.04                                           # ~4 km: plenty for overview + thumbnails
 # (GOES-19 hourly covers every zone; NOAA-21's US sector reaches 142W-52W, 0-60N, so it covers them too)
