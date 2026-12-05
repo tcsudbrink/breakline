@@ -760,3 +760,13 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 @media (max-width: 640px) {
   #rail .tools { display: flex; flex: 0 0 100%; order: 1; }
 }
+
+/* v137: popups. Bigger close X; on phones the popup fits between the top controls and the tool bar, and scrolls inside */
+.leaflet-container a.leaflet-popup-close-button { width: 34px; height: 34px; font: 400 28px/32px system-ui, sans-serif; color: #e6edf5; top: 2px; right: 2px; border-radius: 50%; }
+.leaflet-container a.leaflet-popup-close-button:hover { background: rgba(255,255,255,.1); color: #fff; }
+.leaflet-popup-content { margin-top: 14px; padding-right: 22px; }
+.credits { font-size: 10.5px; opacity: .75; }
+@media (max-width: 640px) {
+  .leaflet-popup-content { max-height: calc(100dvh - 330px); overflow: auto; }
+  body.pp-open #foot, body.pp-open .modebar, body.pp-open #wxMode { display: none !important; }
+}

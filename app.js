@@ -760,13 +760,13 @@ const vOf = (p, t, [lo, hi]) => (p.log ? 10 ** (Math.log10(lo) + t * (Math.log10
 // ---------- Map ----------
 // Popups stay clear of the buttons on the right edge and the date bar / Jump to at the top
 const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110), keepInView: true,
-  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 140 : 100), autoPanPaddingBottomRight: L.point(70, 24) });
+  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 16 : 70, 24) });
 const map = L.map('map', {
-  zoomControl: true, attributionControl: true, minZoom: 4, maxZoom: 16, zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
+  zoomControl: true, attributionControl: false, minZoom: 4, maxZoom: 16, zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
 }).setView(store.get('view', [38.1, -74.3]), store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
-map.attributionControl.setPrefix('').addAttribution('NASA JPL MUR, NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS + WaveWatch III (via PacIOOS), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');
+const CREDITS = ('NASA JPL MUR, NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS + WaveWatch III (via PacIOOS), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
 map.createPane('data').style.zIndex = 300;
 const reliefPane = map.createPane('relief'); reliefPane.style.zIndex = 320; reliefPane.style.mixBlendMode = 'multiply'; reliefPane.style.pointerEvents = 'none';
 const chartPane = map.createPane('chart'); chartPane.style.zIndex = 450; chartPane.style.pointerEvents = 'none';
@@ -4839,7 +4839,7 @@ function keyHtml() {
   const colors = S.weedOnly ? 'Water temp in gray (lighter = warmer), faded back so the weed stands out. Tap <b>Temp</b> for the full colors.'
     : `${hesc(p.name || '')}${g ? `: ${g.what}` : ''} The color bar at the bottom shows the scale; tap the ⓘ there for how to fish it.`;
   return `<button class="x" id="keyX" aria-label="Close">×</button><h3>Map key</h3><p class="kcol"><b>The colors:</b> ${colors}</p>` +
-    `<ul class="keyl">${rows.join('')}</ul><p class="hint">Turn any of these on or off under <b>Layers</b>. Tap the water anywhere for an exact reading. Not for navigation.</p>`;
+    `<ul class="keyl">${rows.join('')}</ul><p class="hint">Turn any of these on or off under <b>Layers</b>. Tap the water anywhere for an exact reading. Not for navigation.</p><p class="hint credits">Data: ${CREDITS} Radar: NOAA NEXRAD and HRRR via Iowa Env. Mesonet, RainViewer.</p>`;
 }
 function openKey() {
   const el = $('keyPanel'); el.innerHTML = keyHtml(); el.hidden = false;
@@ -5709,7 +5709,7 @@ function rfTime() { return new Date(Math.round(Date.now() / 3600e3) * 3600e3 + S
 const radarFuture = () => (S.rfH > 0 && radarOnlyFc() ? Date.parse(rfTime()) : S.prod === 'wx' && S.wxH > 0 ? Date.now() + S.wxH * 3600e3 : S.fc > 0 && FC_MAX[S.prod] ? Date.parse(fcTime(S.fc)) : null);
 let radarNote = '';
 function paintRadarBtn() {
-  const st = !S.ov?.radar ? '' : radarLoop ? 'Looping' : radarFuture() ? 'Forecast' : 'Rain now';
+  const st = !S.ov?.radar ? '' : radarLoop ? (radarLoop.fut ? 'Next 12 h' : 'Last hour') : radarFuture() ? 'Forecast' : 'Rain now';
   if (RadarBtn) { RadarBtn.classList.toggle('on', !!S.ov?.radar); if (st) RadarBtn.dataset.st = st; else delete RadarBtn.dataset.st; }
   const b = $('dRad6'); if (b) b.hidden = !S.ov?.radar || !!radarFuture() || !!S.date || !!S.hour || S.prod === 'bottom';
 }
@@ -5757,6 +5757,22 @@ async function syncRadar() {
   }, 300000);
 }
 map.on('moveend', () => { if (S.ov.radar && radarOn && !radarFuture() && radarSrc() !== radarOn) syncRadar(); });
+// v137: the 4th tap: NOAA's HRRR forecast radar, hour by hour for the next 12 hours (U.S. only)
+async function radarFuturePlay() {
+  let init; try { init = await hrrrInit(); } catch { status('Forecast radar is not answering right now.', true); return; }
+  const base = Math.round((Date.now() - init) / 60e3 / 15) * 15, frames = [];
+  for (let h = 1; h <= 12; h++) { const m = base + h * 60; if (m > 1080) break; frames.push({ h, m, url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F${String(m).padStart(4, '0')}-0/{z}/{x}/{y}.png` }); }
+  if (!frames.length) return;
+  const layers = frames.map((f) => L.tileLayer(f.url, { pane: 'radar', opacity: 0, maxNativeZoom: 9, maxZoom: 16 }).addTo(map));
+  if (radarLayer) radarLayer.setOpacity(0);
+  const hr = (h) => new Date(Date.now() + h * 3600e3).toLocaleTimeString('en-US', { hour: 'numeric' });
+  let i = 0; radarLoop = { layers, fut: true, t: setInterval(() => {
+    layers.forEach((l, k) => l.setOpacity(k === i ? 0.7 : 0));
+    status(`Radar forecast: +${frames[i].h} h (${hr(frames[i].h)}), NOAA HRRR model. Tap radar again for off.`);
+    i = (i + 1) % layers.length;
+  }, 900) };
+  RadarBtn?.classList.add('looping'); paintRadarBtn();
+}
 function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); paintRadarBtn(); }
 async function radarPlay() {
   if (radarLoop) { radarStop(); return; }
@@ -5779,16 +5795,17 @@ const RadarCtl = L.Control.extend({
   options: { position: 'topright' },
   onAdd() {
     const b = L.DomUtil.create('button', 'locate-btn radar-btn');
-    b.title = 'Weather radar: tap once for rain, twice to loop it, three times for off'; b.setAttribute('aria-label', 'Weather radar');
+    b.title = 'Weather radar: tap for rain now, the last hour, the next 12 hours, then off'; b.setAttribute('aria-label', 'Weather radar');
     b.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 12 19 5"/><path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="M8.5 15.5a5 5 0 1 1 7 0"/></svg>';
     L.DomEvent.disableClickPropagation(b);
     // v119: tap 1 shows the rain, tap 2 loops the last ~hour, tap 3 turns it off (in the forecast there's no loop: tap 2 is off)
     b.onclick = () => {
-      if (S.ov.radar && !radarLoop && !radarFuture() && radarLayer) { radarPlay(); status('Radar looping the last hour. Tap the radar button again to turn it off.'); return; }
+      if (S.ov.radar && !radarLoop && !radarFuture() && radarLayer) { radarPlay(); status(`Radar looping the last hour. ${radarOn === 'nexrad' ? 'Tap again to play the forecast radar.' : 'Tap again to turn it off.'}`); return; }
+      if (S.ov.radar && radarLoop && !radarLoop.fut && radarOn === 'nexrad') { radarStop(); radarFuturePlay(); return; }
       const cb = document.querySelector('#layers [data-ov="radar"]'), want = !S.ov.radar;
       if (!want && S.rfH) { S.rfH = 0; setTimeout(updateDate, 0); }
       if (cb) { cb.checked = want; cb.dispatchEvent(new Event('change')); } else { S.ov.radar = want; store.set('ov', S.ov); syncRadar(); }
-      status(want ? `Radar on: rain and storms in the last 10 minutes${radarSrc() === 'nexrad' ? ' (NOAA NEXRAD)' : ''}. ${radarFuture() ? 'Showing the forecast for this step.' : 'Tap again to loop it, a third time to turn it off.'}` : 'Radar off.');
+      status(want ? `Radar on: rain and storms in the last 10 minutes${radarSrc() === 'nexrad' ? ' (NOAA NEXRAD)' : ''}. ${radarFuture() ? 'Showing the forecast for this step.' : radarSrc() === 'nexrad' ? 'Tap again to loop the last hour, again for the next 12 hours, again for off.' : 'Tap again to loop it, a third time to turn it off.'}` : 'Radar off.');
       setTimeout(() => { if (/^Radar (on|off|looping)/.test($('status').textContent)) status(''); }, 5000);
     };
     RadarBtn = b; b.classList.toggle('on', !!S.ov.radar); return b;
