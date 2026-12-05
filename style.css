@@ -757,3 +757,6 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   #rail .tool span:last-child { max-width: none; overflow: visible; text-overflow: clip; white-space: nowrap; font-size: 10px; letter-spacing: -.15px; }
   #rail .tool { padding-left: 0; padding-right: 0; }
 }
+@media (max-width: 640px) {
+  #rail .tools { display: flex; flex: 0 0 100%; order: 1; }
+}
