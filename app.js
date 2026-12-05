@@ -5025,11 +5025,11 @@ function openReading(latlng, title, pick) {
   const wb = el.querySelector('.ppwx');
   wb.onclick = async () => {
     wb.disabled = true; wb.textContent = 'Loading forecast…';
-    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); wb.remove(); pop.update(); }
+    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); wb.remove(); growPop(pop); }
     catch (e) { wb.disabled = false; wb.textContent = `${/overloaded|busy|responding/.test(e.message) ? 'Weather service busy' : 'Forecast unavailable'}: tap to try again`; }
   };
   const bb = el.querySelector('.ppbt');
-  bb.onclick = () => { bb.remove(); mountBestTimes(el.querySelector('.ppBtOut'), lat, lng); setTimeout(() => pop.update(), 600); setTimeout(() => pop.update(), 2500); };
+  bb.onclick = (e) => { e.stopPropagation(); bb.remove(); mountBestTimes(el.querySelector('.ppBtOut'), lat, lng); setTimeout(() => growPop(pop), 600); setTimeout(() => growPop(pop), 2500); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };
   el.querySelector('.ppSave').onclick = () => {
@@ -7625,5 +7625,13 @@ function eddyJump(e) {
   ANA_HL = { e, idx, until: Date.now() + 12000, msg: `${eddyName(e).toUpperCase()}${idx.length ? `: PICKS ${idx.map((i) => `#${i + 1}`).join(', ')} ON ITS EDGE` : ''}` };
   status(`${eddyName(e)} (dashed ring)${idx.length ? `: picks ${idx.map((i) => `#${i + 1}`).join(', ')} are on its edge (yellow circles)` : ''}. Fish the rim where it meets the warm water.`);
   setTimeout(() => { chart.draw(); if (/dashed ring/.test($('status').textContent)) status(''); }, 12100);
+}
+// v140: a popup that grows (best times, forecast) grows in place and scrolls inside: it never drags the map to a new spot
+function growPop(pop) {
+  if (!pop?.isOpen?.()) return;
+  const c = pop.getElement()?.querySelector('.leaflet-popup-content'); if (!c) { pop.update(); return; }
+  const y = map.latLngToContainerPoint(pop.getLatLng()).y, room = y - (innerWidth <= 640 ? 132 : 100) - 40;
+  c.style.maxHeight = `${Math.max(220, room)}px`; c.style.overflow = 'auto';
+  const ap = pop.options.autoPan; pop.options.autoPan = room < 220; pop.update(); pop.options.autoPan = ap;
 }
 })();
