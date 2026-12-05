@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=112">
+<link rel="stylesheet" href="style.css?v=113">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -127,8 +127,8 @@
   <label><input type="checkbox" data-ov="rigs"> Oil &amp; gas platforms (Gulf)</label>
   <label><input type="checkbox" data-ov="photo"> Satellite photo (true color, clouds)</label>
   <div class="row2"><label class="lbl">Photo from</label><select id="photoSat"><option value="n20">NOAA-20</option><option value="snpp">Suomi NPP</option></select></div>
-  <label><input type="checkbox" data-ov="radar"> Weather radar (U.S., live)</label>
-  <div class="row"><button id="radarPlay" class="ghost" hidden>&#9654; Radar loop (last 50 min)</button></div>
+  <label><input type="checkbox" data-ov="radar"> Weather radar, live (NOAA NEXRAD in the U.S., worldwide elsewhere). Also on the radar button on the map.</label>
+  <div class="row"><button id="radarPlay" class="ghost" hidden>&#9654; Radar loop</button></div>
 
   <h3>Saved views</h3>
   <ol id="viewList" class="view-list"></ol>
@@ -428,9 +428,9 @@
 <script src="vendor/d3-contour.min.js"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=112"></script>
+<script src="outlook.js?v=113"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=112"></script>
+<script src="app.js?v=113"></script>
 </body>
 </html>

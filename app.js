@@ -5557,28 +5557,76 @@ function syncPhoto() {
   status(`Satellite photo: ${nice(photoDay())} (${(S.ov.photoSat || 'n20') === 'snpp' ? 'Suomi NPP' : 'NOAA-20'} VIIRS, one daytime pass). Clouds are white; green and brown water is color you can fish an edge on.`);
 }
 
-// ---- weather radar (US NEXRAD composite via Iowa Environmental Mesonet; reaches ~100-150 nm offshore) ----
+// ---- weather radar (v113): NEXRAD in the U.S. (Iowa Environmental Mesonet, sharp, reaches ~100-150 nm offshore);
+// everywhere else the RainViewer world composite (Bahamas, Caribbean, Mexico, Europe, Australia...), picked by where
+// the chart is. One tap from the radar button on the map, or Layers. ----
 const RADAR_FRAMES = ['m50m', 'm45m', 'm40m', 'm35m', 'm30m', 'm25m', 'm20m', 'm15m', 'm10m', 'm05m', ''];
 const radarUrl = (f) => `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913${f ? `-${f}` : ''}/{z}/{x}/{y}.png`;
-let radarLayer = null, radarLoop = null, radarTick = null;
-function syncRadar() {
-  if (!S.ov.radar) { if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; radarStop(); clearInterval(radarTick); radarTick = null; $('radarPlay').hidden = true; return; }
-  $('radarPlay').hidden = false;
-  if (!radarLayer) radarLayer = L.tileLayer(radarUrl(''), { pane: 'radar', opacity: 0.7, maxNativeZoom: 10, maxZoom: 16, attribution: 'NEXRAD via Iowa Env. Mesonet' }).addTo(map);
-  if (!radarTick) radarTick = setInterval(() => { if (radarLayer && !radarLoop) radarLayer.setUrl(`${radarUrl('')}?t=${Math.floor(Date.now() / 300000)}`); }, 300000);
+const RV = { at: 0, host: '', past: [] };
+const rvUrl = (p) => `${RV.host}${p}/256/{z}/{x}/{y}/2/1_1.png`;
+async function rvFrames() {
+  if (Date.now() - RV.at < 5 * 60e3 && RV.past.length) return RV.past;
+  const d = await (await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
+  RV.host = d.host; RV.past = (d.radar?.past || []).slice(-12); RV.at = Date.now(); return RV.past;
 }
-function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').textContent = '▶ Radar loop (last 50 min)'; }
-function radarPlay() {
+const radarSrc = () => { const c = map.getCenter(); return c.lat > 23 && c.lat < 50.5 && c.lng > -126 && c.lng < -64.5 ? 'nexrad' : 'world'; };
+let radarLayer = null, radarLoop = null, radarTick = null, radarOn = null;
+async function syncRadar() {
+  RadarBtn?.classList.toggle('on', !!S.ov.radar);
+  if (!S.ov.radar) { if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; radarOn = null; radarStop(); clearInterval(radarTick); radarTick = null; $('radarPlay').hidden = true; return; }
+  $('radarPlay').hidden = false;
+  const src = radarSrc();
+  if (radarLayer && radarOn === src) return;
+  radarStop(); if (radarLayer) map.removeLayer(radarLayer); radarLayer = null; radarOn = src;
+  if (src === 'nexrad') radarLayer = L.tileLayer(radarUrl(''), { pane: 'radar', opacity: 0.7, maxNativeZoom: 10, maxZoom: 16, attribution: 'NEXRAD via Iowa Env. Mesonet' }).addTo(map);
+  else {
+    try {
+      const f = await rvFrames(); if (!f.length || !S.ov.radar || radarOn !== src) return;
+      radarLayer = L.tileLayer(rvUrl(f[f.length - 1].path), { pane: 'radar', opacity: 0.7, maxNativeZoom: 7, maxZoom: 16, attribution: 'Radar: RainViewer' }).addTo(map);
+    } catch { status('Radar for this area isn\'t answering right now. Try again in a few minutes.', true); radarOn = null; return; }
+  }
+  if (!radarTick) radarTick = setInterval(async () => {
+    if (!radarLayer || radarLoop) return;
+    if (radarOn === 'nexrad') radarLayer.setUrl(`${radarUrl('')}?t=${Math.floor(Date.now() / 300000)}`);
+    else { try { const f = await rvFrames(); if (f.length) radarLayer.setUrl(rvUrl(f[f.length - 1].path)); } catch { /* keep the last frame */ } }
+  }, 300000);
+}
+map.on('moveend', () => { if (S.ov.radar && radarOn && radarSrc() !== radarOn) syncRadar(); });
+function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').textContent = '▶ Radar loop'; }
+async function radarPlay() {
   if (radarLoop) { radarStop(); return; }
-  const layers = RADAR_FRAMES.map((f) => L.tileLayer(radarUrl(f), { pane: 'radar', opacity: 0, maxNativeZoom: 10, maxZoom: 16 }).addTo(map));
+  let frames;
+  if (radarOn === 'world') {
+    try { frames = (await rvFrames()).map((p) => ({ url: rvUrl(p.path), ago: Math.round((Date.now() / 1000 - p.time) / 60), nz: 7 })); } catch { return; }
+  } else frames = RADAR_FRAMES.map((f) => ({ url: radarUrl(f), ago: f ? +f.slice(1, 3) : 0, nz: 10 }));
+  const layers = frames.map((f) => L.tileLayer(f.url, { pane: 'radar', opacity: 0, maxNativeZoom: f.nz, maxZoom: 16 }).addTo(map));
   if (radarLayer) radarLayer.setOpacity(0);
   let i = 0; radarLoop = { layers, t: setInterval(() => {
     layers.forEach((l, k) => l.setOpacity(k === i ? 0.7 : 0));
-    status(i === layers.length - 1 ? 'Radar: now' : `Radar: ${RADAR_FRAMES[i].replace('m', '').replace('m', '')} min ago`);
+    status(i === layers.length - 1 ? 'Radar: now' : `Radar: ${frames[i].ago} min ago`);
     i = (i + 1) % layers.length;
   }, 700) };
   $('radarPlay').textContent = '■ Stop radar loop';
 }
+// the radar button on the map (under the key): one tap on, one tap off; it ticks the Layers box so both stay in step
+let RadarBtn = null;
+const RadarCtl = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const b = L.DomUtil.create('button', 'locate-btn radar-btn');
+    b.title = 'Weather radar: rain and storms, live'; b.setAttribute('aria-label', 'Weather radar');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 12 19 5"/><path d="M5.6 18.4a9 9 0 1 1 12.8 0"/><path d="M8.5 15.5a5 5 0 1 1 7 0"/></svg>';
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => {
+      const cb = document.querySelector('#layers [data-ov="radar"]'), want = !S.ov.radar;
+      if (cb) { cb.checked = want; cb.dispatchEvent(new Event('change')); } else { S.ov.radar = want; store.set('ov', S.ov); syncRadar(); }
+      status(want ? `Radar on: rain and storms in the last 10 minutes${radarSrc() === 'nexrad' ? ' (NOAA NEXRAD)' : ''}. Loop it from Layers.` : 'Radar off.');
+      setTimeout(() => { if (/^Radar (on|off)/.test($('status').textContent)) status(''); }, 5000);
+    };
+    RadarBtn = b; b.classList.toggle('on', !!S.ov.radar); return b;
+  },
+});
+new RadarCtl().addTo(map);
 
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 let PLAY = null;
