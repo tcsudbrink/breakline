@@ -2308,8 +2308,8 @@ const SPECIES = {
   // canyon edges) and bottom temp; the surface barely matters. Night: drifting the shelf edge and canyons as they come up to feed.
   // fmBest = the depth they're fished in (scores taper outside it); surfW/botW = how much surface vs bottom temp counts;
   // structW = how much of the score structure carries (0.7 for everything else).
-  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 180, fmBest: [250, 400], surfW: 0.25, botW: 0.6, structW: 0.85, drop: true, w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0.1 } },
-  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
+  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 180, fmBest: [250, 400], surfW: 0.25, botW: 0.6, structW: 0.85, drop: true, curOk: 4, w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0.1 } },
+  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
   // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
   snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 45], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 64, 78, 84], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
@@ -2511,8 +2511,10 @@ function buildFish() {
     if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
     // Edges of the Stream still score; the middle of it doesn't.
+    // v130: swordfish are fished IN the Stream (Florida's daytime deep drop off Miami and the Keys is right under it, with
+    // heavy weights and electric reels; night drifts ride it too): curOk = current they're fished in at full credit.
     const kt = cur[k];
-    if (kt === kt) s *= kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : 0.05;
+    if (kt === kt) s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : 0.05;
     score[k] = s;
   }
   // top spots: best cells at least 8 nm apart, within the run limit from the home inlet
@@ -2522,7 +2524,7 @@ function buildFish() {
     const j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
     if (home && rangeBearing([home[1], home[2]], [la, lo])[0] > S.maxRun) continue;
     if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 8)) continue;
-    if (cur[k] > 2.0) continue;                               // never send you into the middle of the Stream
+    if (cur[k] > (sp.curOk ? sp.curOk + 1.5 : 2.0)) continue;   // never send you into the middle of the Stream (swordfish: they fish it)
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
     const [pb, pc, po, pe, sf, bf, cf, pp, ph] = parts.subarray(k * 9, k * 9 + 9);
@@ -2534,6 +2536,7 @@ function buildFish() {
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(fmTxt(-dep[k] / FATHOM));
     if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
+    if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [sp.sub[1][1], sp.sub[1][2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]) } });
