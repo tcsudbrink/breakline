@@ -631,7 +631,8 @@ async function loadTiled(urlFor, win, res, v, conv, deadline) {
 
 // ---------- Windows: fetch what is on screen, at a resolution that fits the zoom ----------
 function windowFor(res, cells, pad = 0.35) {
-  const b = map.getBounds().pad(pad), snap = res >= 0.25 ? 0.25 : 0.1;
+  // v150: coarse layers snap wider so nearby views ask NOAA the exact same question and share the CDN's copy
+  const b = map.getBounds().pad(pad), snap = res >= 0.25 ? 1 : res >= 0.05 ? 0.5 : 0.1;
   const w = {
     s: clamp(Math.floor(b.getSouth() / snap) * snap, WORLD.s, WORLD.n), n: clamp(Math.ceil(b.getNorth() / snap) * snap, WORLD.s, WORLD.n),
     w: clamp(Math.floor(b.getWest() / snap) * snap, WORLD.w, WORLD.e), e: clamp(Math.ceil(b.getEast() / snap) * snap, WORLD.w, WORLD.e),
@@ -3983,6 +3984,8 @@ const THUMBS = new Map();   // thumbnails already fetched this session, so reope
 const LIVE_BASE = /^(localhost|127\.)/.test(location.hostname) ? 'live/' : 'https://tcsudbrink.github.io/breakline/live/';
 let PRE = null;
 async function loadManifest() {
+  const early = window.__preMan; window.__preMan = null;      // v150: app.html started this one before the scripts loaded
+  if (early) { const m = await early; if (m) { PRE = m; return; } }
   try { const r = await fetch(`${LIVE_BASE}manifest.json?t=${Math.floor(Date.now() / 600000)}`); if (r.ok) { PRE = await r.json(); return; } } catch (e) { /* no signal: the offshore pack's copy below */ }
   try { const r = 'caches' in window && await caches.match(`${LIVE_BASE}manifest.json`, { ignoreSearch: true }); if (r && !PRE) PRE = await r.json(); } catch (e) { /* none saved */ }
 }

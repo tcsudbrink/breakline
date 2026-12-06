@@ -5,7 +5,7 @@
 // up to ~50 s, so the whole list cycles every few hours. Tiles already on the CDN come back in a blink; only
 // missing or expired ones touch NOAA, 6 at a time. Builds exactly the tile URLs app.js asks for.
 const SITE = 'https://www.breaklinefishing.com';
-const PER_CALL = 90, BUDGET_MS = 50000;
+const PER_CALL = 150, BUDGET_MS = 50000;   // v150: 150 (was 90) now that the seafloor is off the list
 
 // ---- same as app.js ----
 const q = (s) => encodeURIComponent(s);
@@ -21,8 +21,10 @@ function tileWins(win, res) {
   }
   return out;
 }
-const murUrl = (w) => `/erddap/pfeg/griddap/jplMURSST41.asc?${q(`analysed_sst[(last)][${latRange(w, true)}][${lonRange(w)}]`)}`;
 const depthUrl = (t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`;
+// the boxes app.js's own seafloor copy covers (data/depth15/index.json): no NOAA depth tiles needed there
+const OWN_DEPTH = [{ s: 23, n: 46, w: -98, e: -60 }, { s: 19, n: 29, w: -86, e: -71 }];
+const murUrl = (w) => `/erddap/pfeg/griddap/jplMURSST41.asc?${q(`analysed_sst[(last)][${latRange(w, true)}][${lonRange(w)}]`)}`;
 
 let LIST = null;
 async function tileList() {
@@ -31,18 +33,23 @@ async function tileList() {
   const app = await (await fetch(`${SITE}/app.js`)).text();
   const views = [...app.matchAll(/view: \[\[(-?[\d.]+), (-?[\d.]+)\], \[(-?[\d.]+), (-?[\d.]+)\]\]/g)]
     .map((m) => ({ s: +m[1] - 0.5, w: +m[2] - 0.5, n: +m[3] + 0.5, e: +m[4] + 0.5 }));
-  const urls = new Set();
+  const sst = new Set(), dep = new Set();
   // strides the app picks zoomed in past 8 on phones and desktops (zoomed out uses the hourly saved copy)
-  for (const stride of [1, 2]) for (const v of views) for (const t of tileWins({ ...v, stride }, 0.01)) urls.add(murUrl(t));
-  for (const stride of [1, 2, 3]) for (const v of views) for (const t of tileWins({ ...v, stride }, 1 / 240)) urls.add(depthUrl(t));
-  LIST = [...urls];
+  for (const stride of [1, 2]) for (const v of views) for (const t of tileWins({ ...v, stride }, 0.01)) sst.add(murUrl(t));
+  // v150: seafloor only for the grounds outside Breakline's own copy (the international ones). With all 10,000
+  // depth tiles in one list a lap took ~23 h, so the water temp tiles expired long before they came round again.
+  const own = (v) => OWN_DEPTH.some((b) => v.s + 0.5 >= b.s && v.n - 0.5 <= b.n && v.w + 0.5 >= b.w && v.e - 0.5 <= b.e);
+  for (const stride of [1, 2, 3]) for (const v of views) if (!own(v)) for (const t of tileWins({ ...v, stride }, 1 / 240)) dep.add(depthUrl(t));
+  LIST = { sst: [...sst], dep: [...dep] };
   return LIST;
 }
 
 export async function GET() {
-  const t0 = Date.now(), list = await tileList();
-  // a fixed rotation by clock: water temp tiles first, then the never-changing seafloor (~6.5 h per lap)
-  const slots = Math.ceil(list.length / PER_CALL), slot = Math.floor(Date.now() / 600000) % slots;
+  const t0 = Date.now(), L = await tileList();
+  // v150: calls alternate: water temp tiles (which expire after 6 h) on even 10-minute marks, a lap every ~3.5 h;
+  // the never-changing international seafloor on odd ones
+  const tick = Math.floor(Date.now() / 600000), list = tick % 2 ? L.dep : L.sst;
+  const slots = Math.ceil(list.length / PER_CALL), slot = Math.floor(tick / 2) % slots;
   const mine = list.slice(slot * PER_CALL, slot * PER_CALL + PER_CALL);
   const tally = { HIT: 0, STALE: 0, MISS: 0, fail: 0, skipped: 0 };
   let next = 0; const errs = new Set();
@@ -58,6 +65,6 @@ export async function GET() {
       } catch (e) { tally.fail++; errs.add(String(e.name || e.message).slice(0, 60)); }
     }
   }));
-  return Response.json({ slot, of: slots, tiles: mine.length, total: list.length, ms: Date.now() - t0, region: process.env.VERCEL_REGION || null, ...tally, errors: [...errs] },
+  return Response.json({ list: tick % 2 ? 'depth' : 'sst', slot, of: slots, tiles: mine.length, total: list.length, ms: Date.now() - t0, region: process.env.VERCEL_REGION || null, ...tally, errors: [...errs] },
     { headers: { 'Cache-Control': 'no-store' } });
 }
