@@ -558,7 +558,7 @@ async function getTextNet(url) {
       try { r = await fetchOnce(u, pinned ? 45000 : name === 'cw' || /nesdis/.test(host) ? 18000 : 25000); }
       catch (e) {
         last = new Error(`${HOST_NAME[name] || name} not responding`);
-        if (pinned && i < 2) { status('Pulling an older date from NOAA\'s archive (first load can take ~30 s)…'); continue; }
+        if (pinned && i < 2) { if (S.date && !/ETOPO/.test(u)) status('Pulling an older date from NOAA\'s archive (first load can take ~30 s)…'); continue; }
         hostFail(host); break;
       }
       if (r.ok) {
@@ -1264,7 +1264,7 @@ function weedNote() {
   if (!weedWin()) return 'Weedlines cover the Atlantic, Gulf and Caribbean only (NOAA AOML sargassum).';
   if (map.getZoom() < WEED_MINZ) return 'Zoom in a little to see weed.';
   if (!WEED) return null;
-  const n = weedPts().length, l = PRODUCTS[S.prod].sst && !S.date ? likelyWeed().length : 0;
+  const vb = map.getBounds(), n = weedPts().filter((p) => vb.contains([p[0], p[1]])).length, l = PRODUCTS[S.prod].sst && !S.date ? likelyWeed().length : 0;
   if (!n && !l) return `No weed seen by satellite on screen this week (to ${WEED.date ? new Date(WEED.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'today'}), and no likely weedlines. Weed near the beach and over the banks is left off on purpose (the satellite misreads shallow water).`;
   return null;
 }
@@ -1273,7 +1273,9 @@ function weedSideLoad(my) {
   const note = () => { if (my !== loading || !S.weedOnly) return; const t = weedNote(); if (t) status(t); };
   firstDraw.then(() => {
     if (map.getZoom() < WEED_MINZ || !weedWin()) { note(); return; }
-    loadWeed().then(() => { draw(); if (S.weedOnly) drawLegend(); setTimeout(note, 800); }, (e) => { console.warn('weed', e); if (my === loading && S.weedOnly) status("Weed data didn't load (NOAA AOML isn't answering). Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); });
+    const wt = setTimeout(() => { if (my === loading && S.weedOnly && !weedCovers()) status('Loading weedlines from NOAA AOML…'); }, 600);
+    const ws = setTimeout(() => { if (my === loading && S.weedOnly && !weedCovers()) status("NOAA AOML is slow with the weed data. Still trying. Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); }, 15000);
+    loadWeed().finally(() => { clearTimeout(wt); clearTimeout(ws); if (/^(Loading weedlines|NOAA AOML is slow)/.test($('status').textContent)) status(''); }).then(() => { draw(); if (S.weedOnly) drawLegend(); setTimeout(note, 800); }, (e) => { console.warn('weed', e); if (my === loading && S.weedOnly) status("Weed data didn't load (NOAA AOML isn't answering). Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); });
     if (PRODUCTS[S.prod].sst && !S.date && S.fc === 0) {    // the likely lines need currents on the temp layers too
       if (!covers(S.data.curb, 0.25, 999)) loadCurrents(1).then((c) => { if (!covers(S.data.curb, 0.25, 999)) S.data.curb = c; draw(); }).catch(() => {});
       if (Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) loadHF(false).then((h) => { S.data.hf = h; draw(); }).catch(() => { hfCool = Date.now() + 5 * 60e3; });
@@ -2107,6 +2109,36 @@ function bathyFromStatic(win) {
 // Zoomed in with no sharp copy yet: never make the chart wait on NOAA for the seafloor (a cold ETOPO tile can take
 // 20+ s or time out). Draw the built-in 2-minute depth now and swap in full resolution when it lands.
 let bathyBg = null;
+// v149: zoomed-in depth from our own 15-arc-second tiles (East Coast, Gulf, Florida, Bahamas). 1 x 1 degree each,
+// 240 x 240 int16 meters, rows south -> north, each row delta-coded, gzipped. A view the tiles don't cover goes to NOAA.
+const D15 = { idx: null, tiles: new Map() };
+async function depth15For(win) {
+  try {
+    D15.idx ||= fetch('data/depth15/index.json').then((r) => r.json()).then((j) => ({ ...j, have: new Set(j.tiles) })).catch(() => null);
+    const ix = await D15.idx; if (!ix || typeof DecompressionStream === 'undefined') return null;
+    if (!ix.boxes.some((b) => win.s >= b.s && win.n <= b.n && win.w >= b.w && win.e <= b.e)) return null;
+    const keys = [];
+    for (let a = Math.floor(win.s); a < win.n; a++) for (let c = Math.floor(win.w); c < win.e; c++) keys.push(`${a}_${c}`);
+    if (keys.length > 40) return null;
+    const one = (k) => {
+      if (!D15.tiles.has(k)) D15.tiles.set(k, !ix.have.has(k) ? Promise.resolve(null) : fetch(`data/depth15/${k}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+        .then((b) => { const d = new Int16Array(b), n = ix.n, z = new Int16Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc += d[j * n + i]; z[j * n + i] = acc; } } return z; })
+        .catch((e) => { D15.tiles.delete(k); throw e; }));
+      return D15.tiles.get(k);
+    };
+    const got = new Map(); await Promise.all(keys.map((k) => one(k).then((z) => got.set(k, z))));
+    await bathy2For(win); const coarse = bathyFromStatic(win);
+    const n = ix.n, d = win.stride / 240, ny = Math.max(2, Math.round((win.n - win.s) / d) + 1), nx = Math.max(2, Math.round((win.e - win.w) / d) + 1), v = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      const la = win.s + j * d, a = Math.floor(la), jj = Math.min(n - 1, Math.max(0, Math.round((la - a) * n - 0.5)));
+      for (let i = 0; i < nx; i++) {
+        const lo = win.w + i * d, c = Math.floor(lo), z = got.get(`${a}_${c}`);
+        v[j * nx + i] = z ? z[jj * n + Math.min(n - 1, Math.max(0, Math.round((lo - c) * n - 0.5)))] : coarse ? sample(coarse, la, lo) : NaN;
+      }
+    }
+    return { nx, ny, v, lat0: win.s, lon0: win.w, dlat: d, dlon: d, times: [], date: null, win };
+  } catch (e) { console.warn('depth15', e); return null; }
+}
 async function loadBathy(onSharp) {
   const win = windowFor(1 / 240, 620, 0.5);
   let g = null;
@@ -2117,6 +2149,8 @@ async function loadBathy(onSharp) {
     else {
       await bathy2For(win); const quick = bathyFromStatic(win);
       // with the built-in depth to fall back on, take the NOAA tiles that land within 8 s and fill the rest from it
+      const own = await depth15For(win);
+      if (own) { useBathy(own); return; }
       const sharp = () => loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z', undefined, quick ? 8000 : 0)
         .then((s) => {
           s.win = win; sharpPut('depth', s);
@@ -3709,9 +3743,9 @@ async function refresh() {
     if (!p.computed) { try { const h = await sharpGet(prod0); g = h ? h.g : await preForView(prod0, true); } catch (e) { g = null; } }
     if (!stuck()) return;
     if (g && !S.data[prod0]) { S.data[prod0] = g; if (p.sst) buildSstGeo(g); drawnAt = performance.now(); autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate(); firstDrawDone(); }
-    status(g ? 'NOAA is slow to answer. Showing the last good chart while we keep trying…' : 'NOAA is slow to answer. Still trying…', !g);
+    status(g ? 'NOAA is slow to answer. Showing the last good chart. Tap here to try again.' : 'NOAA is slow to answer. Still trying. Tap here to try again.', !g, refresh);
   }, 12000);
-  setTimeout(() => { if (my === loading && $('status').textContent.startsWith('NOAA is slow')) status("NOAA still isn't responding. Tap here to try again.", true, refresh); }, 50000);
+  setTimeout(() => { if (my === loading && $('status').textContent.startsWith('NOAA is slow')) status(drawnAt !== t0 ? '' : "NOAA still isn't responding. Tap here to try again.", true, drawnAt !== t0 ? null : refresh); }, 30000);
   try {
     const jobs = [];
     const add = (name, pr) => jobs.push(pr.catch((e) => { console.error(name, e); e.message = `${name}: ${e.message}`; throw e; }));
@@ -3812,6 +3846,7 @@ async function refresh() {
 
 // ---------- UI ----------
 function updateDate() {
+  $('dLabel').classList.remove('stale');
   if (S.ov?.radar && typeof syncRadar === 'function') setTimeout(syncRadar, 0);   // forecast radar follows the date
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   $('datebar').classList.toggle('static', S.prod === 'bottom');
@@ -3860,6 +3895,11 @@ function updateDate() {
     // the cloud-free daily maps post a day or two late: say it's the newest, and where today's water is
     if (!S.date && shown && shown < isoDate(new Date()) && p.family === 'sst' && curSrc('sst').gap) { $('dLabel').textContent = `${nice(shown)} (newest daily)`; $('dLabel').title = "NOAA and NASA post the cloud-free daily maps a day or two late. For today's water use Hourly; ▶ steps the newest map ahead on the currents."; }
     else $('dLabel').title = '';
+    if (!S.date && !S.fc && g?.date) (S.newest ||= {})[S.prod] = g.date;
+    if (!S.date && shown && !PRODUCTS[S.prod].future) {        // v149: each layer posts on its own schedule; flag an old one
+      const age = Math.round((Date.parse(isoDate(new Date())) - Date.parse(shown)) / 864e5);
+      if (age >= 2) { $('dLabel').classList.add('stale'); if (!/\(/.test($('dLabel').textContent)) { $('dLabel').textContent += ` · ${age} days old`; $('dLabel').title = `The newest ${p.name.toLowerCase()} NOAA has posted is from ${nice(shown)}. Each layer posts on its own schedule.`; } }
+    }      // v149: remember the newest day posted
     $('dNext').disabled = PRODUCTS[S.prod].future ? (S.date || isoDate(new Date())) >= addDays(isoDate(new Date()), PRODUCTS[S.prod].future) : !canFc && !S.date;
     if (PRODUCTS[S.prod].future && S.date > isoDate(new Date())) $('dLabel').textContent = `${nice(S.date)} (forecast)`;
     $('dLatest').hidden = !S.date;
@@ -4265,7 +4305,7 @@ function stepTime(dir) {
     const cur = S.date || g?.date || isoDate(new Date()); if (!cur) return;
     const next = addDays(cur, dir), today = isoDate(new Date());
     if (p.future) { if (next > addDays(today, p.future)) return; S.date = next === today ? null : next; }
-    else S.date = next >= today ? null : next;
+    else { const nw = S.newest?.[S.prod]; S.date = next >= today || (dir > 0 && nw && next >= nw) ? null : next; }
   }
   invalidateTimeData(); refresh();
 }
@@ -4384,6 +4424,19 @@ function togglePanel(id, btn) {
   el.hidden = !open; btn.classList.toggle('open', open);
 }
 $('btnLayers').onclick = () => togglePanel('layers', $('btnLayers'));
+// v149: one menu at a time where they'd overlap: every panel on a phone, the left-hand menus on a computer
+{
+  const ps = [...document.querySelectorAll('.panel')], BTN = { layers: 'btnLayers', wpts: 'btnWpts', settings: 'btnSettings', fwPanel: 'btnFind' };
+  const shut = (x) => { if (x.id === 'fishPanel') setFishCollapsed(true); else if (x.id === 'anaPanel') setAnaCollapsed(true); else x.hidden = true; if (BTN[x.id]) $(BTN[x.id]).classList.remove('open'); };
+  const mo = new MutationObserver((ms) => {
+    for (const m of ms) {
+      const el = m.target; if (el.hidden) continue;
+      const phone = innerWidth <= 640, side = (x) => x.classList.contains('side') || x.id === 'anaPanel';
+      ps.forEach((x) => { if (x !== el && !x.hidden && (phone || (!side(x) && !side(el)))) shut(x); });
+    }
+  });
+  ps.forEach((x) => mo.observe(x, { attributes: true, attributeFilter: ['hidden'] }));
+}
 // Pinned top-right X on Layers / Spots / Settings
 const PANEL_BTN = { layers: 'btnLayers', wpts: 'btnWpts', settings: 'btnSettings' };
 document.querySelectorAll('.pinx [data-close]').forEach((b) => b.addEventListener('click', () => {
@@ -4549,7 +4602,7 @@ function hpTideFill() {
 function hpOpen(open) {
   hpBox.hidden = !open; if (!open) return;
   hpTideFill();
-  hpQ.value = ''; $('hpAuto').checked = store.get('homeAuto', true); hpRender();
+  hpQ.value = ''; $('hpAuto').checked = store.get('homeAuto2', false); hpRender();
   if (!matchMedia('(hover: none)').matches) setTimeout(() => hpQ.focus(), 0);
 }
 ht.onclick = (e) => { e.stopPropagation(); hpOpen(hpBox.hidden); };
@@ -4558,7 +4611,7 @@ $('hpOl').onclick = (e) => { e.stopPropagation(); hpOpen(false); olOpen(true); }
 hpQ.oninput = hpRender;
 hpQ.onkeydown = (e) => { if (e.key === 'Enter') hpL.querySelector('.hp-row')?.click(); if (e.key === 'Escape') hpOpen(false); };
 hpL.onclick = (e) => { const b = e.target.closest('.hp-row'); if (!b) return; hpOpen(false); setHome(b.dataset.p, { fly: true }); };
-$('hpAuto').onchange = (e) => store.set('homeAuto', e.target.checked);
+$('hpAuto').onchange = (e) => store.set('homeAuto2', e.target.checked);
 $('hpNear').onclick = () => {
   const pick = (la, lo) => { const best = PORTS.slice().sort((a, b) => rangeBearing([la, lo], [a[1], a[2]])[0] - rangeBearing([la, lo], [b[1], b[2]])[0])[0]; hpOpen(false); setHome(best[0], { fly: true }); };
   if (ME.pos) { pick(ME.pos[0], ME.pos[1]); return; }
@@ -4574,7 +4627,7 @@ let homeAutoT;
 map.on('moveend', () => { clearTimeout(homeAutoT); homeAutoT = setTimeout(autoHome, 700); });
 setTimeout(autoHome, 1200);   // also on opening the app where you left the chart
 function autoHome() {
-  if (!store.get('homeAuto', true) || NAV.on || homeKept) return;
+  if (!store.get('homeAuto2', false) || NAV.on || homeKept) return;   // v149: off unless they turn it on; a jump offers the switch instead
   const b = map.getBounds(); if (b.getEast() - b.getWest() > 14) return;          // zoomed out to a whole coast: leave it alone
   const c = map.getCenter(), ks = zonesAt(c.lat, c.lng); if (!ks.length) return;
   const p = portRow(S.home);
@@ -4603,9 +4656,14 @@ zs.onchange = () => {
   // a jump is a move: stop following the GPS dot, or the next fix drags the chart straight back to where you are
   if (ME.follow) { ME.follow = false; paintLocate(); }
   homeKept = false; map.stop(); map.fitBounds(z.view, { animate: false });
-  if (store.get('homeAuto', true)) {          // with auto-switch off, jumping around never moves your home port
-    const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home;
-    if (name !== S.home) homeSwapNote(S.home, name, zoneName(zs.value));
+  const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home, hpr = portRow(S.home);
+  if (name !== S.home && !(hpr && L.latLngBounds(z.view).pad(0.25).contains([hpr[1], hpr[2]]))) {
+    if (store.get('homeAuto2', false)) homeSwapNote(S.home, name, zoneName(zs.value));
+    else if (portRow(name)) {          // v149: a jump never changes your home port on its own; offer it, one tap
+      const msg = `Ranges and bearings are still from ${S.home}. Tap here to measure from ${name} instead.`;
+      status(msg, false, () => { setHome(name, { remember: false }); status(`Ranges and bearings are now from ${name}.`); setTimeout(() => status(''), 4000); });
+      setTimeout(() => { if ($('status').textContent === msg) status(''); }, 10000);
+    }
   }
   zs.value = '';
 };
@@ -5267,12 +5325,24 @@ function saveWpts(fromCloud) {
   store.set('wpts', S.wpts); drawWpts();
   if (!fromCloud) ACCT_HOOK.spots?.();
 }
+// v149: spot names that would land on top of each other: show the first, hide the rest until you zoom in
+function declutterWpts() {
+  const els = []; wLayer.eachLayer((m) => { const el = m.getTooltip?.()?.getElement?.(); if (el) { el.style.visibility = ''; els.push(el); } });
+  const boxes = [], rs = els.map((el) => el.getBoundingClientRect());
+  rs.forEach((r, k) => {
+    if (!r.width) return;
+    if (boxes.some((b) => r.left < b.right + 3 && r.right > b.left - 3 && r.top < b.bottom + 1 && r.bottom > b.top - 1)) els[k].style.visibility = 'hidden';
+    else boxes.push(r);
+  });
+}
+map.on('zoomend moveend', () => requestAnimationFrame(declutterWpts));
 function drawWpts() {
+  setTimeout(() => requestAnimationFrame(declutterWpts), 0);
   wLayer.clearLayers();
   const list = $('wList'); list.innerHTML = '';
   $('wCount').textContent = S.wpts.length ? `(${S.wpts.length})` : '';
   S.wpts.forEach((w, i) => {
-    L.marker([w.lat, w.lon], { icon: L.divIcon({ className: '', html: '<div class="wpt-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }) })
+    L.marker([w.lat, w.lon], { title: w.name, icon: L.divIcon({ className: '', html: '<div class="wpt-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }) })
       .bindTooltip(w.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'wpt-label' }).addTo(wLayer);
     const li = document.createElement('li');
     li.innerHTML = `<b>${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button>`;
@@ -5621,7 +5691,7 @@ if (SB_URL && SB_KEY) {
 
 drawWpts();
 refresh();
-window.__S = S; window.__ana = () => ANA; window.__nw = { nwPoint, spotForecast, tomWeather, bestTimesHtml, nowConditions, windFor }; window.__map = map; window.__ACCT = ACCT; window.__weed = () => ({ pts: weedPts().length, fresh: weedPts().filter((p) => p[2]).length, date: WEED?.date, stride: WEED?.win?.stride, likely: PRODUCTS[S.prod].sst && S.geo.breaks.length ? likelyWeed().length : null, breaks: S.geo.breaks.length });
+window.__S = S; window.__d15 = depth15For; window.__sample = sample; window.__ana = () => ANA; window.__nw = { nwPoint, spotForecast, tomWeather, bestTimesHtml, nowConditions, windFor }; window.__map = map; window.__ACCT = ACCT; window.__weed = () => ({ pts: weedPts().length, fresh: weedPts().filter((p) => p[2]).length, date: WEED?.date, stride: WEED?.win?.stride, likely: PRODUCTS[S.prod].sst && S.geo.breaks.length ? likelyWeed().length : null, breaks: S.geo.breaks.length });
 // social water-report captures (?wr=1, signed out): what each loaded layer reads at a spot, and the top picks
 if (/[?&]wr=1/.test(location.search)) {
   const txt = (h) => { const d = document.createElement('div'); d.innerHTML = String(h ?? '').replace(/<br\s*\/?>/gi, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
@@ -5765,7 +5835,9 @@ async function syncRadar() {
 map.on('moveend', () => { if (S.ov.radar && radarOn && !radarFuture() && radarSrc() !== radarOn) syncRadar(); });
 // v137: the 4th tap: NOAA's HRRR forecast radar, hour by hour for the next 12 hours (U.S. only)
 async function radarFuturePlay() {
-  let init; try { init = await hrrrInit(); } catch { status('Forecast radar is not answering right now.', true); return; }
+  radarPending = true;
+  let init; try { init = await hrrrInit(); } catch { radarPending = false; status('Forecast radar is not answering right now.', true); return; }
+  if (!radarPending) return; radarPending = false;
   const base = Math.round((Date.now() - init) / 60e3 / 15) * 15, frames = [];
   for (let h = 1; h <= 12; h++) { const m = base + h * 60; if (m > 1080) break; frames.push({ h, m, url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F${String(m).padStart(4, '0')}-0/{z}/{x}/{y}.png` }); }
   if (!frames.length) return;
@@ -5784,12 +5856,15 @@ async function radarFuturePlay() {
     i = (i + 1) % layers.length;
   }, 1100);
 }
-function radarStop() { if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); paintRadarBtn(); }
+let radarPending = false;   // v149: a loop that is still fetching its frames; a tap then stops it instead of starting a second one
+function radarStop() { radarPending = false; if (/^(Radar: |Radar forecast: |Loading the forecast radar)/.test($('status').textContent)) status(''); if (!radarLoop) return; clearInterval(radarLoop.t); radarLoop.layers.forEach((l) => map.removeLayer(l)); radarLoop = null; if (radarLayer) radarLayer.setOpacity(0.7); $('radarPlay').innerHTML = '<i class="loop-ic">▶</i> Radar loop'; RadarBtn?.classList.remove('looping'); paintRadarBtn(); }
 async function radarPlay() {
-  if (radarLoop) { radarStop(); return; }
+  if (radarLoop || radarPending) { radarStop(); return; }
   let frames;
   if (radarOn === 'world') {
-    try { frames = (await rvFrames()).map((p) => ({ url: rvUrl(p.path), ago: Math.round((Date.now() / 1000 - p.time) / 60), nz: 7 })); } catch { return; }
+    radarPending = true;
+    try { frames = (await rvFrames()).map((p) => ({ url: rvUrl(p.path), ago: Math.round((Date.now() / 1000 - p.time) / 60), nz: 7 })); } catch { radarPending = false; return; }
+    if (!radarPending) return; radarPending = false;
   } else frames = RADAR_FRAMES.map((f) => ({ url: radarUrl(f), ago: f ? +f.slice(1, 3) : 0, nz: 10 }));
   const layers = frames.map((f) => L.tileLayer(f.url, { pane: 'radar', opacity: 0, maxNativeZoom: f.nz, maxZoom: 16 }).addTo(map));
   if (radarLayer) radarLayer.setOpacity(0);
@@ -5811,6 +5886,7 @@ const RadarCtl = L.Control.extend({
     L.DomEvent.disableClickPropagation(b);
     // v119: tap 1 shows the rain, tap 2 loops the last ~hour, tap 3 turns it off (in the forecast there's no loop: tap 2 is off)
     b.onclick = () => {
+      if (radarPending) { radarStop(); return; }
       if (S.ov.radar && !radarLoop && !radarFuture() && radarLayer) { radarPlay(); status(`Radar looping the last hour. ${radarOn === 'nexrad' ? 'Tap again to play the forecast radar.' : 'Tap again to turn it off.'}`); return; }
       if (S.ov.radar && radarLoop && !radarLoop.fut && radarOn === 'nexrad') { radarStop(); radarFuturePlay(); return; }
       const cb = document.querySelector('#layers [data-ov="radar"]'), want = !S.ov.radar;
@@ -7181,7 +7257,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   // count chart loads in flight so a tool can wait until the map has finished drawing what it asked for
   let RUNNING = 0; const baseRefresh = refresh;
   refresh = async (...a) => { RUNNING++; try { return await baseRefresh(...a); } finally { RUNNING--; } };
-  async function settle(max = 45e3) {
+  async function settle(max = 15e3) {   // v149 was 45 s: a slow NOAA load held the answer for a minute+
     const t0 = Date.now(); await sleep(1100);          // the map's own moveend refresh starts after a short debounce
     let calm = 0;
     while (Date.now() - t0 < max) { calm = RUNNING ? 0 : calm + 1; if (calm >= 2) return; await sleep(300); }
@@ -7369,7 +7445,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         for (const b of r.content.filter((x) => x.type === 'tool_use')) {
           step.remove(); step = add('ask-step', `${TOOL_LABEL[b.name] || 'Working'}…`);
           let out;
-          try { out = TOOLS[b.name] ? await TOOLS[b.name](b.input || {}) : { error: 'unknown tool' }; }
+          try { out = TOOLS[b.name] ? await Promise.race([TOOLS[b.name](b.input || {}), sleep(35e3).then(() => ({ error: 'The chart is still loading (NOAA is slow). Answer from what you already have, or say to try again in a minute.' }))]) : { error: 'unknown tool' }; }
           catch (e) { console.warn('ask tool', b.name, e); out = { error: e.message || String(e) }; }
           results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out?.error ? { is_error: true } : {}) });
         }

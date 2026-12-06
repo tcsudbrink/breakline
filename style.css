@@ -534,7 +534,7 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
 
 /* Ask Breakline (Claude assistant, Pro + AI) */
 #rail button.ask .ico { border-color: rgba(53,194,255,.55); color: var(--accent); font-weight: 800; }
-.ask-panel { position: absolute; right: 12px; top: 56px; bottom: 96px; z-index: 1600; width: 380px; display: flex; flex-direction: column;
+.ask-panel { position: absolute; right: 54px; top: 56px; bottom: 96px; z-index: 1600; width: 380px; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(8px); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
 .ask-panel[hidden] { display: none; }
 .ask-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
@@ -796,4 +796,10 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   #rail .prods { grid-template-rows: auto repeat(var(--rows, 11), minmax(min-content, 1fr)); align-content: stretch; }
   #rail .tools { display: grid; grid-template-columns: 1fr; grid-template-rows: auto repeat(var(--rows, 11), minmax(min-content, 1fr)); align-content: stretch; }
   #rail .prods button, #rail .tools button { justify-content: center; }
+}
+
+/* v149: an old layer's date shows amber; phone menus stop below the date bar and Jump to */
+#dLabel.stale { color: #ffc861; }
+@media (max-width: 640px) {
+  .panel:not(.side):not(#anaPanel) { max-height: min(58vh, calc(100dvh - var(--bar) - 150px - env(safe-area-inset-bottom))); }
 }
