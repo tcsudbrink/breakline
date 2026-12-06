@@ -109,7 +109,7 @@
   ],
   "headers": [
     {
-      "source": "/data/depth15/(.*)",
+      "source": "/data/depth15/([0-9-].*)",
       "headers": [
         {
           "key": "Cache-Control",
