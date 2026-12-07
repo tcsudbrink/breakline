@@ -27,6 +27,12 @@
   }
   window.blSource = () => src;
 
+  // Inside the iOS / Android app (Capacitor injects window.Capacitor before page scripts): no Google Ads tag and no
+  // Meta pixel. Apple counts third-party ad pixels as tracking (App Tracking Transparency prompt + "Data Used to
+  // Track You" label); keeping them website-only avoids both. The first-party ad source above is still saved.
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  if (NATIVE) { window.blTrack = () => {}; return; }
+
   if (ADS_ID) {
     window.dataLayer = window.dataLayer || [];
     window.gtag = function gtag() { window.dataLayer.push(arguments); };

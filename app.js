@@ -5821,7 +5821,7 @@ function gateMode(m) {
   // Founding member month (Tyler 2026-12-07): every trial runs through Dec 31, so say that instead of "5 days"
   if (Date.now() < Date.parse('2027-01-01T05:00:00Z') && (m === 'signup' || m === 'signin')) $('gSub').textContent = $('gSub').textContent.replace('5 days free', 'Free through December 31');
   if (NATIVE) {                                   // store rules: no outside-purchase pitch inside the app
-    if (m === 'signup') $('gSub').textContent = '5 days free, no card needed. Your spots and settings follow you to every device.';
+    if (m === 'signup') $('gSub').textContent = `${Date.now() < Date.parse('2027-01-01T05:00:00Z') ? 'Free through December 31' : '5 days free'}, no card needed. Your spots and settings follow you to every device.`;
     if (m === 'paywall') $('gSub').textContent = 'Your free trial has ended.';
     $('gGo').hidden = m === 'paywall';
   }
