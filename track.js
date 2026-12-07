@@ -50,3 +50,24 @@
     if (window.fbq && META_EVENTS[name]) window.fbq('track', META_EVENTS[name], extra.value ? { value: extra.value, currency: extra.currency || 'USD' } : {});
   };
 })();
+
+// Founding member month (Tyler 2026-12-07): the site pages say "free through December 31" (tools/promo_copy.py on).
+// From 2027-01-01 (midnight ET) this puts the normal "5 days free" copy back in the browser, in case the pages
+// haven't been reverted yet with tools/promo_copy.py off.
+(() => {
+  if (Date.now() < Date.parse('2027-01-01T05:00:00Z') || /\/app/.test(location.pathname)) return;
+  const PAIRS = [
+    ['Create an account and you get everything free through December 31, no card needed', 'Create an account and you get everything for 5 days, no card needed'],
+    ['Try everything free through December 31, AI assistant included, no card needed', 'Try everything free for 5 days, AI assistant included, no card needed'],
+    ['Open the full chart: free through December 31', 'Open the full chart: 5 days free'],
+    ['Start free through December 31', 'Start your 5-day free trial'],
+    ['Free through December 31, no card needed', '5 days free, no card needed'],
+    ['Free through December 31, then $100 a year', '5 days free, then $100 a year'],
+    ['free trial through December 31, then $100 per year', '5-day free trial, then $100 per year'],
+  ];
+  const fix = () => {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) if (/December 31/.test(n.nodeValue)) { let v = n.nodeValue; for (const [a, b] of PAIRS) v = v.split(a).join(b); n.nodeValue = v; }
+  };
+  if (document.body) fix(); else document.addEventListener('DOMContentLoaded', fix);
+})();

@@ -417,9 +417,19 @@ const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drif
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 if (NATIVE) document.documentElement.classList.add('native');
 const $ = (id) => document.getElementById(id);
+// v153 (round 4: "the retry toast still doesn't clear"): a "tap to try again" note now always goes away by itself
+// after 12 s, whatever else is loading; the same failure isn't shown again for 90 s after that (a pan used to re-run
+// the load and put it straight back); and "Trying again…" clears itself too if nothing replaces it.
+const ST = { t: 0, quiet: {} };
 const status = (msg, err, retry) => {
-  const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
-  el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); retry(); } : null;
+  const el = $('status');
+  if (retry && msg && (ST.quiet[msg] || 0) > Date.now()) return;
+  clearTimeout(ST.t);
+  el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
+  el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); delete ST.quiet[msg]; retry(); } : null;
+  const fade = (ms, m) => { ST.t = setTimeout(() => { if (el.textContent === m) { ST.quiet[m] = Date.now() + 90e3; el.hidden = true; el.textContent = ''; el.onclick = null; el.classList.remove('retry', 'err'); } }, ms); };
+  if (retry && msg) fade(12000, msg);
+  else if (/^Trying .* again/.test(msg || '')) fade(20000, msg);
   if (err && msg) USE_HOOK.warn?.(msg);
 };
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
@@ -772,7 +782,7 @@ const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110),
 // v147: on desktop a new popup opens clear of an open right-side panel (Where to fish, Analysis...), so its buttons are never underneath it
 function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEach((e) => { if (e.hidden || e.offsetParent === null) return; const r = e.getBoundingClientRect(); if (r.width && r.left > innerWidth / 2) p = Math.max(p, innerWidth - r.left + 12); }); return p; }
 const map = L.map('map', {
-  zoomControl: true, attributionControl: false, minZoom: 4, maxZoom: 16, zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
+  zoomControl: true, attributionControl: false, minZoom: 4, maxZoom: 14,   // v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
 }).setView(store.get('view', [38.1, -74.3]), store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
@@ -1658,6 +1668,7 @@ function viewValues(g, pad) {
 // Domain = what's on screen (the slider's full travel); range = what the colors stretch across
 function autoRange(force) {
   const p = PRODUCTS[S.prod], g = PG(); if (!g) return;
+  S.domainProd = S.prod;   // v153: S.domain is shared by every layer; remember whose it is (see drawLegend)
   if (S.prod === 'wx') { S.domain = S.wxMode === 'waves' ? [0, 15] : [0, 40]; if (S.auto || force || !S.range.wx) S.range.wx = S.wxMode === 'waves' ? [0, 10] : [0, 30]; return; }
   if (S.prod === 'bottom') {
     const vals = viewValues(g).filter((z) => z < 0).map((z) => -z / FATHOM).sort((a, b) => a - b);
@@ -1681,7 +1692,7 @@ function autoRange(force) {
 function fmtTick(p, v) { return p.log ? (v < 1 ? v.toFixed(2) : v.toFixed(1)) : Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1); }
 function domT(v) { const p = PRODUCTS[S.prod]; return clamp(tOf(p, v, S.domain), 0, 1); }
 function drawLegend() {
-  const p = PRODUCTS[S.prod], g = PG(), rng = S.range[S.prod];
+  const p = PRODUCTS[S.prod], g = PG(); let rng = S.range[S.prod];
   let when = '';
   if ((p.hourly || S.prod === 'fish' || S.prod === 'ana') && g?.times?.length) when = `${S.prod === 'fish' || S.prod === 'ana' ? 'Now · temps ' : ''}${niceHour(g.times[g.times.length - 1])}`;
   else if (g?.comp && p.family) when = `${g.comp === 1 ? '24 h' : `${g.comp} days`} to ${niceHour(g.times[0])} · ${g.looks} looks`;
@@ -1694,7 +1705,15 @@ function drawLegend() {
   $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
-  if (!rng || !S.domain) { $('lgBar').style.background = `linear-gradient(90deg, ${p.stops.join(',')})`; return; }
+  // v153 (round 4: after Fronts -> Temp the legend kept the Fronts numbers): the domain and the tick labels belonged to
+  // the last layer. Recompute for this layer, and when it has no range yet, blank the numbers instead of leaving old ones.
+  if (S.domainProd !== S.prod) { autoRange(); rng = S.range[S.prod]; }
+  if (!rng || !S.domain || S.domainProd !== S.prod) {
+    $('lgBar').style.background = `linear-gradient(90deg, ${p.stops.join(',')})`;
+    for (const id of ['lgMin', 'lgMax']) $(id).textContent = '';
+    for (const id of ['thLo', 'thHi']) $(id).firstChild.textContent = '';
+    return;
+  }
   const a = domT(rng[0]) * 100, b = domT(rng[1]) * 100, n = p.stops.length - 1;
   const stops = p.stops.map((c, i) => `${c} ${(a + (b - a) * i / n).toFixed(2)}%`);
   $('lgBar').style.background = `linear-gradient(90deg, ${p.stops[0]} 0%, ${stops.join(',')}, ${p.stops[n]} 100%)`;
@@ -2260,14 +2279,21 @@ async function loadCurrents(days = 1, latest = false) {
     if (m) return m;
     status(`${CUR_SRC[S.curSrc]} isn't saved for this area yet; showing satellite currents.`, true);
   }
-  try {
-    const win = windowFor(0.125, 360), end = S.date && !latest ? S.date : await cmLatest(CM.ugos);
-    const dates = Array.from({ length: days }, (_, k) => addDays(end, k - days + 1));
-    const ok = (x) => (Math.abs(x) < 3 ? x : NaN);
-    const pairs = await Promise.all(dates.map((d) => Promise.all([loadCmems(CM.ugos, win, d), loadCmems(CM.vgos, win, d)])));
-    const us = pairs.map((pp) => pp[0].v.map(ok)), vs = pairs.map((pp) => pp[1].v.map(ok)), g = pairs[pairs.length - 1][0];
-    return { ...g, win: { ...win, stride: 1 }, u: us[us.length - 1], vv: vs[vs.length - 1], us, vs, date: end, via: 'Copernicus' };
-  } catch (e) { console.warn('Copernicus currents failed, trying NOAA', e); }
+  // v153: Copernicus often answers its newest day with blank tiles for a few hours (cmLatest only checks one
+  // zoomed-out tile), and named dates skip loadCmems' own fill-from-yesterday. So if the newest day comes back blank,
+  // step back a day once before giving up on Copernicus (that was the "Copernicus keeps failing" in round 4).
+  const pinned = S.date && !latest;
+  for (let back = 0; back < (pinned ? 1 : 2); back++) {
+    try {
+      const win = windowFor(0.125, 360), end = addDays(pinned ? S.date : await cmLatest(CM.ugos), -back);
+      const dates = Array.from({ length: days }, (_, k) => addDays(end, k - days + 1));
+      const ok = (x) => (Math.abs(x) < 3 ? x : NaN);
+      const pairs = await Promise.all(dates.map((d) => Promise.all([loadCmems(CM.ugos, win, d), loadCmems(CM.vgos, win, d)])));
+      const us = pairs.map((pp) => pp[0].v.map(ok)), vs = pairs.map((pp) => pp[1].v.map(ok)), g = pairs[pairs.length - 1][0];
+      if (back) { CM_LATEST[CM.ugos.layer] = CM_LATEST[CM.vgos.layer] = { day: end, t: Date.now() }; }
+      return { ...g, win: { ...win, stride: 1 }, u: us[us.length - 1], vv: vs[vs.length - 1], us, vs, date: end, via: 'Copernicus' };
+    } catch (e) { console.warn(back || pinned ? 'Copernicus currents failed, trying NOAA' : 'Copernicus newest day not ready, trying the day before', e?.message || e); }
+  }
   try { return await loadCurrentsNoaa(days, latest); }
   catch (e) { const c = await preCurrents().catch(() => null); if (c) return c; throw e; }
 }
@@ -2345,17 +2371,18 @@ function computeFtle(c) {
 // HF radar surface currents (IOOS, hourly). 6 km normally, 1 km when zoomed in. Newest of the last 3 hours per cell.
 const HF = { lat: [21.74, 46.49], lon: [-97.88, -57.2] };
 async function loadHF(hi = false) {
-  const id = hi ? 'ucsdHfrE1' : 'ucsdHfrE6', res = hi ? 0.009 : 0.055;
+  // v153: NOAA retired 'ucsdHfrE6' (now "unknown dataset"); the same 6 km grid lives on as 'ucsdHfrE6_Lon0360' (0-360 longitudes)
+  const id = hi ? 'ucsdHfrE1' : 'ucsdHfrE6_Lon0360', res = hi ? 0.009 : 0.055, L = hi ? 0 : 360;
   const w = windowFor(res, 320);
   const s = Math.max(w.s, HF.lat[0]), n = Math.min(w.n, HF.lat[1]), we = Math.max(w.w, HF.lon[0]), ee = Math.min(w.e, HF.lon[1]);
   if (s >= n || we >= ee) return null;
   const tq = S.date ? `(${S.date}T10:00:00Z):1:(${S.date}T12:00:00Z)` : 'last-2:1:last';
-  const box = `[(${s}):${w.stride}:(${n})][(${we}):${w.stride}:(${ee})]`;
+  const box = `[(${s}):${w.stride}:(${n})][(${we + L}):${w.stride}:(${ee + L})]`;
   const sec = parseAsc(await getText(`/erddap/pfeg/griddap/${id}.asc?${q(`water_u[${tq}]${box},water_v[${tq}]${box}`)}`));
   const ok = (x) => (Math.abs(x) < 4 ? x : NaN);
   const u = toGrid(sec, 'water_u', ok, true), v = toGrid(sec, 'water_v', ok, true);
   const newest = (g) => { const out = g.slices[g.slices.length - 1].slice(); for (let k = g.slices.length - 2; k >= 0; k--) for (let i = 0; i < out.length; i++) if (out[i] !== out[i]) out[i] = g.slices[k][i]; return out; };
-  return { ...u, u: newest(u), vv: newest(v), slices: null, win: { ...w, hi }, time: u.times[u.times.length - 1] };
+  return { ...u, lon0: u.lon0 - L, u: newest(u), vv: newest(v), slices: null, win: { ...w, hi }, time: u.times[u.times.length - 1] };
 }
 function hfCovers() {
   const ok = (h, res) => h !== undefined && (h === null || covers(h, res, 320));
@@ -3909,7 +3936,7 @@ async function refresh() {
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
       // when a chart is on screen the note goes away by itself after 10 s.
       const drawn = !!S.data[S.prod];
-      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = 0; status('Trying NOAA again…'); refresh(); });
+      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = 0; status('Trying the data servers again…'); refresh(); });
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
@@ -7787,7 +7814,8 @@ async function wrShare() {
 // (and over the ruler), leaving a sliver of chart on a phone. Opening any one now closes the others and the tap
 // readout popup. Where to fish / Analysis fold away too (tap their layer button to bring them back).
 (() => {
-  const SOLO = ['layers', 'settings', 'keyPanel', 'wpts', 'askPanel', 'fwPanel', 'olPanel', 'tripPanel', 'locHelp'];
+  // v153 (round 4: Ask Breakline and its "Best break" readout stayed up when Charts opened): the Charts picker takes turns too
+  const SOLO = ['layers', 'settings', 'keyPanel', 'wpts', 'askPanel', 'fwPanel', 'olPanel', 'tripPanel', 'locHelp', 'picker'];
   let busy = false;
   const BTN = { layers: ['btnLayers', 'open'], wpts: ['btnWpts', 'open'], fwPanel: ['btnFind', 'open'], settings: ['btnSettings', 'open'], askPanel: ['btnAsk', 'active'] };
   const syncBtns = () => { for (const [id, [b, c]] of Object.entries(BTN)) if ($(b) && $(id)) $(b).classList.toggle(c, !$(id).hidden); };
