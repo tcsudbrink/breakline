@@ -320,12 +320,21 @@ async function watch(now, to) {
   try {
     const runs = (await (await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/runs?per_page=5`, { headers: ghHeaders(), signal: AbortSignal.timeout(15000) })).json()).workflow_runs;
     if (!Array.isArray(runs)) throw new Error('no runs list (GitHub rate limit?)');
-    const live = runs.some((r) => r.status !== 'completed');
-    out.lastRunMin = runs.length ? Math.round((now - new Date(runs[0].created_at)) / 60e3) : 9999;
-    out.chainDown = !live && out.lastRunMin > 25;
+    // An unfinished run older than 30 min is stuck, not busy (the job times out at 25 min). On 2026-12-07 one sat
+    // "queued" with no job for 3 h, and because it looked busy nothing restarted the chain.
+    const ageMin = (r) => (now - new Date(r.created_at)) / 60e3;
+    const stuck = runs.filter((r) => r.status !== 'completed' && ageMin(r) > 30);
+    const live = runs.some((r) => r.status !== 'completed' && ageMin(r) <= 30);
+    out.lastRunMin = runs.length ? Math.round(ageMin(runs[0])) : 9999;
+    out.chainDown = !live && (out.lastRunMin > 25 || stuck.length > 0);
     if (out.chainDown) {
-      out.problems.unshift(`The prefetch chain stopped: no run for ${out.lastRunMin} minutes.`);
+      out.problems.unshift(stuck.length ? `The prefetch chain stalled: a run has been stuck in GitHub's queue for ${Math.round(ageMin(stuck[0]))} minutes.`
+        : `The prefetch chain stopped: no run for ${out.lastRunMin} minutes.`);
       if (env.GITHUB_TOKEN) {
+        for (const r of stuck) {
+          const c = await fetch(`https://api.github.com/repos/${REPO}/actions/runs/${r.id}/cancel`, { method: 'POST', headers: ghHeaders() });
+          if (c.status >= 400) await fetch(`https://api.github.com/repos/${REPO}/actions/runs/${r.id}/force-cancel`, { method: 'POST', headers: ghHeaders() });
+        }
         const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
         out.restarted = r.status === 204;
         out.problems.push(out.restarted ? 'The watchdog restarted it automatically.' : `The watchdog tried to restart it but GitHub said ${r.status}.`);

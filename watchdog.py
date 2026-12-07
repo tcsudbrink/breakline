@@ -50,10 +50,24 @@ def main():
     if problems:
         restarted = ""
         try:
-            busy = sum(gh("GET", f"/actions/workflows/prefetch.yml/runs?status={s}&per_page=1")["total_count"] for s in ("queued", "in_progress", "pending", "waiting"))
+            # A run that has sat unfinished for over 30 min is stuck (the job's own timeout is 25 min). On 2026-12-07
+            # one sat "queued" with no job for 3 h and blocked the chain while looking busy, so cancel those first.
+            busy, stuck = 0, []
+            for s in ("queued", "in_progress", "pending", "waiting"):
+                for r in gh("GET", f"/actions/workflows/prefetch.yml/runs?status={s}&per_page=20")["workflow_runs"]:
+                    if hours_since(r["created_at"], now) > 0.5:
+                        stuck.append(r["id"])
+                    else:
+                        busy += 1
+            for rid in stuck:
+                try:
+                    gh("POST", f"/actions/runs/{rid}/cancel")
+                except Exception:  # noqa: BLE001
+                    gh("POST", f"/actions/runs/{rid}/force-cancel")
             if not busy:
                 gh("POST", "/actions/workflows/prefetch.yml/dispatches", {"ref": "main"})
-                restarted = "\n\nNo prefetch run was queued or running, so the watchdog **restarted it**."
+                restarted = ("\n\n" + (f"Cancelled {len(stuck)} stuck prefetch run(s) and " if stuck else "No prefetch run was queued or running, so the watchdog ")
+                             + "**restarted it**.")
         except Exception as ex:  # noqa: BLE001
             restarted = f"\n\nCouldn't restart the prefetch: `{str(ex)[:100]}`"
         body = "\n\n".join(problems) + restarted + f"\n\nChecked {now:%Y-%m-%d %H:%M} UTC. This issue closes by itself when the data is fresh again."
