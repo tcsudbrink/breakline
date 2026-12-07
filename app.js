@@ -2288,7 +2288,13 @@ async function loadCurrents(days = 1, latest = false) {
       const win = windowFor(0.125, 360), end = addDays(pinned ? S.date : await cmLatest(CM.ugos), -back);
       const dates = Array.from({ length: days }, (_, k) => addDays(end, k - days + 1));
       const ok = (x) => (Math.abs(x) < 3 ? x : NaN);
-      const pairs = await Promise.all(dates.map((d) => Promise.all([loadCmems(CM.ugos, win, d), loadCmems(CM.vgos, win, d)])));
+      // a single blank day inside the window (Copernicus skipped Dec 6 2026 for the Atlantic) used to sink the whole
+      // 6-day Fronts load: borrow that day from its nearest good neighbour instead, as long as most days are there
+      const got = await Promise.allSettled(dates.map((d) => Promise.all([loadCmems(CM.ugos, win, d), loadCmems(CM.vgos, win, d)])));
+      const good = got.map((r, k) => (r.status === 'fulfilled' ? k : -1)).filter((k) => k >= 0);
+      if (!good.length || good.length < Math.ceil(days / 2) || (days === 1 && got[0].status !== 'fulfilled')) throw got.find((r) => r.status === 'rejected')?.reason || new Error('Copernicus tiles failed');
+      if (got[days - 1].status !== 'fulfilled') throw got[days - 1].reason;   // the newest day must be real
+      const pairs = got.map((r, k) => (r.status === 'fulfilled' ? r.value : got[good.reduce((a, b) => (Math.abs(b - k) < Math.abs(a - k) ? b : a))].value));
       const us = pairs.map((pp) => pp[0].v.map(ok)), vs = pairs.map((pp) => pp[1].v.map(ok)), g = pairs[pairs.length - 1][0];
       if (back) { CM_LATEST[CM.ugos.layer] = CM_LATEST[CM.vgos.layer] = { day: end, t: Date.now() }; }
       return { ...g, win: { ...win, stride: 1 }, u: us[us.length - 1], vv: vs[vs.length - 1], us, vs, date: end, via: 'Copernicus' };
