@@ -41,8 +41,13 @@ jobs:
           path: site/live/mur
           key: mur-${{ github.run_id }}
           restore-keys: mur-
+      # Its own limit, well under the job's 25: on 2026-12-07 the runner's network dropped mid-fetch and a call hung
+      # past every Python timeout (DNS isn't covered), the job hit 25 min and was killed whole, so "Queue the next
+      # check" never ran and the chain stopped. A hang now fails just this step; publishing is skipped and the next
+      # run is still queued.
       - name: Fetch charts (starts from what is already published)
         id: fetch
+        timeout-minutes: 15
         env:
           LIVE_SEED: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/live
           PREFETCH_BUDGET_S: "480"
