@@ -534,6 +534,217 @@ def run_cmems(items, deadline):
     return changed
 
 
+# ---------- v157: our own 7-day copy of the Copernicus satellite currents (Fronts + Currents) ----------
+# Round 6 UAT: Fronts and Currents sat on "2 days old" because the app's live Copernicus read hit a not-ready newest
+# day plus a burst of 500s, then fell back to NOAA's blended currents (which run ~2 days behind). Each day is kept as
+# its own file per zone, so the app's 6-day Fronts read is ~12 small PNGs from Pages and never waits on Copernicus.
+#   <zone>/cur/cmu/<day>, <zone>/cur/cmv/<day>   ENC "cur", CMCUR_CELL grid, plus:
+#     err    tiles that failed (500 / timeout)          blank  tiles that came back empty (land, or a day not finished)
+#     inc    true when the day looks unfinished (any err, or more blank tiles than the zone's best stored day)
+CMCUR = {
+    "cmu": "SEALEVEL_GLO_PHY_L4_NRT_008_046/cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D_202506/ugos",
+    "cmv": "SEALEVEL_GLO_PHY_L4_NRT_008_046/cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D_202506/vgos",
+}
+CMCUR_DAYS = 7
+CMCUR_CELL = 0.0625                                    # the product is 1/8 degree
+CMCUR_RANGE = (-3.0, 3.0)                              # same gray range as CM.ugos in app.js
+
+
+def _cm_grid(layer, style, box, z, day, lo, hi, cell):
+    """One day of one Copernicus layer over a zone, decoded onto a regular grid (north row first)."""
+    inv, n = _cm_inverse(), 2 ** z
+    tx = lambda lon: int((lon + 180) / 360 * n)                                     # noqa: E731
+    ty = lambda lat: int((1 - _merc(lat) / math.pi) / 2 * n)                        # noqa: E731
+    x0, x1, y0, y1 = tx(box["w"]), tx(box["e"] - 1e-9), ty(box["n"]), ty(box["s"] + 1e-9)
+    W, H = (x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256
+    mos = np.full((H, W), np.nan, dtype=np.float32)
+    tiles = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+
+    def one(xy):
+        for k in range(2):
+            try:
+                return xy, _cm_tile(layer, style, z, xy[0], xy[1], day), None
+            except Exception as ex:  # noqa: BLE001
+                if "empty tile" in str(ex):
+                    return xy, None, "blank"
+                if k:
+                    return xy, None, "err"
+                time.sleep(1)
+    err = blank = 0
+    with cf.ThreadPoolExecutor(6) as ex:
+        for (x, y), px, why in ex.map(one, tiles):
+            if px is None:
+                err += why == "err"; blank += why == "blank"; continue
+            v = lo + inv[px[..., 0]] * (hi - lo)
+            v[px[..., 3] < 128] = np.nan
+            mos[(y - y0) * 256:(y - y0 + 1) * 256, (x - x0) * 256:(x - x0 + 1) * 256] = v
+    lat = np.arange(box["n"] - cell / 2, box["s"], -cell); lon = np.arange(box["w"] + cell / 2, box["e"], cell)
+    col = np.clip(((lon + 180) / 360 * n - x0) * 256, 0, W - 1).astype(int)
+    row = np.clip((np.array([(1 - _merc(a) / math.pi) / 2 * n for a in lat]) - y0) * 256, 0, H - 1).astype(int)
+    return lat, lon, mos[row][:, col], err, blank
+
+
+def _cm_newest(layer, style):
+    today = dt.datetime.now(dt.timezone.utc).date()
+    for d in range(0, 7):
+        cand = (today - dt.timedelta(days=d)).isoformat()
+        try:
+            _cm_tile(layer, style, 3, 2, 3, cand); return cand
+        except Exception:  # noqa: BLE001
+            continue
+    raise RuntimeError("Copernicus has no recent day")
+
+
+def run_cmcur(items, deadline):
+    style = _cm_style(*CMCUR_RANGE, False)
+    try:
+        newest = dt.date.fromisoformat(_cm_newest(CMCUR["cmu"], style))
+    except Exception as ex:  # noqa: BLE001
+        print("FAIL cmcur newest day:", str(ex)[:80], flush=True); return False
+    days = [(newest - dt.timedelta(days=k)).isoformat() for k in range(CMCUR_DAYS)]
+    due = []
+    for k, day in enumerate(days):                     # newest first, every zone before anyone's older days
+        for zone in ZONES:
+            e = items.get(f"{zone}/cur/cmu/{day}")
+            # the newest 3 days get looked at again (every 30 min) while they're missing or look unfinished
+            if e and not ((e.get("none") or e.get("inc")) and k <= 2 and age_h(e) >= 0.5):
+                continue
+            due.append((zone, day))
+    changed = False
+    for zone, day in due:
+        if time.time() > deadline:
+            print("time budget reached before all Copernicus currents", flush=True); break
+        idu, idv = f"{zone}/cur/cmu/{day}", f"{zone}/cur/cmv/{day}"
+        try:
+            got = {}
+            for part, layer in CMCUR.items():
+                lat, lon, v, err, blank = _cm_grid(layer, style, ZONES[zone], CM_Z, day, *CMCUR_RANGE, CMCUR_CELL)
+                if not np.isfinite(v).any():
+                    raise RuntimeError(f"no data ({err} failed, {blank} blank)")
+                got[part] = (lat, lon, v, err, blank)
+            err = max(g[3] for g in got.values()); blank = max(g[4] for g in got.values())
+            others = [items[i].get("blank", 0) for i in items if i.startswith(f"{zone}/cur/cmu/") and i != idu and items[i].get("file")]
+            inc = bool(err) or (bool(others) and blank > min(others))
+            stamp = dt.datetime.now(dt.timezone.utc).strftime("%H%M")    # a re-fetched day gets a new name (no stale CDN copy)
+            for part, (lat, lon, v, _, _) in got.items():
+                ident = f"{zone}/cur/{part}/{day}"
+                fn = f"{zone}_cur_{part}_{day.replace('-', '')}_{stamp}.png"
+                Image.fromarray(encode("cur", v), "L").save(os.path.join(OUT, fn), optimize=True)
+                old = items.get(ident)
+                if old and old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
+                    retire(old["file"])
+                items[ident] = {"file": fn, "enc": "cur", "time": f"{day}T00:00:00Z", "lat0": round(float(lat[0]), 5), "dlat": -CMCUR_CELL,
+                                "lon0": round(float(lon[0]), 5), "dlon": CMCUR_CELL, "nx": int(len(lon)), "ny": int(len(lat)), "got": now_iso(),
+                                "src": "Copernicus Marine", "err": err, "blank": blank, **({"inc": True} if inc else {})}
+            changed = True
+            print("OK  ", f"{zone}/cur/cm {day}", f"err {err} blank {blank}{' (unfinished)' if inc else ''}", flush=True)
+        except Exception as ex:  # noqa: BLE001
+            print("FAIL", f"{zone}/cur/cm {day}", str(ex)[:100], flush=True)
+            for ident in (idu, idv):
+                if not (items.get(ident) or {}).get("file"):
+                    items[ident] = {"none": True, "got": now_iso()}; changed = True
+    return changed
+
+
+# ---------- v157: our own copy of the HF radar surface currents (East Coast + Gulf), refreshed hourly ----------
+# Round 6 UAT: NOAA's West Coast ERDDAP answered Breakline's server with its blacklist page again (403), so HF radar
+# never loaded. GitHub can still reach it (MUR comes from the same server), so the job asks once an hour, for the
+# whole zone, and every browser reads the copy instead of asking NOAA. Newest of the last 3 hourly maps per cell.
+#   <zone>/hf/u/latest, <zone>/hf/v/latest   ENC "cur", ~0.054 degree grid (the old 6 km product's spacing)
+HF_BOX = dict(s=21.74, n=46.49, w=-97.88, e=-57.2)    # the East + Gulf coverage (same as HF in app.js)
+HF_IDS = (("ucsdHfrE2", 0.018), ("ucsdHfrE1", 0.009))  # 2 km, then 1 km thinned (the 6 km sets are gone, Dec 2026)
+HF_CELL = 0.054
+HF_ZONES = ("east", "fl")
+HF_MAX_AGE_H = 0.9
+
+
+def _asc_all(text, var):
+    """Every time slice of one variable from an ERDDAP .asc answer: lat (north first), lon, times, (nt, ny, nx)."""
+    sec, key = {}, None
+    for line in text.split("\n"):
+        m = re.match(r"^(\w+\.\w+)((?:\[\d+\])+)\s*$", line)
+        if m:
+            key = m.group(1); sec[key] = []; continue
+        if not key:
+            continue
+        if not line.strip():
+            key = None; continue
+        sec[key].append(re.sub(r"^(\[\d+\])+,\s*", "", line))
+    nums = lambda k: [x.strip() for x in ",".join(sec[k]).split(",")]  # noqa: E731
+    lat = np.array([float(x) for x in nums(f"{var}.latitude")])
+    lon = np.array([float(x) for x in nums(f"{var}.longitude")])
+    times = [float(x) for x in nums(f"{var}.time")]
+    v = np.array([float(x) if x not in ("", "NaN") else np.nan for x in nums(f"{var}.{var}")], dtype=np.float32)
+    v = v.reshape(len(times), len(lat), len(lon))
+    if lat[0] < lat[-1]:
+        lat, v = lat[::-1], v[:, ::-1]
+    return lat, lon, times, v
+
+
+def run_hf(items, deadline):
+    changed = False
+    for zone in HF_ZONES:
+        if age_h(items.get(f"{zone}/hf/u/latest") or {}) < HF_MAX_AGE_H:
+            continue
+        if time.time() > deadline:
+            print("time budget reached before HF radar", flush=True); break
+        b = ZONES[zone]
+        s, n, w, e = max(b["s"], HF_BOX["s"]), min(b["n"], HF_BOX["n"]), max(b["w"], HF_BOX["w"]), min(b["e"], HF_BOX["e"])
+        last, have = None, (items.get(f"{zone}/hf/u/latest") or {})
+        for ds, res in HF_IDS:
+            # NOAA's HF maps run hours behind and the zone pull is ~10 MB: ask for the newest hour first, and only pull
+            # the maps when it's newer than the copy we have
+            if have.get("file") and have.get("src") == ds:
+                try:
+                    newest = get(f"{HOSTS['pfeg']}griddap/{ds}.csv?{urllib.parse.quote('time[(last)]', safe='')}", 60).strip().splitlines()[-1].strip()
+                    if newest == have.get("time"):
+                        for part in ("u", "v"):
+                            items[f"{zone}/hf/{part}/latest"]["got"] = now_iso()
+                        changed = True; last = None
+                        print("same", f"{zone}/hf", ds, newest, flush=True)
+                        break
+                except Exception as ex:  # noqa: BLE001
+                    last = f"{ds}: {str(ex)[:80]}"; continue
+            st = max(1, round(HF_CELL / res))
+            box = f"[({s}):{st}:({n})][({w}):{st}:({e})]"
+            q = f"water_u[last-2:1:last]{box},water_v[last-2:1:last]{box}"
+            try:
+                text = get(f"{HOSTS['pfeg']}griddap/{ds}.asc?{urllib.parse.quote(q, safe='')}", 180)
+                lat, lon, times, u = _asc_all(text, "water_u")
+                _, _, _, v = _asc_all(text, "water_v")
+            except Exception as ex:  # noqa: BLE001
+                last = f"{ds}: {str(ex)[:80]}"; continue
+            # newest hour wins, older hours fill the cells it missed
+            uu, vv = u[-1].copy(), v[-1].copy()
+            for k in range(len(times) - 2, -1, -1):
+                hole = ~np.isfinite(uu)
+                uu[hole], vv[hole] = u[k][hole], v[k][hole]
+            t = dt.datetime.fromtimestamp(times[-1], dt.timezone.utc)
+            if not np.isfinite(uu).any():
+                last = f"{ds}: all empty"; continue
+            for part, a in (("u", uu), ("v", vv)):
+                ident = f"{zone}/hf/{part}/latest"
+                fn = f"{zone}_hf_{part}_{t.strftime('%Y%m%d%H')}L.png"
+                Image.fromarray(encode("cur", a), "L").save(os.path.join(OUT, fn), optimize=True)
+                old = items.get(ident)
+                if old and old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
+                    retire(old["file"])
+                items[ident] = {"file": fn, "enc": "cur", "time": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "lat0": round(float(lat[0]), 5),
+                                "dlat": round(float(lat[1] - lat[0]), 6), "lon0": round(float(lon[0]), 5), "dlon": round(float(lon[1] - lon[0]), 6),
+                                "nx": int(len(lon)), "ny": int(len(lat)), "got": now_iso(), "src": ds}
+            changed = True; last = None
+            print("OK  ", f"{zone}/hf", ds, t.isoformat(), flush=True)
+            break
+        if last:
+            print("FAIL", f"{zone}/hf", last, flush=True)
+            old = items.get(f"{zone}/hf/u/latest") or {}
+            for part in ("u", "v"):                     # keep the copy we have; just note when we last tried
+                ident = f"{zone}/hf/{part}/latest"
+                items[ident] = {**(items.get(ident) or {"none": True}), "got": now_iso()} if old.get("file") else {"none": True, "got": now_iso()}
+            changed = True
+    return changed
+
+
 def seed(base):
     """Start from what's already published (each GitHub run starts empty)."""
     try:
@@ -763,6 +974,10 @@ def main():
         changed |= run_models(items, deadline + 180)
     if not only or "cmems" in only:
         changed |= run_cmems(items, deadline + 360)
+    if not only or "hf" in only:
+        changed |= run_hf(items, time.time() + 150)
+    if not only or "cmcur" in only:
+        changed |= run_cmcur(items, time.time() + 150)
     if not only or "mur1k" in only:
         try:
             mur = run_mur1k(time.time() + 150)

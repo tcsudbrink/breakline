@@ -2288,6 +2288,12 @@ async function loadCurrents(days = 1, latest = false) {
   // zoomed-out tile), and named dates skip loadCmems' own fill-from-yesterday. So if the newest day comes back blank,
   // step back a day once before giving up on Copernicus (that was the "Copernicus keeps failing" in round 4).
   const pinned = S.date && !latest;
+  // v157 (round 6: Fronts stuck on "2 days old"): Breakline's own 7-day copy of the Copernicus currents
+  // (prefetch.py run_cmcur) comes first. It's current to within a day of Copernicus' newest, loads in well under a
+  // second, and doesn't care whether Copernicus is answering 500s right now. Live Copernicus only when the copy is
+  // older than yesterday, doesn't cover the view, or doesn't have the date asked for.
+  const own = await preCmCurrents(days, pinned ? S.date : null).catch((e) => { console.warn('saved Copernicus currents', e); return null; });
+  if (own && (pinned || own.date >= addDays(isoDate(new Date()), -1))) return own;
   for (let back = 0; back < (pinned ? 1 : 2); back++) {
     try {
       const win = windowFor(0.125, 360), end = addDays(pinned ? S.date : await cmLatest(CM.ugos), -back);
@@ -2303,8 +2309,9 @@ async function loadCurrents(days = 1, latest = false) {
       const us = pairs.map((pp) => pp[0].v.map(ok)), vs = pairs.map((pp) => pp[1].v.map(ok)), g = pairs[pairs.length - 1][0];
       if (back) { CM_LATEST[CM.ugos.layer] = CM_LATEST[CM.vgos.layer] = { day: end, t: Date.now() }; }
       return { ...g, win: { ...win, stride: 1 }, u: us[us.length - 1], vv: vs[vs.length - 1], us, vs, date: end, via: 'Copernicus' };
-    } catch (e) { console.warn(back || pinned ? 'Copernicus currents failed, trying NOAA' : 'Copernicus newest day not ready, trying the day before', e?.message || e); }
+    } catch (e) { console.warn(back || pinned ? (own ? 'Copernicus currents failed, using the saved copy' : 'Copernicus currents failed, trying NOAA') : 'Copernicus newest day not ready, trying the day before', e?.message || e); }
   }
+  if (own) return own;                         // an older saved Copernicus day still beats NOAA's blend (~2 days behind)
   try { return await loadCurrentsNoaa(days, latest); }
   catch (e) { const c = await preCurrents().catch(() => null); if (c) return c; throw e; }
 }
@@ -2322,6 +2329,30 @@ async function preCurrents(zone = preZoneAt(map.getCenter())) {
   if (!eu?.file || !ev?.file) return null;
   const ok = (x) => (Math.abs(x) < 2.4 ? x : NaN), [gu, gv] = await Promise.all([preGrid(eu, ok), preGrid(ev, ok)]);
   return { ...gu, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, u: gu.v, vv: gv.v, us: [gu.v], vs: [gv.v], backup: true };
+}
+// v157: Breakline's own day-by-day copy of the Copernicus satellite currents (prefetch.py run_cmcur), for the zone
+// holding the whole view. end = a named date, else the newest day that isn't flagged unfinished. A day missing inside
+// the window borrows its nearest neighbour, as the live read does, as long as most days are there.
+async function preCmCurrents(days = 1, date = null) {
+  await preReady; if (!PRE?.items) return null;
+  const b = map.getBounds(), box = PRE.zones || PRE_BOX;
+  const zone = Object.keys(box).filter((z) => b.getSouth() >= box[z].s && b.getNorth() <= box[z].n && b.getWest() >= box[z].w && b.getEast() <= box[z].e)
+    .sort((a, c) => (box[a].n - box[a].s) * (box[a].e - box[a].w) - (box[c].n - box[c].s) * (box[c].e - box[c].w))[0];
+  if (!zone) return null;
+  const pre = `${zone}/cur/cmu/`, ent = (d, p = 'cmu') => PRE.items[`${zone}/cur/${p}/${d}`];
+  const have = Object.keys(PRE.items).filter((k) => k.startsWith(pre) && PRE.items[k].file && ent(k.slice(pre.length), 'cmv')?.file).map((k) => k.slice(pre.length)).sort();
+  if (!have.length) return null;
+  const done = have.filter((d) => !ent(d).inc);
+  const end = date || (done.length && done[done.length - 1] >= addDays(have[have.length - 1], -1) ? done[done.length - 1] : have[have.length - 1]);
+  if (!have.includes(end)) return null;
+  const dates = Array.from({ length: days }, (_, k) => addDays(end, k - days + 1));
+  const ok = (x) => (Math.abs(x) < 2.4 ? x : NaN);
+  const got = await Promise.all(dates.map((d) => (have.includes(d) ? Promise.all([preGrid(ent(d), ok), preGrid(ent(d, 'cmv'), ok)]).catch(() => null) : null)));
+  const good = got.map((g, k) => (g ? k : -1)).filter((k) => k >= 0);
+  if (!got[days - 1] || good.length < Math.ceil(days / 2)) return null;
+  const pairs = got.map((g, k) => g || got[good.reduce((a, c) => (Math.abs(c - k) < Math.abs(a - k) ? c : a))]);
+  const g = pairs[days - 1][0];
+  return { ...g, win: { ...box[zone], pre: true, stride: 1 }, u: g.v, vv: pairs[days - 1][1].v, us: pairs.map((p) => p[0].v), vs: pairs.map((p) => p[1].v), date: end, via: 'Copernicus (Breakline copy)' };
 }
 async function loadCurrentsNoaa(days = 1, latest = false) {
   const win = windowFor(0.25, 999), day = latest ? null : S.date, t = day ? `${day}T12:00:00Z` : null;
@@ -2389,7 +2420,27 @@ const HF = { lat: [21.74, 46.49], lon: [-97.88, -57.2] };
 const HF_IDS = { lo: [['ucsdHfrE2', 0], ['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360]], hi: [['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360], ['ucsdHfrE2', 0]] };
 const HF_OK = (() => { try { const o = JSON.parse(localStorage.getItem('breakline.hfid') || '{}'); return o.at > Date.now() - 12 * 3600e3 ? o.ids || {} : {}; } catch (e) { return {}; } })();
 const hfRemember = () => { try { localStorage.setItem('breakline.hfid', JSON.stringify({ at: Date.now(), ids: HF_OK })); } catch (e) { /* private mode */ } };
+// v157 (round 6: NOAA answered Breakline's server with its blacklist page again, so HF radar never loaded): the
+// 6 km-spaced map now comes from Breakline's own copy (prefetch.py run_hf, East Coast + Gulf, checked hourly), and the
+// browser only asks NOAA (through the proxy) when the copy is missing or more than 6 hours older than NOAA's usual lag,
+// or for the 1 km detail when zoomed in. NOAA's HF maps themselves run several hours behind.
+async function preHF() {
+  await preReady; if (!PRE?.items) return null;
+  const c = map.getCenter(), box = PRE.zones || PRE_BOX;
+  const zone = Object.keys(box).filter((z) => PRE.items[`${z}/hf/u/latest`]?.file && c.lat >= box[z].s && c.lat <= box[z].n && c.lng >= box[z].w && c.lng <= box[z].e)
+    .sort((a, d) => (box[a].n - box[a].s) * (box[a].e - box[a].w) - (box[d].n - box[d].s) * (box[d].e - box[d].w))[0];
+  if (!zone) return null;
+  const eu = PRE.items[`${zone}/hf/u/latest`], ev = PRE.items[`${zone}/hf/v/latest`]; if (!ev?.file) return null;
+  const ok = (x) => (Math.abs(x) < 2.4 ? x : NaN), [gu, gv] = await Promise.all([preGrid(eu, ok), preGrid(ev, ok)]);
+  return { ...gu, u: gu.v, vv: gv.v, slices: null, win: { ...box[zone], pre: true, stride: 1, hi: false }, time: eu.time, hfId: `${eu.src || 'HF'} (Breakline copy)`, ageH: (Date.now() - Date.parse(eu.time)) / 3600e3 };
+}
 async function loadHF(hi = false) {
+  if (hi || S.date) return loadHFLive(hi);
+  const own = await preHF().catch((e) => { console.warn('saved HF radar', e); return null; });
+  if (own && own.ageH < 14) return own;
+  try { return await loadHFLive(false); } catch (e) { if (own) return own; throw e; }
+}
+async function loadHFLive(hi = false) {
   const res = hi ? 0.009 : 0.055, w = windowFor(res, 320), key = hi ? 'hi' : 'lo';
   const s = Math.max(w.s, HF.lat[0]), n = Math.min(w.n, HF.lat[1]), we = Math.max(w.w, HF.lon[0]), ee = Math.min(w.e, HF.lon[1]);
   if (s >= n || we >= ee) return null;
@@ -3858,7 +3909,7 @@ async function applyForecast() {
   }
 }
 
-let loading = 0, hfCool = 0, drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
+let loading = 0, hfCool = 0, hf1Cool = 0, drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
 async function refresh() {
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
@@ -3932,7 +3983,8 @@ async function refresh() {
     if (needCur && (!covers(S.data.curb, 0.25, 999) || (S.data.curb.model || 'sat') !== (S.date ? 'sat' : S.curSrc))) add('currents', fast('curb', loadCurrents(1), () => (S.curSrc !== 'sat' ? preModelCurrents(S.curSrc) : preCurrents())));
     // HF radar: after a failure, leave it alone for 5 min instead of waiting on the dead server again on every pan
     if (needCur && Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) soft(loadHF(false).then((h) => { S.data.hf = h; }).catch((e) => { console.warn('HF radar', e); S.data.hf = null; hfCool = Date.now() + 5 * 60e3; }));
-    if (needCur && Date.now() > hfCool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hfCool = Date.now() + 5 * 60e3; }));
+    // v157: the 1 km detail is still asked of NOAA live; its failures cool down on their own, never the saved 6 km map
+    if (needCur && Date.now() > hf1Cool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hf1Cool = Date.now() + 15 * 60e3; }));
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
@@ -3964,7 +4016,7 @@ async function refresh() {
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
       // when a chart is on screen the note goes away by itself after 10 s.
       const drawn = !!S.data[S.prod];
-      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = 0; status('Trying the data servers again…'); refresh(); });
+      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = hf1Cool = 0; status('Trying the data servers again…'); refresh(); });
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
@@ -3986,11 +4038,13 @@ async function refresh() {
 // Stack them by measurement instead: Jump to under the date bar, the status line under Jump to.
 function stackTop() {
   const db = $('datebar'), tl = $('topLeft'), st = $('status'); if (!db || !tl || !st) return;
-  if (window.innerWidth > 900) { tl.style.top = ''; st.style.top = ''; return; }
+  if (window.innerWidth > 900) { tl.style.top = ''; st.style.top = ''; document.documentElement.style.removeProperty('--stackB'); return; }
   const dbB = db.getBoundingClientRect().bottom;
   tl.style.top = `${Math.round(Math.max(52, dbB + 6))}px`;
   const tlB = tl.offsetHeight ? tl.getBoundingClientRect().bottom : dbB;
   st.style.top = `${Math.round(Math.max(54, tlB + 6))}px`;
+  // v157: an open panel (Spots, Layers...) starts under the whole stack on a tablet, status line included
+  document.documentElement.style.setProperty('--stackB', `${Math.round(Math.max(54, tlB + 6) + 34)}px`);
 }
 if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => stackTop()); ['datebar', 'topLeft'].forEach((id) => $(id) && ro.observe($(id))); }
 window.addEventListener('resize', stackTop);
@@ -5194,7 +5248,7 @@ function openReading(latlng, title, pick) {
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
-    <div class="save"><input class="ppName" placeholder="Spot name" value="${esc(pick ? pick.name : `Spot ${S.wpts.length + 1}`)}"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
+    <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(pick ? pick.name : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
   // v151: on a phone the full readout (12+ rows, 6 buttons) covered most of the chart. Show the first few readings and
   // the main buttons; "More readings" opens the rest.
@@ -5259,6 +5313,11 @@ function openReading(latlng, title, pick) {
   bb.onclick = (e) => { e.stopPropagation(); bb.remove(); mountBestTimes(el.querySelector('.ppBtOut'), lat, lng); setTimeout(() => growPop(pop), 600); setTimeout(() => growPop(pop), 2500); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };
+  // v157 (round 6: typing added to the default, saving "Spot 1ZZ UAT R6"): the box starts empty with "Spot N" as
+  // the hint, a suggested name is selected on tap so typing replaces it, and Enter saves
+  const nm = el.querySelector('.ppName');
+  nm.onfocus = () => nm.select();
+  nm.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.ppSave').click(); } };
   el.querySelector('.ppSave').onclick = () => {
     const name = (el.querySelector('.ppName').value || '').trim() || `Spot ${S.wpts.length + 1}`;
     const sst = sample(S.data.sst, lat, lng), z = sample(S.data.bathy, lat, lng), [ta, tb] = tds(lat, lng);
@@ -5509,8 +5568,25 @@ function drawWpts() {
     L.marker([w.lat, w.lon], { title: w.name, icon: L.divIcon({ className: '', html: '<div class="wpt-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }) })
       .bindTooltip(w.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'wpt-label' }).addTo(wLayer);
     const li = document.createElement('li');
-    li.innerHTML = `<b>${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button>`;
+    li.innerHTML = `<b>${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
     li.querySelector('b').onclick = () => map.setView([w.lat, w.lon], Math.max(map.getZoom(), 9));
+    // v157: rename in place. Enter or tapping away saves, Esc cancels; the edit time syncs to your other devices.
+    li.querySelector('.wRen').onclick = (e) => {
+      e.stopPropagation();
+      const b = li.querySelector('b'), inp = document.createElement('input');
+      inp.className = 'wName'; inp.value = w.name; inp.maxLength = 80; inp.setAttribute('enterkeyhint', 'done');
+      b.replaceWith(inp); inp.focus(); inp.select();
+      let done = false;
+      const finish = (keep) => {
+        if (done) return; done = true;
+        const n = inp.value.trim();
+        if (keep && n && n !== w.name) { w.name = n.slice(0, 80); w.u = Date.now(); saveWpts(); status(`Renamed to "${w.name}".`); setTimeout(() => { if ($('status').textContent.startsWith('Renamed to')) status(''); }, 3000); }
+        else drawWpts();
+      };
+      inp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); finish(true); } else if (ev.key === 'Escape') finish(false); };
+      inp.onblur = () => finish(true);
+      inp.onclick = (ev) => ev.stopPropagation();
+    };
     li.querySelector('.wGo').onclick = () => { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); startNav([{ lat: w.lat, lon: w.lon, name: w.name }], w.name); };
     // two taps to delete (the first turns the x into "Delete?"), then a few seconds to undo
     li.querySelector('.wDel').onclick = (e) => {

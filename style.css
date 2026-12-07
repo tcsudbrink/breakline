@@ -481,6 +481,8 @@ body.gated #rail, body.gated #topLeft, body.gated #datebar { visibility: hidden;
 #wList li { grid-template-columns: 1fr auto auto; }
 #wList li button.wGo { grid-column: 2; font-size: 12px; font-weight: 700; color: #f08cff; border: 1px solid rgba(224,64,251,.5); border-radius: 12px; padding: 2px 9px; }
 #wList li button.wDel { grid-column: 3; }
+#wList li button.wRen { grid-column: 3; font-size: 11px; color: var(--muted); padding: 2px 6px; }
+#wList li input.wName { grid-column: 1; width: 100%; min-width: 0; font: inherit; font-weight: 700; padding: 3px 6px; }
 
 /* Navigate */
 #navPanel { position: absolute; z-index: 1002; left: calc(var(--rail) + 50%); transform: translateX(-50%); bottom: 92px; width: min(440px, calc(100vw - var(--rail) - 20px));
@@ -823,4 +825,15 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   #topLeft { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; max-width: calc(100vw - var(--rail) - 64px); }
   #topLeft > #zone { max-width: 46%; font-size: 12px; padding-top: 4px; padding-bottom: 4px; }
   #topLeft > #homeTop { max-width: 50%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 4px; padding-bottom: 4px; }
+}
+
+/* v157 (round 6, tablet 768 px): the open panel (Spots, Layers...) started at the same height as Jump to and the home
+   chip and covered them and the status note; the status note was centred on the whole window, not the map, so it ran
+   off the right edge; the tap readout landed on the status note; the legend title wrapped to four lines. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  #status { left: calc(var(--rail) + (100% - var(--rail)) / 2); max-width: calc(100% - var(--rail) - 24px); }
+  .panel:not(#locHelp) { top: max(162px, var(--stackB, 162px)); max-height: calc(100% - max(162px, var(--stackB, 162px)) - 140px); }
+  body.pp-open #status { visibility: hidden; }
+  #lgTitle { flex-direction: column; gap: 1px; }
+  #lgTitle > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
