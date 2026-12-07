@@ -41,6 +41,54 @@ function message(first) {
   return { text, html };
 }
 
+// One-time "founding member month" email (Tyler 2026-12-07): trial users, confirmed email, not on the free list.
+// public.founding_recipients() + profiles.founding_at (claimed before sending) mean nobody gets it twice, even if
+// this runs again. Stops working after Dec 10 2026. ?job=founding&preview=1 sends a sample to our inbox only.
+function foundingMessage(first) {
+  const hi = first ? `Hi ${first},` : 'Hi,';
+  const paras = [
+    "Thanks for trying Breakline this early. You're one of the first people using it, so I'm making December a founding member month: your account stays fully free through December 31, AI assistant included. No card, nothing to do.",
+    'When paid plans start in January, founding members keep the $100 a year price for as long as they stay subscribed.',
+    "One favor: hit reply and tell me one thing you'd change or one thing that didn't work. Every answer goes straight to our founder and our development team and shapes what we build next.",
+  ];
+  const text = [hi, '', ...paras.flatMap((x) => [x, '']), 'Best,', 'Tyler', 'Breakline', 'https://www.breaklinefishing.com/app'].join('\n');
+  const p = 'margin:0 0 14px;';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
+<p style="${p}">${esc(hi)}</p>${paras.map((x) => `<p style="${p}">${esc(x)}</p>`).join('')}
+<p style="margin:0">Best,<br>Tyler<br>Breakline<br><a href="https://www.breaklinefishing.com/app">breaklinefishing.com/app</a></p>
+</div>`;
+  return { text, html };
+}
+const FOUNDING_SUBJECT = "You're A Breakline Founding Member: Free Through December 31";
+async function runFounding(qs) {
+  const from = 'Tyler at Breakline <info@breaklinefishing.com>', reply_to = 'info@breaklinefishing.com';
+  if (qs.get('preview')) {
+    const { text, html } = foundingMessage('Garrett');
+    await sendEmail({ to: ['info@breaklinefishing.com'], subject: `[Preview] ${FOUNDING_SUBJECT}`, html, text, from, reply_to });
+    return { preview: 'sent to info@breaklinefishing.com' };
+  }
+  if (qs.get('go') !== '1' || Date.now() > Date.parse('2026-12-10T05:00:00Z')) return { error: 'not open' };
+  const due = (await sbAdmin('rpc/founding_recipients', { method: 'POST', body: '{}' })) || [];
+  const sent = [], failed = [];
+  for (const u of due.slice(0, 50)) {
+    if (!u.email) continue;
+    const claimed = await sbAdmin(`profiles?id=eq.${u.id}&founding_at=is.null`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ founding_at: new Date().toISOString() }),
+    });
+    if (!claimed?.length) continue;
+    try {
+      const { text, html } = foundingMessage((u.first_name || '').trim());
+      await sendEmail({ to: [u.email], subject: FOUNDING_SUBJECT, html, text, from, reply_to });
+      sent.push(u.id);
+    } catch (e) {
+      console.error('founding', u.id, String(e).slice(0, 200));
+      await sbAdmin(`profiles?id=eq.${u.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ founding_at: null }) });
+      failed.push(u.id);
+    }
+  }
+  return { due: due.length, sent: sent.length, failed: failed.length };
+}
+
 // GET ?job=unsub: the one-click "stop these emails" links in the outlook emails
 export async function GET(request) {
   const qs = new URL(request.url).searchParams;
@@ -69,6 +117,7 @@ export async function POST(request) {
   {
     // ?job=outlook: good-day alerts + reports (api/_outlook.js). Previews (?force=weekly&only=<user id>) go to our inbox only.
     const qs = new URL(request.url).searchParams;
+    if (qs.get('job') === 'founding') return json(await runFounding(qs));
     if (qs.get('job') === 'outlook') {
       const force = qs.get('force'), only = qs.get('only');
       if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly', 'wrapped'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);
