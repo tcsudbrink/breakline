@@ -93,7 +93,7 @@ async function build(now, request) {
     const s = sub.get(u.id);
     if (s && ['active', 'trialing'].includes(s.status)) return { k: 'pro', t: s.cancel_at_period_end ? 'Paid (canceling)' : 'Paid' };
     if (s && s.status === 'past_due') return { k: 'pastdue', t: 'Payment failed' };
-    const left = 5 - (now - new Date(u.created_at)) / 864e5;
+    const left = (Math.max(new Date(u.created_at).getTime() + 5 * 864e5, Date.parse('2027-01-01T05:00:00Z')) - now) / 864e5;   // founding month: trials run through Dec 31
     return left > 0 ? { k: 'trial', t: `Trial, ${Math.ceil(left)}d left`, left } : { k: 'expired', t: 'Trial ended' };
   };
   const own = new Set([...list(env.RECAP_TO), ...list(env.NOTIFY_TO), ...free.filter((f) => f.note === 'owner').map((f) => f.email)].map((s) => s.toLowerCase()));

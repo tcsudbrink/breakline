@@ -53,9 +53,12 @@ export async function findWater(u) {
   return { port, run, key, sp, onBreak, m: r.match };
 }
 
+// Founding member month (Tyler 2026-12-07): every trial runs through Dec 31 (midnight ET), or 5 days, whichever is later.
+// Same rule as public.trial_ends_at() in supabase/schema.sql.
+const FOUNDING_END = Date.parse('2027-01-01T05:00:00Z');
 function message(u, w) {
   const first = (u.first_name || '').trim(), hi = first ? `Hi ${first},` : 'Hi,', nm = w.sp.label.toLowerCase();
-  const link = `${SITE}/app?at=${w.m.lat},${w.m.lon}`, left = Math.max(1, Math.ceil(5 - (Date.now() - Date.parse(u.created_at)) / 86400e3));
+  const link = `${SITE}/app?at=${w.m.lat},${w.m.lon}`, left = Math.max(1, Math.ceil((Math.max(Date.parse(u.created_at) + 5 * 86400e3, FOUNDING_END) - Date.now()) / 86400e3));
   const subject = `${w.sp.label} water is inside your run from ${w.port}`;
   const paras = [
     `Breakline just checked the water off ${w.port} for you. There is ${w.m.nm2.toLocaleString()} square nautical miles of ${w.sp.best[0]}-${w.sp.best[1]}°F water, the ${nm} sweet spot,${w.onBreak ? ' sitting on temp breaks' : ''} in 20+ fathoms inside your ${w.run} mile run.`,

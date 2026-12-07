@@ -517,3 +517,7 @@ $$;
 revoke all on function public.usage_rollup(timestamptz) from public, anon, authenticated;
 grant execute on function public.usage_rollup(timestamptz) to service_role;
 select public.usage_rollup('2026-01-01');
+
+-- ---------- v152: founding member month: every trial runs through Dec 31 (or 5 days, whichever is later) ----------
+-- Applied 2026-12-07 from supabase/founding-month.sql: adds public.trial_ends_at() and rewrites my_access, ai_allowance,
+-- outlook_recipients, trial_followups_due and the follow_up view to use it. Change the date there to end or extend it.
