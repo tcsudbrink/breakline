@@ -568,6 +568,13 @@ async function getTextNet(url) {
         last = new Error('response cut short (server slow)'); continue;
       }
       if (r.status === 404) { last = new Error('not published for that date/area'); break; }   // try the next copy
+      // v151: the proxy says NOAA refused or hung (X-Breakline-Off), or NOAA answered 403/429: that whole server is off
+      // for a while. No retries: each one was another hit on a server that had already blocked us.
+      const offWhy = r.headers.get('x-breakline-off');
+      if (offWhy || r.status === 403 || r.status === 429) {
+        BREAK[name] = { n: 0, until: Date.now() + (offWhy === 'hung' || offWhy === 'backoff' ? 5 : 20) * 60 * 1000 };
+        last = new Error(`${HOST_NAME[name] || name} isn't answering Breakline right now`); break;
+      }
       if (![502, 503, 504].includes(r.status)) { last = new Error(`${r.status}`); break; }
       hostFail(host); last = new Error(`${HOST_NAME[name] || name} is ${r.status === 503 ? 'busy' : 'down'} right now`);
       if (hostDown(host)) break;
@@ -612,7 +619,7 @@ async function loadTiled(urlFor, win, res, v, conv, deadline) {
     got = await poolMap(tiles, 6, one);
     // one more go at any tile that failed (NOAA often answers on the second try)
     const again = got.map((x, i) => (x.err ? i : -1)).filter((i) => i >= 0);
-    if (again.length && again.length < tiles.length) (await poolMap(again.map((i) => tiles[i]), 3, one)).forEach((x, k) => { if (x.ok) got[again[k]] = x; });
+    if (again.length && again.length < tiles.length && !got.some((x) => /isn't answering|is down right now/.test(x.err?.message || ''))) (await poolMap(again.map((i) => tiles[i]), 3, one)).forEach((x, k) => { if (x.ok) got[again[k]] = x; });
   }
   const ok = got.map((x, i) => x.ok && { t: tiles[i], g: x.ok }).filter(Boolean);
   if (!ok.length) throw got[0].err || new Error('no data');
@@ -1140,9 +1147,9 @@ function drawTdGrid(ctx, size, z) {
     const A = new Float64Array(nx * ny), B = new Float64Array(nx * ny);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [a, c] = tds(g.lat0 + j * g.dlat, g.lon0 + i * g.dlon); A[j * nx + i] = a; B[j * nx + i] = c; }
     const pick = (arr) => {
-      const span = d3.max(arr) - d3.min(arr), steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+      const span = d3.max(arr) - d3.min(arr), steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];   // v151: tenths, so zoomed far in (a view under 1 us across) still shows lines
       const st = steps.find((s) => span / s <= 14) || 1000;
-      const th = []; for (let t = Math.ceil(d3.min(arr) / st) * st; t <= d3.max(arr); t += st) th.push(t);
+      const th = []; for (let k = Math.ceil(d3.min(arr) / st); k * st <= d3.max(arr); k++) th.push(+(k * st).toFixed(1));
       return { st, c: contourRings({ ...g, nx, ny }, arr, th) };
     };
     tdCache = { key, a: pick(A), b: pick(B) };
@@ -1154,7 +1161,7 @@ function drawTdGrid(ctx, size, z) {
       ctx.strokeStyle = col; ctx.lineWidth = 1.1;
       const spots = strokeRings(ctx, c.rings, 120);
       ctx.font = '700 10.5px system-ui, sans-serif';
-      placeLabels(ctx, spots, `${c.value}`, boxes, size, 420, col, 'rgba(0,0,0,.85)');
+      placeLabels(ctx, spots, set.st < 1 ? c.value.toFixed(1) : `${c.value}`, boxes, size, 420, col, 'rgba(0,0,0,.85)');
     }
   }
 }
@@ -1551,23 +1558,34 @@ function buoyHtml(b) {
 function drawBuoys() {
   if (buoyLayer) { map.removeLayer(buoyLayer); buoyLayer = null; }
   if (!S.ov.buoys || !BUOYS.length) return;
+  // v151: the tap target was the 10 px diamond, so taps landed on the water; it's a 32 px square now, above the spots
   // offshore NDBC buoys (5-digit ids) always; shore stations (C-MAN, NOS) only when zoomed in
   const z = map.getZoom(), list = BUOYS.filter((b) => /^\d{5}$/.test(b.id) || z >= 9);
   buoyLayer = L.layerGroup(list.map((b) => {
     const label = b.wtmp != null ? `${Math.round(C2F(b.wtmp))}°` : b.wvht != null ? `${(b.wvht * 3.28084).toFixed(0)}'` : '';
-    return L.marker([b.lat, b.lon], { icon: L.divIcon({ className: '', html: `<div class="buoy"><i></i>${label ? `<span>${label}</span>` : ''}</div>`, iconSize: [10, 10], iconAnchor: [5, 5] }) })
+    return L.marker([b.lat, b.lon], { icon: L.divIcon({ className: '', html: `<div class="buoy"><i></i>${label ? `<span>${label}</span>` : ''}</div>`, iconSize: [32, 32], iconAnchor: [16, 16] }), zIndexOffset: 500, title: `Buoy ${b.id}` })
       .bindPopup(() => buoyHtml(b), POP_OPTS(300));
   })).addTo(map);
 }
 firstDraw.then(loadBuoys); setInterval(loadBuoys, 10 * 60 * 1000);
 let lastBuoyZoomBand = null;
+map.on('moveend', () => { const z = map.getZoom() >= 11; if ((dataLayer || reliefLayer) && (z ? !RCLIP || !RCLIP.contains(map.getBounds()) : !!RCLIP)) { renderRaster(); renderRelief(); } });
 map.on('zoomend', () => { const band = map.getZoom() >= 9; if (band !== lastBuoyZoomBand) { lastBuoyZoomBand = band; drawBuoys(); } });
 
 // ---------- Raster ----------
+// v151: zoomed far in, the picture covering the whole data window grew to ~90,000 px across at zoom 16, past what the
+// browser will draw, and the chart went blank grey. From zoom 11 in, draw only the view plus a margin, and redraw
+// when the map moves out of it (moveend below).
+let RCLIP = null;
 function rasterize(g, pixel) {   // pixel(lat, lon, out[4]) -> sets rgba; returns {url, bounds}
-  const s = g.lat0 - g.dlat / 2, n = g.lat0 + (g.ny - 0.5) * g.dlat, w = g.lon0 - g.dlon / 2, e = g.lon0 + (g.nx - 0.5) * g.dlon;
+  let s = g.lat0 - g.dlat / 2, n = g.lat0 + (g.ny - 0.5) * g.dlat, w = g.lon0 - g.dlon / 2, e = g.lon0 + (g.nx - 0.5) * g.dlon, cols = g.nx;
+  RCLIP = null;
+  if (map.getZoom() >= 11) {
+    const b = map.getBounds().pad(0.6), cs = Math.max(s, b.getSouth()), cn = Math.min(n, b.getNorth()), cw = Math.max(w, b.getWest()), ce = Math.min(e, b.getEast());
+    if (cs < cn && cw < ce) { cols = Math.max(2, g.nx * (ce - cw) / (e - w)); s = cs; n = cn; w = cw; e = ce; RCLIP = L.latLngBounds([[s, w], [n, e]]); }
+  }
   // draw at about the data's own resolution; the browser's GPU scaling does the smoothing
-  const W = clamp(Math.round(g.nx * 1.25), 360, 1100), y0 = merc(s), y1 = merc(n);
+  const W = clamp(Math.round(cols * 1.25), 360, 1100), y0 = merc(s), y1 = merc(n);
   const H = clamp(Math.round(W * (y1 - y0) / ((e - w) * Math.PI / 180)), 50, 2400);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), d = img.data, px = [0, 0, 0, 0];
@@ -1625,8 +1643,8 @@ function renderRelief() {
   else reliefLayer = L.imageOverlay(r.url, r.bounds, { pane: 'relief', className: 'smooth', opacity: 0.75 }).addTo(map);
 }
 
-function viewValues(g) {
-  const b = map.getBounds(), out = [];
+function viewValues(g, pad) {
+  const b = pad ? map.getBounds().pad(pad) : map.getBounds(), out = [];
   for (let j = 0; j < g.ny; j++) {
     const la = g.lat0 + j * g.dlat; if (la < b.getSouth() || la > b.getNorth()) continue;
     for (let i = 0; i < g.nx; i++) {
@@ -1646,7 +1664,10 @@ function autoRange(force) {
     const hi = vals.length ? Math.max(50, vals[Math.floor(vals.length * 0.98)]) : 2500;
     S.domain = [0, hi]; S.range.bottom = [0, hi]; return;
   }
-  const vals = viewValues(g); if (vals.length < 10) { delete S.range[S.prod]; S.domain = null; return; }
+  // v151: zoomed far in (zoom 14+), fewer than 10 data cells fall on screen; the range used to be dropped and the chart
+  // drew nothing (blank grey). Take the colors from the water around the view instead.
+  let vals = viewValues(g); for (const pad of [3, 15, 60]) { if (vals.length >= 10) break; vals = viewValues(g, pad); }
+  if (vals.length < 10) { delete S.range[S.prod]; S.domain = null; return; }
   let dlo = vals[0], dhi = vals[vals.length - 1];
   let lo = vals[Math.floor(vals.length * 0.02)], hi = vals[Math.floor(vals.length * 0.98)];
   if (p.diverging) { const m = Math.max(Math.abs(lo), Math.abs(hi), 5); lo = -m; hi = m; dlo = Math.min(dlo, lo); dhi = Math.max(dhi, hi); }
@@ -1874,7 +1895,7 @@ async function sharpGet(prod) {
   } catch (e) { return null; }
 }
 async function sharpPut(prod, g) {
-  const k = sharpKey(prod); if (!k || !g?.win || g.pre || g.backup || g.sharp || g.subst || g.partial || g.win.static) return;
+  const k = sharpKey(prod); if (!k || !g?.win || g.pre || g.backup || g.sharp || g.subst || g.partial || g.own || g.win.static) return;
   try {
     const db = await sharpOpen(), id = `${k}|${g.win.s},${g.win.n},${g.win.w},${g.win.e},${g.win.stride}`;
     const rec = {}; for (const [a, v] of Object.entries(g)) if (typeof v !== 'function') rec[a] = v;
@@ -1946,6 +1967,7 @@ async function loadGridLive(prod) {
     if (!S.hour) S.latestHour = g.times[g.times.length - 1];
     return g;
   }
+  if (prod === 'sst' && S.src.sst === 'mur') { const own = await mur1kFor(win, S.date); if (own) { own.src = 'mur'; return own; } }
   let g;
   try { g = await loadTiled((t) => p.url(t, dayArg(p)), win, p.res, p.v, p.conv); }
   catch (e) {
@@ -2117,10 +2139,12 @@ async function depth15For(win) {
   try {
     D15.idx ||= fetch('data/depth15/index.json').then((r) => r.json()).then((j) => ({ ...j, have: new Set(j.tiles) })).catch(() => null);
     const ix = await D15.idx; if (!ix || typeof DecompressionStream === 'undefined') return null;
-    if (!ix.boxes.some((b) => win.s >= b.s && win.n <= b.n && win.w >= b.w && win.e <= b.e)) return null;
+    // v151: every saved-chart zone now, and a view only has to touch the covered area (tiles that aren't there, land
+    // or water past 2,000 fm, fill from the built-in 2-minute depth), so zoomed-in depth never has to ask NOAA
+    if (!ix.boxes.some((b) => win.s < b.n && win.n > b.s && win.w < b.e && win.e > b.w)) return null;
     const keys = [];
     for (let a = Math.floor(win.s); a < win.n; a++) for (let c = Math.floor(win.w); c < win.e; c++) keys.push(`${a}_${c}`);
-    if (keys.length > 40) return null;
+    if (keys.length > 90 || !keys.some((k) => ix.have.has(k))) return null;
     const one = (k) => {
       if (!D15.tiles.has(k)) D15.tiles.set(k, !ix.have.has(k) ? Promise.resolve(null) : fetch(`data/depth15/${k}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
         .then((b) => { const d = new Int16Array(b), n = ix.n, z = new Int16Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc += d[j * n + i]; z[j * n + i] = acc; } } return z; })
@@ -2139,6 +2163,42 @@ async function depth15For(win) {
     }
     return { nx, ny, v, lat0: win.s, lon0: win.w, dlat: d, dlon: d, times: [], date: null, win };
   } catch (e) { console.warn('depth15', e); return null; }
+}
+// v151: zoomed-in MUR water temp from Breakline's own copy (prefetch.py run_mur1k, published with the saved charts):
+// 1 x 1 degree tiles, 100 x 100 cells at lat + k/100, int16 hundredths of a degree C (32767 = none), rows south ->
+// north, each row delta-coded, gzipped. East Coast, Gulf, Florida, Bahamas; newest 3 days. Anything else goes to NOAA.
+const M1K = { idx: null, tiles: new Map() };
+async function mur1kFor(win, date) {
+  try {
+    M1K.idx ||= fetch(`${LIVE_BASE}mur/index.json?t=${Math.floor(Date.now() / 600000)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const ix = await M1K.idx; if (!ix || typeof DecompressionStream === 'undefined') { M1K.idx = null; return null; }
+    const days = Object.keys(ix.days || {}).filter((d) => ix.days[d].complete).sort();
+    const day = date || days[days.length - 1];
+    if (!day || !ix.days[day]?.complete) return null;
+    if (!ix.boxes.some((b) => win.s >= b.s - 0.5 && win.n <= b.n + 0.5 && win.w >= b.w - 0.5 && win.e <= b.e + 0.5)) return null;
+    const have = (ix.days[day].have ||= new Set(ix.days[day].tiles)), n = ix.n, tag = day.replace(/-/g, '');
+    const keys = [];
+    for (let a = Math.floor(win.s); a < win.n; a++) for (let c = Math.floor(win.w); c < win.e; c++) keys.push(`${a}_${c}`);
+    if (keys.length > 60) return null;
+    const one = (k) => {
+      const id = `${tag}/${k}`;
+      if (!M1K.tiles.has(id)) M1K.tiles.set(id, !have.has(k) ? Promise.resolve(null) : fetch(`${LIVE_BASE}mur/${id}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+        .then((b) => { const d = new Int16Array(b), z = new Float32Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc = (acc + d[j * n + i]) << 16 >> 16; z[j * n + i] = acc === 32767 ? NaN : SST_C(acc / 100); } } return z; })
+        .catch((e) => { M1K.tiles.delete(id); throw e; }));
+      return M1K.tiles.get(id);
+    };
+    const got = new Map(); await Promise.all(keys.map((k) => one(k).then((z) => got.set(k, z))));
+    if (![...got.values()].some(Boolean)) return null;
+    const d = 0.01 * win.stride, ny = Math.max(2, Math.round((win.n - win.s) / d) + 1), nx = Math.max(2, Math.round((win.e - win.w) / d) + 1), v = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      const la = win.s + j * d, a = Math.floor(la + 1e-9), jj = Math.min(n - 1, Math.max(0, Math.round((la - a) * n)));
+      for (let i = 0; i < nx; i++) {
+        const lo = win.w + i * d, c = Math.floor(lo + 1e-9), z = got.get(`${a}_${c}`);
+        v[j * nx + i] = z ? z[jj * n + Math.min(n - 1, Math.max(0, Math.round((lo - c) * n)))] : NaN;
+      }
+    }
+    return { nx, ny, v, lat0: win.s, lon0: win.w, dlat: d, dlon: d, times: [`${day}T09:00:00.000Z`], date: day, win, own: true };
+  } catch (e) { console.warn('mur1k', e); return null; }
 }
 async function loadBathy(onSharp) {
   const win = windowFor(1 / 240, 620, 0.5);
@@ -2928,7 +2988,16 @@ function buildAnalysis() {
   // eddies: altimetry highs (warm core) and lows (cold core) over deep water. v108: also the relative ones, a dip
   // ringed by higher water even when the whole area reads above normal (a cool eddy off the Stream at +5 cm with
   // +20-25 cm all round it still spins like a cold eddy and pulls cooler, greener water up), and the matching bumps.
-  const ed = [], g = S.data.ssh;
+  // v151: zoomed out to zoom 4-5, sea height came in at ~0.06 degree over half an ocean, and the search below (a
+  // 0.35-degree box around every cell) took 13+ s on a desktop and froze phones for 30+ s. Altimetry is ~25 km data
+  // anyway, so search a copy thinned to about 0.1 degree.
+  const ed = [], edB = new Map(), g0 = S.data.ssh, thin = g0 ? Math.max(1, Math.round(0.1 / Math.abs(g0.dlat))) : 1;
+  let g = g0;
+  if (g0 && thin > 1) {
+    const nx = Math.ceil(g0.nx / thin), ny = Math.ceil(g0.ny / thin), v = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = g0.v[j * thin * g0.nx + i * thin];
+    g = { ...g0, nx, ny, v, dlat: g0.dlat * thin, dlon: g0.dlon * thin };
+  }
   if (g) {
     // shelf cells (shallower than ~55 fm) are left out: altimetry is unreliable there, and a frontal eddy tucked
     // against the shelf break (common south of Hatteras) is only closed on its offshore side
@@ -2940,7 +3009,7 @@ function buildAnalysis() {
       const v = at(j, i); if (v !== v) continue;
       let isMax = true, isMin = true;
       for (let dj = -R; dj <= R && (isMax || isMin); dj++) for (let di = -R; di <= R; di++) { const x = at(j + dj, i + di); if (x !== x) continue; if (x > v) isMax = false; if (x < v) isMin = false; }
-      if (!isMax && !isMin) continue;
+      if (isMax === isMin) continue;   // v151: a flat patch (every neighbour equal) is not an eddy
       const rr = rim(j, i); if (rr.length < 8 * R * 0.45) continue;
       const mean = rr.reduce((a, b) => a + b, 0) / rr.length, rel = v - mean;
       // enclosed: most of the rim at least 4 cm higher (a low) or lower (a high) than the center
@@ -2949,7 +3018,11 @@ function buildAnalysis() {
       if (!abs && !relOk) continue;
       const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
       if (!inView(la, lo, 0.6) || !(sample(S.data.bathy, la, lo) < (abs ? -200 : -150))) continue;
-      if (ed.some((e) => rangeBearing([e.lat, e.lon], [la, lo])[0] < 35)) continue;
+      // v151: neighbours by 1-degree bucket; checking every eddy found so far was the zoom-4 freeze (thousands of them)
+      const bk = (a, b) => `${Math.floor(a)},${Math.floor(b)}`, near = [];
+      for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) near.push(...(edB.get(bk(la + da, lo + db)) || []));
+      if (near.some((e) => rangeBearing([e.lat, e.lon], [la, lo])[0] < 35)) continue;
+      { const k = bk(la, lo); if (!edB.has(k)) edB.set(k, []); edB.get(k).push({ lat: la, lon: lo }); }
       ed.push({ lat: la, lon: lo, v, rel, warm: isMax, relOnly: !abs, t: sample(T, la, lo) });
     }
   }
@@ -3831,7 +3904,14 @@ async function refresh() {
     built = true; firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod];
-    if (fail) status(`Some data didn't load (${fail.reason.message}). ${S.data[S.prod] ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, refresh);
+    if (fail) {
+      // v151: tapping used to re-run the load against the same switched-off server, fail at once and put the same
+      // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
+      // when a chart is on screen the note goes away by itself after 10 s.
+      const drawn = !!S.data[S.prod];
+      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = 0; status('Trying NOAA again…'); refresh(); });
+      if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
+    }
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
@@ -3846,6 +3926,19 @@ async function refresh() {
 }
 
 // ---------- UI ----------
+// v151: on phones the date bar, Jump to / home port, and the status line are stacked at fixed heights. A long date
+// label ("Sat, Dec 5 · 2 days old (newest daily)") or a status message landed on top of Jump to and the home chip.
+// Stack them by measurement instead: Jump to under the date bar, the status line under Jump to.
+function stackTop() {
+  const db = $('datebar'), tl = $('topLeft'), st = $('status'); if (!db || !tl || !st) return;
+  if (window.innerWidth > 900) { tl.style.top = ''; st.style.top = ''; return; }
+  const dbB = db.getBoundingClientRect().bottom;
+  tl.style.top = `${Math.round(Math.max(52, dbB + 6))}px`;
+  const tlB = tl.offsetHeight ? tl.getBoundingClientRect().bottom : dbB;
+  st.style.top = `${Math.round(Math.max(54, tlB + 6))}px`;
+}
+if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => stackTop()); ['datebar', 'topLeft'].forEach((id) => $(id) && ro.observe($(id))); }
+window.addEventListener('resize', stackTop);
 function updateDate() {
   $('dLabel').classList.remove('stale');
   if (S.ov?.radar && typeof syncRadar === 'function') setTimeout(syncRadar, 0);   // forecast radar follows the date
@@ -3899,7 +3992,9 @@ function updateDate() {
     if (!S.date && !S.fc && g?.date) (S.newest ||= {})[S.prod] = g.date;
     if (!S.date && shown && !PRODUCTS[S.prod].future) {        // v149: each layer posts on its own schedule; flag an old one
       const age = Math.round((Date.parse(isoDate(new Date())) - Date.parse(shown)) / 864e5);
-      if (age >= 2) { $('dLabel').classList.add('stale'); if (!/\(/.test($('dLabel').textContent)) { $('dLabel').textContent += ` · ${age} days old`; $('dLabel').title = `The newest ${p.name.toLowerCase()} NOAA has posted is from ${nice(shown)}. Each layer posts on its own schedule.`; } }
+      // v151: water temp's "(newest daily)" label used to swallow the badge, so it never showed how old it was
+      if (age >= 1 && /\(newest daily\)$/.test($('dLabel').textContent)) { $('dLabel').textContent = `${nice(shown)} · ${age === 1 ? '1 day' : `${age} days`} old (newest daily)`; if (age >= 2) $('dLabel').classList.add('stale'); }
+      else if (age >= 2) { $('dLabel').classList.add('stale'); if (!/\(/.test($('dLabel').textContent)) { $('dLabel').textContent += ` · ${age} days old`; $('dLabel').title = `The newest ${p.name.toLowerCase()} NOAA has posted is from ${nice(shown)}. Each layer posts on its own schedule.`; } }
     }      // v149: remember the newest day posted
     $('dNext').disabled = PRODUCTS[S.prod].future ? (S.date || isoDate(new Date())) >= addDays(isoDate(new Date()), PRODUCTS[S.prod].future) : !canFc && !S.date;
     if (PRODUCTS[S.prod].future && S.date > isoDate(new Date())) $('dLabel').textContent = `${nice(S.date)} (forecast)`;
@@ -4429,13 +4524,15 @@ function togglePanel(id, btn) {
 $('btnLayers').onclick = () => togglePanel('layers', $('btnLayers'));
 // v149: one menu at a time where they'd overlap: every panel on a phone, the left-hand menus on a computer
 {
-  const ps = [...document.querySelectorAll('.panel')], BTN = { layers: 'btnLayers', wpts: 'btnWpts', settings: 'btnSettings', fwPanel: 'btnFind' };
+  const ps = [...document.querySelectorAll('.panel'), $('picker')], BTN = { layers: 'btnLayers', wpts: 'btnWpts', settings: 'btnSettings', fwPanel: 'btnFind' };
   const shut = (x) => { if (x.id === 'fishPanel') setFishCollapsed(true); else if (x.id === 'anaPanel') setAnaCollapsed(true); else x.hidden = true; if (BTN[x.id]) $(BTN[x.id]).classList.remove('open'); };
   const mo = new MutationObserver((ms) => {
     for (const m of ms) {
       const el = m.target; if (el.hidden) continue;
       const phone = innerWidth <= 640, side = (x) => x.classList.contains('side') || x.id === 'anaPanel';
-      ps.forEach((x) => { if (x !== el && !x.hidden && (phone || (!side(x) && !side(el)))) shut(x); });
+      // v151: the Charts picker (not a .panel) opened on top of Spots; it now takes turns with every panel
+      const pk = (x) => x.id === 'picker';
+      ps.forEach((x) => { if (x !== el && !x.hidden && (phone || pk(x) || pk(el) || (!side(x) && !side(el)))) shut(x); });
     }
   });
   ps.forEach((x) => mo.observe(x, { attributes: true, attributeFilter: ['hidden'] }));
@@ -5044,6 +5141,15 @@ function openReading(latlng, title, pick) {
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="Spot name" value="${esc(pick ? pick.name : `Spot ${S.wpts.length + 1}`)}"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
+  // v151: on a phone the full readout (12+ rows, 6 buttons) covered most of the chart. Show the first few readings and
+  // the main buttons; "More readings" opens the rest.
+  if (window.innerWidth <= 700) {
+    el.classList.add('pp-short');
+    const more = document.createElement('button'); more.type = 'button'; more.className = 'ppMore'; more.textContent = 'More readings';
+    more.onclick = () => { el.classList.add('pp-full'); more.remove(); pop.update(); };
+    el.querySelector('table').after(more);
+    el.querySelector('.ppbt').textContent = 'Best times'; el.querySelector('.ppwx').textContent = 'Weather';
+  }
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
   // v148: a button that removes itself on click (Weather forecast) left Leaflet unable to tell the click came from the popup; stop it here
   ['click', 'dblclick', 'mousedown', 'pointerdown', 'touchstart'].forEach((t) => el.addEventListener(t, (ev) => ev.stopPropagation()));   // v143: taps inside the popup never reach the map

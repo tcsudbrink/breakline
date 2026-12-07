@@ -44,7 +44,12 @@ async function tileList() {
   return LIST;
 }
 
+// v151: PAUSED. Every tile on this list goes to NOAA's West Coast ERDDAP, which blocked Breakline's Vercel servers
+// in Dec 2026; ~150 requests every 10 minutes from one address is the kind of load that gets a client blocked.
+// Zoomed-in water temp (MUR) and depth now come from Breakline's own files (prefetch.py run_mur1k, data/depth15),
+// so there is little left worth warming. Set WARM_ON=1 in Vercel to run it again.
 export async function GET() {
+  if (process.env.WARM_ON !== '1') return Response.json({ paused: true, why: 'NOAA ERDDAP backoff; see api/warm.js' }, { headers: { 'Cache-Control': 'no-store' } });
   const t0 = Date.now(), L = await tileList();
   // v150: calls alternate: water temp tiles (which expire after 6 h) on even 10-minute marks, a lap every ~3.5 h;
   // the never-changing international seafloor on odd ones

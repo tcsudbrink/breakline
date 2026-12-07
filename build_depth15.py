@@ -31,6 +31,15 @@ BOXES = [   # the 2-minute '2m' (East Coast + Gulf) and 'fl' (Florida/Bahamas) z
     dict(s=23, n=46, w=-98, e=-60),
     dict(s=19, n=29, w=-86, e=-71),
 ]
+# v151: every other saved-chart zone too (prefetch.py ZONES), widened to whole degrees, so no zoomed-in depth
+# view has to ask NOAA's ERDDAP (it blocked Breakline's server in Dec 2026)
+def _zones():
+    import math, re
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefetch.py")).read()
+    for k, s, n, w, e in re.findall(r'"(\w+)": dict\(s=([-\d.]+), n=([-\d.]+), w=([-\d.]+), e=([-\d.]+)\)', src):
+        if k not in ("east", "fl"):
+            yield dict(s=math.floor(float(s)), n=math.ceil(float(n)), w=math.floor(float(w)), e=math.ceil(float(e)))
+BOXES += list(_zones())
 UA = {"User-Agent": "Breakline-build/1.0"}
 
 

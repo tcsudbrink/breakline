@@ -14,6 +14,20 @@ const HOSTS = {
   enc: 'https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/',   // NOAA chart tiles
 };
 
+// v151: back off when NOAA refuses us. In Dec 2026 NOAA's West Coast ERDDAP stopped answering Vercel's servers
+// (connections hung ~10 s, and testers saw "Your IP address is on this ERDDAP's request blacklist"). Every app
+// request still went through, and the retries made it worse. Now one refusal or hang marks that NOAA server as off
+// for a while in this function instance, and the answer is cached on the CDN for a couple of minutes, so the app
+// gets an instant "unavailable" (and shows the saved chart) instead of everyone queueing on a server that won't answer.
+const OFF = {};                          // host -> time it may be asked again
+const OFF_MS = { refused: 30 * 60 * 1000, hung: 5 * 60 * 1000 };
+function off(name, why, status) {
+  OFF[name] = Date.now() + OFF_MS[why];
+  return new Response(why === 'refused' ? 'NOAA is refusing requests from Breakline right now' : 'NOAA not responding', {
+    status, headers: { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'public, s-maxage=120', 'Access-Control-Allow-Origin': '*', 'X-Breakline-Off': why },
+  });
+}
+
 export async function GET(req) {
   const u = new URL(req.url);
   // the rewrite keeps the original path; drop the path=... it may append to the query
@@ -21,11 +35,18 @@ export async function GET(req) {
   if (!host) return new Response('unknown source', { status: 404 });
   const query = u.search.replace(/[?&]path=[^&]*$/, '');
   const pinned = !/last|latest_obs/.test(decodeURIComponent(query + m[2]));
+  if ((OFF[m[1]] || 0) > Date.now()) return new Response('NOAA unavailable (backing off)', { status: 503, headers: { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'public, s-maxage=120', 'Access-Control-Allow-Origin': '*', 'X-Breakline-Off': 'backoff' } });
   let up;
   try {
     up = await fetch(host + m[2] + query, { headers: { 'User-Agent': 'Breakline/1.0 (+https://www.breaklinefishing.com)' }, signal: AbortSignal.timeout(55000) });
   } catch (e) {
-    return new Response('NOAA not responding', { status: 504, headers: { 'Cache-Control': 'no-store' } });
+    // a connection that never opens (NOAA's firewall) gives up in ~10 s; a slow answer on an open one takes the full 55 s
+    return m[1] === 'ndbc' || m[1] === 'enc' ? new Response('NOAA not responding', { status: 504, headers: { 'Cache-Control': 'no-store' } }) : off(m[1], 'hung', 504);
+  }
+  if (up.status === 403 || up.status === 429) {
+    const t = await up.text().catch(() => '');
+    if (up.status === 429 || /blacklist|too many requests/i.test(t)) return off(m[1], 'refused', 403);
+    return new Response(t, { status: up.status, headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
   }
   const h = new Headers({ 'Content-Type': up.headers.get('content-type') || 'text/plain', 'Access-Control-Allow-Origin': '*' });
   if (up.ok) {

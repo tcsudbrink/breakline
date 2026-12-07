@@ -13,11 +13,13 @@ Sets changed=true|false in $GITHUB_OUTPUT so the workflow only republishes when 
 """
 import concurrent.futures as cf
 import datetime as dt
+import gzip
 import io
 import json
 import math
 import os
 import re
+import shutil
 import sys
 import time
 import urllib.parse
@@ -580,6 +582,86 @@ def sweep_retired(man):
     man["retired"] = keep
 
 
+
+# ---------- v151: full-resolution MUR (1 km) as our own files, so zoomed-in water temp never waits on NOAA ----------
+# NOAA's ERDDAP blocked Breakline's Vercel server in Dec 2026 (the app used to pull MUR tiles through it on every
+# zoomed-in view). GitHub can still reach it, so once a day we pull MUR for the East Coast, Gulf and Florida here,
+# gently (one 4 x 4 degree block at a time), and publish it next to the saved charts:
+#   mur/<YYYYMMDD>/<lat>_<lon>.gz   1 x 1 degree, 100 x 100 cells (centers at lat + k/100), int16 hundredths of a
+#                                   degree C (32767 = no data / land), rows south -> north, each row delta-coded
+#                                   (wrapping int16), gzipped
+#   mur/index.json                  {"n": 100, "boxes": [...], "days": {"2026-12-05": {"tiles": [...], "blocks": [...], "complete": true}}}
+# The folder rides between runs in the Actions cache (prefetch.yml), not re-downloaded from Pages every 10 minutes.
+MUR_BOXES = [dict(s=23, n=46, w=-98, e=-60), dict(s=19, n=29, w=-86, e=-71)]
+MUR_BLOCKS = sorted({(s, w) for s in range(23, 46, 4) for w in range(-98, -60, 4)} | {(19, w) for w in range(-86, -71, 4)})
+MUR_DAYS = 3
+
+
+def _mur_encode(t):
+    # MUR's land fill unpacks to -7.768 C; anything below -2.5 C is not seawater
+    with np.errstate(invalid="ignore"):
+        q = np.where(np.isfinite(t) & (t > -2.5) & (t < 40), np.round(t * 100), 32767).astype(np.int32)
+    d = np.concatenate([q[:, :1], np.diff(q, axis=1)], axis=1)
+    return gzip.compress(((d + 32768) % 65536 - 32768).astype("<i2").tobytes(), 9)
+
+
+def run_mur1k(deadline):
+    root = os.path.join(OUT, "mur")
+    os.makedirs(root, exist_ok=True)
+    ipath = os.path.join(root, "index.json")
+    idx = json.load(open(ipath)) if os.path.exists(ipath) else {}
+    days = idx.get("days", {})
+    today = dt.datetime.now(dt.timezone.utc).date()
+    want = [(today - dt.timedelta(days=d)).isoformat() for d in range(1, MUR_DAYS + 2)]
+    changed, stop = False, False
+    for day in want:
+        if stop or days.get(day, {}).get("complete") or time.time() > deadline:
+            continue
+        rec = days.setdefault(day, {"tiles": [], "blocks": [], "complete": False})
+        tag = day.replace("-", "")
+        os.makedirs(os.path.join(root, tag), exist_ok=True)
+        for s0, w0 in MUR_BLOCKS:
+            key = f"{s0}_{w0}"
+            if key in rec["blocks"]:
+                continue
+            if time.time() > deadline:
+                break
+            q = f"analysed_sst[({day}T09:00:00Z)][({s0}):1:({s0 + 3.99})][({w0}):1:({w0 + 3.99})]"
+            try:
+                lat, lon, v, t = parse_asc(get(f"{HOSTS['pfeg']}griddap/jplMURSST41.asc?{urllib.parse.quote(q, safe='')}", 120), "analysed_sst")
+            except Exception as ex:  # noqa: BLE001
+                print("mur1k", day, key, str(ex)[:80], flush=True)
+                if not rec["blocks"]:
+                    days.pop(day, None)          # nothing for that day yet (404) or NOAA down: ask next run
+                stop = "404" not in str(ex)      # be gentle: NOAA trouble ends MUR for this run
+                break
+            if t.date().isoformat() != day:
+                days.pop(day, None); break       # ERDDAP snapped to another day: not published yet
+            v = v[::-1]                          # parse_asc stores north first; tiles are south -> north
+            for a in range(4):
+                for c in range(4):
+                    tile = v[a * 100:(a + 1) * 100, c * 100:(c + 1) * 100]
+                    if tile.shape != (100, 100) or not (tile > -2.5).any():
+                        continue
+                    name = f"{s0 + a}_{w0 + c}"
+                    open(os.path.join(root, tag, name + ".gz"), "wb").write(_mur_encode(tile))
+                    rec["tiles"].append(name)
+            rec["blocks"].append(key)
+            changed = True
+        if day in days and len(rec["blocks"]) == len(MUR_BLOCKS):
+            rec["complete"] = True
+            print(f"mur1k {day}: complete, {len(rec['tiles'])} tiles", flush=True)
+    # keep the newest MUR_DAYS complete days (plus one being filled)
+    done = sorted((d for d, r in days.items() if r.get("complete")), reverse=True)
+    for d in list(days):
+        if (days[d].get("complete") and d not in done[:MUR_DAYS]) or d < want[-1]:
+            shutil.rmtree(os.path.join(root, d.replace("-", "")), ignore_errors=True)
+            days.pop(d); changed = True
+    idx.update(n=100, boxes=MUR_BOXES, days=days, format="1x1 deg, 100x100 int16 LE hundredths C (32767 none), rows S->N, row deltas, gzip")
+    json.dump(idx, open(ipath, "w"), separators=(",", ":"))
+    return changed
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     mpath = os.path.join(OUT, "manifest.json")
@@ -681,6 +763,15 @@ def main():
         changed |= run_models(items, deadline + 180)
     if not only or "cmems" in only:
         changed |= run_cmems(items, deadline + 360)
+    if not only or "mur1k" in only:
+        try:
+            mur = run_mur1k(time.time() + 150)
+            changed |= mur
+            if mur and os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+                    fh.write("mur=true" + chr(10))
+        except Exception as ex:  # noqa: BLE001
+            print("mur1k failed:", ex, flush=True)
 
     changed |= build_composites(items)
     keep_day = (today - dt.timedelta(days=max(DAYS.values()) + 1)).isoformat()

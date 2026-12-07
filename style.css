@@ -204,9 +204,9 @@ button.ghost { background: transparent !important; }
 .me-tri.moving path { fill: #ff8c1a; }
 
 /* Buoys */
-.buoy { position: relative; }
-.buoy i { position: absolute; left: 0; top: 0; width: 10px; height: 10px; background: #ffd23f; border: 2px solid #000; border-radius: 2px; transform: rotate(45deg); }
-.buoy span { position: absolute; left: 13px; top: -3px; background: rgba(0,0,0,.75); color: #ffe27a; font: 700 10.5px system-ui, sans-serif; padding: 1px 4px; border-radius: 3px; white-space: nowrap; }
+.buoy { position: relative; width: 32px; height: 32px; cursor: pointer; }
+.buoy i { position: absolute; left: 11px; top: 11px; width: 10px; height: 10px; background: #ffd23f; border: 2px solid #000; border-radius: 2px; transform: rotate(45deg); }
+.buoy span { position: absolute; left: 24px; top: 8px; background: rgba(0,0,0,.75); color: #ffe27a; font: 700 10.5px system-ui, sans-serif; padding: 1px 4px; border-radius: 3px; white-space: nowrap; }
 .pp a { color: var(--accent); font-weight: 400; font-size: 11px; margin-left: 6px; }
 
 /* Where to fish panel */
@@ -802,4 +802,15 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 #dLabel.stale { color: #ffc861; }
 @media (max-width: 640px) {
   .panel:not(.side):not(#anaPanel) { max-height: min(58vh, calc(100dvh - var(--bar) - 150px - env(safe-area-inset-bottom))); }
+}
+
+/* v151: shorter tap readout on phones (app.js openReading) */
+@media (max-width: 700px) {
+  .pp-short:not(.pp-full) table { display: block; max-height: 7.4em; overflow: hidden; }
+  .pp-short:not(.pp-full) .ppMatch, .pp-short:not(.pp-full) .pp-why ul { display: none; }
+  .pp-short .save { margin-top: 6px; }
+  .pp-short .pp-btns { margin-top: 6px; }
+  .pp-short .pp-btns button { white-space: nowrap; padding: 6px 4px; font-size: 12px; }
+  .pp .ppMore { display: block; width: 100%; margin-top: 4px; background: none !important; color: var(--accent) !important; border: 0 !important; padding: 2px 0; font-weight: 600; text-align: left; }
+  .leaflet-popup-content { max-height: min(46vh, calc(100dvh - 330px)) !important; }
 }

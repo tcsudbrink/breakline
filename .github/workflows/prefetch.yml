@@ -35,6 +35,12 @@ jobs:
           cache: pip
           cache-dependency-path: .github/workflows/prefetch.yml
       - run: pip install numpy pillow h5py
+      # v151: our own full-resolution MUR water temp (prefetch.py run_mur1k) rides between runs in the Actions cache
+      - uses: actions/cache/restore@v4
+        with:
+          path: site/live/mur
+          key: mur-${{ github.run_id }}
+          restore-keys: mur-
       - name: Fetch charts (starts from what is already published)
         id: fetch
         env:
@@ -44,6 +50,11 @@ jobs:
           mkdir -p site/live
           python prefetch.py site/live
           echo "<p>Breakline data. The app is at https://www.breaklinefishing.com/app</p>" > site/index.html
+      - uses: actions/cache/save@v4
+        if: steps.fetch.outputs.mur == 'true'
+        with:
+          path: site/live/mur
+          key: mur-${{ github.run_id }}
       - uses: actions/configure-pages@v5
         if: steps.fetch.outputs.changed == 'true'
       - uses: actions/upload-pages-artifact@v5
