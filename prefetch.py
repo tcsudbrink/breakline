@@ -654,7 +654,10 @@ def run_cmcur(items, deadline):
 HF_BOX = dict(s=21.74, n=46.49, w=-97.88, e=-57.2)    # the East + Gulf coverage (same as HF in app.js)
 HF_IDS = (("ucsdHfrE2", 0.018), ("ucsdHfrE1", 0.009))  # 2 km, then 1 km thinned (the 6 km sets are gone, Dec 2026)
 HF_CELL = 0.054
-HF_ZONES = ("east", "fl")
+HF_ZONES = ("fl", "east")                              # the small one first
+HF_EAST_LIMIT = -64.0                                  # nothing past here: HF radar reaches ~200 km off the coast
+HF_BAND = 4.0                                          # one request per 4 degrees of latitude (round 6: the one ~15 MB
+                                                       # East Coast ask timed out from GitHub; 11 s from a desk)
 HF_MAX_AGE_H = 0.9
 
 
@@ -681,10 +684,54 @@ def _asc_all(text, var):
     return lat, lon, times, v
 
 
+
+def _hf_pull(ds, res, s, n, w, e):
+    """The newest-of-3-hours HF map over a box, asked for in 4-degree latitude bands, 3 at a time (NOAA asks for <= 4).
+    A band that fails is left empty; returns lat (north first, regular), lon, newest time, u, v, failed band count."""
+    st = max(1, round(HF_CELL / res)); e = min(e, HF_EAST_LIMIT)
+    bands, b = [], s
+    while b < n - 1e-9:
+        bands.append((b, min(n, b + HF_BAND))); b += HF_BAND
+
+    def one(bd):
+        box = f"[({bd[0]}):{st}:({bd[1]})][({w}):{st}:({e})]"
+        q = f"water_u[last-2:1:last]{box},water_v[last-2:1:last]{box}"
+        try:
+            text = get(f"{HOSTS['pfeg']}griddap/{ds}.asc?{urllib.parse.quote(q, safe='')}", 90)
+            la, lo, times, u = _asc_all(text, "water_u")
+            _, _, _, v = _asc_all(text, "water_v")
+        except Exception as ex:  # noqa: BLE001
+            return str(ex)[:80]
+        uu, vv = u[-1].copy(), v[-1].copy()            # newest hour wins, older hours fill the cells it missed
+        for k in range(len(times) - 2, -1, -1):
+            hole = ~np.isfinite(uu)
+            uu[hole], vv[hole] = u[k][hole], v[k][hole]
+        return la, lo, times[-1], uu, vv
+    with cf.ThreadPoolExecutor(3) as ex:
+        got = list(ex.map(one, bands))
+    good = [g for g in got if not isinstance(g, str)]
+    if not good:
+        raise RuntimeError(got[0] if got else "no bands")
+    lon = good[0][1]
+    dlat = -abs(float(good[0][0][1] - good[0][0][0])) if len(good[0][0]) > 1 else -res * st
+    top = max(float(g[0][0]) for g in good); bot = min(float(g[0][-1]) for g in good)
+    ny = int(round((bot - top) / dlat)) + 1
+    lat = top + dlat * np.arange(ny)
+    U = np.full((ny, len(lon)), np.nan, dtype=np.float32); V = U.copy()
+    for la, lo, _, uu, vv in good:
+        rows = np.clip(np.round((la - top) / dlat).astype(int), 0, ny - 1)
+        U[rows], V[rows] = uu, vv
+    if not np.isfinite(U).any():
+        raise RuntimeError("all empty")
+    t = dt.datetime.fromtimestamp(max(g[2] for g in good), dt.timezone.utc)
+    return lat, lon, t, U, V, len(got) - len(good)
+
+
 def run_hf(items, deadline):
     changed = False
     for zone in HF_ZONES:
-        if age_h(items.get(f"{zone}/hf/u/latest") or {}) < HF_MAX_AGE_H:
+        cur = items.get(f"{zone}/hf/u/latest") or {}
+        if age_h(cur) < (HF_MAX_AGE_H if cur.get("file") else 0.25):    # no copy yet: try again in 15 min
             continue
         if time.time() > deadline:
             print("time budget reached before HF radar", flush=True); break
@@ -705,21 +752,10 @@ def run_hf(items, deadline):
                         break
                 except Exception as ex:  # noqa: BLE001
                     last = f"{ds}: {str(ex)[:80]}"; continue
-            st = max(1, round(HF_CELL / res))
-            box = f"[({s}):{st}:({n})][({w}):{st}:({e})]"
-            q = f"water_u[last-2:1:last]{box},water_v[last-2:1:last]{box}"
             try:
-                text = get(f"{HOSTS['pfeg']}griddap/{ds}.asc?{urllib.parse.quote(q, safe='')}", 180)
-                lat, lon, times, u = _asc_all(text, "water_u")
-                _, _, _, v = _asc_all(text, "water_v")
+                lat, lon, t, uu, vv, bad = _hf_pull(ds, res, s, n, w, e)
             except Exception as ex:  # noqa: BLE001
                 last = f"{ds}: {str(ex)[:80]}"; continue
-            # newest hour wins, older hours fill the cells it missed
-            uu, vv = u[-1].copy(), v[-1].copy()
-            for k in range(len(times) - 2, -1, -1):
-                hole = ~np.isfinite(uu)
-                uu[hole], vv[hole] = u[k][hole], v[k][hole]
-            t = dt.datetime.fromtimestamp(times[-1], dt.timezone.utc)
             if not np.isfinite(uu).any():
                 last = f"{ds}: all empty"; continue
             for part, a in (("u", uu), ("v", vv)):
@@ -733,7 +769,7 @@ def run_hf(items, deadline):
                                 "dlat": round(float(lat[1] - lat[0]), 6), "lon0": round(float(lon[0]), 5), "dlon": round(float(lon[1] - lon[0]), 6),
                                 "nx": int(len(lon)), "ny": int(len(lat)), "got": now_iso(), "src": ds}
             changed = True; last = None
-            print("OK  ", f"{zone}/hf", ds, t.isoformat(), flush=True)
+            print("OK  ", f"{zone}/hf", ds, t.isoformat(), f"{bad} band(s) failed" if bad else "", flush=True)
             break
         if last:
             print("FAIL", f"{zone}/hf", last, flush=True)
@@ -975,7 +1011,7 @@ def main():
     if not only or "cmems" in only:
         changed |= run_cmems(items, deadline + 360)
     if not only or "hf" in only:
-        changed |= run_hf(items, time.time() + 150)
+        changed |= run_hf(items, time.time() + 240)
     if not only or "cmcur" in only:
         changed |= run_cmcur(items, time.time() + 150)
     if not only or "mur1k" in only:
