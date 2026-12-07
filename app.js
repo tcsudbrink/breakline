@@ -1813,7 +1813,12 @@ async function cmImage(url) {
   return ctx.getImageData(0, 0, 256, 256).data;
 }
 // Newest day each layer has (cached for an hour). Model layers run ahead, so "today" works for them.
-const CM_LATEST = {};
+// v156 (round 5: Copernicus 400s in bursts on every page load): finding the newest day walks back from today, and a
+// day that isn't out yet answers 400. Keep what was found on the device for the hour it's trusted, so a reload or a
+// layer switch doesn't probe again.
+const CM_LATEST = new Proxy((() => { try { return JSON.parse(localStorage.getItem('breakline.cmlatest') || '{}'); } catch (e) { return {}; } })(), {
+  set(o, k, v) { o[k] = v; try { localStorage.setItem('breakline.cmlatest', JSON.stringify(Object.fromEntries(Object.entries(o).filter(([, x]) => Date.now() - x.t < 3600e3)))); } catch (e) { /* private mode */ } return true; },
+});
 async function cmLatest(s) {
   if (s.model) return isoDate(new Date());
   const hit = CM_LATEST[s.layer]; if (hit && Date.now() - hit.t < 3600e3) return hit.day;
@@ -2379,8 +2384,11 @@ const HF = { lat: [21.74, 46.49], lon: [-97.88, -57.2] };
 // v154: NOAA's West Coast ERDDAP keeps dropping and re-adding its HF radar datasets (Dec 7 2026: 'ucsdHfrE6' gone,
 // then 'ucsdHfrE6_Lon0360' listed and gone again within the hour; only the 1 km 'ucsdHfrE1' stayed). Try a short
 // list in order and remember the first one that answers. L = 360 for the 0-360 longitude copies.
-const HF_IDS = { lo: [['ucsdHfrE6', 0], ['ucsdHfrE6_Lon0360', 360], ['ucsdHfrE2', 0], ['ucsdHfrE2_Lon0360', 360], ['ucsdHfrE1', 0]], hi: [['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360]] };
-const HF_OK = {};
+// v156 (round 5: four 404s on every load): the 6 km ids are gone for good, so they're dropped; the working id is kept
+// on the device for 12 h, so a page load asks for that one first instead of walking the list again.
+const HF_IDS = { lo: [['ucsdHfrE2', 0], ['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360]], hi: [['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360], ['ucsdHfrE2', 0]] };
+const HF_OK = (() => { try { const o = JSON.parse(localStorage.getItem('breakline.hfid') || '{}'); return o.at > Date.now() - 12 * 3600e3 ? o.ids || {} : {}; } catch (e) { return {}; } })();
+const hfRemember = () => { try { localStorage.setItem('breakline.hfid', JSON.stringify({ at: Date.now(), ids: HF_OK })); } catch (e) { /* private mode */ } };
 async function loadHF(hi = false) {
   const res = hi ? 0.009 : 0.055, w = windowFor(res, 320), key = hi ? 'hi' : 'lo';
   const s = Math.max(w.s, HF.lat[0]), n = Math.min(w.n, HF.lat[1]), we = Math.max(w.w, HF.lon[0]), ee = Math.min(w.e, HF.lon[1]);
@@ -2395,7 +2403,7 @@ async function loadHF(hi = false) {
     let text;
     try { text = await getText(`/erddap/pfeg/griddap/${id}.asc?${q(`water_u[${tq}]${box},water_v[${tq}]${box}`)}`); }
     catch (e) { last = e; if (/isn't answering|is down right now|backing off/i.test(e.message || '')) break; continue; }   // a down server: don't walk the list
-    HF_OK[key] = [id, L];
+    if (HF_OK[key]?.[0] !== id) { HF_OK[key] = [id, L]; hfRemember(); }
     const sec = parseAsc(text);
     const ok = (x) => (Math.abs(x) < 4 ? x : NaN);
     const u = toGrid(sec, 'water_u', ok, true), v = toGrid(sec, 'water_v', ok, true);

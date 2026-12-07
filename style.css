@@ -812,5 +812,15 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   .pp-short .pp-btns { margin-top: 6px; }
   .pp-short .pp-btns button { white-space: nowrap; padding: 6px 4px; font-size: 12px; }
   .pp .ppMore { display: block; width: 100%; margin-top: 4px; background: none !important; color: var(--accent) !important; border: 0 !important; padding: 2px 0; font-weight: 600; text-align: left; }
-  .leaflet-popup-content { max-height: min(46vh, calc(100dvh - 330px)) !important; }
+  /* v156 (round 5: at ~430 px on a short screen this came out under 100 px, so only the coordinates showed and
+     "More readings" was cut off): never shorter than the short readout itself, and it scrolls */
+  .leaflet-popup-content { max-height: max(210px, min(46vh, calc(100dvh - 330px))) !important; overflow-y: auto; }
+}
+
+/* v156 (round 5: on very narrow phones the date bar, Jump to and the home chip stacked down half the map):
+   Jump to and the home chip sit side by side and smaller under 430 px */
+@media (max-width: 430px) {
+  #topLeft { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; max-width: calc(100vw - var(--rail) - 64px); }
+  #topLeft > #zone { max-width: 46%; font-size: 12px; padding-top: 4px; padding-bottom: 4px; }
+  #topLeft > #homeTop { max-width: 50%; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 4px; padding-bottom: 4px; }
 }
