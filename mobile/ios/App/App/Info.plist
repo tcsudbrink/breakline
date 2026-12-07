@@ -44,7 +44,7 @@
     </dict>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Breakline uses your location to show your boat on the chart, steer you to spots and routes, track your trip and mark a man-overboard position. It stays on your device.</string>
+	<string>Breakline uses your location to show your boat on the chart, steer you to spots and routes, track your trip and mark a man-overboard position. Trips you record, catches you log and positions you share with your crew or Ask Breakline are saved to your account.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UILaunchStoryboardName</key>

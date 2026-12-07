@@ -46,7 +46,7 @@ RUN IT
 • Water alerts by email when the water you want shows up inside your range
 • Recent charts saved on your phone, so the last look is there when signal drops offshore
 
-Coverage from Maine to Panama, with fast, always-up charts for the Mid-Atlantic canyons, Florida, the Gulf, Texas, Pacific Mexico and Central America.
+Coverage on the US East and Gulf coasts, California and Hawaii, Bermuda and the Caribbean, Mexico, Central and South America, the Azores, Madeira, the Canaries and Spain, southern and East Africa and the Indian Ocean islands, and Australia and New Zealand.
 
 Data from NOAA, NASA and Copernicus Marine. Breakline is a fishing planning tool and is not for navigation. Always navigate with proper charts and your own electronics.
 
@@ -72,3 +72,41 @@ Same text as the Google Play full description above.
 **Support URL:** https://www.breaklinefishing.com/feedback
 **Marketing URL:** https://www.breaklinefishing.com
 **Privacy Policy URL:** https://www.breaklinefishing.com/privacy
+
+## Privacy answers (drafted 2026-12-07; match https://www.breaklinefishing.com/privacy)
+
+Tracking: **No.** The Google Ads tag and Meta pixel load on the website only, never inside the app (track.js, v159),
+so no App Tracking Transparency prompt and nothing under "Data Used to Track You". Keep it that way or both change.
+Processors (not "sharing"): Supabase (database/sign-in), Vercel (hosting), Stripe (billing, website only), Resend
+(email), Anthropic (Ask Breakline answers), GitHub Pages (chart copies, no personal data).
+
+### Apple App Privacy ("Data Linked to You"; nothing is "Not Linked", nothing is tracking)
+| Apple data type | What it is in Breakline | Purposes |
+|---|---|---|
+| Contact Info: Name, Email Address, Phone Number | sign-up form | App Functionality; Developer's Advertising or Marketing (trial check-in and follow-up emails) |
+| Location: Precise Location | Track my day GPS tracks, logged catch positions, crew position sharing, position sent with an Ask question | App Functionality |
+| User Content: Other User Content | spots, routes, notes, alerts, feedback, Ask Breakline questions | App Functionality; Product Personalization (picks tuned to your catches) |
+| User Content: Customer Support | the in-app feedback form | App Functionality |
+| Identifiers: User ID | the account id | App Functionality |
+| Purchases: Purchase History | subscription plan and renewal date | App Functionality |
+| Usage Data: Product Interaction | which charts/tools are opened, general chart area (about 6 miles, not device location) | Analytics |
+| Diagnostics: Performance Data, Other Diagnostic Data | chart load times, error messages | Analytics |
+
+### Google Play Data safety
+- Collected, not shared (processors don't count as sharing). Encrypted in transit: **Yes**. Users can request deletion: **Yes**.
+- Account deletion URL (Play asks for a web link): https://www.breaklinefishing.com/privacy#choices (in-app: Settings > Delete my account).
+- Personal info: Name, Email address, Phone number. Required. Account management, Developer communications.
+- Location: Precise location. Optional (only Track my day / crew / Ask). App functionality.
+- Messages / App activity: "Other user-generated content" (spots, notes, feedback, Ask questions). Optional. App functionality, Personalization.
+- App activity: App interactions. Analytics.
+- App info and performance: Diagnostics, Other app performance data. Analytics.
+- Financial info: Purchase history (plan status only, no card data). App functionality.
+- Device or other IDs: none (no advertising ID inside the app).
+
+## Reviewer notes (both stores)
+Sign-in: info+appreview@breaklinefishing.com (on public.free_accounts, so full access incl. Ask Breakline).
+Tyler creates it with the app's sign-up form and keeps the password in his password manager; it goes only into
+the store consoles' "App review / sign-in required" fields. Suggested note:
+"Breakline is a satellite fishing chart. Sign in with the account above; it has full access. Tap the water anywhere
+for readings, Where to fish for ranked spots, and Ask for the AI assistant. Location is used for the boat position,
+Track my day and man-overboard. Breakline is a planning tool and is not for navigation."
