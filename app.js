@@ -2376,19 +2376,33 @@ function computeFtle(c) {
 
 // HF radar surface currents (IOOS, hourly). 6 km normally, 1 km when zoomed in. Newest of the last 3 hours per cell.
 const HF = { lat: [21.74, 46.49], lon: [-97.88, -57.2] };
+// v154: NOAA's West Coast ERDDAP keeps dropping and re-adding its HF radar datasets (Dec 7 2026: 'ucsdHfrE6' gone,
+// then 'ucsdHfrE6_Lon0360' listed and gone again within the hour; only the 1 km 'ucsdHfrE1' stayed). Try a short
+// list in order and remember the first one that answers. L = 360 for the 0-360 longitude copies.
+const HF_IDS = { lo: [['ucsdHfrE6', 0], ['ucsdHfrE6_Lon0360', 360], ['ucsdHfrE2', 0], ['ucsdHfrE2_Lon0360', 360], ['ucsdHfrE1', 0]], hi: [['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360]] };
+const HF_OK = {};
 async function loadHF(hi = false) {
-  // v153: NOAA retired 'ucsdHfrE6' (now "unknown dataset"); the same 6 km grid lives on as 'ucsdHfrE6_Lon0360' (0-360 longitudes)
-  const id = hi ? 'ucsdHfrE1' : 'ucsdHfrE6_Lon0360', res = hi ? 0.009 : 0.055, L = hi ? 0 : 360;
-  const w = windowFor(res, 320);
+  const res = hi ? 0.009 : 0.055, w = windowFor(res, 320), key = hi ? 'hi' : 'lo';
   const s = Math.max(w.s, HF.lat[0]), n = Math.min(w.n, HF.lat[1]), we = Math.max(w.w, HF.lon[0]), ee = Math.min(w.e, HF.lon[1]);
   if (s >= n || we >= ee) return null;
   const tq = S.date ? `(${S.date}T10:00:00Z):1:(${S.date}T12:00:00Z)` : 'last-2:1:last';
-  const box = `[(${s}):${w.stride}:(${n})][(${we + L}):${w.stride}:(${ee + L})]`;
-  const sec = parseAsc(await getText(`/erddap/pfeg/griddap/${id}.asc?${q(`water_u[${tq}]${box},water_v[${tq}]${box}`)}`));
-  const ok = (x) => (Math.abs(x) < 4 ? x : NaN);
-  const u = toGrid(sec, 'water_u', ok, true), v = toGrid(sec, 'water_v', ok, true);
-  const newest = (g) => { const out = g.slices[g.slices.length - 1].slice(); for (let k = g.slices.length - 2; k >= 0; k--) for (let i = 0; i < out.length; i++) if (out[i] !== out[i]) out[i] = g.slices[k][i]; return out; };
-  return { ...u, lon0: u.lon0 - L, u: newest(u), vv: newest(v), slices: null, win: { ...w, hi }, time: u.times[u.times.length - 1] };
+  const list = HF_OK[key] ? [HF_OK[key], ...HF_IDS[key].filter((x) => x[0] !== HF_OK[key][0])] : HF_IDS[key];
+  let last;
+  for (const [id, L] of list) {
+    // the 1 km grid standing in for the 6 km one: thin it so the request stays the same size
+    const st = !hi && id.startsWith('ucsdHfrE1') ? Math.max(1, Math.round(w.stride * res / 0.009)) : !hi && id.startsWith('ucsdHfrE2') ? Math.max(1, Math.round(w.stride * res / 0.018)) : w.stride;
+    const box = `[(${s}):${st}:(${n})][(${we + L}):${st}:(${ee + L})]`;
+    let text;
+    try { text = await getText(`/erddap/pfeg/griddap/${id}.asc?${q(`water_u[${tq}]${box},water_v[${tq}]${box}`)}`); }
+    catch (e) { last = e; if (/isn't answering|is down right now|backing off/i.test(e.message || '')) break; continue; }   // a down server: don't walk the list
+    HF_OK[key] = [id, L];
+    const sec = parseAsc(text);
+    const ok = (x) => (Math.abs(x) < 4 ? x : NaN);
+    const u = toGrid(sec, 'water_u', ok, true), v = toGrid(sec, 'water_v', ok, true);
+    const newest = (g) => { const out = g.slices[g.slices.length - 1].slice(); for (let k = g.slices.length - 2; k >= 0; k--) for (let i = 0; i < out.length; i++) if (out[i] !== out[i]) out[i] = g.slices[k][i]; return out; };
+    return { ...u, lon0: u.lon0 - L, u: newest(u), vv: newest(v), slices: null, win: { ...w, hi }, time: u.times[u.times.length - 1], hfId: id };
+  }
+  throw last || new Error('HF radar unavailable');
 }
 function hfCovers() {
   const ok = (h, res) => h !== undefined && (h === null || covers(h, res, 320));
