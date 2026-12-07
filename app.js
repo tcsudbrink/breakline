@@ -5727,26 +5727,44 @@ async function syncSettings(first) {
   }
 }
 // ---------- Access: 5-day free trial, then Pro $100/yr or Pro + AI $200/yr (with Ask Breakline); free_accounts never pay ----------
-// Flip PAYWALL_LIVE to true once Stripe is set up (see supabase/SETUP.md). Until then an ended trial still gets in.
-const PAYWALL_LIVE = false, PRICE_TXT = '$100 a year', PRICE_AI_TXT = '$200 a year';
+// v158 (Tyler 2026-12-07): the paywall turns itself on at midnight ET Jan 1 (end of the founding member month), but
+// only once Stripe takes real money (GET /api/checkout says live). If going live slips, ended trials keep getting in
+// rather than hitting a paywall that can't charge them. Free accounts are never gated (my_access says 'free').
+const PAYWALL_FROM = Date.parse('2027-01-01T05:00:00Z'), PRICE_TXT = '$100 a year', PRICE_AI_TXT = '$200 a year';
 ACCT.access = store.get('access', null);
+ACCT.payLive = store.get('payLive', false);
+const paywallOn = () => Date.now() >= PAYWALL_FROM && ACCT.payLive;
 async function checkAccess() {
   if (!ACCT.user) return;
   try {
     const { data, error } = await ACCT.sb.rpc('my_access'); if (error) throw error;
     ACCT.access = data; store.set('access', data);
   } catch (e) { console.warn('access', e); }      // offline: keep the last answer, never lock someone out for no signal
+  if (ACCT.access?.status === 'expired' && Date.now() >= PAYWALL_FROM) {
+    try { ACCT.payLive = !!(await (await fetch('/api/checkout', { cache: 'no-store' })).json()).live; store.set('payLive', ACCT.payLive); }
+    catch (e) { /* offline: keep the last answer */ }
+  }
   applyAccess();
 }
+// a tab left open over New Year re-checks right after midnight ET instead of waiting for the next sync
+if (PAYWALL_FROM > Date.now() && PAYWALL_FROM - Date.now() < 3 * 864e5) setTimeout(() => checkAccess(), PAYWALL_FROM - Date.now() + 5000);
 function applyAccess() {
   const a = ACCT.access, st = a?.status;
   ACCT.plan = st === 'pro' || st === 'free' ? 'pro' : 'free';
   paintAcct();
   ACCT_HOOK.askPaint?.();
   if (G.mode === 'recovery' && !$('gate').hidden) return;
-  if (st === 'expired' && PAYWALL_LIVE) { gateMode('paywall'); showGate(true); }
+  if (st === 'expired' && paywallOn()) { gateMode('paywall'); showGate(true); }
   else showGate(false);
 }
+// debug: window.__paywall('2027-01-01T06:00:00Z', true, 'expired') -> would the paywall show then? (restores everything)
+window.__paywall = (iso, live, status) => {
+  const now = Date.now, a = ACCT.access, l = ACCT.payLive, m = G.mode, hid = $('gate').hidden;
+  try {
+    Date.now = () => Date.parse(iso); ACCT.access = { status }; ACCT.payLive = live; applyAccess();
+    return { gated: !$('gate').hidden && G.mode === 'paywall', title: $('gTitle').textContent, pro: $('gGo').textContent, ai: $('gGoAi').hidden ? null : $('gGoAi').textContent };
+  } finally { Date.now = now; ACCT.access = a; ACCT.payLive = l; gateMode(m); showGate(!hid); }
+};
 const daysLeft = (t) => Math.max(0, Math.ceil((Date.parse(t) - Date.now()) / 864e5));
 async function payApi(path, body) {
   const { data } = await ACCT.sb.auth.getSession();
@@ -5925,7 +5943,7 @@ if (SB_URL && SB_KEY) {
   // a saved session opens straight into the chart; otherwise the sign-in screen waits for the session check
   const had = !!localStorage.getItem('breakline.auth');
   showGate(!had);
-  if (had && ACCT.access?.status === 'expired' && PAYWALL_LIVE) { gateMode('paywall'); showGate(true); }
+  if (had && ACCT.access?.status === 'expired' && paywallOn()) { gateMode('paywall'); showGate(true); }
   if (!sbInit()) { gMsg('Could not load sign-in. Check your connection and reload.', true); showGate(true); }
   else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
   paintAcct();
