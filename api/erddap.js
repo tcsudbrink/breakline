@@ -21,6 +21,7 @@ const HOSTS = {
 // gets an instant "unavailable" (and shows the saved chart) instead of everyone queueing on a server that won't answer.
 const OFF = {};                          // host -> time it may be asked again
 const OFF_MS = { refused: 30 * 60 * 1000, hung: 5 * 60 * 1000 };
+const NO_HUNG_BACKOFF = new Set(['ndbc', 'enc', 'pacioos']);   // a timeout here fails just that request
 function off(name, why, status) {
   OFF[name] = Date.now() + OFF_MS[why];
   return new Response(why === 'refused' ? 'NOAA is refusing requests from Breakline right now' : 'NOAA not responding', {
@@ -40,8 +41,10 @@ export async function GET(req) {
   try {
     up = await fetch(host + m[2] + query, { headers: { 'User-Agent': 'Breakline/1.0 (+https://www.breaklinefishing.com)' }, signal: AbortSignal.timeout(55000) });
   } catch (e) {
-    // a connection that never opens (NOAA's firewall) gives up in ~10 s; a slow answer on an open one takes the full 55 s
-    return m[1] === 'ndbc' || m[1] === 'enc' ? new Response('NOAA not responding', { status: 504, headers: { 'Cache-Control': 'no-store' } }) : off(m[1], 'hung', 504);
+    // a connection that never opens (NOAA's firewall) gives up in ~10 s; a slow answer on an open one takes the full 55 s.
+    // PacIOOS (wind + seas) normally answers in ~1 s and its odd timeout is a one-off, so a single hang there must not
+    // blank the weather layers for 5 minutes; it still backs off on a real refusal (403/429 below).
+    return NO_HUNG_BACKOFF.has(m[1]) ? new Response('NOAA not responding', { status: 504, headers: { 'Cache-Control': 'no-store' } }) : off(m[1], 'hung', 504);
   }
   if (up.status === 403 || up.status === 429) {
     const t = await up.text().catch(() => '');
