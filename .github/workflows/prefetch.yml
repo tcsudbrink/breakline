@@ -41,13 +41,12 @@ jobs:
           path: site/live/mur
           key: mur-${{ github.run_id }}
           restore-keys: mur-
-      # Its own limit, well under the job's 25: on 2026-12-07 the runner's network dropped mid-fetch and a call hung
-      # past every Python timeout (DNS isn't covered), the job hit 25 min and was killed whole, so "Queue the next
-      # check" never ran and the chain stopped. A hang now fails just this step; publishing is skipped and the next
-      # run is still queued.
+      # Its own limit under the job's 25, so a fetch that hangs (a call stuck past Python's timeouts, e.g. on DNS) fails
+      # just this step and the always() steps below still queue the next run, instead of the whole job being killed
+      # and the chain stopping. 21, not less: a catch-up run after a 3-hour gap (2026-12-07) took 20 minutes here.
       - name: Fetch charts (starts from what is already published)
         id: fetch
-        timeout-minutes: 15
+        timeout-minutes: 21
         env:
           LIVE_SEED: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/live
           PREFETCH_BUDGET_S: "480"
