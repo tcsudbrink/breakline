@@ -2491,7 +2491,7 @@ async function mur1kFor(win, date) {
 // Grid: zoom z cell = 0.01 * 2^(7 - z) deg, 128 x 128 cells a tile, tile (x, y) from lon -180 / lat -90, rows S->N,
 // int16 value/scale (log10 first for log layers), 32767 = none, rows delta-coded, gzip. When a tile set is missing
 // or the flag is off, the app takes exactly the path it took before (so turning the flag off is the rollback).
-const GT_URL = '';                    // the public tile store; set once it exists (empty = flag can't turn on)
+const GT_URL = '';                    // the tile Worker, https://breakline-tiles.<sub>.workers.dev/ (R2 behind it); empty = flag can't turn on
 const GT = { idx: null, meta: new Map(), tiles: new Map() };
 {
   const m = location.search.match(/[?&]gt=([01])/);
@@ -7451,7 +7451,7 @@ function offEstimateMb(files) {
 async function offDelete(note) {
   try {
     const c = await caches.open(OFF_CACHE);
-    for (const req of await c.keys()) if (/\/live\/|\/depth15\/|blob\.vercel-storage\.com|\/gt\//.test(req.url)) await c.delete(req);
+    for (const req of await c.keys()) if (/\/live\/|\/depth15\/|breakline-tiles\.[^/]*workers\.dev|\/gt\//.test(req.url)) await c.delete(req);
   } catch (e) { /* nothing saved */ }
   store.set('offPack', null); offShow(note); offBanner?.();
 }
