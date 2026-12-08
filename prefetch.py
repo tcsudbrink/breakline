@@ -418,7 +418,10 @@ CMEMS = "https://wmts.marine.copernicus.eu/teroWmts"
 CM_SRC = {   # item key: (layer, min, max, log, ENC)  - same layers and ranges as CM in app.js
     "chl/cm_l4": ("OCEANCOLOUR_GLO_BGC_L4_NRT_009_102/cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D_202311/CHL", 0.01, 50.0, True, "chl"),
     "zsd/cm": ("OCEANCOLOUR_GLO_BGC_L4_NRT_009_102/cmems_obs-oc_glo_bgc-transp_nrt_l4-gapfree-multi-4km_P1D_202311/ZSD", 0.5, 60.0, True, "zsd"),
+    # v161 (UAT R7): the "Daily pass (Copernicus)" chlorophyll too, so no Copernicus pick asks Copernicus from a phone
+    "chl/cm_l3": ("OCEANCOLOUR_GLO_BGC_L3_NRT_009_101/cmems_obs-oc_glo_bgc-plankton_nrt_l3-multi-4km_P1D_202411/CHL", 0.01, 50.0, True, "chl"),
 }
+CM_NO_PREV = {"chl/cm_l3"}                             # a single day's pass: never patch its cloud holes with yesterday
 CM_Z = 5                                               # ~0.044 deg pixels: the products are 4 km
 _CM_INV = None
 
@@ -458,7 +461,20 @@ def _merc(lat):
     return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
 
 
-def cm_fetch(zone, key):
+def cm_newest_day(key):
+    """Newest day Copernicus has for a layer (one small tile per day tried). Same answer for every zone."""
+    layer, lo, hi, log, _ = CM_SRC[key]
+    style, today = _cm_style(lo, hi, log), dt.datetime.now(dt.timezone.utc).date()
+    for d in range(0, 7):
+        cand = (today - dt.timedelta(days=d)).isoformat()
+        try:
+            _cm_tile(layer, style, 3, 2, 3, cand); return cand
+        except Exception:  # noqa: BLE001
+            continue
+    raise RuntimeError("Copernicus has no recent day")
+
+
+def cm_fetch(zone, key, day=None):
     layer, lo, hi, log, enc = CM_SRC[key]
     style, inv, box, z = _cm_style(lo, hi, log), _cm_inverse(), ZONES[zone], CM_Z
     n = 2 ** z
@@ -466,16 +482,7 @@ def cm_fetch(zone, key):
     ty = lambda lat: int((1 - _merc(lat) / math.pi) / 2 * n)                        # noqa: E731
     x0, x1, y0, y1 = tx(box["w"]), tx(box["e"] - 1e-9), ty(box["n"]), ty(box["s"] + 1e-9)
     # newest day with a zoomed-out tile, then fill any zoomed-in holes from the day before
-    today = dt.datetime.now(dt.timezone.utc).date()
-    day = None
-    for d in range(0, 7):
-        cand = (today - dt.timedelta(days=d)).isoformat()
-        try:
-            _cm_tile(layer, style, 3, 2, 3, cand); day = cand; break
-        except Exception:  # noqa: BLE001
-            continue
-    if not day:
-        raise RuntimeError("Copernicus has no recent day")
+    day = day or cm_newest_day(key)
     W, H = (x1 - x0 + 1) * 256, (y1 - y0 + 1) * 256
     mos = np.full((H, W), np.nan, dtype=np.float32)
     lo_, hi_ = (math.log10(lo), math.log10(hi)) if log else (lo, hi)
@@ -483,7 +490,8 @@ def cm_fetch(zone, key):
     for y in range(y0, y1 + 1):
         for x in range(x0, x1 + 1):
             px = None
-            for k, dd in enumerate((day, (dt.date.fromisoformat(day) - dt.timedelta(days=1)).isoformat())):
+            days = (day,) if key in CM_NO_PREV else (day, (dt.date.fromisoformat(day) - dt.timedelta(days=1)).isoformat())
+            for k, dd in enumerate(days):
                 try:
                     px = _cm_tile(layer, style, z, x, y, dd); used_prev += k; break
                 except Exception:  # noqa: BLE001
@@ -513,23 +521,35 @@ def cm_fetch(zone, key):
 
 
 def run_cmems(items, deadline):
+    """Breakline's own copies of the Copernicus color/clarity layers, every zone, at the products' own 4 km.
+    v161 (UAT R7): these layers publish once a day, so each run asks Copernicus once per layer for its newest day and
+    only downloads a zone whose copy is older than that (or patched with yesterday's tiles); the rest just get a new
+    "got" stamp. Missing copies go first, and the layers take turns so one never waits behind another's rebuild."""
     due = [(z, k) for k in CM_SRC for z in ZONES if age_h(items.get(f"{z}/{k}/latest") or {}) >= LATEST_MAX_AGE_H]
-    due.sort(key=lambda d: age_h(items.get(f"{d[0]}/{d[1]}/latest") or {}), reverse=True)
-    due = due[:12]          # ~1 minute a run; the 10-minute runs cycle through every zone well inside the 3 hours
-    changed = False
+    order = ["east", "fl"] + [z for z in ZONES if z not in ("east", "fl")]     # where the users are, first
+    rank = {(z, k): order.index(z) for z, k in due}
+    due.sort(key=lambda d: (-min(age_h(items.get(f"{d[0]}/{d[1]}/latest") or {}), 99.0) // 3, rank[d]))
+    newest, pulls, changed = {}, 0, False
     for zone, key in due:
-        if time.time() > deadline:
-            print("time budget reached before all Copernicus copies", flush=True); break
-        ident = f"{zone}/{key}/latest"
+        if time.time() > deadline or pulls >= 24:
+            print("Copernicus copies: rest waits for the next run", flush=True); break
+        ident, old = f"{zone}/{key}/latest", items.get(f"{zone}/{key}/latest") or {}
         try:
-            e, old = cm_fetch(zone, key), items.get(ident)
-            if old and old.get("file") and old["file"] != e["file"] and os.path.exists(os.path.join(OUT, old["file"])):
+            if key not in newest:
+                newest[key] = cm_newest_day(key)
+            day = newest[key]
+            if old.get("file") and old.get("time", "")[:10] == day and not old.get("prevFill"):
+                items[ident] = {**old, "got": now_iso()}; changed = True          # Copernicus has nothing newer
+                print("same", ident, day, flush=True); continue
+            pulls += 1
+            e = cm_fetch(zone, key, day)
+            if old.get("file") and old["file"] != e["file"] and os.path.exists(os.path.join(OUT, old["file"])):
                 retire(old["file"])
             items[ident] = e; changed = True
             print("OK  ", ident, e["time"][:10], f"prev-day tiles {e.get('prevFill', 0)}", flush=True)
         except Exception as ex:  # noqa: BLE001
             print("FAIL", ident, str(ex)[:100], flush=True)
-            if not (items.get(ident) or {}).get("file"):
+            if not old.get("file"):
                 items[ident] = {"none": True, "got": now_iso()}; changed = True   # look again in 3 h, don't hog every run
     return changed
 

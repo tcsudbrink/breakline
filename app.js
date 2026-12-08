@@ -4448,6 +4448,7 @@ function cmSavedKey(prod) {
   const p = PRODUCTS[prod]; if (!p || (p.zlev && S.zlev)) return null;
   if (p.cm === 'zsd') return 'zsd/cm';
   if (p.family === 'chl' && curSrc('chl').cm === 'chl_l4') return 'chl/cm_l4';
+  if (p.family === 'chl' && curSrc('chl').cm === 'chl_l3') return 'chl/cm_l3';   // v161: the daily pass is copied too
   return null;
 }
 // Copernicus served some tiles blank or not at all: fill those holes from our saved copy of the same layer
@@ -4506,7 +4507,7 @@ async function preForView(prod, force) {
     if (!force) return null;
     const e = preEntry(`${zone}/${cmK}/latest`);
     if (e?.file) return { ...(await preGrid(e, cmK === 'zsd/cm' ? p.conv : CHL)), win: { ...PRE_BOX[zone], pre: true, stride: 1 }, src: p.family ? S.src[p.family] : 'cmems', via: 'Breakline copy of Copernicus' };
-    if (cmK === 'zsd/cm') return null;
+    if (cmK !== 'chl/cm_l4') return null;      // no copy yet: only gap-free color has NOAA's gap-filled copy behind it
   }
   if (!p.family) return null;
   const key = S.src[p.family], s = curSrc(p.family);
