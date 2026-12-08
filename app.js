@@ -17,7 +17,10 @@ setTimeout(() => { if (!window.BL_READY && EARLY_ERRS.length && /^https?:/.test(
 // v166: HTML escaping, defined first. It used to sit at line ~7000, and the spot list drawn during startup (with a
 // bite window on any spot) hit it before it existed: that error stopped the rest of app.js (sync, chart taps, Ask).
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const WORLD = { s: -50, n: 60, w: -180, e: 180 };   // the whole fishing world (data windows still follow the screen)
+const WORLD = { s: -50, n: 60, w: -180, e: 200 };   // the whole fishing world (data windows still follow the screen)
+// v188: the map pans 20 degrees past the dateline (Fiji's east side, the Lau group, Tonga, Samoa) instead of stopping at
+// 180. Views east of 180 use longitudes 180-200; data in -180..180 is matched to them by wrapLon/frame shifts.
+const wrapLon = (lo) => ((((lo + 180) % 360) + 360) % 360) - 180;
 // Fishing zones: quick-jump views, a default home port, and the boxes the hourly prefetch covers (keep in sync with prefetch.py)
 const ZONES = {
   ne: { label: 'Northeast canyons', view: [[39.0, -74.5], [41.6, -68.5]], home: 'Montauk', box: 'east' },
@@ -260,7 +263,8 @@ const PORTS = [
 
 const q = (s) => encodeURIComponent(s);
 const latRange = (w, asc) => (asc ? `(${w.s}):${w.stride}:(${w.n})` : `(${w.n}):${w.stride}:(${w.s})`);
-const lonRange = (w) => `(${w.w}):${w.stride}:(${w.e})`;
+// v188: ERDDAP grids stop at 180: a window east of it asks for the same water at -180..-160; one across it gets the west part
+const lonRange = (w) => (w.w >= 180 ? `(${+(w.w - 360).toFixed(4)}):${w.stride}:(${+(w.e - 360).toFixed(4)})` : `(${w.w}):${w.stride}:(${Math.min(w.e, 179.99)})`);
 const C2F = (c) => c * 9 / 5 + 32;
 
 // Satellite sources you can pick between (in the chart picker) for the two main charts.
@@ -637,7 +641,7 @@ function ddm(v, pos, neg) {
   if (m >= 59.995) { d += 1; m = 0; }
   return `${d}°${m.toFixed(2).padStart(5, '0')}'${h}`;
 }
-const fmtLL = (lat, lon) => `${ddm(lat, 'N', 'S')}  ${ddm(lon, 'E', 'W')}`;
+const fmtLL = (lat, lon) => `${ddm(lat, 'N', 'S')}  ${ddm(wrapLon(lon), 'E', 'W')}`;
 
 function rangeBearing(a, b) {
   const R = 3440.065, r = Math.PI / 180;
@@ -780,7 +784,8 @@ function toGrid(sec, v, conv, all) {
 function sample(g, lat, lon, vals) {
   if (!g) return NaN;
   const v = vals || g.v;
-  const fy = (lat - g.lat0) / g.dlat, fx = (lon - g.lon0) / g.dlon;
+  const fy = (lat - g.lat0) / g.dlat; let fx = (lon - g.lon0) / g.dlon;
+  if (fx < -0.5 || fx > g.nx - 0.5) { const f2 = (lon + (lon < g.lon0 ? 360 : -360) - g.lon0) / g.dlon; if (f2 >= -0.5 && f2 <= g.nx - 0.5) fx = f2; }   // v188: across the dateline
   if (fx < -0.5 || fy < -0.5 || fx > g.nx - 0.5 || fy > g.ny - 0.5) return NaN;
   const x0 = clamp(Math.floor(fx), 0, g.nx - 1), y0 = clamp(Math.floor(fy), 0, g.ny - 1);
   const x1 = Math.min(x0 + 1, g.nx - 1), y1 = Math.min(y0 + 1, g.ny - 1);
@@ -1237,7 +1242,10 @@ const Chart = L.Layer.extend({
     drawChart(ctx, size);
   },
 });
-function project(lat, lon) { const p = map.latLngToContainerPoint([lat, lon]); return [p.x, p.y]; }
+// v188: points and lines stored at -180..180 draw on the side of the dateline the view is on
+let VIEW_LNG = map.getCenter().lng;
+map.on('move', () => { VIEW_LNG = map.getCenter().lng; });
+function project(lat, lon) { const p = map.latLngToContainerPoint([lat, lon + Math.round((VIEW_LNG - lon) / 360) * 360]); return [p.x, p.y]; }
 let chart;   // created at the bottom, once everything it draws is defined
 
 function strokeRings(ctx, rings, minLen = 0) {
@@ -1414,7 +1422,7 @@ function drawGrid(ctx, size, z) {
   const fmt = (v, h) => { const a = Math.abs(v), d = Math.floor(a + 1e-9), m = Math.round((a - d) * 60); return `${d}°${String(m).padStart(2, '0')}'${h}`; };
   for (const [k, v, p] of lab) {
     if (k === 'lat' && nth(v, eLat) && p > 60 && p < size.y - 110) tag(ctx, fmt(v, v >= 0 ? 'N' : 'S'), 4, p, 'left');
-    if (k === 'lon' && nth(v, eLon) && p > 90 && p < size.x - 60) tag(ctx, fmt(v, v >= 0 ? 'E' : 'W'), p, 60, 'center');
+    if (k === 'lon' && nth(v, eLon) && p > 90 && p < size.x - 60) { const wv = wrapLon(v); tag(ctx, fmt(wv, wv >= 0 && wv < 180 ? 'E' : 'W'), p, 60, 'center'); }
   }
   ctx.restore();
 }
@@ -1897,6 +1905,7 @@ map.on('zoomend', () => { const band = map.getZoom() >= 9; if (band !== lastBuoy
 let RCLIP = null;
 function rasterize(g, pixel) {   // pixel(lat, lon, out[4]) -> sets rgba; returns {url, bounds}
   let s = g.lat0 - g.dlat / 2, n = g.lat0 + (g.ny - 0.5) * g.dlat, w = g.lon0 - g.dlon / 2, e = g.lon0 + (g.nx - 0.5) * g.dlon, cols = g.nx;
+  { const sh = Math.round((VIEW_LNG - (w + e) / 2) / 360) * 360; w += sh; e += sh; }   // v188: the copy of the world on screen
   RCLIP = null;
   if (map.getZoom() >= 11) {
     const b = map.getBounds().pad(0.6), cs = Math.max(s, b.getSouth()), cn = Math.min(n, b.getNorth()), cw = Math.max(w, b.getWest()), ce = Math.min(e, b.getEast());
@@ -3462,6 +3471,7 @@ async function nwGrid(s, n, w, e, st) {
 // one spot: the 3x3 cells around it (one CDN copy per half-degree square), then the nearest cell (with seas, if any)
 const NWP = new Map();
 function nwPoint(lat, lon) {
+  lon = wrapLon(lon);   // v188: east of the dateline
   const la = NW_SNAP(lat), lo = NW_SNAP(lon), k = `${la},${lo},${NW_DAY0()}`;
   if (!NWP.has(k)) NWP.set(k, nwGrid(la - 0.5, la + 0.5, lo - 0.5, lo + 0.5, 1).catch((e) => { NWP.delete(k); throw e; }));
   return NWP.get(k).then((g) => {
@@ -3491,6 +3501,7 @@ setTimeout(() => { try { const h = PORTS.find((x) => x[0] === S.home); if (h) nw
 // ---------- Inshore wind (NOAA GFS hourly, knots) ----------
 const WIND = new Map();
 function windFor(lat, lon) {
+  lon = wrapLon(lon);
   const k = `${lat.toFixed(2)},${lon.toFixed(2)}`;
   if (!WIND.has(k)) WIND.set(k, nwPoint(lat, lon)
     .then((P) => P.hours.map((t, i) => ({ t, kt: P.ws[i], dir: P.wd[i], g: null })).filter((x) => x.kt != null && x.t < Date.now() + 3 * 864e5))
