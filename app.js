@@ -268,6 +268,164 @@ const srcUrl = (s, w, t) => `/erddap/${s.host}/griddap/${s.id}.asc?${q(`${s.v}[(
 const curSrc = (fam) => SRC[fam][S.src[fam]] || Object.values(SRC[fam])[0];
 
 // Every product: where its data lives, native resolution, how many cells to aim for across the window
+// LAYER_GUIDE and KSW sit up here (not next to the code that uses them) because the legend can draw while the
+// rest of this file is still waiting on a load; a const further down is not defined yet then (UAT R7: CHL crash).
+// ---------- Layer guide: the ⓘ next to the legend title explains the chart you're looking at ----------
+// what = what the colors are, good = what fishermen look for, watch = limits of the data.
+const LAYER_GUIDE = {
+  sst: {
+    what: 'Surface water temperature from satellites. Pick the source under the Water temp button: single passes are the sharpest but clouds leave holes; the blended and cloud-free products fill the holes by estimating, so they smooth out small breaks.',
+    good: ['Temperature breaks: places where the colors bunch up tight, meaning the water changes 1-2°F or more within a mile or two. Bait collects on them and predators patrol them.',
+      'Work the warm side of a break, and anywhere a break crosses structure (canyon heads, the 100 fathom curve, humps).',
+      'Match the water to the fish: open Where to fish and pick a species to see its sweet spot (yellowfin about 72-79°F, white marlin 71-78°F, mahi 74-82°F, bluefin 58-68°F).'],
+    watch: 'A pass is a snapshot of the very top skin of the water, and it can be a day or more old. Breaks move several miles a day in the Gulf Stream.',
+  },
+  goes: {
+    what: 'Surface temperature from the GOES-19 weather satellite, which sees the whole region every hour. Each pixel is the newest clear look from the last 24 hours, so you see a break moving through the day.',
+    good: ['The same breaks as Water temp, but fresher: use it to check where a break is this morning, not where it was yesterday.',
+      'Step through the hours to see which way a break or eddy edge is drifting, then set up ahead of it.'],
+    watch: 'It is coarser (about 2 km) than the polar passes, and it cannot see through clouds. Breakline keeps its own saved copy, built straight from NOAA\'s satellite files.',
+  },
+  chl: {
+    what: 'Chlorophyll is plankton, measured by the color of the water from space. It stands in for food and water clarity: purple and blue is clean, low-food blue water; green and yellow is plankton-rich; orange and red is dirty coastal or river water.',
+    good: ['Color edges: where blue water meets green within a mile or two. One of the most reliable signs offshore, and it often shows when the temperature does not.',
+      'For billfish, tuna and mahi, fish the blue side of the edge, roughly 0.1-0.3 mg/m³ ("blue-green" transition water).',
+      'Green water close to a clean edge holds the bait; very green water far from any edge is usually slow for pelagics.'],
+    watch: 'Clouds leave gaps. The gap-free products fill them by estimating, and NOAA\'s gap-free product can run weeks behind, so check the date in the legend.',
+  },
+  sss: {
+    what: 'How salty the water is, in PSU (about parts per thousand). Open ocean and the Gulf Stream run 35.5-36.5; shelf water 32-34; river and sound outflow lower. The surface reading is from NASA\'s SMAP satellite; the deeper levels (pick a depth under the button) are from the Copernicus ocean model.',
+    good: ['Salinity edges: a fast change in saltiness is a boundary between two water masses. It can show an edge when the surface temps have evened out, which happens a lot in summer.',
+      'Blue-water species (billfish, tuna, wahoo) are most comfortable in full ocean salinity, about 35 and up.',
+      'The edge of a river plume (the Mississippi, the Chesapeake, the Amazon water that reaches the Caribbean) gathers weed, bait and mahi. Fish the salty side.',
+      'At depth: salty water under the surface often marks where the Gulf Stream or an eddy really is, even when the surface has been mixed by wind.'],
+    watch: 'The satellite is coarse (about 25 km) and cannot read close to land, so it misses small inlet and sound outflows. Use it for the big picture, then fine-tune on temp and color.',
+  },
+  tdep: {
+    what: 'Water temperature below the surface, from the Copernicus ocean model (about 5 mi detail, daily). Pick a depth with the Depth button. Tap ▶ on the date bar to see the model forecast up to 9 days ahead.',
+    good: ['The thermocline: where the temp drops fast between two depths is where bait and gamefish hold. Compare 50, 100 and 150 ft.',
+      'Tuna and billfish feed under warm surface water as long as the water below stays in their range: yellowfin and bigeye range much deeper than mahi or sailfish.',
+      'A warm eddy that is deep (still warm at 300 ft) holds fish longer than a thin warm skin that the wind can mix away.',
+      'Use the forecast days to see where a break or eddy is heading before your trip.'],
+    watch: 'This is a model, not a satellite picture: it is smoother than the real ocean and can place an edge a few miles off. Use the satellite Temp chart for exact breaks at the surface.',
+  },
+  tbot: {
+    what: 'Water temperature right on the bottom, from the Copernicus ocean model, daily, with a 9-day forecast.',
+    good: ['Bottom fish (sea bass, tilefish, grouper, snapper, flounder, fluke) move with bottom temps, not surface temps.',
+      'Cold bottom water pushing onto the shelf (a "cold pool") moves fluke, sea bass and tautog. Fish the warm side of it.',
+      'In the fall, the first warm-to-cool change on the bottom starts the inshore-to-offshore migration of many bottom species.'],
+    watch: 'A model at about 5 mi detail. Over rough ledges and canyon walls the real bottom temp changes faster than the chart shows.',
+  },
+  phyc: {
+    what: 'Phytoplankton (the tiny plants at the base of the food chain), as carbon in the water, from the Copernicus biogeochemistry model. Daily, with a 9-day forecast, and depth levels.',
+    good: ['Plankton feeds the bait, and the bait feeds the fish. Edges between rich (green and yellow) and poor (blue) water are where bait stacks up.',
+      'Below the surface, a "deep plankton layer" at 100-200 ft often holds bait that sonar shows but the satellite color chart cannot see.',
+      'Use it with Color (chlorophyll): when clouds block the satellites, this model still gives you the picture.'],
+    watch: 'A model at about 15 mi detail. The satellite Color chart is sharper whenever it has a clear view.',
+  },
+  zsd: {
+    what: 'How deep you could see a white disk in the water (Secchi depth), in feet, from Copernicus satellites, gap-filled daily. Deep blue water reads 60-150+ ft, green shelf water 10-40 ft.',
+    good: ['Billfish, tuna and wahoo hunt by sight: the clear blue side of a clarity edge is where to troll.',
+      'The sharp line where clear and murky water meet is a rip: bait, weed and mahi collect on it.',
+      'Inshore, a little stain (10-25 ft) is good for stripers, reds and trout; gin-clear water makes them shy.'],
+    watch: 'Gap-filled from about 3 mi satellite readings, so very new edges after a storm can lag by a day.',
+  },
+  o2: {
+    what: 'Dissolved oxygen in the water, in mg/L, from the Copernicus ocean model (an estimate, not a measurement). Use the depth buttons to look below the surface: the surface is almost always well oxygenated, so the deeper levels are where this layer earns its keep.',
+    good: ['Tuna and billfish burn a lot of oxygen. Yellowfin, skipjack, marlin and sailfish mostly stay in water above about 3.5 mg/L; bigeye and swordfish can dive into much lower oxygen.',
+      'Where low-oxygen water comes up shallow (it shows as orange and red at 150-300 ft), the fish get squeezed into the top layer. That makes them easier to raise on the troll and on topwater. This is a big deal in the eastern Pacific (Costa Rica, Panama, Guatemala, Chiapas, Cabo).',
+      'Where oxygen stays high deep down (blue), fish can spread out and dive, so run some baits deeper.',
+      'Nearshore in the northern Gulf in summer, red near the bottom is the "dead zone": bottom fish move out of it.'],
+    watch: 'Off the U.S. East Coast and in the Caribbean the oxygen stays fine to well below fishing depths, so this layer changes little there. It is a model at about 15 nm detail, updated daily: use it for the big picture.',
+  },
+  mld: {
+    what: 'Mixed layer depth: how deep the warm, stirred-up surface layer goes before the water starts getting colder fast (the top of the thermocline). Light colors are shallow, dark colors are deep.',
+    good: ['Shallow (roughly under 100-150 ft): bait and predators are pinned in a thin warm layer near the surface. Good for trolling and topwater.',
+      'Deep (200 ft and more): fish have room to go deep, especially in midday sun. Run planers, downriggers or deep divers, or chunk and drop.',
+      'A sharp change in mixed layer depth marks the edge of an eddy or the Gulf Stream, even under clouds.'],
+    watch: 'From NOAA, about 9 km detail, daily. It has no reading over most of the continental shelf (inside about the 100 fathom line), and none for the Pacific zones.',
+  },
+  shear: {
+    what: 'Current shear: how fast the current changes speed or direction across a mile, worked out from HF radar (near shore, every hour) and satellite currents. Bright bands are rips and current edges, where water slides past water.',
+    good: ['Rips and current edges collect bait, weed and foam. Troll along a bright band.',
+      'Best where a bright band lines up with a temp or color break, or crosses a ledge or canyon wall.',
+      'Near shore HF radar makes it sharp (about 1 km zoomed in); offshore it comes from satellite currents and is much coarser.'],
+    watch: 'Offshore, past HF radar range, it can only show broad current edges (about 15 nm detail).',
+  },
+  ftle: {
+    what: 'Fronts worked out by Breakline from the last several days of currents (the FSLE/FTLE method oceanographers use). The bright lines are where water coming from different directions is being pulled together and stretched into a line.',
+    good: ['Bright ridges are convergence lines: weed, debris, foam and bait get herded onto them. Troll along them.',
+      'Best of all where a bright ridge lines up with a temperature or color break: that front is real and being fed.',
+      'It comes from currents, not pictures, so it works under clouds when the temp and color charts are blank.'],
+    watch: 'Coarse (about 15 nm), so it tells you which area to run to. Find the exact edge on temp or color once you are there.',
+  },
+  ssh: {
+    what: 'Altimetry: the height of the sea surface measured by satellite radar, compared with normal. Red (+) is high water, usually a warm eddy or the Gulf Stream, spinning clockwise. Blue (-) is low water, usually a cold eddy spinning counterclockwise.',
+    good: ['The edges of eddies, where red meets blue or where colors bunch up, carry the fastest current and the best breaks.',
+      'Warm eddies (red) bring blue water and pelagics onto the shelf edge. Cold eddies (blue) pull up nutrients, turn green and hold bait around their rims.',
+      'It sees through clouds, so use it to find eddies when the temp chart is blank.'],
+    watch: 'Detail is about 15 km and it is a blend of several days, so it shows the big features, not small breaks.',
+  },
+  cur: {
+    what: 'Surface current speed (colors) and direction (arrows). Pick a source: HF radar and satellite (measured, best near the coast), or the HYCOM and RTOFS ocean models (they cover everywhere and forecast ahead).',
+    good: ['Current edges, where fast water meets slow water, line up with the breaks and hold bait.',
+      'Bait and pelagics stack on the up-current side of canyons, ledges, humps and wrecks, where current pushes water up.',
+      'Use the arrows to plan your drift and set your spread, and to see which way a break will move.'],
+    watch: 'The models can place the Gulf Stream edge several miles off. If HF radar covers your area, trust it over the models.',
+  },
+  wx: {
+    what: 'Wind or wave forecast from the GFS and wave models. Switch between Wind and Waves with the buttons, and use the time slider to look ahead.',
+    good: ['Pick your day and your run: watch the wind against the current (wind blowing into the Gulf Stream stands the seas up).',
+      'A steady wind for a couple of days lines up weed and pushes warm water onto the shelf.'],
+    watch: 'A forecast, not a report. Check NOAA marine forecasts before you go.',
+  },
+  fish: {
+    what: 'Breakline\'s 0-100 hot-spot score for the species you pick. It combines the temperature sweet spot, temp breaks, color, bottom structure, eddies, and your own logged catches if you have any.',
+    good: ['Bright yellow and orange are where several good signs line up. Use it as a short list of places to check.',
+      'Log your catches with Track my day: after three or more catches of a species, the score tunes itself to the water you actually caught them in.'],
+    watch: 'It is only as fresh as the satellite data under it, and clouds leave gaps. It is a guide, not a promise.',
+  },
+  ana: {
+    what: 'Ocean analysis: hourly temps where clear, with breaks, eddies and currents drawn on top, so you see the whole picture on one chart.',
+    good: ['Look for places where several things agree: a temp break, an eddy edge and current all in the same spot.'],
+    watch: 'Built from the other layers, so it has the same gaps and lags.',
+  },
+  bottom: {
+    what: 'The shape of the bottom, shaded so canyons, ledges and humps stand out, with depth in fathoms.',
+    good: ['Canyon heads, the 100 fathom curve, ledges and humps push current up and hold bait.',
+      'The best spots are where structure meets a temp or color break.'],
+    watch: 'Built from NOAA survey data. Check your sounder on the spot.',
+  },
+};
+
+// Map key swatches
+const KSW = {   // little SVG swatches drawn the way the chart draws them
+  hatch: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="32" height="12" fill="#7ddc3a"/><path d="M1 11 L11 1 M9 13 L21 1 M19 13 L31 1 M29 13 L33 9" stroke="rgba(20,45,15,.6)" stroke-width="1.3"/></svg>',
+  bands: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#1fd1b0"/><rect x="12" y="1" width="11" height="12" fill="#7ddc3a"/><rect x="23" y="1" width="10" height="12" fill="#f2e030"/><path d="M12 1 V13 M23 1 V13" stroke="rgba(0,0,0,.5)"/></svg>',
+  brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
+  iso: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 2 32 8" stroke="rgba(0,0,0,.7)" stroke-width="1.2" fill="none"/></svg>',
+  warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
+  cold: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4" stroke-dasharray="7 5"/><path d="M2 7 L32 7" stroke="#0f2a7a" stroke-width="1.6" stroke-dasharray="7 5"/></svg>',
+  weed0: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#fff15a" stroke="#000" stroke-width="2"/></svg>',
+  weed1: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#ff9f1c" stroke="#000" stroke-width="2"/></svg>',
+  weed2: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#ff4d4d" stroke="#000" stroke-width="2"/></svg>',
+  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#c9d3dd" stroke="#000" stroke-width="2"/></svg>',
+  weedL: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(30,20,0,.9)" stroke-width="6" stroke-dasharray="9 6"/><path d="M2 7 L32 7" stroke="#ffc83a" stroke-width="3.2" stroke-dasharray="9 6"/></svg>',
+  cur: '<svg viewBox="0 0 34 14"><path d="M4 7 L26 7 M20 3 L27 7 L20 11" stroke="#fff" stroke-width="1.8" fill="none"/></svg>',
+  depth: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="rgba(10,30,60,.9)" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/></svg>',
+  drop: '<svg viewBox="0 0 34 14"><rect x="4" y="3" width="26" height="8" rx="2" fill="#ff8a3d" opacity=".85"/></svg>',
+  spot: '<svg viewBox="0 0 34 14"><path d="M17 1 L22 7 L17 13 L12 7Z" fill="#ffb347" stroke="#000" stroke-width="1.4"/></svg>',
+  reef: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.8" fill="#2ecc71" stroke="#000" stroke-width="1.2"/></svg>',
+  ins: '<svg viewBox="0 0 34 14"><rect x="13.5" y="3.5" width="7" height="7" fill="#5fd3ff" stroke="#000" stroke-width="1.2"/></svg>',
+  wreck: '<svg viewBox="0 0 34 14"><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#000" stroke-width="3.6"/><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#ff9f43" stroke-width="1.6"/></svg>',
+  haven: '<svg viewBox="0 0 34 14"><rect x="12.5" y="2.5" width="9" height="9" fill="#39d98a" stroke="#000" stroke-width="1.2"/></svg>',
+  obst: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="none" stroke="#000" stroke-width="3"/><circle cx="17" cy="7" r="3.5" fill="none" stroke="#e6e6e6" stroke-width="1.3"/></svg>',
+  port: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="#fff" stroke="#000" stroke-width="1.5"/></svg>',
+  home: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#35c2ff" stroke="#000" stroke-width="1.5"/></svg>',
+  pick: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="6.5" fill="#ffd23a" stroke="#000" stroke-width="1.5"/><text x="17" y="10" font-size="9" font-weight="800" text-anchor="middle" fill="#000">1</text></svg>',
+  land: '<svg viewBox="0 0 34 14"><rect x="4" y="2" width="26" height="10" rx="2" fill="#2b2f33" stroke="#c9d1d9"/></svg>',
+};
+
 const PRODUCTS = {
   sst: {
     get name() { return `Water temp · ${curSrc('sst').label}`; }, unit: '°F', step: 0.5, get cells() { return curSrc('sst').cells || 520; }, sst: true, family: 'sst',
@@ -1966,6 +2124,11 @@ async function loadGridLive(prod) {
   if (p.family && curSrc(p.family).comp) { const g = await loadComposite(p.family, curSrc(p.family).comp, win, null); g.src = S.src[p.family]; return g; }
   // Copernicus first where it's the better/more reliable source; NOAA if it fails
   const cmKey = p.family ? curSrc(p.family).cm : p.cm;
+  // UAT R7: zoomed in, gap-free color and clarity went to Copernicus tile by tile (~25 400/500s). Breakline's own copy
+  // is the same 4 km product on a 0.04 degree grid, so use it at every zoom and only ask Copernicus when it's missing.
+  if (cmKey && !S.date && cmSavedKey(prod)) {
+    try { const g = await preForView(prod, true); if (g) return g; } catch (e) { console.warn('saved Copernicus copy', e); }
+  }
   if (cmKey) {
     try {
       const cs = p.zlev && S.zlev ? { ...CM[cmKey], elev: ZLEV[S.zlev].e } : CM[cmKey];
@@ -2417,7 +2580,10 @@ const HF = { lat: [21.74, 46.49], lon: [-97.88, -57.2] };
 // list in order and remember the first one that answers. L = 360 for the 0-360 longitude copies.
 // v156 (round 5: four 404s on every load): the 6 km ids are gone for good, so they're dropped; the working id is kept
 // on the device for 12 h, so a page load asks for that one first instead of walking the list again.
-const HF_IDS = { lo: [['ucsdHfrE2', 0], ['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360]], hi: [['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360], ['ucsdHfrE2', 0]] };
+// UAT R7: zoomed in, the 1 km ask walked three ids on every reload (404/403/504). It now tries one id, and a failure
+// skips the 1 km detail for an hour on this device (hfSkip), so a reload doesn't ask again; the saved map still shows.
+const HF_IDS = { lo: [['ucsdHfrE2', 0], ['ucsdHfrE1', 0], ['ucsdHfrE1_Lon0360', 360]], hi: [['ucsdHfrE1', 0]] };
+const hfSkip = (k, ms) => { try { if (ms) localStorage.setItem(`breakline.hfskip.${k}`, String(Date.now() + ms)); return +localStorage.getItem(`breakline.hfskip.${k}`) || 0; } catch (e) { return 0; } };
 const HF_OK = (() => { try { const o = JSON.parse(localStorage.getItem('breakline.hfid') || '{}'); return o.at > Date.now() - 12 * 3600e3 ? o.ids || {} : {}; } catch (e) { return {}; } })();
 const hfRemember = () => { try { localStorage.setItem('breakline.hfid', JSON.stringify({ at: Date.now(), ids: HF_OK })); } catch (e) { /* private mode */ } };
 // v157 (round 6: NOAA answered Breakline's server with its blacklist page again, so HF radar never loaded): the
@@ -3909,7 +4075,7 @@ async function applyForecast() {
   }
 }
 
-let loading = 0, hfCool = 0, hf1Cool = 0, drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
+let loading = 0, hfCool = hfSkip('lo'), hf1Cool = hfSkip('hi'), drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
 async function refresh() {
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
@@ -3982,9 +4148,9 @@ async function refresh() {
     if (fishy && !S.date && !covers(S.data.goes, PRODUCTS.goes.res, PRODUCTS.goes.cells)) jobs.push(loadGrid('goes').then((g) => { S.data.goes = g; }).catch((e) => console.warn('hourly SST for fish', e)));
     if (needCur && (!covers(S.data.curb, 0.25, 999) || (S.data.curb.model || 'sat') !== (S.date ? 'sat' : S.curSrc))) add('currents', fast('curb', loadCurrents(1), () => (S.curSrc !== 'sat' ? preModelCurrents(S.curSrc) : preCurrents())));
     // HF radar: after a failure, leave it alone for 5 min instead of waiting on the dead server again on every pan
-    if (needCur && Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) soft(loadHF(false).then((h) => { S.data.hf = h; }).catch((e) => { console.warn('HF radar', e); S.data.hf = null; hfCool = Date.now() + 5 * 60e3; }));
+    if (needCur && Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) soft(loadHF(false).then((h) => { S.data.hf = h; }).catch((e) => { console.warn('HF radar', e); S.data.hf = null; hfCool = hfSkip('lo', 15 * 60e3); }));
     // v157: the 1 km detail is still asked of NOAA live; its failures cool down on their own, never the saved 6 km map
-    if (needCur && Date.now() > hf1Cool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hf1Cool = Date.now() + 15 * 60e3; }));
+    if (needCur && Date.now() > hf1Cool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hf1Cool = hfSkip('hi', 60 * 60e3); }));
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
@@ -4016,7 +4182,7 @@ async function refresh() {
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
       // when a chart is on screen the note goes away by itself after 10 s.
       const drawn = !!S.data[S.prod];
-      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = hf1Cool = 0; status('Trying the data servers again…'); refresh(); });
+      status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = hf1Cool = 0; hfSkip('lo', -1); hfSkip('hi', -1); status('Trying the data servers again…'); refresh(); });
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
@@ -5062,32 +5228,6 @@ map.on('mousemove', (e) => {
 // Stays on the device: the position is only used to draw the dot and measure range/bearing.
 const ME = { pos: null, watch: null, follow: false, dot: null, ring: null, layer: L.layerGroup().addTo(map) };
 // ---------- Map key (Tyler 2026-12-04): the 🔑 button lists every color, line and mark that's on the map right now ----------
-const KSW = {   // little SVG swatches drawn the way the chart draws them
-  hatch: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="32" height="12" fill="#7ddc3a"/><path d="M1 11 L11 1 M9 13 L21 1 M19 13 L31 1 M29 13 L33 9" stroke="rgba(20,45,15,.6)" stroke-width="1.3"/></svg>',
-  bands: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#1fd1b0"/><rect x="12" y="1" width="11" height="12" fill="#7ddc3a"/><rect x="23" y="1" width="10" height="12" fill="#f2e030"/><path d="M12 1 V13 M23 1 V13" stroke="rgba(0,0,0,.5)"/></svg>',
-  brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
-  iso: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 2 32 8" stroke="rgba(0,0,0,.7)" stroke-width="1.2" fill="none"/></svg>',
-  warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
-  cold: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4" stroke-dasharray="7 5"/><path d="M2 7 L32 7" stroke="#0f2a7a" stroke-width="1.6" stroke-dasharray="7 5"/></svg>',
-  weed0: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#fff15a" stroke="#000" stroke-width="2"/></svg>',
-  weed1: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#ff9f1c" stroke="#000" stroke-width="2"/></svg>',
-  weed2: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#ff4d4d" stroke="#000" stroke-width="2"/></svg>',
-  weed7: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#c9d3dd" stroke="#000" stroke-width="2"/></svg>',
-  weedL: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(30,20,0,.9)" stroke-width="6" stroke-dasharray="9 6"/><path d="M2 7 L32 7" stroke="#ffc83a" stroke-width="3.2" stroke-dasharray="9 6"/></svg>',
-  cur: '<svg viewBox="0 0 34 14"><path d="M4 7 L26 7 M20 3 L27 7 L20 11" stroke="#fff" stroke-width="1.8" fill="none"/></svg>',
-  depth: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="rgba(10,30,60,.9)" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/></svg>',
-  drop: '<svg viewBox="0 0 34 14"><rect x="4" y="3" width="26" height="8" rx="2" fill="#ff8a3d" opacity=".85"/></svg>',
-  spot: '<svg viewBox="0 0 34 14"><path d="M17 1 L22 7 L17 13 L12 7Z" fill="#ffb347" stroke="#000" stroke-width="1.4"/></svg>',
-  reef: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.8" fill="#2ecc71" stroke="#000" stroke-width="1.2"/></svg>',
-  ins: '<svg viewBox="0 0 34 14"><rect x="13.5" y="3.5" width="7" height="7" fill="#5fd3ff" stroke="#000" stroke-width="1.2"/></svg>',
-  wreck: '<svg viewBox="0 0 34 14"><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#000" stroke-width="3.6"/><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#ff9f43" stroke-width="1.6"/></svg>',
-  haven: '<svg viewBox="0 0 34 14"><rect x="12.5" y="2.5" width="9" height="9" fill="#39d98a" stroke="#000" stroke-width="1.2"/></svg>',
-  obst: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="none" stroke="#000" stroke-width="3"/><circle cx="17" cy="7" r="3.5" fill="none" stroke="#e6e6e6" stroke-width="1.3"/></svg>',
-  port: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="#fff" stroke="#000" stroke-width="1.5"/></svg>',
-  home: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="5" fill="#35c2ff" stroke="#000" stroke-width="1.5"/></svg>',
-  pick: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="6.5" fill="#ffd23a" stroke="#000" stroke-width="1.5"/><text x="17" y="10" font-size="9" font-weight="800" text-anchor="middle" fill="#000">1</text></svg>',
-  land: '<svg viewBox="0 0 34 14"><rect x="4" y="2" width="26" height="10" rx="2" fill="#2b2f33" stroke="#c9d1d9"/></svg>',
-};
 function keyHtml() {
   const p = PRODUCTS[S.prod] || {}, g = LAYER_GUIDE[S.prod], sst = !!p.sst, rows = [], row = (sw, txt) => rows.push(`<li><span class="ksw">${KSW[sw]}</span><span>${txt}</span></li>`);
   const wd = (a) => weedDay(a).replace(/^on /, '');
@@ -5908,7 +6048,9 @@ if (SB_URL && SB_KEY) {
   });
   $('acctOutBtn').onclick = async () => {
     if (!confirm('Sign out of Breakline on this device?')) return;
-    await ACCT.sb.auth.signOut(); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); paintAcct();
+    // scope 'local' (UAT R7): supabase-js's default is 'global', which ends this account's session on EVERY device,
+    // so signing out on one phone (or a tester switching accounts) logged out every other browser too.
+    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); paintAcct();
   };
   $('acctSyncNow').onclick = () => syncAll();
   // Permanently delete the account (cancels any subscription first): required by the App Store
@@ -5935,7 +6077,7 @@ if (SB_URL && SB_KEY) {
   $('acctSubscribeAi').onclick = () => startCheckout($('acctSubscribeAi'), acctMsg, 'pro_ai');
   $('gGoAi').onclick = () => startCheckout($('gGoAi'), gMsg, 'pro_ai');
   $('acctManage').onclick = async () => { $('acctManage').disabled = true; try { await payApi('/api/account?op=portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
-  $('gPayOut').onclick = async (e) => { e.preventDefault(); await ACCT.sb.auth.signOut(); };
+  $('gPayOut').onclick = async (e) => { e.preventDefault(); await ACCT.sb.auth.signOut({ scope: 'local' }); };
   $('gPayCheck').onclick = async (e) => { e.preventDefault(); gMsg('Checking…'); await checkAccess(); if (ACCT.access?.status === 'expired') gMsg('No subscription found yet. If you just paid, give it a minute.', true); };
   addEventListener('online', queueSync);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) queueSync(); });
@@ -6516,133 +6658,6 @@ function pickAt(pt) {
 }
 function openPick(p) { openReading(L.latLng(p.lat, p.lon), p.title, p); }
 
-// ---------- Layer guide: the ⓘ next to the legend title explains the chart you're looking at ----------
-// what = what the colors are, good = what fishermen look for, watch = limits of the data.
-const LAYER_GUIDE = {
-  sst: {
-    what: 'Surface water temperature from satellites. Pick the source under the Water temp button: single passes are the sharpest but clouds leave holes; the blended and cloud-free products fill the holes by estimating, so they smooth out small breaks.',
-    good: ['Temperature breaks: places where the colors bunch up tight, meaning the water changes 1-2°F or more within a mile or two. Bait collects on them and predators patrol them.',
-      'Work the warm side of a break, and anywhere a break crosses structure (canyon heads, the 100 fathom curve, humps).',
-      'Match the water to the fish: open Where to fish and pick a species to see its sweet spot (yellowfin about 72-79°F, white marlin 71-78°F, mahi 74-82°F, bluefin 58-68°F).'],
-    watch: 'A pass is a snapshot of the very top skin of the water, and it can be a day or more old. Breaks move several miles a day in the Gulf Stream.',
-  },
-  goes: {
-    what: 'Surface temperature from the GOES-19 weather satellite, which sees the whole region every hour. Each pixel is the newest clear look from the last 24 hours, so you see a break moving through the day.',
-    good: ['The same breaks as Water temp, but fresher: use it to check where a break is this morning, not where it was yesterday.',
-      'Step through the hours to see which way a break or eddy edge is drifting, then set up ahead of it.'],
-    watch: 'It is coarser (about 2 km) than the polar passes, and it cannot see through clouds. Breakline keeps its own saved copy, built straight from NOAA\'s satellite files.',
-  },
-  chl: {
-    what: 'Chlorophyll is plankton, measured by the color of the water from space. It stands in for food and water clarity: purple and blue is clean, low-food blue water; green and yellow is plankton-rich; orange and red is dirty coastal or river water.',
-    good: ['Color edges: where blue water meets green within a mile or two. One of the most reliable signs offshore, and it often shows when the temperature does not.',
-      'For billfish, tuna and mahi, fish the blue side of the edge, roughly 0.1-0.3 mg/m³ ("blue-green" transition water).',
-      'Green water close to a clean edge holds the bait; very green water far from any edge is usually slow for pelagics.'],
-    watch: 'Clouds leave gaps. The gap-free products fill them by estimating, and NOAA\'s gap-free product can run weeks behind, so check the date in the legend.',
-  },
-  sss: {
-    what: 'How salty the water is, in PSU (about parts per thousand). Open ocean and the Gulf Stream run 35.5-36.5; shelf water 32-34; river and sound outflow lower. The surface reading is from NASA\'s SMAP satellite; the deeper levels (pick a depth under the button) are from the Copernicus ocean model.',
-    good: ['Salinity edges: a fast change in saltiness is a boundary between two water masses. It can show an edge when the surface temps have evened out, which happens a lot in summer.',
-      'Blue-water species (billfish, tuna, wahoo) are most comfortable in full ocean salinity, about 35 and up.',
-      'The edge of a river plume (the Mississippi, the Chesapeake, the Amazon water that reaches the Caribbean) gathers weed, bait and mahi. Fish the salty side.',
-      'At depth: salty water under the surface often marks where the Gulf Stream or an eddy really is, even when the surface has been mixed by wind.'],
-    watch: 'The satellite is coarse (about 25 km) and cannot read close to land, so it misses small inlet and sound outflows. Use it for the big picture, then fine-tune on temp and color.',
-  },
-  tdep: {
-    what: 'Water temperature below the surface, from the Copernicus ocean model (about 5 mi detail, daily). Pick a depth with the Depth button. Tap ▶ on the date bar to see the model forecast up to 9 days ahead.',
-    good: ['The thermocline: where the temp drops fast between two depths is where bait and gamefish hold. Compare 50, 100 and 150 ft.',
-      'Tuna and billfish feed under warm surface water as long as the water below stays in their range: yellowfin and bigeye range much deeper than mahi or sailfish.',
-      'A warm eddy that is deep (still warm at 300 ft) holds fish longer than a thin warm skin that the wind can mix away.',
-      'Use the forecast days to see where a break or eddy is heading before your trip.'],
-    watch: 'This is a model, not a satellite picture: it is smoother than the real ocean and can place an edge a few miles off. Use the satellite Temp chart for exact breaks at the surface.',
-  },
-  tbot: {
-    what: 'Water temperature right on the bottom, from the Copernicus ocean model, daily, with a 9-day forecast.',
-    good: ['Bottom fish (sea bass, tilefish, grouper, snapper, flounder, fluke) move with bottom temps, not surface temps.',
-      'Cold bottom water pushing onto the shelf (a "cold pool") moves fluke, sea bass and tautog. Fish the warm side of it.',
-      'In the fall, the first warm-to-cool change on the bottom starts the inshore-to-offshore migration of many bottom species.'],
-    watch: 'A model at about 5 mi detail. Over rough ledges and canyon walls the real bottom temp changes faster than the chart shows.',
-  },
-  phyc: {
-    what: 'Phytoplankton (the tiny plants at the base of the food chain), as carbon in the water, from the Copernicus biogeochemistry model. Daily, with a 9-day forecast, and depth levels.',
-    good: ['Plankton feeds the bait, and the bait feeds the fish. Edges between rich (green and yellow) and poor (blue) water are where bait stacks up.',
-      'Below the surface, a "deep plankton layer" at 100-200 ft often holds bait that sonar shows but the satellite color chart cannot see.',
-      'Use it with Color (chlorophyll): when clouds block the satellites, this model still gives you the picture.'],
-    watch: 'A model at about 15 mi detail. The satellite Color chart is sharper whenever it has a clear view.',
-  },
-  zsd: {
-    what: 'How deep you could see a white disk in the water (Secchi depth), in feet, from Copernicus satellites, gap-filled daily. Deep blue water reads 60-150+ ft, green shelf water 10-40 ft.',
-    good: ['Billfish, tuna and wahoo hunt by sight: the clear blue side of a clarity edge is where to troll.',
-      'The sharp line where clear and murky water meet is a rip: bait, weed and mahi collect on it.',
-      'Inshore, a little stain (10-25 ft) is good for stripers, reds and trout; gin-clear water makes them shy.'],
-    watch: 'Gap-filled from about 3 mi satellite readings, so very new edges after a storm can lag by a day.',
-  },
-  o2: {
-    what: 'Dissolved oxygen in the water, in mg/L, from the Copernicus ocean model (an estimate, not a measurement). Use the depth buttons to look below the surface: the surface is almost always well oxygenated, so the deeper levels are where this layer earns its keep.',
-    good: ['Tuna and billfish burn a lot of oxygen. Yellowfin, skipjack, marlin and sailfish mostly stay in water above about 3.5 mg/L; bigeye and swordfish can dive into much lower oxygen.',
-      'Where low-oxygen water comes up shallow (it shows as orange and red at 150-300 ft), the fish get squeezed into the top layer. That makes them easier to raise on the troll and on topwater. This is a big deal in the eastern Pacific (Costa Rica, Panama, Guatemala, Chiapas, Cabo).',
-      'Where oxygen stays high deep down (blue), fish can spread out and dive, so run some baits deeper.',
-      'Nearshore in the northern Gulf in summer, red near the bottom is the "dead zone": bottom fish move out of it.'],
-    watch: 'Off the U.S. East Coast and in the Caribbean the oxygen stays fine to well below fishing depths, so this layer changes little there. It is a model at about 15 nm detail, updated daily: use it for the big picture.',
-  },
-  mld: {
-    what: 'Mixed layer depth: how deep the warm, stirred-up surface layer goes before the water starts getting colder fast (the top of the thermocline). Light colors are shallow, dark colors are deep.',
-    good: ['Shallow (roughly under 100-150 ft): bait and predators are pinned in a thin warm layer near the surface. Good for trolling and topwater.',
-      'Deep (200 ft and more): fish have room to go deep, especially in midday sun. Run planers, downriggers or deep divers, or chunk and drop.',
-      'A sharp change in mixed layer depth marks the edge of an eddy or the Gulf Stream, even under clouds.'],
-    watch: 'From NOAA, about 9 km detail, daily. It has no reading over most of the continental shelf (inside about the 100 fathom line), and none for the Pacific zones.',
-  },
-  shear: {
-    what: 'Current shear: how fast the current changes speed or direction across a mile, worked out from HF radar (near shore, every hour) and satellite currents. Bright bands are rips and current edges, where water slides past water.',
-    good: ['Rips and current edges collect bait, weed and foam. Troll along a bright band.',
-      'Best where a bright band lines up with a temp or color break, or crosses a ledge or canyon wall.',
-      'Near shore HF radar makes it sharp (about 1 km zoomed in); offshore it comes from satellite currents and is much coarser.'],
-    watch: 'Offshore, past HF radar range, it can only show broad current edges (about 15 nm detail).',
-  },
-  ftle: {
-    what: 'Fronts worked out by Breakline from the last several days of currents (the FSLE/FTLE method oceanographers use). The bright lines are where water coming from different directions is being pulled together and stretched into a line.',
-    good: ['Bright ridges are convergence lines: weed, debris, foam and bait get herded onto them. Troll along them.',
-      'Best of all where a bright ridge lines up with a temperature or color break: that front is real and being fed.',
-      'It comes from currents, not pictures, so it works under clouds when the temp and color charts are blank.'],
-    watch: 'Coarse (about 15 nm), so it tells you which area to run to. Find the exact edge on temp or color once you are there.',
-  },
-  ssh: {
-    what: 'Altimetry: the height of the sea surface measured by satellite radar, compared with normal. Red (+) is high water, usually a warm eddy or the Gulf Stream, spinning clockwise. Blue (-) is low water, usually a cold eddy spinning counterclockwise.',
-    good: ['The edges of eddies, where red meets blue or where colors bunch up, carry the fastest current and the best breaks.',
-      'Warm eddies (red) bring blue water and pelagics onto the shelf edge. Cold eddies (blue) pull up nutrients, turn green and hold bait around their rims.',
-      'It sees through clouds, so use it to find eddies when the temp chart is blank.'],
-    watch: 'Detail is about 15 km and it is a blend of several days, so it shows the big features, not small breaks.',
-  },
-  cur: {
-    what: 'Surface current speed (colors) and direction (arrows). Pick a source: HF radar and satellite (measured, best near the coast), or the HYCOM and RTOFS ocean models (they cover everywhere and forecast ahead).',
-    good: ['Current edges, where fast water meets slow water, line up with the breaks and hold bait.',
-      'Bait and pelagics stack on the up-current side of canyons, ledges, humps and wrecks, where current pushes water up.',
-      'Use the arrows to plan your drift and set your spread, and to see which way a break will move.'],
-    watch: 'The models can place the Gulf Stream edge several miles off. If HF radar covers your area, trust it over the models.',
-  },
-  wx: {
-    what: 'Wind or wave forecast from the GFS and wave models. Switch between Wind and Waves with the buttons, and use the time slider to look ahead.',
-    good: ['Pick your day and your run: watch the wind against the current (wind blowing into the Gulf Stream stands the seas up).',
-      'A steady wind for a couple of days lines up weed and pushes warm water onto the shelf.'],
-    watch: 'A forecast, not a report. Check NOAA marine forecasts before you go.',
-  },
-  fish: {
-    what: 'Breakline\'s 0-100 hot-spot score for the species you pick. It combines the temperature sweet spot, temp breaks, color, bottom structure, eddies, and your own logged catches if you have any.',
-    good: ['Bright yellow and orange are where several good signs line up. Use it as a short list of places to check.',
-      'Log your catches with Track my day: after three or more catches of a species, the score tunes itself to the water you actually caught them in.'],
-    watch: 'It is only as fresh as the satellite data under it, and clouds leave gaps. It is a guide, not a promise.',
-  },
-  ana: {
-    what: 'Ocean analysis: hourly temps where clear, with breaks, eddies and currents drawn on top, so you see the whole picture on one chart.',
-    good: ['Look for places where several things agree: a temp break, an eddy edge and current all in the same spot.'],
-    watch: 'Built from the other layers, so it has the same gaps and lags.',
-  },
-  bottom: {
-    what: 'The shape of the bottom, shaded so canyons, ledges and humps stand out, with depth in fathoms.',
-    good: ['Canyon heads, the 100 fathom curve, ledges and humps push current up and hold bait.',
-      'The best spots are where structure meets a temp or color break.'],
-    watch: 'Built from NOAA survey data. Check your sounder on the spot.',
-  },
-};
 function guideHtml(k) {
   const p = PRODUCTS[k], g = LAYER_GUIDE[k]; if (!g) return '';
   return `<div class="li-hd"><b>${p.name}</b><button class="ghost li-x" aria-label="Close">✕</button></div>`

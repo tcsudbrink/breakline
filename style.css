@@ -682,6 +682,10 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 /* v104: a bigger delete target that asks first */
 #wList li button.wDel { min-width: 32px; min-height: 32px; font-size: 20px; line-height: 1; border-radius: 8px; }
 #wList li button.wDel.arm { font-size: 12px; font-weight: 700; color: #fff; background: #c43c4b; border-color: #c43c4b; padding: 2px 8px; }
+/* UAT R7: Rename sat on top of the delete x (both in column 3). Own columns now: Go, Rename, then delete at the edge. */
+#wList li:has(.wRen) { grid-template-columns: 1fr auto auto auto; }
+#wList li button.wRen { grid-column: 3; }
+#wList li:has(.wRen) button.wDel { grid-column: 4; }
 #rail .brk .ico { font-size: 18px; color: #fff; }
 
 /* v108: home port box gets a title + close X; on a phone the inlet go / no-go moves inside it */
