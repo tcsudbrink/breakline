@@ -2491,7 +2491,7 @@ async function mur1kFor(win, date) {
 // Grid: zoom z cell = 0.01 * 2^(7 - z) deg, 128 x 128 cells a tile, tile (x, y) from lon -180 / lat -90, rows S->N,
 // int16 value/scale (log10 first for log layers), 32767 = none, rows delta-coded, gzip. When a tile set is missing
 // or the flag is off, the app takes exactly the path it took before (so turning the flag off is the rollback).
-const GT_URL = '';                    // the tile Worker, https://breakline-tiles.<sub>.workers.dev/ (R2 behind it); empty = flag can't turn on
+const GT_URL = 'https://breakline-tiles.tcsudbrink.workers.dev/';   // the tile Worker (Cloudflare R2 behind it)
 const GT = { idx: null, meta: new Map(), tiles: new Map() };
 {
   const m = location.search.match(/[?&]gt=([01])/);
