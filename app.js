@@ -653,9 +653,11 @@ function rangeBearing(a, b) {
 // of the port; if that turns out to be a pocket (a marsh pond, a river too narrow for the grid), it starts wider.
 // Returns null when the port is off the grid (callers fall back to the straight line). Infinity = can't get there.
 // v178: nm from each grid cell to the nearest land (dep >= 0), two-pass chamfer; no depth = not land
-function shoreNm(g, dep) {
+function shoreNm(g, dep) { return distNm(g, (k) => dep[k] >= 0); }
+// nm from each grid cell to the nearest cell where src(k) is true (two-pass chamfer)
+function distNm(g, src) {
   const { nx, ny } = g, d = new Float32Array(nx * ny), dy = Math.abs(g.dlat) * 60;
-  for (let k = 0; k < d.length; k++) d[k] = dep[k] >= 0 ? 0 : Infinity;
+  for (let k = 0; k < d.length; k++) d[k] = src(k) ? 0 : Infinity;
   const pass = (j0, j1, sj, i0, i1, si) => {
     for (let j = j0; j !== j1; j += sj) {
       const dx = Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180), dd = Math.hypot(dx, dy);
@@ -3153,6 +3155,13 @@ function buildFish() {
       const c = sample(S.data.chl, la, lo); if (c > 0) lchl[k] = Math.log10(c);
       const cu = curAt(la, lo); if (cu) cur[k] = Math.hypot(cu[0], cu[1]) * 1.94384;
     }
+    // v185: the hourly reading and the daily fill disagree by ~1 F, so where they meet (the edge of the hourly window off
+    // Guatemala, cloud edges) the step scored as a temp break and the cooler side won on temp: picks lined up on the
+    // seam. Blend hourly into daily over ~10 nm from the nearest daily-only cell so there is no step.
+    if (nh && nh < nw) {
+      const far = distNm(g, (k) => !hourly[k] && Td[k] === Td[k]);
+      for (let k = 0; k < n; k++) if (hourly[k] && Td[k] === Td[k]) { const w = clamp(far[k] / 10, 0, 1); T[k] = Td[k] + w * (T[k] - Td[k]); }
+    }
     Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, lchl, cur, nh, nw, grads: null });
   }
   const { T, Td, hourly, dep, lchl, cur, nh, nw } = FISH_IN;
@@ -3180,11 +3189,8 @@ function buildFish() {
   // spread each structure signal ~4 nm so "near a break" counts, then scale 0-1 by its 95th percentile
   const r = Math.max(1, Math.round(4 / (g.dlat * 60)));
   // Temp breaks from the hourly field, except across the seam where hourly meets the daily fill (that edge isn't a real break)
-  const gH = grad(T), gD = grad(Td), gT = new Float32Array(n);
-  for (let k = 0; k < n; k++) {
-    const mixed = hourly[k - 1] !== hourly[k + 1] || hourly[k - g.nx] !== hourly[k + g.nx];
-    gT[k] = mixed || !hourly[k] ? gD[k] : gH[k];
-  }
+  // v185: T is blended across the hourly/daily seam now, so its own gradient has no seam step in it
+  const gT = grad(T);
   // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
   // runoff edge out to a pick 3 nm off Punta Coyote): none within 2 nm of land, full from 7 nm. Eddies: none on the shelf.
   const shore = !sp.inshore && !sp.bottom && sp.fm >= 20 ? shoreNm(g, dep) : null;
