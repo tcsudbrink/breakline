@@ -679,6 +679,8 @@ function distNm(g, src) {
 }
 const SEA_STEPS = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [1, -2], [-1, 2], [-1, -2], [2, 1], [2, -1], [-2, 1], [-2, -1]];
 function seaDist(g, land, home, maxNm) {
+  // v191: a port stored at -180..180 on a grid drawn past the dateline (Tonga at -175 on a 170-195 grid): same side as the grid
+  home = [home[0], home[1], home[2] + Math.round((g.lon0 + (g.nx - 1) * g.dlon / 2 - home[2]) / 360) * 360];
   const { nx, ny } = g, n = nx * ny, hi = (home[2] - g.lon0) / g.dlon, hj = (home[1] - g.lat0) / g.dlat;
   if (!(hi >= -1 && hi <= nx && hj >= -1 && hj <= ny)) return null;
   const dy = Math.abs(g.dlat) * 60, dxAt = (j) => Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180);
@@ -3140,7 +3142,8 @@ function buildFish() {
     let bs = vb.getSouth(), bn = vb.getNorth(), bw = vb.getWest(), be = vb.getEast();
     const la1 = g.lat0 + (g.ny - 1) * g.dlat, lo1 = g.lon0 + (g.nx - 1) * g.dlon;
     const onChart = (la, lo) => la >= Math.min(g.lat0, la1) - 2 && la <= Math.max(g.lat0, la1) + 2 && lo >= Math.min(g.lon0, lo1) - 2 && lo <= Math.max(g.lon0, lo1) + 2;
-    if (hp && onChart(hp[1], hp[2])) { const dl = (S.maxRun || 60) / 60 + 0.1, dlo = dl / Math.cos(hp[1] * Math.PI / 180); bs = Math.min(bs, hp[1] - dl); bn = Math.max(bn, hp[1] + dl); bw = Math.min(bw, hp[2] - dlo); be = Math.max(be, hp[2] + dlo); }
+    const hl = hp ? hp[2] + Math.round((VIEW_LNG - hp[2]) / 360) * 360 : 0;   // v191: the port on the view's side of the dateline
+    if (hp && onChart(hp[1], hl)) { const dl = (S.maxRun || 60) / 60 + 0.1, dlo = dl / Math.cos(hp[1] * Math.PI / 180); bs = Math.min(bs, hp[1] - dl); bn = Math.max(bn, hp[1] + dl); bw = Math.min(bw, hl - dlo); be = Math.max(be, hl + dlo); }
     const ix = (lo) => (lo - g.lon0) / g.dlon, jy = (la) => (la - g.lat0) / g.dlat;
     const i0 = Math.max(0, Math.floor(Math.min(ix(bw), ix(be)))), i1 = Math.min(g.nx - 1, Math.ceil(Math.max(ix(bw), ix(be))));
     const j0 = Math.max(0, Math.floor(Math.min(jy(bs), jy(bn)))), j1 = Math.min(g.ny - 1, Math.ceil(Math.max(jy(bs), jy(bn))));
@@ -3612,6 +3615,7 @@ function buildAnalysis() {
   const SEA = S.fishSea;
   const seaNm = (la, lo) => {
     if (!SEA) return 0;
+    lo += Math.round((SEA.lon0 + (SEA.nx - 1) * SEA.dlon / 2 - lo) / 360) * 360;   // v191: either side of the dateline
     const j = Math.round((la - SEA.lat0) / SEA.dlat), i = Math.round((lo - SEA.lon0) / SEA.dlon);
     if (j < 0 || j >= SEA.ny || i < 0 || i >= SEA.nx) return 0;
     let m = Infinity;

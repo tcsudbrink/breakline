@@ -16,6 +16,8 @@ function rangeBearing(a, b) {
 }
 const SEA_STEPS = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [1, -2], [-1, 2], [-1, -2], [2, 1], [2, -1], [-2, 1], [-2, -1]];
 export function seaDist(g, land, home, maxNm) {
+  // v191: a port stored at -180..180 on a grid drawn past the dateline (Tonga at -175 on a 170-195 grid): same side as the grid
+  home = [home[0], home[1], home[2] + Math.round((g.lon0 + (g.nx - 1) * g.dlon / 2 - home[2]) / 360) * 360];
   const { nx, ny } = g, n = nx * ny, hi = (home[2] - g.lon0) / g.dlon, hj = (home[1] - g.lat0) / g.dlat;
   if (!(hi >= -1 && hi <= nx && hj >= -1 && hj <= ny)) return null;
   const dy = Math.abs(g.dlat) * 60, dxAt = (j) => Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180);
