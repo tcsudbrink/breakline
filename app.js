@@ -664,7 +664,7 @@ function seaDist(g, land, home, maxNm) {
   }
   const lim = maxNm * 1.02 + 2 * Math.max(dy, dxAt(0));
   for (const seedNm of [6, 12, 20]) {
-    const dist = new Float32Array(n).fill(Infinity), hk = [], hd = [];
+    const dist = new Float64Array(n).fill(Infinity), hk = [], hd = [];   // 64-bit: the heap compares exact sums
     const push = (k, d) => { hk.push(k); hd.push(d); let c = hd.length - 1; while (c) { const p = (c - 1) >> 1; if (hd[p] <= hd[c]) break; [hd[p], hd[c]] = [hd[c], hd[p]]; [hk[p], hk[c]] = [hk[c], hk[p]]; c = p; } };
     const pop = () => { const k = hk[0], d = hd[0], lk = hk.pop(), ld = hd.pop(); if (hk.length) { hk[0] = lk; hd[0] = ld; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < hd.length && hd[l] < hd[m]) m = l; if (r < hd.length && hd[r] < hd[m]) m = r; if (m === c) break; [hd[m], hd[c]] = [hd[c], hd[m]]; [hk[m], hk[c]] = [hk[c], hk[m]]; c = m; } } return [k, d]; };
     const rc = Math.ceil(seedNm / Math.min(dy, dxAt(Math.round(clamp(hj, 0, ny - 1))))) + 1;

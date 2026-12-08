@@ -5,6 +5,7 @@
 // Matching mirrors Find your water in app.js (same grids, same cutoffs).
 import zlib from 'node:zlib';
 import { env, json, sbAdmin, sendEmail } from './_lib.js';
+import { seaDist } from './_seadist.js';
 
 const LIVE = 'https://tcsudbrink.github.io/breakline/live/';
 const SITE = 'https://www.breaklinefishing.com';
@@ -140,9 +141,11 @@ async function matchAlert(man, c) {
   if (!Object.values(use).some(Boolean)) return { none: 'no data for the settings' };
   const nx = Math.round((box.e - box.w) / CELL) + 1, ny = Math.round((box.n - box.s) / CELL) + 1, hit = new Uint8Array(nx * ny);
   const depAt = (la, lo) => { if (!dep) return NaN; const j = Math.round((la - dep.lat0) / dep.dlat), i = Math.round((lo - dep.lon0) / dep.dlon); return i < 0 || j < 0 || i >= dep.nx || j >= dep.ny ? NaN : dep.v[j * dep.nx + i]; };
+  // v176: inside the run by water from the port, not straight across land (as Find your water in the app)
+  const sea = dep ? seaDist({ nx, ny, lat0: box.s, lon0: box.w, dlat: CELL, dlon: CELL }, (k) => depAt(box.s + Math.floor(k / nx) * CELL, box.w + (k % nx) * CELL) >= 0, [null, pla, plo], R) : null;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const la = box.s + j * CELL, lo = box.w + i * CELL;
-    if (rangeBearing([pla, plo], [la, lo])[0] > R) continue;
+    if ((sea ? sea[j * nx + i] : rangeBearing([pla, plo], [la, lo])[0]) > R) continue;
     const z = depAt(la, lo), t = T ? sample(T, la, lo) : NaN;
     if (dep ? !(z < 0) : t !== t) continue;
     if (use.depth && !inR(-z / FATHOM, c.depth.lo, c.depth.hi)) continue;
@@ -190,11 +193,13 @@ async function clearMatch(man, c) {
   if (!k) return { none: 'no hourly charts yet' };
   const g = await grid(man, items[k], SST_C), bathy = await bathyFor({ s: pla - R / 60, n: pla + R / 60, w: plo - R / 45, e: plo + R / 45 });
   let water = 0, clear = 0;
+  // v176: the water inside the run by boat (a clear Caribbean sky doesn't count for Los Suenos)
+  const sea = bathy ? seaDist(g, (k) => sample(bathy, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) >= 0, [null, pla, plo], R) : null;
   for (let j = 0; j < g.ny; j++) {
     const la = g.lat0 + j * g.dlat;
     for (let i = 0; i < g.nx; i++) {
       const lo = g.lon0 + i * g.dlon;
-      if (rangeBearing([pla, plo], [la, lo])[0] > R) continue;
+      if ((sea ? sea[j * g.nx + i] : rangeBearing([pla, plo], [la, lo])[0]) > R) continue;
       const z = bathy ? sample(bathy, la, lo) : -1; if (!(z < 0)) continue;    // sea only
       water++; if (g.v[j * g.nx + i] === g.v[j * g.nx + i]) clear++;
     }
