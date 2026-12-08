@@ -80,9 +80,10 @@
       const gs = await Promise.all(es.map((x) => { if (!DEC.has(x.file)) DEC.set(x.file, decode(x).catch((er) => { DEC.delete(x.file); throw er; })); return DEC.get(x.file); }));
       if (cur !== key) return;
       grids = gs; paint(gs, A.view);
-      // keep panning inside the water we have, so nobody drags into a blank edge
-      const N = Math.max(...gs.map((g) => g.lat0 - g.dlat / 2)), S = Math.min(...gs.map((g) => g.lat0 + (g.ny - 0.5) * g.dlat));
-      const W = Math.min(...gs.map((g) => g.lon0 - g.dlon / 2)), E = Math.max(...gs.map((g) => g.lon0 + (g.nx - 0.5) * g.dlon));
+      // keep panning inside the widest box, so nobody drags into a blank edge (the union of two boxes is an L shape,
+      // which left blank corners zoomed out)
+      const big = gs.reduce((m, g) => (g.nx * Math.abs(g.dlon) * g.ny * Math.abs(g.dlat) > m.nx * Math.abs(m.dlon) * m.ny * Math.abs(m.dlat) ? g : m));
+      const N = big.lat0 - big.dlat / 2, S = big.lat0 + (big.ny - 0.5) * big.dlat, W = big.lon0 - big.dlon / 2, E = big.lon0 + (big.nx - 0.5) * big.dlon;
       map.setMaxBounds([[S, W], [N, E]]); map.setMinZoom(Math.max(4, map.getBoundsZoom([[S, W], [N, E]], true)));
       const d = new Date(e.time).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
       say(`Water temp, cloud-free, ${d}. Tap the water for a reading. The full chart adds temp breaks, color, eddies, currents and where to fish.`);
