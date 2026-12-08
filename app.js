@@ -586,7 +586,7 @@ const store = {
   set: (k, v) => { localStorage.setItem('breakline.' + k, JSON.stringify(v)); if (SYNC_KEYS.includes(k)) ACCT_HOOK.settings?.(); },
 };
 // Settings saved to the signed-in account (everything else stays on this device)
-const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz'];
+const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall'];
 const ACCT_HOOK = {};
 const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
@@ -6329,6 +6329,7 @@ function applySettings(st) {
     if (st.fw && typeof st.fw === 'object') { store.set('fw', st.fw); fwLoad(); fwToUi(); }
     if (st.zoneHome && typeof st.zoneHome === 'object') { Object.assign(zoneHome, st.zoneHome); store.set('zoneHome', zoneHome); }
     if (Array.isArray(st.routes)) { ROUTES.splice(0, ROUTES.length, ...st.routes); store.set('routes', ROUTES); drawRoutes(); }
+    if (typeof st.inletCall === 'boolean') { store.set('inletCall', st.inletCall); if ($('inletCall')) $('inletCall').checked = st.inletCall; paintOlChip?.(); }
     if (st.boat && typeof st.boat === 'object') { Object.assign(BOAT, st.boat); store.set('boat', BOAT); $('rtKts').value = BOAT.kts; $('rtGph').value = BOAT.gph || ''; }
   } finally { ACCT.applying = false; }
 }
@@ -8419,6 +8420,10 @@ const olTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZo
 if (olTz() && store.get('tz', null) !== olTz()) store.set('tz', olTz());
 const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json').then((r) => r.json()).catch(() => ({})));
 const RATE_TXT = { go: 'Go', caution: 'Caution', nogo: 'No-go' };
+// v200: the inlet go / no-go call is a Settings choice, off unless turned on (Tyler, 2026-12-08). Off, the Outlook chip
+// and panel keep the weather and fishing scores and drop the inlet call, its colours and the home-port dot
+const inletOn = () => store.get('inletCall', false) === true;
+{ const ic = $('inletCall'); if (ic) { ic.checked = inletOn(); ic.onchange = () => { store.set('inletCall', ic.checked); paintOlChip(); if (!$('olPanel').hidden) renderOutlook(); }; } }
 // the FISHING score's water half: what today's charts show inside your run for your species (api/_fishwater.js, the same
 // reader the emails use), plus your own temperature band once you have a pattern for that species
 function olPattern() {
@@ -8462,6 +8467,12 @@ function paintOlChip() {
   const c = $('olChip'), d = OL.data;
   if (!d || !d.now) { c.hidden = !d; if (d) c.innerHTML = '<i class="ol-dot"></i>Outlook'; olMirror(c); return; }
   const tom = d.days.find((x) => x.ymd > BLOutlook.localParts(Date.now(), olTz(), d.lon).ymd);
+  if (!inletOn()) {
+    const fs0 = tom?.fish?.score; c.hidden = false; c.className = '';
+    c.innerHTML = `<i class="ol-dot"></i>Outlook${tom ? ` · Tomorrow <span class="ol-ck">weather <b>${tom.score}</b>${fs0 != null ? ` · fishing <b>${fs0}</b>` : ''}</span>` : ''}`;
+    c.setAttribute('aria-label', `Outlook${tom ? `: tomorrow's weather scores ${tom.score}${fs0 != null ? `, fishing scores ${fs0}` : ''}` : ''}. Tap for the outlook.`);
+    olMirror(c); return;
+  }
   c.hidden = false; c.className = `ol-${d.now.rate}`;
   const fs = tom?.fish?.score;
   c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow <span class="ol-ck">weather <b>${tom.score}</b>${fs != null ? ` · fishing <b>${fs}</b>` : ''}</span>` : ''}`;
@@ -8475,6 +8486,7 @@ function olHourTxt(h, d) {
 }
 function renderOutlook() {
   const d = OL.data, tz = olTz();
+  $('olInlet').hidden = !inletOn();
   $('olPort').textContent = S.home ? `· ${S.home}` : '';
   if (!d) { $('olInlet').innerHTML = `<p class="hint">${OL.busy ? 'Loading the inlet and the week ahead…' : 'No forecast for this port right now. Try again in a few minutes.'}</p>`; $('olDays').innerHTML = ''; olPatterns(); return; }
   const now = Date.now(), hrs = d.hours.filter((h) => h.t >= now - 3600e3).slice(0, 48);
