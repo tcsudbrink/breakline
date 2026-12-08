@@ -2654,17 +2654,21 @@ async function gtGrid(layer, win, target, conv, date) {
     xs = [Math.floor((win.w + 180) / S2), Math.floor((win.e + 180 - 1e-9) / S2)]; ys = [Math.max(0, Math.floor((win.s + 90) / S2)), Math.min(m.zooms[z].ny - 1, Math.floor((win.n + 90 - 1e-9) / S2))];
     if ((xs[1] - xs[0] + 1) * (ys[1] - ys[0] + 1) <= 48 || z === 0) break;
   }
-  const want = [];
-  for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) want.push([x, y]);
-  if (!want.some(([x, y]) => gtHas(m, z, ((x % m.zooms[z].nx) + m.zooms[z].nx) % m.zooms[z].nx, y))) return null;
-  const got = new Map();
-  await Promise.all(want.map(([x, y]) => { const xw = ((x % m.zooms[z].nx) + m.zooms[z].nx) % m.zooms[z].nx; return gtTile(m, layer, day, z, xw, y).then((t) => got.set(`${x}_${y}`, t)); }));
+  // v188: wrap by CELL, not by tile: 360 degrees isn't a whole number of tiles, so the last tile column runs past 180 and
+  // wrapping tile x = nx to x = 0 put the water east of the dateline 3.5 degrees too far east (a hard step at 176.5 W)
+  const n = m.n, Wc = Math.round(360 / c), wrapI = (I) => ((I % Wc) + Wc) % Wc;
   const j0 = Math.floor((win.s + 90) / c), j1 = Math.ceil((win.n + 90) / c) - 1, i0 = Math.floor((win.w + 180) / c), i1 = Math.ceil((win.e + 180) / c) - 1;
-  const ny = Math.max(2, j1 - j0 + 1), nx = Math.max(2, i1 - i0 + 1), v = new Float32Array(nx * ny), n = m.n;
+  const txs = new Set(); for (let I = i0; I <= i1; I++) txs.add(Math.floor(wrapI(I) / n));
+  const want = [];
+  for (let y = ys[0]; y <= ys[1]; y++) for (const x of txs) want.push([x, y]);
+  if (!want.some(([x, y]) => gtHas(m, z, x, y))) return null;
+  const got = new Map();
+  await Promise.all(want.map(([x, y]) => gtTile(m, layer, day, z, x, y).then((t) => got.set(`${x}_${y}`, t))));
+  const ny = Math.max(2, j1 - j0 + 1), nx = Math.max(2, i1 - i0 + 1), v = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) {
     const J = j0 + j, ty = Math.floor(J / n), jj = J - ty * n;
     for (let i = 0; i < nx; i++) {
-      const I = i0 + i, tx = Math.floor(I / n), t = got.get(`${tx}_${ty}`);
+      const I = wrapI(i0 + i), tx = Math.floor(I / n), t = got.get(`${tx}_${ty}`);
       const x = t ? t[jj * n + (I - tx * n)] : NaN;
       v[j * nx + i] = x === x && conv ? conv(x) : x;
     }
