@@ -623,8 +623,17 @@ const $ = (id) => document.getElementById(id);
 // after 12 s, whatever else is loading; the same failure isn't shown again for 90 s after that (a pan used to re-run
 // the load and put it straight back); and "Trying again…" clears itself too if nothing replaces it.
 const ST = { t: 0, quiet: {} };
+// v197/v198: connection state. navigator.onLine only knows about the network interface; NET.down is set by a real check
+// (netCheck, near the offline banner) that runs at load, every 60 s, and right after any request fails outright
+const NET = { down: false, t: null, soon: null, busy: false, raw: window.fetch.bind(window), rects: [] };
+const netOff = () => NET.down || !navigator.onLine;
+function netSoon() { if (!NET.soon) NET.soon = setTimeout(() => { NET.soon = null; netCheck(); }, 250); }
+window.fetch = (...a) => NET.raw(...a).then((r) => { if (r.headers.get('x-bl-offline')) netSoon(); return r; }, (e) => { if (e?.name !== 'AbortError') netSoon(); throw e; });
 const status = (msg, err, retry) => {
   const el = $('status');
+  // v198: with no signal, a chart that wasn't saved just doesn't draw: no "NOAA CoastWatch West is down" next to the
+  // offline banner (the banner already says why)
+  if (err && msg && netOff() && !/offline|signal/i.test(msg)) return;
   if (retry && msg && (ST.quiet[msg] || 0) > Date.now()) return;
   clearTimeout(ST.t);
   el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
@@ -822,7 +831,7 @@ const BREAK = {};
 const isDown = (k) => (BREAK[k]?.until || 0) > Date.now();
 const hostDown = (key) => isDown(key) || isDown(key.split('/')[0]);
 function hostFail(key) {
-  if (!navigator.onLine) return;            // v166: no signal isn't the server's fault; don't mark it down
+  if (netOff()) return;                     // v166: no signal isn't the server's fault; don't mark it down
   const s = (BREAK[key] ||= { n: 0, until: 0 }); s.n++;
   if (s.n >= 2) { s.until = Date.now() + 3 * 60 * 1000; s.n = 0; }
   const host = key.split('/')[0];
@@ -865,6 +874,7 @@ async function getTextNet(url) {
         if (!t.includes('Dataset {') || /\.longitude\[\d+\]\s*\n[^\n]*\d/.test(t)) { hostOk(host); return t; }
         last = new Error('response cut short (server slow)'); continue;
       }
+      if (r.headers.get('x-bl-offline')) { last = new Error('offline, and not saved on this device'); break; }   // v198: the service worker, not NOAA
       if (r.status === 404) { last = new Error('not published for that date/area'); break; }   // try the next copy
       // v151: the proxy says NOAA refused or hung (X-Breakline-Off), or NOAA answered 403/429: that whole server is off
       // for a while. No retries: each one was another hit on a server that had already blocked us.
@@ -4604,7 +4614,7 @@ async function refresh() {
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
       // when a chart is on screen the note goes away by itself after 10 s.
       const drawn = !!S.data[S.prod];
-      if (!navigator.onLine) { status(drawn ? "You're offline: showing the charts saved on this device." : "You're offline, and this chart isn't saved on this device. It loads when you have signal.", true); return; }
+      if (netOff()) { status(drawn ? "You're offline: showing the charts saved on this device." : "You're offline, and this chart isn't saved on this device. It loads when you have signal.", true); return; }
       status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = hf1Cool = 0; hfSkip('lo', -1); hfSkip('hi', -1); status('Trying the data servers again…'); refresh(); });
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
@@ -6402,7 +6412,7 @@ async function syncAll(first) {
     await syncSettings(first); await syncSpots(); await tripSync(); await checkAccess().catch(() => {});
     $('acctSync').textContent = `Synced ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
   } catch (e) {
-    $('acctSync').textContent = navigator.onLine ? 'Sync failed: will retry' : 'Offline: will sync when you reconnect';
+    $('acctSync').textContent = !netOff() ? 'Sync failed: will retry' : 'Offline: will sync when you reconnect';
     console.warn('sync', e);
   } finally {
     ACCT.busy = false;
@@ -6461,7 +6471,7 @@ const gErr = (e) => {
   if (/rate limit|too many/i.test(t)) return 'Too many emails went out in the last hour. Try again a bit later.';
   if (/already registered/i.test(t)) return 'That email already has an account. Sign in instead.';
   if (/password/i.test(t) && /(short|length|at least)/i.test(t)) return 'Use a password with at least 8 characters.';
-  if (/fetch|network/i.test(t)) return navigator.onLine ? 'Could not reach the sign-in server. Try again.' : 'You are offline. Connect to sign in.';
+  if (/fetch|network/i.test(t)) return !netOff() ? 'Could not reach the sign-in server. Try again.' : 'You are offline. Connect to sign in.';
   return t;
 };
 // Ad attribution (track.js, shared with the website): where this person first came from, and conversion pings
@@ -7622,7 +7632,9 @@ async function offDetail(box) {
         const days = Object.keys(lay.days || {}).sort().slice(layer === 'ugos' || layer === 'vgos' ? -6 : -1);   // Fronts read 6 days of currents
         for (const day of days) {
           const m = await gtMeta(layer, day), tag = day.replace(/-/g, ''); urls.push(`${gtBase()}${layer}/${tag}/meta.json`);
-          for (let z = Math.max(0, m.zmax - 3); z <= m.zmax; z++) {
+          // v198: the seafloor never changes and its coarse tiles are few, so save every zoom of it: contours came and
+          // went offline when zooming out past the three saved levels
+          for (let z = layer === 'depth' ? 0 : Math.max(0, m.zmax - 3); z <= m.zmax; z++) {
             if (layer === 'depth' && z >= 6 && d15n) continue;   // the app's own 15 arc-second depth already covers this area
             const S2 = m.n * m.base * 2 ** (7 - z), q = m.zooms[z];
             // v172: coarse tiles (2.5 degrees or wider) also cover 12 degrees around the area: Fronts, currents and the
@@ -7762,7 +7774,7 @@ function offShow(note) {
 let OFF_EST_LAST = '', OFF_EST_RUN = 0;
 async function offEstimateShow() {
   const run = ++OFF_EST_RUN, set = (t) => { OFF_EST_LAST = t; const e = $('offEst'); if (e) e.textContent = t; };
-  if (!navigator.onLine) { set(''); return; }
+  if (netOff()) { set(''); return; }
   try {
     await loadManifest(); const area = offArea();
     if (!area.zones.length) { set('Breakline doesn\'t save charts for this map view yet.'); return; }
@@ -7774,6 +7786,12 @@ async function offEstimateShow() {
 }
 $('offWhat').addEventListener('change', offEstimateShow);
 $('btnWpts').addEventListener('click', () => setTimeout(offEstimateShow, 400));
+// v198: "This map view" follows the map: the size line used to keep the last area's number while panning
+{ let t = null; map.on('moveend', () => {
+  if (($('offWhat')?.value || 'home') !== 'view' || !$('offMsg')?.offsetParent) return;
+  const e = $('offEst'); if (e && OFF_EST_LAST) { OFF_EST_LAST = 'Working out the size of this map view…'; e.textContent = OFF_EST_LAST; }
+  clearTimeout(t); t = setTimeout(offEstimateShow, 800);
+}); }
 $('offGo').onclick = offlinePack;
 offShow();
 { const p = offPacks().find((x) => Date.now() - x.at > OFF_KEEP_DAYS * 864e5); if (p) offDelete(p.id, `Your saved charts for ${p.name} from ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} expired after ${OFF_KEEP_DAYS} days.`); }
@@ -7783,28 +7801,38 @@ addEventListener('offline', () => status('No signal: showing your saved charts. 
 // v197: navigator.onLine only knows whether there's a network interface, not whether anything answers (a phone on a
 // boat's dead Wi-Fi, a blocked connection), so the UAT pass cut the network and saw no banner. A tiny HEAD request
 // (the service worker never answers those from cache) checks for real: every 60 s, every 15 s while down
-const NET = { down: false, t: null };
 async function netCheck() {
-  clearTimeout(NET.t);
+  if (NET.busy) return; NET.busy = true; clearTimeout(NET.t);
   let ok = navigator.onLine;
   if (ok) {
-    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 6000);
-    try { await fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store', signal: ac.signal }); } catch (e) { ok = false; }
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 4000);
+    try { await NET.raw('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store', signal: ac.signal }); } catch (e) { ok = false; }
     clearTimeout(to);
   }
-  if (NET.down !== !ok) { NET.down = !ok; offBanner(); }
+  NET.busy = false;
+  if (NET.down !== !ok) {
+    NET.down = !ok; offBanner();
+    // a "server is down" note that got in before this check finished: the banner explains it now
+    const st = $('status'); if (NET.down && st.classList.contains('err') && !/offline|signal/i.test(st.textContent)) status('');
+  }
   if (document.visibilityState === 'visible') NET.t = setTimeout(netCheck, NET.down ? 15000 : 60000);
+}
+// v198: offline, a dashed outline of each saved area, so it's clear where the saved charts stop when zooming out
+function offOutline(show) {
+  for (const r of NET.rects) r.remove(); NET.rects = [];
+  if (!show) return;
+  for (const p of offPacks()) if (p.box) NET.rects.push(L.rectangle([[p.box.s, p.box.w], [p.box.n, p.box.e]], { color: '#ffb74d', weight: 2, dashArray: '6 6', fill: false, interactive: false }).addTo(map));
 }
 function offBanner() {
   let b = $('offBanner');
   if (!b) { b = document.createElement('div'); b.id = 'offBanner'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
   const packs = offPacks(), p = packs[packs.length - 1];
-  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${packs.length > 1 ? ` (${packs.length} areas)` : ''}` : ' · nothing saved for offline yet'}`;
-  b.hidden = navigator.onLine && !NET.down;
+  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${packs.length > 1 ? ` (${packs.length} areas)` : ''} · dashed line = saved area` : ' · nothing saved for offline yet'}`;
+  b.hidden = !netOff(); offOutline(!b.hidden);
 }
 addEventListener('offline', () => { NET.down = true; offBanner(); netCheck(); }); addEventListener('online', netCheck);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') netCheck(); });
-offBanner(); setTimeout(netCheck, 5000);
+offBanner(); netCheck();   // v198: at once (was after 5 s), so an offline reload says so within a few seconds
 
 // ---------- Find your water: search Breakline's saved charts for every patch inside your run that matches ----------
 // Runs on our own copies (checked against NOAA every 10 minutes), so it works even when NOAA is down.
@@ -8370,7 +8398,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       if (!answered) add('ask-msg bot', 'I lost the thread on that one. Try asking it a different way.');
     } catch (e) {
       console.warn('ask', e);
-      add('ask-msg err', navigator.onLine ? 'Something went wrong. Try again.' : "You're offline. Ask Breakline needs a connection.");
+      add('ask-msg err', !netOff() ? 'Something went wrong. Try again.' : "You're offline. Ask Breakline needs a connection.");
     } finally {
       step?.remove(); ASK.busy = false; paintUpsell();
     }
