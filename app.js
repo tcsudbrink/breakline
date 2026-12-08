@@ -3185,10 +3185,14 @@ function buildFish() {
     const mixed = hourly[k - 1] !== hourly[k + 1] || hourly[k - g.nx] !== hourly[k + g.nx];
     gT[k] = mixed || !hourly[k] ? gD[k] : gH[k];
   }
-  const brk = maxFilter(g, gT, r), chlE = maxFilter(g, grad(lchl), r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), sp.drop ? Math.max(1, Math.round(1.5 / Math.abs(g.dlat * 60))) : r);   // deep drop: you need to be on the wall itself
-  const eddy = sshUp ? maxFilter(g, grad(sshUp), r) : null;
+  // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
+  // runoff edge out to a pick 3 nm off Punta Coyote): none within 2 nm of land, full from 7 nm. Eddies: none on the shelf.
+  const shore = !sp.inshore && !sp.bottom && sp.fm >= 20 ? shoreNm(g, dep) : null;
+  const raw = (a, isEddy) => { if (!shore && !isEddy) return a; for (let k = 0; k < n; k++) { const f = shore ? clamp((shore[k] - 2) / 5, 0, 1) : 1; a[k] *= isEddy && !(dep[k] < -55 * FATHOM) ? 0 : f; } return a; };
+  const brk = maxFilter(g, raw(gT), r), chlE = maxFilter(g, raw(grad(lchl)), r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), sp.drop ? Math.max(1, Math.round(1.5 / Math.abs(g.dlat * 60))) : r);   // deep drop: you need to be on the wall itself
+  const eddy = sshUp ? maxFilter(g, raw(grad(sshUp), true), r) : null;
   // plankton edges: the model sees under clouds, so it stands in for color where the satellite couldn't see
-  const plkE = fxP ? maxFilter(g, grad(lplk), r) : null;
+  const plkE = fxP ? maxFilter(g, raw(grad(lplk)), r) : null;
   // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
   let hard = null;
   if (sp.w.hard) {
@@ -3205,8 +3209,7 @@ function buildFish() {
   // shelf (inside 55 fm), as in Analysis. Done before the 95th-percentile scaling, so shore artifacts don't shrink the
   // real offshore edges either. Inshore, bottom and nearshore fish (fm < 20: kings, Spanish, cobia, Florida sails) keep them.
   // v181: and the cell itself pays for hugging the beach (pick #4 sat on Playa Las Vueltas with no structure at all and
-  // still ranked): x0.55 within 1 nm of land, full credit from 4 nm (Kona-style drop-offs 2-3 nm out keep most of it).
-  const shore = !sp.inshore && !sp.bottom && sp.fm >= 20 ? shoreNm(g, dep) : null;
+  // still ranked). v183: x0.5 within 1 nm of land, full credit from 6 nm (was 4: a pick 3 nm off Punta Coyote still won).
   {
     for (let k = 0; k < n; k++) {
       const f = shore ? clamp((shore[k] - 2) / 4, 0, 1) : 1;
@@ -3233,7 +3236,7 @@ function buildFish() {
     if (cf === cf) s *= 0.75 + 0.25 * cf;                     // murky water costs pelagics up to a quarter of the score
     parts.set([pb, pc, po, pe, sf, bf, cf, pp, ph], k * 9);
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; score[k] = s; continue; }
-    if (shore) s *= 0.55 + 0.45 * clamp((shore[k] - 1) / 3, 0, 1);
+    if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
     if (fm < sp.fm) { if (sp.fmHard) continue; s *= 0.25; }   // fmHard: too shallow to drop for them at all
     if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
