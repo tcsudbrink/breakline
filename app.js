@@ -1400,10 +1400,42 @@ function weedCovers() {
   const b = map.getBounds();
   return w.stride <= want.stride * 1.5 && b.getSouth() >= w.s - 0.01 && b.getNorth() <= w.n + 0.01 && b.getWest() >= w.w - 0.01 && b.getEast() <= w.e + 0.01;
 }
+// v164 (UAT R9): Breakline's own copy of the algae index (prefetch.py run_weed): 5-degree tiles at full resolution,
+// the 7-day stack plus the newest 3 days. Build the same four grids the live read makes, for the window, from the tiles.
+async function weedSaved(w) {
+  await preReady; const st = PRE?.items?.['weed/state/all/latest']; if (!st?.done) return null;
+  const full = Object.keys(st.done).filter((k) => st.done[k].length >= 8);   // every band of that map is in
+  const t7 = full.filter((k) => k.startsWith('7d:')).sort().pop(), t1 = full.filter((k) => k.startsWith('1d:')).map((k) => k.slice(3)).sort().reverse().slice(0, 3);
+  if (!t7) return null;
+  const T = 5, tiles = [];
+  for (let b = Math.floor(w.s / T); b <= Math.floor((w.n - 1e-9) / T); b++) for (let c = Math.floor((w.w + 98) / T); c <= Math.floor((w.e + 98 - 1e-9) / T); c++) tiles.push([b, c]);
+  const step = 0.015 * w.stride, nx = Math.max(2, Math.round((w.e - w.w) / step) + 1), ny = Math.max(2, Math.round((w.n - w.s) / step) + 1);
+  const build = async (idOf, date) => {
+    const gs = new Map(await Promise.all(tiles.map(async ([b, c]) => { const e = PRE.items[idOf(`${b}_${c}`)]; return [`${b}_${c}`, e?.file ? await preGrid(e).catch(() => null) : null]; })));
+    const v = new Float32Array(nx * ny).fill(NaN);
+    for (let j = 0; j < ny; j++) {
+      const la = w.s + j * step, b = Math.floor(la / T);
+      for (let i = 0; i < nx; i++) {
+        const lo = w.w + i * step, g = gs.get(`${b}_${Math.floor((lo + 98) / T)}`); if (!g) continue;
+        const y = Math.round((la - g.lat0) / g.dlat), x = Math.round((lo - g.lon0) / g.dlon);   // nearest cell: never blend weed into cloud
+        if (x >= 0 && y >= 0 && x < g.nx && y < g.ny) v[j * nx + i] = g.v[y * g.nx + x];
+      }
+    }
+    return { nx, ny, lat0: w.s, lon0: w.w, dlat: step, dlon: step, v, date: date.slice(0, 10) };
+  };
+  const g7 = await build((t) => `weed/7d/${t}/latest`, t7.slice(3));
+  const g1s = await Promise.all(t1.map((d) => build((t) => `weed/1d/${t}/${d.slice(0, 10)}`, d)));
+  return { g7, g1s };
+}
 async function loadWeed() {
   if (map.getZoom() < WEED_MINZ || weedCovers()) return;
   const w = weedWin(); if (!w) return;
   const key = JSON.stringify(w); if (key === WEED_KEY) return; WEED_KEY = key;
+  if (!S.date) {
+    const own = await weedSaved(w).catch((e) => { console.warn('saved weedlines', e); return null; });
+    if (key !== WEED_KEY) return;
+    if (own) { WEED = { win: w, g7: own.g7, g1s: own.g1s, pts: null, date: own.g7.date }; return; }
+  }
   const url = (d, t = '(last)') => `/erddap/aoml/griddap/noaa_aoml_atlantic_oceanwatch_AFAI_${d}.asc?${q(`AFAI[${t}][${latRange(w, true)}][${lonRange(w)}]`)}`;
   try {
     // v136: the 7-day stack plus each of the newest three days, so every dot says which day the satellite saw it

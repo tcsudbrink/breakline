@@ -119,7 +119,7 @@ GOES_HOURS = 72                                       # 3 days of hourly scans: 
 # 8-bit encodings (0 = no data): SST in deg C, chlorophyll as log10(mg/m3). Mirrored in app.js (PRE_ENC).
 ENC = {"sst": (-2.0, 34.0, False), "chl": (0.01, 50.0, True),
        "sla": (-1.5, 1.5, False), "mld": (1.0, 1000.0, True), "sss": (20.0, 42.0, False), "cur": (-2.5, 2.5, False),
-       "zsd": (0.5, 60.0, True)}
+       "zsd": (0.5, 60.0, True), "afai": (-0.002, 0.004, False)}
 
 
 def get(url, timeout=150):
@@ -807,6 +807,102 @@ def run_hf(items, deadline):
     return changed
 
 
+# ---------- v164: our own copy of the weedlines (floating algae index, NOAA AOML), so the overlay never asks NOAA ----------
+# UAT R9: with weedlines on, every pan asked AOML's ERDDAP for 4 maps (the 7-day stack + each of the last 3 days).
+# The index is 0-38N, 98-38W at 0.015 degrees (~1.5 km), one new map a day. Kept at full resolution as 5-degree tiles:
+#   weed/7d/<tile>/latest          the 7-day stack (time = its end day)
+#   weed/1d/<tile>/<YYYY-MM-DD>    each of the newest 3 days
+# tile = "<lat band>_<lon band>", bands counted from 0N / 98W in 5-degree steps. A tile with no data (land, all cloud)
+# has no entry. Each run asks AOML for the newest day first and pulls 5-degree latitude bands only when it's new.
+WEED_DS = {"7d": "noaa_aoml_atlantic_oceanwatch_AFAI_7D", "1d": "noaa_aoml_atlantic_oceanwatch_AFAI_1D"}
+WEED_BOX = dict(s=0.0, n=38.0, w=-98.0, e=-38.0)
+WEED_TILE = 5.0
+
+
+def _get_gz(url, timeout=120):
+    req = urllib.request.Request(url, headers={"User-Agent": "Breakline-prefetch/1.0", "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        b = r.read()
+        if r.headers.get("Content-Encoding") == "gzip":
+            b = gzip.decompress(b)
+    return b.decode("utf-8", "replace")
+
+
+def _weed_times(ds):
+    t = _get_gz(f"{HOSTS['aoml']}griddap/{ds}.csv?{urllib.parse.quote('time[last-2:1:last]', safe='')}", 60)
+    return [x.strip() for x in t.strip().splitlines()[2:] if x.strip()]
+
+
+def _weed_band(ds, when, b):
+    s = b * WEED_TILE; n = min(WEED_BOX["n"], s + WEED_TILE - 0.001)
+    q = f"AFAI[({when})][({s}):1:({n})][({WEED_BOX['w']}):1:({WEED_BOX['e']})]"
+    lat, lon, _, v = _asc_all(_get_gz(f"{HOSTS['aoml']}griddap/{ds}.asc?{urllib.parse.quote(q, safe='')}", 180), "AFAI")
+    return lat, lon, v[0]
+
+
+def _weed_save(items, ident, lat, lon, v, when):
+    if not np.isfinite(v).any():
+        if ident in items:
+            del items[ident]
+        return
+    fn = f"{ident.replace('/', '_').replace('-', '')}_{when[:10].replace('-', '')}.png"   # a new day gets a new name (no stale CDN copy)
+    Image.fromarray(encode("afai", v), "L").save(os.path.join(OUT, fn), optimize=True)
+    old = items.get(ident)
+    if old and old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
+        retire(old["file"])
+    items[ident] = {"file": fn, "enc": "afai", "time": when, "lat0": round(float(lat[0]), 5), "dlat": round(float(lat[1] - lat[0]), 7),
+                    "lon0": round(float(lon[0]), 5), "dlon": round(float(lon[1] - lon[0]), 7), "nx": int(len(lon)), "ny": int(len(lat)),
+                    "got": now_iso(), "src": "NOAA AOML / USF"}
+
+
+def run_weed(items, deadline):
+    """Pull whatever bands are missing for the newest 7-day stack and the newest 3 single days. One band = 5 degrees of
+    latitude across the whole area (~1.3 M cells, a few MB gzipped); 8 bands per map."""
+    changed, nb = False, int(math.ceil((WEED_BOX["n"] - WEED_BOX["s"]) / WEED_TILE))
+    try:
+        t7 = _weed_times(WEED_DS["7d"])[-1:]
+        t1 = _weed_times(WEED_DS["1d"])
+    except Exception as ex:  # noqa: BLE001
+        print("FAIL weed times", str(ex)[:100], flush=True); return False
+    st = items.setdefault("weed/state/all/latest", {"none": True})
+    jobs = [("7d", t) for t in t7] + [("1d", t) for t in reversed(t1)]
+    for kind, when in jobs:
+        tag = f"{kind}:{when}"
+        done = set(st.get("done", {}).get(tag, []))
+        for b in range(nb):
+            if b in done:
+                continue
+            if time.time() > deadline:
+                print("weed: rest waits for the next run", flush=True); return changed
+            try:
+                lat, lon, v = _weed_band(WEED_DS[kind], when, b)
+            except Exception as ex:  # noqa: BLE001
+                print("FAIL weed", kind, when[:10], "band", b, str(ex)[:80], flush=True); continue
+            for tj in range(int((WEED_BOX["e"] - WEED_BOX["w"]) / WEED_TILE)):
+                w0 = WEED_BOX["w"] + tj * WEED_TILE
+                cols = np.where((lon >= w0 - 1e-6) & (lon < w0 + WEED_TILE - 1e-6))[0]
+                if not len(cols):
+                    continue
+                tile = f"{b}_{tj}"
+                ident = f"weed/7d/{tile}/latest" if kind == "7d" else f"weed/1d/{tile}/{when[:10]}"
+                _weed_save(items, ident, lat, lon[cols], v[:, cols], when)
+            done.add(b); changed = True
+            st.setdefault("done", {})[tag] = sorted(done)
+            print("OK   weed", kind, when[:10], "band", b, flush=True)
+    keep = {f"{k}:{t}" for k, t in jobs}
+    st["done"] = {k: v for k, v in st.get("done", {}).items() if k in keep}   # forget days that rolled off
+    st["got"] = now_iso()
+    # single days older than the newest 3 go (the daily prune also drops anything over a week old)
+    newest = {t[:10] for t in t1}
+    for ident in [i for i in items if i.startswith("weed/1d/")]:
+        if ident.split("/")[-1] not in newest:
+            fn = items[ident].get("file")
+            if fn:
+                retire(fn)
+            del items[ident]; changed = True
+    return changed
+
+
 def seed(base):
     """Start from what's already published (each GitHub run starts empty)."""
     try:
@@ -1039,6 +1135,8 @@ def main():
         changed |= run_cmems(items, deadline + 360)
     if not only or "hf" in only:
         changed |= run_hf(items, time.time() + 240)
+    if not only or "weed" in only:
+        changed |= run_weed(items, time.time() + 150)
     if not only or "cmcur" in only:
         changed |= run_cmcur(items, time.time() + 150)
     if not only or "mur1k" in only:
