@@ -4,13 +4,13 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v193', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v194', DATA = 'breakline-data-v2';
 const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css?v=165', 'app.js?v=165', 'i18n.js?v=165', 'loran.js', 'solunar.js', 'outlook.js?v=165', 'manifest.webmanifest', 'icon.svg',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/d3-array.min.js', 'vendor/d3-contour.min.js',
   'data/wrecks.json', 'data/spots.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));   // v194: never precache from the HTTP cache
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== APP && k !== DATA).map((k) => caches.delete(k))))
@@ -88,7 +88,13 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/erddap/')) { e.respondWith(erddap(e.request)); return; }
   if (url.pathname.startsWith('/data/') || url.pathname.startsWith('/vendor/') || /^\/live\/.+\.png$/.test(url.pathname)) {
-    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => { const cp = r.clone(); caches.open(APP).then((c) => c.put(e.request, cp)); return r; })));
+    // v194: this version's copy first, then the network; an offline pack's older copy (DATA cache) only when offline.
+    // caches.match() searched every cache, so a device that ever saved an offline pack kept its old spots/places forever.
+    e.respondWith((async () => {
+      const c = await caches.open(APP), hit = await c.match(e.request); if (hit) return hit;
+      try { const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; }
+      catch (err) { return (await caches.match(e.request)) || Response.error(); }
+    })());
     return;
   }
   e.respondWith(fetch(e.request).then((r) => {
