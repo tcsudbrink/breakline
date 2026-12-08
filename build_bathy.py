@@ -48,6 +48,9 @@ ZONES = {   # keep in sync with PRE_BOX in app.js and ZONES in prefetch.py
     "mad": dict(s=31.5, n=34.0, w=-18.5, e=-15.5),
     "mus": dict(s=-22.0, n=-19.0, w=54.8, e=58.3),
     "nz": dict(s=-38.5, n=-34.0, w=172.0, e=179.0),
+    # v165: Oregon-Washington albacore grounds, Central & Northern California (Monterey to Bodega and out past the Farallones)
+    "pnw": dict(s=41.5, n=49.0, w=-130.0, e=-123.5),
+    "ncal": dict(s=34.5, n=40.0, w=-126.0, e=-120.5),
 }
 
 

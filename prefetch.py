@@ -73,10 +73,13 @@ ZONES = {
     "mad": dict(s=31.5, n=34.0, w=-18.5, e=-15.5),
     "mus": dict(s=-22.0, n=-19.0, w=54.8, e=58.3),
     "nz": dict(s=-38.5, n=-34.0, w=172.0, e=179.0),
+    # v165: Oregon-Washington albacore grounds, Central & Northern California (Monterey to Bodega and out past the Farallones)
+    "pnw": dict(s=41.5, n=49.0, w=-130.0, e=-123.5),
+    "ncal": dict(s=34.5, n=40.0, w=-126.0, e=-120.5),
 }
 # Which GOES satellite sees each zone hourly (none: outside the Americas, no hourly SST)
 GOES_SAT = {z: 19 for z in ZONES}
-GOES_SAT.update(haw=18, cal=18)
+GOES_SAT.update(haw=18, cal=18, pnw=18, ncal=18)
 for z in ("zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey", "mad", "mus", "nz"):
     GOES_SAT.pop(z)
 CELL = 0.04                                           # ~4 km: plenty for overview + thumbnails
@@ -109,9 +112,9 @@ SOURCES = {
 }
 LATEST = {"chl/dineof", "ssh/blend", "mld/ohc", "sss/smap", "cur/u", "cur/v"}
 LATEST_MAX_AGE_H = 3
-_FAR = {"haw", "cal", "zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"}
+_FAR = {"haw", "cal", "pnw", "ncal", "zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"}
 NOT_IN = {"mld/ohc": {"cr", "cabo", "cv", "cam", "ecu", "brn", "brs", "per", "chi", "col"} | _FAR,          # NOAA's mixed-layer product is North Atlantic + Gulf only
-          "chl/n21": (_FAR - {"cal"}) | {"cv", "brn", "brs", "per", "chi"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
+          "chl/n21": (_FAR - {"cal", "pnw", "ncal"}) | {"cv", "brn", "brs", "per", "chi"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
 MODELS = ("hycom", "rtofs")                           # ocean-model currents, see models.py
 MODEL_MAX_AGE_H = 3
 DAYS = {"sst": 4, "chl": 7}
@@ -962,8 +965,12 @@ def sweep_retired(man):
 #                                   (wrapping int16), gzipped
 #   mur/index.json                  {"n": 100, "boxes": [...], "days": {"2026-12-05": {"tiles": [...], "blocks": [...], "complete": true}}}
 # The folder rides between runs in the Actions cache (prefetch.yml), not re-downloaded from Pages every 10 minutes.
-MUR_BOXES = [dict(s=23, n=46, w=-98, e=-60), dict(s=19, n=29, w=-86, e=-71)]
-MUR_BLOCKS = sorted({(s, w) for s in range(23, 46, 4) for w in range(-98, -60, 4)} | {(19, w) for w in range(-86, -71, 4)})
+MUR_BOXES = [dict(s=23, n=46, w=-98, e=-60), dict(s=19, n=29, w=-86, e=-71),
+             # v165: deep-zoom MUR for the Pacific zones too, so no view calls NOAA's jplMURSST41 live
+             dict(s=17, n=25, w=-162, e=-154),       # Hawaii
+             dict(s=29, n=41, w=-126, e=-116),       # SoCal + Central/Northern California
+             dict(s=41, n=49, w=-130, e=-122)]       # Oregon-Washington
+MUR_BLOCKS = sorted({(s, w) for b in MUR_BOXES for s in range(b["s"], b["n"], 4) for w in range(b["w"], b["e"], 4)})
 MUR_DAYS = 3
 
 
@@ -985,7 +992,7 @@ def run_mur1k(deadline):
     want = [(today - dt.timedelta(days=d)).isoformat() for d in range(1, MUR_DAYS + 2)]
     changed, stop = False, False
     for day in want:
-        if stop or days.get(day, {}).get("complete") or time.time() > deadline:
+        if stop or (days.get(day, {}).get("complete") and len(days[day].get("blocks", [])) >= len(MUR_BLOCKS)) or time.time() > deadline:
             continue
         rec = days.setdefault(day, {"tiles": [], "blocks": [], "complete": False})
         tag = day.replace("-", "")
@@ -1018,7 +1025,7 @@ def run_mur1k(deadline):
                     rec["tiles"].append(name)
             rec["blocks"].append(key)
             changed = True
-        if day in days and len(rec["blocks"]) == len(MUR_BLOCKS):
+        if day in days and len(rec["blocks"]) >= len(MUR_BLOCKS) and not rec.get("complete"):
             rec["complete"] = True
             print(f"mur1k {day}: complete, {len(rec['tiles'])} tiles", flush=True)
     # keep the newest MUR_DAYS complete days (plus one being filled)
@@ -1030,6 +1037,39 @@ def run_mur1k(deadline):
     idx.update(n=100, boxes=MUR_BOXES, days=days, format="1x1 deg, 100x100 int16 LE hundredths C (32767 none), rows S->N, row deltas, gzip")
     json.dump(idx, open(ipath, "w"), separators=(",", ":"))
     return changed
+
+
+STALE_DAYS = 3
+
+
+def stale_report(items, now):
+    """v165: shout in the job log (GitHub ::error:: annotations, shown on the run's summary page) for every saved
+    layer whose newest copy is more than STALE_DAYS old, per layer with the zones it hits. Doesn't fail the run:
+    publishing the rest matters more. Also writes live/stale.json for the admin report."""
+    newest = {}
+    for ident, e in items.items():
+        if not e.get("file"):
+            continue
+        parts = ident.split("/")
+        layer, zone = "/".join(parts[1:-1]), parts[0]
+        t = e.get("time") or (parts[-1] if parts[-1] != "latest" else e.get("got", ""))
+        k = (layer, zone)
+        if t and t > newest.get(k, ""):
+            newest[k] = t
+    cut = (now - dt.timedelta(days=STALE_DAYS)).strftime("%Y-%m-%dT%H:%M")
+    bad, zones_of = {}, {}
+    for (layer, zone), t in newest.items():
+        zones_of[layer] = zones_of.get(layer, 0) + 1
+        if t[:16] < cut:
+            bad.setdefault(layer, []).append(f"{zone} {t[:10]}")
+    # stale in every zone it covers = the source itself stalled (error); in some zones = cloud or swath gaps (warning)
+    for layer, zs in sorted(bad.items()):
+        lvl = "error" if len(zs) == zones_of[layer] else "warning"
+        print(f"::{lvl} title=Stale layer {layer}::newest copy older than {STALE_DAYS} days in {len(zs)} of {zones_of[layer]} zone(s): {', '.join(sorted(zs))[:600]}", flush=True)
+    if not bad:
+        print(f"stale check: every saved layer is within {STALE_DAYS} days", flush=True)
+    json.dump({"checked": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": STALE_DAYS, "stale": bad},
+              open(os.path.join(OUT, "stale.json"), "w"), separators=(",", ":"))
 
 
 def main():
@@ -1166,6 +1206,7 @@ def main():
     json.dump(man, open(mpath, "w"), separators=(",", ":"))
     ok = sum(1 for e in items.values() if not e.get("none"))
     print(f"manifest: {len(items)} entries, {ok} with data; changed={changed}", flush=True)
+    stale_report(items, now)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
             fh.write("changed=" + ("true" if changed else "false") + chr(10))

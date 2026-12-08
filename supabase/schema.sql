@@ -521,3 +521,19 @@ select public.usage_rollup('2026-01-01');
 -- ---------- v152: founding member month: every trial runs through Dec 31 (or 5 days, whichever is later) ----------
 -- Applied 2026-12-07 from supabase/founding-month.sql: adds public.trial_ends_at() and rewrites my_access, ai_allowance,
 -- outlook_recipients, trial_followups_due and the follow_up view to use it. Change the date there to end or extend it.
+
+-- v165: which regions people jump to (Jump to menu) and set as home, anonymous (user_id and position are dropped by
+-- api/usage.js for these kinds). area = the app's Jump-to key (sefl, keys, crc, pnw...), msg = home port name.
+-- Admin report: select * from public.region_usage;            (last 30 days, busiest first)
+create or replace view public.region_usage with (security_invoker = true) as
+  select area as region,
+         count(*) filter (where kind = 'jump') as jumps,
+         count(*) filter (where kind = 'home') as homes_set,
+         count(distinct sid) as sessions,
+         max(at) as last_seen,
+         (select string_agg(m, ', ') from (select msg as m from public.usage_events h where h.kind = 'home' and h.area = e.area and h.at > now() - interval '30 days' and h.msg is not null group by msg order by count(*) desc limit 5) t) as top_home_ports
+  from public.usage_events e
+  where kind in ('jump', 'home') and at > now() - interval '30 days' and area is not null
+  group by area
+  order by count(*) desc;
+revoke all on public.region_usage from anon, authenticated;

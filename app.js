@@ -13,13 +13,21 @@ const WORLD = { s: -50, n: 60, w: -180, e: 180 };   // the whole fishing world (
 const ZONES = {
   ne: { label: 'Northeast canyons', view: [[39.0, -74.5], [41.6, -68.5]], home: 'Montauk', box: 'east' },
   ng: { label: 'New England: Cape Cod, Nantucket, the Vineyard', view: [[40.2, -71.8], [42.4, -68.6]], home: 'Nantucket', box: 'east' },
-  ma: { label: 'Mid-Atlantic', view: [[35.6, -76.4], [39.6, -71.8]], home: 'Ocean City Inlet', box: 'east' },
+  // v165: widened north and east so the whole run from Hudson Canyon to Baltimore Canyon (and Norfolk) is on screen
+  ma: { label: 'Mid-Atlantic: Hudson to Norfolk canyons', view: [[35.6, -76.4], [40.2, -71.4]], home: 'Ocean City Inlet', box: 'east' },
   obx: { label: 'OBX: Oregon Inlet', view: [[35.1, -76.0], [36.5, -74.5]], home: 'Oregon Inlet', box: 'east' },
   hat: { label: 'OBX: Hatteras', view: [[34.55, -76.1], [35.95, -74.6]], home: 'Hatteras Inlet', box: 'east' },
-  se: { label: 'Carolinas & Georgia', view: [[31.0, -81.5], [36.0, -74.5]], home: 'Oregon Inlet', box: 'east' },
-  fl: { label: 'Florida & Bahamas', view: [[23.6, -83.2], [27.6, -76.0]], home: 'Palm Beach Inlet', box: 'fl' },
+  // v165: 'Carolinas & Georgia' (se) and 'Florida & Bahamas' (fl) split into the grounds people actually run to
+  crc: { label: 'Crystal Coast NC: Morehead City, Big Rock', view: [[33.6, -77.6], [35.2, -75.6]], home: 'Beaufort Inlet', box: 'east' },
+  sc: { label: 'South Carolina: Charleston, Georgetown, Murrells Inlet', view: [[31.8, -81.0], [33.8, -78.2]], home: 'Charleston', box: 'east' },
+  ga: { label: 'Georgia: Savannah, St. Simons', view: [[30.6, -81.6], [32.2, -79.4]], home: 'Savannah (Tybee)', box: 'east' },
+  nefl: { label: 'Northeast Florida: Jacksonville to Cape Canaveral', view: [[28.0, -81.6], [30.8, -79.0]], home: 'Port Canaveral', box: 'east' },
+  sefl: { label: 'Southeast Florida: Palm Beach to Miami (Gulf Stream)', view: [[25.3, -80.6], [27.3, -78.8]], home: 'Palm Beach Inlet', box: 'fl' },
+  keys: { label: 'Florida Keys: Key Largo to Key West', view: [[23.8, -83.4], [25.6, -80.0]], home: 'Islamorada (Whale Harbor)', box: 'fl' },
+  bah: { label: 'Bahamas: Bimini, Berry Islands, Abacos, Nassau', view: [[23.4, -79.6], [27.0, -76.0]], home: 'Bimini', box: 'fl' },
   flg: { label: 'Florida Gulf: Clearwater to Naples', view: [[24.8, -85.0], [28.4, -81.6]], home: 'Clearwater Pass', box: 'fl' },
-  gulf: { label: 'Northern Gulf: Venice, Orange Beach, Destin', view: [[27.0, -91.0], [30.6, -85.2]], home: 'Orange Beach (Perdido Pass)', box: 'east' },
+  // v165: out to Green Canyon (west of 91W) as well as Mississippi Canyon and the Midnight Lump
+  gulf: { label: 'Northern Gulf: Venice, Orange Beach, Destin', view: [[26.5, -92.5], [30.6, -85.2]], home: 'Orange Beach (Perdido Pass)', box: 'east' },
   tx: { label: 'Texas: Galveston to South Padre', view: [[25.8, -97.6], [29.6, -93.2]], home: 'Port Aransas', box: 'east' },
   bda: { label: 'Bermuda', view: [[31.4, -65.6], [33.2, -63.8]], home: "St. George's", box: 'east' },
   tci: { label: 'Turks & Caicos', view: [[20.9, -72.9], [22.3, -71.0]], home: 'Providenciales', box: 'fl' },
@@ -58,6 +66,8 @@ const ZONES = {
   sey: { label: 'Seychelles: Mahé, Praslin, Denis, Bird', view: [[-6.0, 54.2], [-3.0, 57.0]], home: 'Victoria (Mahé)', box: 'sey' },
   haw: { label: 'Hawaii: Kona, Oahu, Maui, Kauai', view: [[18.5, -160.5], [22.6, -154.5]], home: 'Kona (Honokohau Harbor)', box: 'haw' },
   cal: { label: 'Southern California & northern Baja', view: [[31.4, -121.0], [34.6, -116.8]], home: 'San Diego (Point Loma)', box: 'cal' },
+  ncal: { label: 'Central & Northern California: Monterey to Bodega Bay', view: [[35.6, -124.4], [38.8, -121.6]], home: 'Half Moon Bay (Pillar Point)', box: 'ncal' },
+  pnw: { label: 'Pacific Northwest: Oregon & Washington albacore', view: [[42.0, -128.5], [48.6, -123.8]], home: 'Westport', box: 'pnw' },
   // v101: Mexico Pacific, Leeward Islands, Bahia, Madeira, Mauritius & Réunion, New Zealand
   mxp: { label: 'Mexico Pacific: Mazatlán, Puerto Vallarta, Manzanillo, Ixtapa, Acapulco', view: [[16.4, -106.8], [21.4, -99.4]], home: 'Puerto Vallarta (Marina Vallarta)', box: 'mxp' },
   lee: { label: 'Leeward Islands: Antigua, St. Maarten, St. Barth, St. Kitts', view: [[16.6, -63.4], [18.4, -61.2]], home: 'Antigua (Falmouth Harbour)', box: 'lee' },
@@ -85,6 +95,8 @@ const PRE_BOX = {
   pr: { s: 16.5, n: 20.0, w: -68.5, e: -63.5 },
   haw: { s: 17.5, n: 23.5, w: -161.5, e: -153.5 },
   cal: { s: 29.5, n: 35.0, w: -122.0, e: -116.0 },
+  ncal: { s: 34.5, n: 40.0, w: -126.0, e: -120.5 },
+  pnw: { s: 41.5, n: 49.0, w: -130.0, e: -123.5 },
   zaf: { s: -36.5, n: -27.0, w: 16.0, e: 33.5 },
   ken: { s: -11.0, n: -1.5, w: 38.5, e: 45.0 },
   moz: { s: -27.0, n: -18.5, w: 32.5, e: 38.5 },
@@ -112,7 +124,7 @@ const PRE_BOX = {
 // Boxes the hourly satellite can't see (GOES-19/18 only cover the Americas): hourly temps aren't offered there
 const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey', 'mad', 'mus', 'nz']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
 // older areas share big saved boxes (east, fl...), so their home-port lists group by the Jump-to view; new areas by their own box
-const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'se', 'fl', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
+const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'crc', 'sc', 'ga', 'nefl', 'sefl', 'keys', 'bah', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
 const FATHOM = 1.8288;
 const DEPTHS_MAJOR = [50, 100, 500, 1000];
 const DEPTHS_MINOR = [10, 20, 30, 40, 200, 300, 1500, 2000];
@@ -133,6 +145,10 @@ const PORTS = [
   ['Wachapreague Inlet', 37.585, -75.600], ['Lynnhaven Inlet', 36.912, -76.090], ['Rudee Inlet', 36.830, -75.965],
   ['Oregon Inlet', 35.770, -75.530], ['Hatteras Inlet', 35.198, -75.760], ['Beaufort Inlet', 34.690, -76.670],
   ['Masonboro Inlet', 34.183, -77.815], ['Charleston', 32.750, -79.870], ['Port Canaveral', 28.410, -80.590],
+  // v165: South Carolina, Georgia, Northeast Florida
+  ['Murrells Inlet', 33.525, -79.035], ['Georgetown (Winyah Bay)', 33.205, -79.180], ['Hilton Head (Port Royal Sound)', 32.215, -80.660],
+  ['Savannah (Tybee)', 32.020, -80.845], ['St. Simons (St. Simons Sound)', 31.110, -81.370], ['Jacksonville (Mayport)', 30.398, -81.385],
+  ['St. Augustine Inlet', 29.915, -81.285], ['Ponce Inlet', 29.077, -80.915], ['Sebastian Inlet', 27.861, -80.445],
   ['Fort Pierce Inlet', 27.471, -80.290], ['Jupiter Inlet', 26.944, -80.070], ['Palm Beach Inlet', 26.772, -80.037],
   ['Boca Raton Inlet', 26.336, -80.070], ['Port Everglades', 26.092, -80.110], ['Miami (Government Cut)', 25.763, -80.130],
   ['Islamorada (Whale Harbor)', 24.940, -80.610], ['Marathon', 24.700, -81.100], ['Key West', 24.552, -81.800],
@@ -163,6 +179,11 @@ const PORTS = [
   ['Sal Rei (Boa Vista)', 16.177, -22.918], ['Tarrafal (Santiago)', 15.278, -23.757], ['Praia (Santiago)', 14.912, -23.505],
   ['Rodney Bay', 14.080, -60.950], ['Marigot Bay', 13.970, -61.030], ['Vieux Fort', 13.730, -60.950],
   // Hawaii, Southern California, South & East Africa, Australia (v52)
+  // v165: Central & Northern California, Oregon, Washington
+  ['Morro Bay', 35.365, -120.860], ['Monterey', 36.605, -121.890], ['Santa Cruz', 36.962, -122.002], ['Half Moon Bay (Pillar Point)', 37.495, -122.485],
+  ['San Francisco (Golden Gate)', 37.808, -122.475], ['Bodega Bay', 38.300, -123.055],
+  ['Brookings', 42.045, -124.275], ['Charleston (Coos Bay)', 43.350, -124.330], ['Newport, OR (Yaquina Bay)', 44.615, -124.070],
+  ['Garibaldi (Tillamook Bay)', 45.555, -123.920], ['Ilwaco (Columbia River)', 46.265, -124.040], ['Westport', 46.905, -124.110], ['Neah Bay', 48.370, -124.615],
   ['Honolulu (Kewalo Basin)', 21.290, -157.860], ['Waianae (Oahu)', 21.440, -158.190], ['Kona (Honokohau Harbor)', 19.670, -156.030], ['Lahaina (Maui)', 20.870, -156.680], ['Nawiliwili (Kauai)', 21.955, -159.350], ['San Diego (Point Loma)', 32.720, -117.235], ['Mission Bay', 32.760, -117.240], ['Oceanside', 33.205, -117.395], ['Dana Point', 33.460, -117.700], ['Newport Beach', 33.595, -117.880], ['Long Beach', 33.720, -118.180], ['Redondo Beach', 33.840, -118.400], ['Marina del Rey', 33.965, -118.460], ['Channel Islands Harbor (Oxnard)', 34.160, -119.225], ['Santa Barbara', 34.405, -119.690], ['Ensenada', 31.850, -116.630], ['Cape Town (V&A Waterfront)', -33.905, 18.420], ['Hout Bay', -34.050, 18.350], ["Simon's Town", -34.190, 18.435], ['Struisbaai', -34.810, 20.060], ['Mossel Bay', -34.180, 22.145], ['Gqeberha (Port Elizabeth)', -33.960, 25.630], ['Durban', -29.870, 31.030], ['Richards Bay', -28.800, 32.090], ['Sodwana Bay', -27.540, 32.680], ['Watamu', -3.360, 40.020], ['Malindi', -3.220, 40.120], ['Mombasa', -4.060, 39.680], ['Shimoni', -4.650, 39.380], ['Pemba Island', -5.060, 39.720], ['Zanzibar', -6.160, 39.190], ['Dar es Salaam', -6.820, 39.300], ['Vilanculos', -22.000, 35.320], ['Bazaruto', -21.600, 35.450], ['Tofo (Inhambane)', -23.850, 35.550], ['Maputo', -25.970, 32.570], ['Ponta do Ouro', -26.850, 32.900], ['Lizard Island', -14.670, 145.460], ['Port Douglas', -16.480, 145.465], ['Cairns', -16.920, 145.780], ['Townsville', -19.250, 146.820], ['Mooloolaba', -26.680, 153.120], ['Brisbane (Scarborough)', -27.200, 153.100], ['Gold Coast Seaway', -27.940, 153.430], ['Coffs Harbour', -30.300, 153.150], ['Port Macquarie', -31.430, 152.920], ['Port Stephens', -32.720, 152.100], ['Sydney (Rose Bay)', -33.870, 151.260], ['Wollongong', -34.420, 150.900], ['Ulladulla', -35.360, 150.475], ['Bermagui', -36.420, 150.070], ['Eden', -37.070, 149.910], ['Portland (Victoria)', -38.345, 141.610], ['Port Fairy', -38.390, 142.240], ['San Remo', -38.520, 145.370], ['St Helens (Tasmania)', -41.320, 148.280], ['Eaglehawk Neck (Tasmania)', -43.020, 147.930], ['Hobart', -42.880, 147.330], ['Exmouth', -21.955, 114.140], ['Coral Bay', -23.140, 113.770], ['Geraldton', -28.780, 114.610], ['Hillarys (Perth)', -31.820, 115.735], ['Fremantle', -32.060, 115.740],
   // Central & South America (v94)
   ['Bahía del Sol', 13.290, -88.900], ['La Libertad (El Salvador)', 13.480, -89.320], ['Marina Puesta del Sol (Nicaragua)', 12.620, -87.370],
@@ -2021,7 +2042,8 @@ async function cmLatest(s) {
     const days = PRE?.items ? Object.keys(PRE.items).filter((k) => k.endsWith(`/${sk}/latest`) && PRE.items[k].file).map((k) => PRE.items[k].time.slice(0, 10)).sort() : [];
     if (days.length) { const day = days[days.length - 1]; CM_LATEST[s.layer] = { day, t: Date.now() }; return day; }
   }
-  for (let d = 0; d <= 6; d++) {
+  // v165: ocean color is never out for today (today answers 400), so its probe starts at yesterday
+  for (let d = /OCEANCOLOUR/.test(s.layer) ? 1 : 0; d <= 6; d++) {
     const day = addDays(isoDate(new Date()), -d);
     try { await cmImage(cmTile(s, 3, 2, 3, day)); CM_LATEST[s.layer] = { day, t: Date.now() }; return day; } catch (e) { /* try the day before */ }
   }
@@ -2037,7 +2059,10 @@ async function loadCmems(s, win, day, target = 360, tries = 0) {
   z = Math.min(z, clamp(Math.ceil(Math.log2(360 / (256 * s.res / 1.5))), 2, 10));   // no finer than the data
   const tx = (lon, zz) => Math.floor((lon + 180) / 360 * 2 ** zz), ty = (lat, zz) => Math.floor((1 - merc(lat) / Math.PI) / 2 * 2 ** zz);
   while (z > 2 && (tx(win.e, z) - tx(win.w, z) + 1) * (ty(win.s, z) - ty(win.n, z) + 1) > 36) z--;
-  const x0 = tx(win.w, z), x1 = tx(win.e, z), y0 = ty(win.n, z), y1 = ty(win.s, z), W = (x1 - x0 + 1) * 256, H = (y1 - y0 + 1) * 256;
+  // v165 (spec: Copernicus 400s at wide zoom): a wide view runs past 180 degrees or the Mercator pole cut, and a tile row
+  // or column outside 0..2^z-1 answers 400. Keep the asks on the grid.
+  const N = 2 ** z, cx = (v) => clamp(v, 0, N - 1);
+  const x0 = cx(tx(Math.max(win.w, -180), z)), x1 = cx(tx(Math.min(win.e, 179.999), z)), y0 = cx(ty(Math.min(win.n, 85), z)), y1 = cx(ty(Math.max(win.s, -85), z)), W = (x1 - x0 + 1) * 256, H = (y1 - y0 + 1) * 256;
   const mos = new Float32Array(W * H).fill(NaN);
   const lo = s.log ? Math.log10(s.min) : s.min, hi = s.log ? Math.log10(s.max) : s.max;
   let ok = 0, lastErr;
@@ -2207,6 +2232,9 @@ async function loadGridLive(prod) {
     return g;
   }
   if (prod === 'sst' && S.src.sst === 'mur') { const own = await mur1kFor(win, S.date); if (own) { own.src = 'mur'; return own; } }
+  // v165 (UAT R9): no 1 km copy for this view, but the zone's saved MUR chart exists: use it, not NOAA's jplMURSST41.
+  // NOAA is asked only for a past date the saved copies don't hold.
+  if (prod === 'sst' && S.src.sst === 'mur' && !S.date) { try { const g = await preForView(prod, true); if (g) return g; } catch (e) { console.warn('saved MUR', e); } }
   let g;
   try { g = await loadTiled((t) => p.url(t, dayArg(p)), win, p.res, p.v, p.conv); }
   catch (e) {
@@ -2337,7 +2365,7 @@ async function loadComposite(fam, days, win, zone) {
 const BATHY2 = [];
 // Only the depth file(s) for the water on screen: loading all 22 regions up front was ~3.5 MB on every app open,
 // and on a phone that held up the first chart by seconds. The index files are tiny; each .bin loads once, when needed.
-const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey', 'cam', 'pan', 'hon', 'ven', 'ecu', 'brn', 'brs', 'per', 'chi', 'col', 'mxp', 'lee', 'bba', 'mad', 'mus', 'nz'];
+const B2_NAMES = ['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia', 'haw', 'cal', 'ncal', 'pnw', 'zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'cv', 'azo', 'can', 'esp', 'sey', 'cam', 'pan', 'hon', 'ven', 'ecu', 'brn', 'brs', 'per', 'chi', 'col', 'mxp', 'lee', 'bba', 'mad', 'mus', 'nz'];
 const bathy2Meta = Promise.all(B2_NAMES.map((n) => fetch(`data/bathy_${n}.json`).then((r) => r.json()).then((m) => ({ ...m, n })).catch((e) => { console.warn('static bathy', n, e); return null; })))
   .then((a) => a.filter(Boolean));
 const B2_BIN = new Map();
@@ -2414,7 +2442,8 @@ async function mur1kFor(win, date) {
     const days = Object.keys(ix.days || {}).filter((d) => ix.days[d].complete).sort();
     const day = date || days[days.length - 1];
     if (!day || !ix.days[day]?.complete) return null;
-    if (!ix.boxes.some((b) => win.s >= b.s - 0.5 && win.n <= b.n + 0.5 && win.w >= b.w - 0.5 && win.e <= b.e + 0.5)) return null;
+    // v165: any overlap counts (a deep-zoom view off Port Aransas runs past 98W onto land, which MUR leaves empty anyway)
+    if (!ix.boxes.some((b) => win.s < b.n && win.n > b.s && win.w < b.e && win.e > b.w)) return null;
     const have = (ix.days[day].have ||= new Set(ix.days[day].tiles)), n = ix.n, tag = day.replace(/-/g, '');
     const keys = [];
     for (let a = Math.floor(win.s); a < win.n; a++) for (let c = Math.floor(win.w); c < win.e; c++) keys.push(`${a}_${c}`);
@@ -2655,11 +2684,11 @@ async function preHF() {
   const ok = (x) => (Math.abs(x) < 2.4 ? x : NaN), [gu, gv] = await Promise.all([preGrid(eu, ok), preGrid(ev, ok)]);
   return { ...gu, u: gu.v, vv: gv.v, slices: null, win: { ...box[zone], pre: true, stride: 1, hi: false }, time: eu.time, hfId: `${eu.src || 'HF'} (Breakline copy)`, ageH: (Date.now() - Date.parse(eu.time)) / 3600e3 };
 }
+// v165 (spec: no ucsdHfr* calls from the app at all): HF radar is Breakline's own hourly copy only (east_hf_*, fl_hf_*).
+// No copy here, or a past date: no HF layer. loadHFLive stays for reference but nothing calls it.
 async function loadHF(hi = false) {
-  if (hi || S.date) return loadHFLive(hi);
-  const own = await preHF().catch((e) => { console.warn('saved HF radar', e); return null; });
-  if (own && own.ageH < 14) return own;
-  try { return await loadHFLive(false); } catch (e) { if (own) return own; throw e; }
+  if (hi || S.date) return null;
+  return preHF();
 }
 async function loadHFLive(hi = false) {
   const res = hi ? 0.009 : 0.055, w = windowFor(res, 320), key = hi ? 'hi' : 'lo';
@@ -2686,7 +2715,7 @@ async function loadHFLive(hi = false) {
 }
 function hfCovers() {
   const ok = (h, res) => h !== undefined && (h === null || covers(h, res, 320));
-  return ok(S.data.hf, 0.055) && (map.getZoom() < 9 || ok(S.data.hf1, 0.009));
+  return ok(S.data.hf, 0.055);                 // v165: no 1 km layer any more
 }
 
 // Currents chart: speed (knots) on a fine grid over the view, from curAt()
@@ -4212,7 +4241,7 @@ async function refresh() {
     if (needCur && Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) soft(loadHF(false).then((h) => { S.data.hf = h; }).catch((e) => { console.warn('HF radar', e); S.data.hf = null; hfCool = hfSkip('lo', 15 * 60e3); }));
     // v157: the 1 km detail is still asked of NOAA live; its failures cool down on their own, never the saved 6 km map
     // v162 (UAT R8: two E1 asks on one layer switch): one 1 km ask at a time; a load that starts while it's out waits for it
-    if (needCur && Date.now() > hf1Cool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(hf1Busy || (hf1Busy = loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hf1Cool = hfSkip('hi', 60 * 60e3); }).finally(() => { hf1Busy = null; })));
+    // v165: the 1 km NOAA detail (ucsdHfrE1) is gone; the saved 6 km map covers every zoom
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
@@ -4974,7 +5003,12 @@ function paintHome() {
 }
 paintHome();
 // Each area (the Jump-to zones) remembers the home port you last picked inside it
+// v165: Settings > Language (i18n.js does the translating; this only fills and saves the picker)
+{ const ul = $('uiLang'); if (ul && window.BL_I18N) { ul.innerHTML = BL_I18N.languages.map(([k, n]) => `<option value="${k}"${k === BL_I18N.lang ? ' selected' : ''}>${n}</option>`).join(''); ul.onchange = () => BL_I18N.set(ul.value); } }
 const zoneHome = store.get('zoneHome', {});
+// v165: 'fl' and 'se' were split; carry a saved home over to the area it most likely meant
+for (const [o, nk] of [['fl', 'sefl'], ['se', 'crc']]) { if (zoneHome[o] && !zoneHome[nk]) zoneHome[nk] = zoneHome[o]; delete zoneHome[o]; }
+if (store.get('lastZone', null) === 'fl') store.set('lastZone', 'sefl'); if (store.get('lastZone', null) === 'se') store.set('lastZone', 'crc');
 const zoneArea = (k) => { const [[s, w], [n, e]] = ZONES[k].view; return (n - s) * (e - w); };
 const inZoneView = (k, la, lo, pad) => { const [[s, w], [n, e]] = ZONES[k].view; return la >= s - pad && la <= n + pad && lo >= w - pad && lo <= e + pad; };
 const zonesAt = (la, lo, pad = 0.3) => Object.keys(ZONES).filter((k) => inZoneView(k, la, lo, pad)).sort((a, b) => zoneArea(a) - zoneArea(b));
@@ -4996,7 +5030,7 @@ function setHome(name, { remember = true, fly = false } = {}) {
   const changed = name !== S.home;
   S.home = name; hp.value = name; store.set('home', name); paintHome();
   if (remember) rememberHome();
-  if (changed) homeChanged();
+  if (changed) { homeChanged(); try { const zk = zonesAt(p[1], p[2], 0.15)[0] || zonesAt(p[1], p[2], 1)[0]; USE_HOOK.region?.('home', zk, name); } catch (e) { /* logging only */ } }
   if (fly && !map.getBounds().contains([p[1], p[2]])) map.setView([p[1], p[2]], Math.max(map.getZoom(), 8));
 }
 hp.onchange = () => setHome(hp.value);
@@ -5079,12 +5113,12 @@ function autoHome() {
 
 // Zone switcher: jump the view and set that zone's home port (for range/bearing and the hot-spot run limit)
 const zs = $('zone');
-const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'se', 'fl']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
-  ['Atlantic islands & Caribbean', ['bda', 'tci', 'pr', 'puntacana', 'stlucia', 'lee', 'cancun', 'roa', 'jam']],
+const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'crc', 'sc', 'ga', 'nefl', 'sefl', 'keys']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
+  ['Atlantic islands & Caribbean', ['bah', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'lee', 'cancun', 'roa', 'jam']],
   ['Venezuela, Colombia, the ABCs & Trinidad', ['ven', 'ctg', 'abc', 'tt']],
   ['Eastern Atlantic', ['azo', 'mad', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
   ['Mexico, Central & South America (Pacific)', ['cabo', 'mxp', 'chiapas', 'guat', 'sal', 'cr', 'crs', 'pan', 'ecu', 'col', 'gal', 'per', 'lim', 'chi']], ['Brazil', ['brn', 'bba', 'vix', 'rio']],
-  ['Hawaii & California', ['haw', 'cal']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey', 'mus']], ['Australia & New Zealand', ['qld', 'nsw', 'vic', 'wa', 'nz']]];
+  ['Hawaii & U.S. West Coast', ['haw', 'cal', 'ncal', 'pnw']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey', 'mus']], ['Australia & New Zealand', ['qld', 'nsw', 'vic', 'wa', 'nz']]];
 for (const [label, keys] of ZONE_GROUPS) {
   const og = document.createElement('optgroup'); og.label = label;
   for (const k of keys) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }
@@ -5093,6 +5127,7 @@ for (const [label, keys] of ZONE_GROUPS) {
 zs.onchange = () => {
   const z = ZONES[zs.value]; if (!z) return;
   store.set('lastZone', zs.value);
+  USE_HOOK.region?.('jump', zs.value, null);
   // a jump is a move: stop following the GPS dot, or the next fix drags the chart straight back to where you are
   if (ME.follow) { ME.follow = false; paintLocate(); }
   homeKept = false; map.stop(); map.fitBounds(z.view, { animate: false });
@@ -7555,6 +7590,8 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     fetch('/api/usage', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(tk ? { Authorization: `Bearer ${tk}` } : {}) },
       body: JSON.stringify({ sid, plat, dev, ev }) }).catch(() => {});
   };
+  // v165: which region a session jumps to or sets as home. Anonymous: the server drops the account and the position.
+  USE_HOOK.region = (kind, zone, port) => log(kind, { area: zone || null, msg: port || null, lat: null, lon: null, z: null });
   USE_HOOK.warn = (msg) => { const k = String(msg).slice(0, 120); if ((seen[k] = (seen[k] || 0) + 1) <= 3) log('warn', { msg: String(msg).slice(0, 300) }); };
   // skip errors that aren't ours: cross-origin "Script error." (no detail) and Android in-app browsers' own bridge errors
   const notOurs = /^Script error\.|Java object is gone|@navigation_performance_logger|@(gtag|gtm|fbevents|analytics)\b/i;

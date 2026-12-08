@@ -115,6 +115,12 @@ async function build(now, request) {
     sessions.set(e.sid, s);
   }
   const ss = [...sessions.values()];
+  // v165: anonymous region picks (kind jump/home, area = Jump-to region key)
+  const regMap = new Map();
+  for (const e of usage) if ((e.kind === 'jump' || e.kind === 'home') && e.area) {
+    const r = regMap.get(e.area) || { z: e.area, jump: 0, home: 0, s: new Set() }; r[e.kind]++; r.s.add(e.sid); regMap.set(e.area, r);
+  }
+  const regionRows = [...regMap.values()].map((r) => ({ ...r, sids: r.s.size })).sort((a, b) => b.jump + b.home - a.jump - a.home).slice(0, 25);
   // Visits: one person's activity, split wherever there's a 30+ minute gap (so a phone left open in the background and
   // picked up again later counts as a return visit). Length = active minutes in the visit (at least 1).
   const sidUser = new Map(ss.map((s) => [s.sid, s.user]));
@@ -286,6 +292,7 @@ ${bad ? `<div style="font-size:12px;color:#c0392b;margin:6px 0 0">${[...a.errs.m
 ${h2('Where people are using it')}
 ${areaRows.length ? table(['Area (nearest port to the chart)', 'People', 'Active min'], areaRows.map((r) => [esc(r.a), r.people, r.mins])) : '<p style="margin:0;color:#777">Nothing logged yet.</p>'}
 ${platRows.length ? `<p style="font-size:13px;color:#555;margin:6px 0 0">Devices: ${platRows.map(([p, n]) => `${esc(p)} ${n}`).join(' · ')}</p>` : ''}
+${regionRows.length ? `<p style="font-size:13px;margin:10px 0 4px"><b>Regions picked</b> (Jump to and home port; anonymous)</p>${table(['Region', 'Jumps', 'Homes set', 'Sessions'], regionRows.map((r) => [esc(r.z), r.jump, r.home, r.sids]))}` : ''}
 ${h2('New sign-ups')}
 ${newUsers.length ? table(null, newUsers.map((u) => [esc(name(u.id)), esc(u.email), esc(prof.get(u.id)?.home_port || '-'), esc(access(u).t), esc(fmtEt(u.created_at, { hour: 'numeric', minute: '2-digit' }))])) : '<p style="margin:0;color:#777">None.</p>'}
 ${ending.length ? `<p style="font-size:13px;margin:8px 0 0">Trials ending in the next day and a half: ${ending.map((u) => esc(name(u.id))).join(', ')}.</p>` : ''}
