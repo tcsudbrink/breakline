@@ -2134,6 +2134,9 @@ const sharpOpen = () => SHARP_DB || (SHARP_DB = new Promise((ok, no) => {
   const r = indexedDB.open('breakline-sharp', 1);
   r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'id' }); r.result.createObjectStore('grid'); };
   r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  // v171: a browser whose IndexedDB never answers (stuck upgrade, some private modes) must not hold up every chart
+  r.onblocked = () => no(new Error('IndexedDB blocked'));
+  setTimeout(() => no(new Error('IndexedDB timed out')), 2500);
 }));
 const idbReq = (q) => new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
 const sharpReady = sharpOpen().then((db) => idbReq(db.transaction('meta').objectStore('meta').getAll())).then((m) => { SHARP_META = m; }).catch(() => {});
