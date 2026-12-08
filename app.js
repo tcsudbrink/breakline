@@ -1977,9 +1977,18 @@ async function cmImage(url) {
 const CM_LATEST = new Proxy((() => { try { return JSON.parse(localStorage.getItem('breakline.cmlatest') || '{}'); } catch (e) { return {}; } })(), {
   set(o, k, v) { o[k] = v; try { localStorage.setItem('breakline.cmlatest', JSON.stringify(Object.fromEntries(Object.entries(o).filter(([, x]) => Date.now() - x.t < 3600e3)))); } catch (e) { /* private mode */ } return true; },
 });
+// v162 (UAT R8: 400s from Where to fish on a fresh device): the color/clarity layers Breakline copies already say their
+// newest day in the manifest, so take it from there instead of probing Copernicus day by day.
+const CM_SAVED = { chl_l4: 'chl/cm_l4', chl_l3: 'chl/cm_l3', zsd: 'zsd/cm' };
 async function cmLatest(s) {
   if (s.model) return isoDate(new Date());
   const hit = CM_LATEST[s.layer]; if (hit && Date.now() - hit.t < 3600e3) return hit.day;
+  const sk = CM_SAVED[Object.keys(CM).find((k) => CM[k].layer === s.layer)];
+  if (sk) {
+    await preReady;
+    const days = PRE?.items ? Object.keys(PRE.items).filter((k) => k.endsWith(`/${sk}/latest`) && PRE.items[k].file).map((k) => PRE.items[k].time.slice(0, 10)).sort() : [];
+    if (days.length) { const day = days[days.length - 1]; CM_LATEST[s.layer] = { day, t: Date.now() }; return day; }
+  }
   for (let d = 0; d <= 6; d++) {
     const day = addDays(isoDate(new Date()), -d);
     try { await cmImage(cmTile(s, 3, 2, 3, day)); CM_LATEST[s.layer] = { day, t: Date.now() }; return day; } catch (e) { /* try the day before */ }
@@ -2735,6 +2744,12 @@ function fxNeeded() {
 }
 async function loadFx(k, lev) {
   const f = FX[k], win = windowFor(f.res, f.cells), cs = lev ? { ...CM[f.cm], elev: ZLEV[lev].e } : CM[f.cm];
+  if (CM_SAVED[f.cm] && !S.date) {      // v162: clarity for the picks from Breakline's own copy, like the clarity chart
+    await preReady;
+    const b = map.getBounds(), zone = PRE && (preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()));
+    const e = zone && preEntry(`${zone}/${CM_SAVED[f.cm]}/latest`);
+    if (e?.file) { const g = await preGrid(e, f.conv); return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, lev }; }
+  }
   const g = await loadCmems(cs, win, S.date || null);
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
@@ -4075,7 +4090,7 @@ async function applyForecast() {
   }
 }
 
-let loading = 0, hfCool = hfSkip('lo'), hf1Cool = hfSkip('hi'), drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
+let loading = 0, hfCool = hfSkip('lo'), hf1Cool = hfSkip('hi'), hf1Busy = null, drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
 async function refresh() {
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
@@ -4150,7 +4165,8 @@ async function refresh() {
     // HF radar: after a failure, leave it alone for 5 min instead of waiting on the dead server again on every pan
     if (needCur && Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) soft(loadHF(false).then((h) => { S.data.hf = h; }).catch((e) => { console.warn('HF radar', e); S.data.hf = null; hfCool = hfSkip('lo', 15 * 60e3); }));
     // v157: the 1 km detail is still asked of NOAA live; its failures cool down on their own, never the saved 6 km map
-    if (needCur && Date.now() > hf1Cool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hf1Cool = hfSkip('hi', 60 * 60e3); }));
+    // v162 (UAT R8: two E1 asks on one layer switch): one 1 km ask at a time; a load that starts while it's out waits for it
+    if (needCur && Date.now() > hf1Cool && map.getZoom() >= 9 && !covers(S.data.hf1, 0.009, 320)) soft(hf1Busy || (hf1Busy = loadHF(true).then((h) => { S.data.hf1 = h; }).catch((e) => { console.warn('HF radar 1 km', e); S.data.hf1 = null; hf1Cool = hfSkip('hi', 60 * 60e3); }).finally(() => { hf1Busy = null; })));
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));

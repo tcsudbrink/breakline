@@ -751,13 +751,19 @@ def run_hf(items, deadline):
     changed = False
     for zone in HF_ZONES:
         cur = items.get(f"{zone}/hf/u/latest") or {}
-        if age_h(cur) < (HF_MAX_AGE_H if cur.get("file") else 0.25):    # no copy yet: try again in 15 min
+        both = cur.get("file") and (items.get(f"{zone}/hf/v/latest") or {}).get("file")
+        if age_h(cur) < (HF_MAX_AGE_H if both else 0.25):              # no (whole) copy yet: try again in 15 min
             continue
         if time.time() > deadline:
             print("time budget reached before HF radar", flush=True); break
         b = ZONES[zone]
         s, n, w, e = max(b["s"], HF_BOX["s"]), min(b["n"], HF_BOX["n"]), max(b["w"], HF_BOX["w"]), min(b["e"], HF_BOX["e"])
         last, have = None, (items.get(f"{zone}/hf/u/latest") or {})
+        # UAT R8: a seed that failed to download one half dropped east/hf/v, and "same hour" then re-stamped only the
+        # u half forever, so every browser fell back to NOAA. Only call it unchanged when both halves are on disk.
+        whole = all((items.get(f"{zone}/hf/{p}/latest") or {}).get("file") and os.path.exists(os.path.join(OUT, items[f"{zone}/hf/{p}/latest"]["file"])) for p in ("u", "v"))
+        if not whole:
+            have = {}
         for ds, res in HF_IDS:
             # NOAA's HF maps run hours behind and the zone pull is ~10 MB: ask for the newest hour first, and only pull
             # the maps when it's newer than the copy we have
