@@ -2506,7 +2506,10 @@ const gtOn = () => !!gtBase() && store.get('globalTiles', false) === true;
 const GT_OF = { sst: () => S.src.sst === 'mur' && 'sst', chl: () => S.src.chl === 'cm_l4' && 'chl', zsd: () => 'zsd', ssh: () => 'sla' };
 async function gtIndex() {
   GT.idx ||= fetch(`${gtBase()}index.json?t=${Math.floor(Date.now() / 600000)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const ix = await GT.idx; if (!ix) GT.idx = null; return ix;
+  const ix = await GT.idx; if (!ix) { GT.idx = null; return ix; }
+  // v172: warm each layer's newest meta.json (about 1 KB each) so the first switch to a layer skips a round trip
+  if (!GT.warmed) { GT.warmed = true; for (const [l, lay] of Object.entries(ix.layers || {})) { const d = Object.keys(lay.days || {}).sort().pop(); if (d) gtMeta(l, d).catch(() => {}); } }
+  return ix;
 }
 async function gtMeta(layer, day) {
   const id = `${layer}/${day.replace(/-/g, '')}`;
@@ -4576,7 +4579,7 @@ async function loadManifest() {
   const early = window.__preMan; window.__preMan = null;      // v150: app.html started this one before the scripts loaded
   if (early) { const m = await early; if (m) { PRE = m; return; } }
   try { const r = await fetch(`${LIVE_BASE}manifest.json?t=${Math.floor(Date.now() / 600000)}`); if (r.ok) { PRE = await r.json(); return; } } catch (e) { /* no signal: the offshore pack's copy below */ }
-  try { const r = 'caches' in window && await caches.match(`${LIVE_BASE}manifest.json`, { ignoreSearch: true }); if (r && !PRE) PRE = await r.json(); } catch (e) { /* none saved */ }
+  try { const r = 'caches' in window && await caches.match(`${LIVE_BASE}manifest.json`); if (r && !PRE) PRE = await r.json(); } catch (e) { /* none saved */ }
 }
 const preReady = loadManifest(); setInterval(loadManifest, 15 * 60 * 1000);
 // which prefetch box holds this window (all of it)
