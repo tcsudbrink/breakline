@@ -647,6 +647,67 @@ function rangeBearing(a, b) {
   const y = Math.sin(dl) * Math.cos(p2), x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
   return [d, (Math.atan2(y, x) / r + 360) % 360];
 }
+// v176: how far each cell of a grid is from the home port by boat (nm), staying on water: the run limit used to be a
+// straight line, so from Los Suenos a 115 nm run "reached" the Caribbean across Costa Rica. land(k) = known land; cells
+// with no depth at all count as water, so missing data never hides a spot. Starts from the water within a few miles
+// of the port; if that turns out to be a pocket (a marsh pond, a river too narrow for the grid), it starts wider.
+// Returns null when the port is off the grid (callers fall back to the straight line). Infinity = can't get there.
+const SEA_STEPS = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [1, -2], [-1, 2], [-1, -2], [2, 1], [2, -1], [-2, 1], [-2, -1]];
+function seaDist(g, land, home, maxNm) {
+  const { nx, ny } = g, n = nx * ny, hi = (home[2] - g.lon0) / g.dlon, hj = (home[1] - g.lat0) / g.dlat;
+  if (!(hi >= -1 && hi <= nx && hj >= -1 && hj <= ny)) return null;
+  const dy = Math.abs(g.dlat) * 60, dxAt = (j) => Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180);
+  const isLand = new Uint8Array(n); let inCircle = 0;
+  for (let k = 0; k < n; k++) {
+    isLand[k] = land(k) ? 1 : 0;
+    if (!isLand[k] && rangeBearing([home[1], home[2]], [g.lat0 + Math.floor(k / nx) * g.dlat, g.lon0 + (k % nx) * g.dlon])[0] <= maxNm) inCircle++;
+  }
+  const lim = maxNm * 1.02 + 2 * Math.max(dy, dxAt(0));
+  for (const seedNm of [6, 12, 20]) {
+    const dist = new Float32Array(n).fill(Infinity), hk = [], hd = [];
+    const push = (k, d) => { hk.push(k); hd.push(d); let c = hd.length - 1; while (c) { const p = (c - 1) >> 1; if (hd[p] <= hd[c]) break; [hd[p], hd[c]] = [hd[c], hd[p]]; [hk[p], hk[c]] = [hk[c], hk[p]]; c = p; } };
+    const pop = () => { const k = hk[0], d = hd[0], lk = hk.pop(), ld = hd.pop(); if (hk.length) { hk[0] = lk; hd[0] = ld; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < hd.length && hd[l] < hd[m]) m = l; if (r < hd.length && hd[r] < hd[m]) m = r; if (m === c) break; [hd[m], hd[c]] = [hd[c], hd[m]]; [hk[m], hk[c]] = [hk[c], hk[m]]; c = m; } } return [k, d]; };
+    const rc = Math.ceil(seedNm / Math.min(dy, dxAt(Math.round(clamp(hj, 0, ny - 1))))) + 1;
+    for (let j = Math.max(0, Math.floor(hj) - rc); j <= Math.min(ny - 1, Math.ceil(hj) + rc); j++) for (let i = Math.max(0, Math.floor(hi) - rc); i <= Math.min(nx - 1, Math.ceil(hi) + rc); i++) {
+      const k = j * nx + i; if (isLand[k]) continue;
+      const d = rangeBearing([home[1], home[2]], [g.lat0 + j * g.dlat, g.lon0 + i * g.dlon])[0];
+      if (d <= seedNm && d < dist[k]) { dist[k] = d; push(k, d); }
+    }
+    let reached = 0;
+    while (hk.length) {
+      const [k, d] = pop(); if (d > dist[k]) continue;
+      const j = Math.floor(k / nx), i = k % nx; if (d <= maxNm) reached++;
+      const dx = dxAt(j);
+      // 16 directions (knight moves too), so a route around land runs at most ~3% long; never through a land cell
+      for (const [a, b] of SEA_STEPS) {
+        const jj = j + a, ii = i + b; if (jj < 0 || jj >= ny || ii < 0 || ii >= nx) continue;
+        const kk = jj * nx + ii; if (isLand[kk]) continue;
+        if (Math.abs(a) + Math.abs(b) > 1) {   // the cells the step passes between must be water too
+          const a1 = Math.abs(a) === 2 ? a / 2 : 0, b1 = Math.abs(b) === 2 ? b / 2 : 0;
+          if (isLand[(j + (a1 || a)) * nx + i + (b1 ? b1 : 0)] || isLand[(j + (a1 ? a1 : 0)) * nx + i + (b1 || b)]) continue;
+        }
+        const nd = d + Math.hypot(a * dy, b * dx); if (nd < dist[kk] && nd <= lim) { dist[kk] = nd; push(kk, nd); }
+      }
+    }
+    if (reached >= 0.25 * inCircle) {
+      // open water all the way from the port: the true straight-line distance (land within the start radius is the harbor)
+      for (let k = 0; k < n; k++) {
+        if (!(dist[k] < Infinity)) continue;
+        const j = Math.floor(k / nx), i = k % nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, line = rangeBearing([home[1], home[2]], [la, lo])[0];
+        if (line >= dist[k]) continue;
+        const m = Math.ceil(2 * Math.max(Math.abs(i - hi), Math.abs(j - hj))); let clear = true;
+        for (let t = 1; t < m && clear; t++) {
+          const f = t / m; if (line * f <= seedNm) continue;
+          const jj = Math.round(hj + (j - hj) * f), ii = Math.round(hi + (i - hi) * f);
+          if (jj >= 0 && jj < ny && ii >= 0 && ii < nx && isLand[jj * nx + ii]) clear = false;
+        }
+        if (clear) dist[k] = line;
+      }
+      return dist;
+    }
+  }
+  return null;
+}
 
 // Loran TDs with the user's calibration offsets
 const pair = () => [S.tdPair[0], S.tdPair[1]];
@@ -3056,7 +3117,7 @@ function buildFish() {
   const outKey = [inKey, S.species, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard ? `${WRECKS?.length}/${SPOTS?.length}` : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit) {                                                    // same data, same species, same view: nothing to redo
-    S.data.fish = hit.fishGrid; S.fishT = hit.fishT; S.fishCur = hit.fishCur; S.fishX = hit.fishX; S.fishInfo = hit.fishInfo; S.fishSpots = hit.fishSpots;
+    S.data.fish = hit.fishGrid; S.fishT = hit.fishT; S.fishCur = hit.fishCur; S.fishX = hit.fishX; S.fishInfo = hit.fishInfo; S.fishSpots = hit.fishSpots; S.fishSea = hit.fishSea;
     renderSpots(); return;
   }
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -3148,17 +3209,25 @@ function buildFish() {
     if (kt === kt) s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : 0.05;
     score[k] = s;
   }
+  // v176: the run is measured by water from the home inlet (seaDist), not as a straight line across land. Cells the
+  // depth chart doesn't cover use the built-in 2-minute depth; no depth at all counts as water.
+  let sea = null;
+  if (home) {
+    const coarse = bathyFromStatic({ s: g.lat0, n: g.lat0 + (g.ny - 1) * g.dlat, w: g.lon0, e: g.lon0 + (g.nx - 1) * g.dlon });
+    sea = seaDist(g, (k) => dep[k] >= 0 || (dep[k] !== dep[k] && !!coarse && sample(coarse, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) >= 0), home, S.maxRun);
+  }
+  const runNm = (k, la, lo) => (sea ? sea[k] : rangeBearing([home[1], home[2]], [la, lo])[0]);
   // top spots: best cells at least 8 nm apart, within the run limit from the home inlet
   let order = Array.from(score.keys()).filter((k) => score[k] > 25).sort((a, b) => score[b] - score[a]);
   // v131: daytime swords: when two walls score about the same, the shorter run wins (don't cross to the Bahamas edge for nothing)
   if (sp.fmHard && home) {
-    const adj = new Map(order.slice(0, 4000).map((k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon, d = rangeBearing([home[1], home[2]], [la, lo])[0]; return [k, score[k] * (1 - 0.006 * Math.max(0, d - 20))]; }));
+    const adj = new Map(order.slice(0, 4000).map((k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon, d = runNm(k, la, lo); return [k, score[k] * (1 - 0.006 * Math.max(0, d - 20))]; }));
     order = [...adj.keys()].sort((a, b) => adj.get(b) - adj.get(a));
   }
   const spots = [];
   for (const k of order) {
     const j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
-    if (home && rangeBearing([home[1], home[2]], [la, lo])[0] > S.maxRun) continue;
+    if (home && runNm(k, la, lo) > S.maxRun) continue;
     if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 8)) continue;
     if (cur[k] > (sp.curOk ? sp.curOk + 1.5 : 2.0)) continue;   // never send you into the middle of the Stream (swordfish: they fish it)
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
@@ -3183,7 +3252,8 @@ function buildFish() {
   S.fishCur = { ...g, v: cur };
   S.fishX = { ...g, sub: fxS ? Tsub : null, bot: fxB ? Tbot : null, plk: fxP ? lplk : null, clr: fxC ? clr : null, dep, sp };
   S.fishSpots = sp.inshore ? inshoreSpots(sp) : spots;
-  FISH_OUT.set(outKey, { fishGrid: S.data.fish, fishT: S.fishT, fishCur: S.fishCur, fishX: S.fishX, fishInfo: S.fishInfo, fishSpots: S.fishSpots });
+  S.fishSea = sea ? { ...g, v: sea } : null;
+  FISH_OUT.set(outKey, { fishGrid: S.data.fish, fishT: S.fishT, fishCur: S.fishCur, fishX: S.fishX, fishInfo: S.fishInfo, fishSpots: S.fishSpots, fishSea: S.fishSea });
   if (FISH_OUT.size > 16) FISH_OUT.delete(FISH_OUT.keys().next().value);
   renderSpots();
 }
@@ -3477,7 +3547,17 @@ function buildAnalysis() {
   S.data.ana = T;
   sstGeoFor = null; buildSstGeo(T);                 // breaks on the hourly-where-clear field, seam ignored
   const home = PORTS.find((x) => x[0] === S.home), sp = SPECIES[S.species] || SPECIES.yellowfin;
-  const run = (la, lo) => (home ? rangeBearing([home[1], home[2]], [la, lo]) : null);
+  // v176: water you can't reach by boat inside the run (the other side of Costa Rica from Los Suenos) is Infinity away
+  const SEA = S.fishSea;
+  const seaNm = (la, lo) => {
+    if (!SEA) return 0;
+    const j = Math.round((la - SEA.lat0) / SEA.dlat), i = Math.round((lo - SEA.lon0) / SEA.dlon);
+    if (j < 0 || j >= SEA.ny || i < 0 || i >= SEA.nx) return 0;
+    let m = Infinity;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const jj = j + a, ii = i + b; if (jj >= 0 && jj < SEA.ny && ii >= 0 && ii < SEA.nx) m = Math.min(m, SEA.v[jj * SEA.nx + ii]); }
+    return m;
+  };
+  const run = (la, lo) => { if (!home) return null; const rb = rangeBearing([home[1], home[2]], [la, lo]); return seaNm(la, lo) === Infinity ? [Infinity, rb[1]] : rb; };
   const A = { home, sp, run };
   // water temp across what's on screen
   const tv = []; let warm = null;
@@ -3485,7 +3565,7 @@ function buildAnalysis() {
     const k = j * T.nx + i, t = T.v[k]; if (t !== t) continue;
     const la = T.lat0 + j * T.dlat, lo = T.lon0 + i * T.dlon; if (!inView(la, lo)) continue;
     tv.push(t);
-    if (home && t >= sp.t[1] && t <= sp.t[2]) { const d = run(la, lo)[0]; if (!warm || d < warm.d) warm = { d, b: run(la, lo)[1], lat: la, lon: lo, t }; }
+    if (home && t >= sp.t[1] && t <= sp.t[2]) { const [d, b] = run(la, lo); if (d < Infinity && (!warm || d < warm.d)) warm = { d, b, lat: la, lon: lo, t }; }
   }
   tv.sort((a, b) => a - b);
   A.temps = tv.length ? { lo: tv[Math.floor(tv.length * 0.05)], mid: tv[Math.floor(tv.length / 2)], hi: tv[Math.floor(tv.length * 0.95)] } : null;
@@ -3610,7 +3690,7 @@ function buildAnalysis() {
       if (home) for (let j = 0; j < c.ny; j += 2) for (let i = 0; i < c.nx; i += 2) {
         const x = c.v[j * c.nx + i], la = c.lat0 + j * c.dlat, lo = c.lon0 + i * c.dlon;
         if (!(x > 0 && x < lvl) || !inView(la, lo) || !(sample(S.data.bathy, la, lo) < -20)) continue;
-        const [d, b] = run(la, lo); if (!blue || d < blue.d) blue = { d, b, lat: la, lon: lo, x };
+        const [d, b] = run(la, lo); if (d < Infinity && (!blue || d < blue.d)) blue = { d, b, lat: la, lon: lo, x };
       }
       A.chl = { lvl, blueFrac: cv.filter((x) => x < lvl).length / cv.length, blue, date: c.date };
     }
@@ -3635,7 +3715,7 @@ function buildAnalysis() {
       const k = j * X.nx + i, la = X.lat0 + j * X.dlat, lo = X.lon0 + i * X.dlon; if (!inView(la, lo)) continue;
       if (X.sub && X.sub[k] === X.sub[k]) {
         sub.push(X.sub[k]);
-        if (home && X.sub[k] >= spX.sub[1][1] && X.sub[k] <= spX.sub[1][2]) { const [d, b] = run(la, lo); if (!subNear || d < subNear.d) subNear = { d, b, lat: la, lon: lo }; }
+        if (home && X.sub[k] >= spX.sub[1][1] && X.sub[k] <= spX.sub[1][2]) { const [d, b] = run(la, lo); if (d < Infinity && (!subNear || d < subNear.d)) subNear = { d, b, lat: la, lon: lo }; }
       }
       if (X.bot && X.bot[k] === X.bot[k] && X.dep[k] > -100) bot.push(X.bot[k]);   // the shelf, where bottom fish are
       if (X.clr && X.clr[k] === X.clr[k] && X.dep[k] < -20) vis.push(X.clr[k]);
@@ -7686,9 +7766,11 @@ async function findWater() {
       xs.sort((a, b) => a - b); if (xs.length) salCut = Math.max(0.004, xs[Math.floor(xs.length * 0.8)]);
     }
     const alone = Object.fromEntries(use.map((k) => [k, 0])), seen = {};   // how much water passes each setting by itself / has data
+    // v176: inside the run by water, not as the crow flies across land
+    const sea = dep ? seaDist({ nx, ny, lat0: box.s, lon0: box.w, dlat: FW_CELL, dlon: FW_CELL }, (k) => sample(dep, box.s + Math.floor(k / nx) * FW_CELL, box.w + (k % nx) * FW_CELL) >= 0, port, R) : null;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const la = box.s + j * FW_CELL, lo = box.w + i * FW_CELL, k = j * nx + i;
-      if (rangeBearing([pla, plo], [la, lo])[0] > R) continue;
+      if ((sea ? sea[k] : rangeBearing([pla, plo], [la, lo])[0]) > R) continue;
       const z = dep ? sample(dep, la, lo) : NaN, T = got.temp ? sample(got.temp, la, lo) : NaN;
       if (dep ? !(z < 0) : T !== T) continue;          // land
       water++;
