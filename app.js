@@ -652,6 +652,25 @@ function rangeBearing(a, b) {
 // with no depth at all count as water, so missing data never hides a spot. Starts from the water within a few miles
 // of the port; if that turns out to be a pocket (a marsh pond, a river too narrow for the grid), it starts wider.
 // Returns null when the port is off the grid (callers fall back to the straight line). Infinity = can't get there.
+// v178: nm from each grid cell to the nearest land (dep >= 0), two-pass chamfer; no depth = not land
+function shoreNm(g, dep) {
+  const { nx, ny } = g, d = new Float32Array(nx * ny), dy = Math.abs(g.dlat) * 60;
+  for (let k = 0; k < d.length; k++) d[k] = dep[k] >= 0 ? 0 : Infinity;
+  const pass = (j0, j1, sj, i0, i1, si) => {
+    for (let j = j0; j !== j1; j += sj) {
+      const dx = Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180), dd = Math.hypot(dx, dy);
+      for (let i = i0; i !== i1; i += si) {
+        const k = j * nx + i; let v = d[k];
+        const ip = i - si, jp = j - sj, okI = ip >= 0 && ip < nx, okJ = jp >= 0 && jp < ny;
+        if (okI) v = Math.min(v, d[k - si] + dx);
+        if (okJ) { v = Math.min(v, d[jp * nx + i] + dy); if (okI) v = Math.min(v, d[jp * nx + ip] + dd); const iq = i + si; if (iq >= 0 && iq < nx) v = Math.min(v, d[jp * nx + iq] + dd); }
+        d[k] = v;
+      }
+    }
+  };
+  pass(0, ny, 1, 0, nx, 1); pass(ny - 1, -1, -1, nx - 1, -1, -1);
+  return d;
+}
 const SEA_STEPS = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [1, -2], [-1, 2], [-1, -2], [2, 1], [2, -1], [-2, 1], [-2, -1]];
 function seaDist(g, land, home, maxNm) {
   const { nx, ny } = g, n = nx * ny, hi = (home[2] - g.lon0) / g.dlon, hj = (home[1] - g.lat0) / g.dlat;
@@ -3179,6 +3198,20 @@ function buildFish() {
     for (const r of SPOTS || []) if (HARD.test(r[3] || '')) put(r[0], r[1]);
     const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
     hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
+  }
+  // v178 (sailfish picks in the coves off Los Suenos, 1-3 nm off the beach): right along the shore, temp breaks (land in
+  // the satellite pixel), color edges (runoff is always greener than the sea) and eddy edges (altimetry is unreliable on
+  // the shelf) are mostly artifacts. For offshore fish they fade out inside ~6 nm of land; eddies never count on the
+  // shelf (inside 55 fm), as in Analysis. Done before the 95th-percentile scaling, so shore artifacts don't shrink the
+  // real offshore edges either. Inshore, bottom and nearshore fish (fm < 20: kings, Spanish, cobia, Florida sails) keep them.
+  {
+    const offshore = !sp.inshore && !sp.bottom && sp.fm >= 20;
+    const shore = offshore ? shoreNm(g, dep) : null;
+    for (let k = 0; k < n; k++) {
+      const f = shore ? clamp((shore[k] - 2) / 4, 0, 1) : 1;
+      if (f < 1) { brk[k] *= f; chlE[k] *= f; if (plkE) plkE[k] *= f; }
+      if (eddy) eddy[k] *= dep[k] < -55 * FATHOM ? f : 0;
+    }
   }
   const nb = pctNorm(brk), nc = pctNorm(chlE), nbo = pctNorm(bot), ne = eddy ? pctNorm(eddy) : 1, np = plkE ? pctNorm(plkE) : 1;
   const score = new Float32Array(n).fill(NaN), parts = new Float32Array(n * 9).fill(NaN);
