@@ -4,7 +4,7 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v167', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v168', DATA = 'breakline-data-v2';
 const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css?v=165', 'app.js?v=165', 'i18n.js?v=165', 'loran.js', 'solunar.js', 'outlook.js?v=165', 'manifest.webmanifest', 'icon.svg',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/d3-array.min.js', 'vendor/d3-contour.min.js',
   'data/wrecks.json', 'data/spots.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
@@ -65,6 +65,17 @@ self.addEventListener('fetch', (e) => {
   // hourly snapshots on GitHub Pages: each file name is unique per chart, so cache first
   if (e.request.method === 'GET' && url.hostname.endsWith('github.io') && url.pathname.endsWith('.png')) {
     e.respondWith(caches.open(DATA).then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; })));
+    return;
+  }
+  // v168: Breakline's own zoomed-in tiles (1 km MUR on Pages, global daily tiles): dated, so a saved one is final;
+  // their index files go to the network first and fall back to the copy the offline download saved
+  const own = e.request.method === 'GET' && (url.hostname.endsWith('github.io') || url.hostname.endsWith('blob.vercel-storage.com') || (url.origin === location.origin && url.pathname.startsWith('/gt/')));
+  if (own && url.pathname.endsWith('.gz')) {
+    e.respondWith(caches.open(DATA).then(async (c) => (await c.match(e.request, { ignoreSearch: true })) || fetch(e.request)));
+    return;
+  }
+  if (own && url.pathname.endsWith('.json') && !url.pathname.endsWith('/manifest.json')) {
+    e.respondWith(fetch(e.request).catch(async () => (await caches.match(e.request, { ignoreSearch: true })) || Response.error()));
     return;
   }
   // Copernicus map tiles: a dated tile of an observed layer never changes; model layers (forecasts) are re-run daily,

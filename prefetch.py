@@ -529,12 +529,12 @@ def run_cmems(items, deadline):
     only downloads a zone whose copy is older than that (or patched with yesterday's tiles); the rest just get a new
     "got" stamp. Missing copies go first, and the layers take turns so one never waits behind another's rebuild."""
     due = [(z, k) for k in CM_SRC for z in ZONES if age_h(items.get(f"{z}/{k}/latest") or {}) >= LATEST_MAX_AGE_H]
-    order = ["east", "fl"] + [z for z in ZONES if z not in ("east", "fl")]     # where the users are, first
+    order = list(PRIORITY_ZONES) + [z for z in ZONES if z not in PRIORITY_ZONES]   # where the testers are, first
     rank = {(z, k): order.index(z) for z, k in due}
     due.sort(key=lambda d: (-min(age_h(items.get(f"{d[0]}/{d[1]}/latest") or {}), 99.0) // 3, rank[d]))
     newest, pulls, changed = {}, 0, False
     for zone, key in due:
-        if time.time() > deadline or pulls >= 24:
+        if time.time() > deadline or pulls >= 40:
             print("Copernicus copies: rest waits for the next run", flush=True); break
         ident, old = f"{zone}/{key}/latest", items.get(f"{zone}/{key}/latest") or {}
         try:
@@ -913,6 +913,10 @@ def seed(base):
     except Exception as ex:  # noqa: BLE001
         print("no published manifest to seed from:", str(ex)[:60]); return
     files = [e["file"] for e in man.get("items", {}).values() if e.get("file")]
+    # v168 (UAT: Florida fl_cur_cmu_*_0142.png 404 while _0202 existed): files replaced in the last RETIRE_S still have
+    # to be published, for browsers holding an older manifest. Each run starts empty and only fetched the listed files,
+    # so a replaced file vanished at the very next publish and the 3-hour grace never happened. Carry them too.
+    files += [r["file"] for r in man.get("retired", []) if r.get("file") and r["file"] not in files]
 
     def dl(fn):
         try:
@@ -1040,6 +1044,9 @@ def run_mur1k(deadline):
 
 
 STALE_DAYS = 3
+# v168: the regions with active testers. Every layer they use must be no more than 2 days old (hourly GOES: 6 hours).
+PRIORITY_ZONES = ("east", "fl", "puntacana", "cr", "brn", "bba", "brs")
+PRIORITY_LAYERS = {"sst/mur": 2, "chl/cm_l4": 2, "zsd/cm": 2, "cur/cmu": 2, "cur/cmv": 2, "ssh/blend": 2, "goes": 0.25}
 
 
 def stale_report(items, now):
@@ -1068,7 +1075,17 @@ def stale_report(items, now):
         print(f"::{lvl} title=Stale layer {layer}::newest copy older than {STALE_DAYS} days in {len(zs)} of {zones_of[layer]} zone(s): {', '.join(sorted(zs))[:600]}", flush=True)
     if not bad:
         print(f"stale check: every saved layer is within {STALE_DAYS} days", flush=True)
-    json.dump({"checked": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": STALE_DAYS, "stale": bad},
+    prio = []
+    for zone in PRIORITY_ZONES:
+        for layer, max_d in PRIORITY_LAYERS.items():
+            t = newest.get((layer, zone), "")
+            if not t or t[:16] < (now - dt.timedelta(days=max_d)).strftime("%Y-%m-%dT%H:%M"):
+                prio.append(f"{zone} {layer} {t[:13] or 'missing'}")
+    if prio:
+        print(f"::error title=Priority region stale::{len(prio)} layer(s) older than allowed in tester regions: {', '.join(prio)[:900]}", flush=True)
+    else:
+        print("priority check: every tester-region layer is fresh", flush=True)
+    json.dump({"checked": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "days": STALE_DAYS, "stale": bad, "priority": prio},
               open(os.path.join(OUT, "stale.json"), "w"), separators=(",", ":"))
 
 
@@ -1172,7 +1189,11 @@ def main():
     if not only or "model" in only:
         changed |= run_models(items, deadline + 180)
     if not only or "cmems" in only:
-        changed |= run_cmems(items, deadline + 360)
+        # v168: its own few minutes, like the steps below. It used to get whatever was left after the NOAA and model
+        # steps (deadline + 360), which was usually nothing past the first few zones, so 33 of 42 zones (Hawaii,
+        # California, all of Brazil) never got a gap-free chlorophyll or clarity copy and fell back to NOAA's DINEOF,
+        # which stopped on Nov 5.
+        changed |= run_cmems(items, time.time() + 300)
     if not only or "hf" in only:
         changed |= run_hf(items, time.time() + 240)
     if not only or "weed" in only:

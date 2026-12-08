@@ -65,6 +65,8 @@ const ZONES = {
   rio: { label: 'Brazil: Rio, Cabo Frio & Ilhabela', view: [[-24.4, -45.8], [-22.2, -41.2]], home: 'Cabo Frio', box: 'brs' },
   cancun: { label: 'Cancún, Isla Mujeres, Cozumel', view: [[19.9, -87.6], [22.3, -85.4]], home: 'Isla Mujeres', box: 'cancun' },
   puntacana: { label: 'Punta Cana / Cap Cana (DR)', view: [[17.5, -69.8], [19.4, -67.4]], home: 'Cap Cana', box: 'puntacana' },
+  // v168: tester region; the north coast sits inside the same saved Punta Cana zone
+  drn: { label: 'Dominican Republic north coast: Puerto Plata, Sosúa, Samaná', view: [[19.0, -71.3], [20.4, -68.8]], home: 'Puerto Plata (Ocean World)', box: 'puntacana' },
   stlucia: { label: 'St. Lucia', view: [[13.3, -61.6], [14.5, -60.4]], home: 'Rodney Bay', box: 'stlucia' },
   cv: { label: 'Cape Verde: Sal, Boa Vista, São Vicente, Santiago', view: [[14.6, -25.6], [17.4, -22.4]], home: 'Mindelo (São Vicente)', box: 'cv' },
   azo: { label: 'Azores: Faial, Pico, São Miguel, Terceira', view: [[36.8, -31.5], [39.9, -24.8]], home: 'Horta (Faial)', box: 'azo' },
@@ -133,7 +135,7 @@ const PRE_BOX = {
 // Boxes the hourly satellite can't see (GOES-19/18 only cover the Americas): hourly temps aren't offered there
 const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey', 'mad', 'mus', 'nz']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
 // older areas share big saved boxes (east, fl...), so their home-port lists group by the Jump-to view; new areas by their own box
-const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'crc', 'sc', 'ga', 'nefl', 'sefl', 'keys', 'bah', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
+const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'crc', 'sc', 'ga', 'nefl', 'sefl', 'keys', 'bah', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'drn', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
 const FATHOM = 1.8288;
 const DEPTHS_MAJOR = [50, 100, 500, 1000];
 const DEPTHS_MINOR = [10, 20, 30, 40, 200, 300, 1500, 2000];
@@ -4652,9 +4654,14 @@ function goesHours() {
 const PRE_LATEST = { ssh: 'ssh/blend', mld: 'mld/ohc', sss: 'sss/smap' };
 // After the hourly layer is up, quietly fetch the hour files too, so stepping back an hour and the Charts picker are instant
 let goesWarmed = '';
+// v168: on a phone's data plan the hour files only load when asked for (stepping hours, Loop), never ahead of time.
+// Warm ahead only on Wi-Fi / a wired connection we can actually see; "Low data" (Settings) also stops it everywhere
+// and keeps the hourly layer from loading on its own over cellular.
+const onWifi = () => ['wifi', 'ethernet'].includes(navigator.connection?.type);
+const lowData = () => !!navigator.connection?.saveData || (store.get('lowData', false) && !onWifi());
 function warmGoesHours(ENT) {
   const ks = Object.keys(ENT).sort().slice(-24), tag = ks[ks.length - 1] || '';
-  if (!tag || goesWarmed === tag) return; goesWarmed = tag;
+  if (!tag || goesWarmed === tag || !onWifi() || lowData()) return; goesWarmed = tag;
   setTimeout(() => poolMap(ks.reverse(), 3, (k) => preGrid(ENT[k], SST_C).catch(() => null)), 2500);
 }
 // which saved Copernicus copy backs this product (null: none)
@@ -4731,7 +4738,9 @@ async function preForView(prod, force) {
   const id = S.date ? `${zone}/${p.family}/${k2}/${S.date}` : (k2 === 'dineof' ? `${zone}/chl/dineof/latest` : preLatest(zone, p.family, k2));
   const e = id && preEntry(id); if (!e || e.none) return null;
   // a far jump on Copernicus: never flash NOAA's month-old gap-filled copy under Copernicus's name (DINEOF stalled Nov 5)
-  if (s.cm && force === 'quick' && e.time && Date.now() - Date.parse(e.time) > 7 * 864e5) return null;
+  // v168 (UAT: Hawaii and SoCal chlorophyll stuck at Nov 5): never stand NOAA's stopped DINEOF feed in for a Copernicus
+  // pick at all once it's over 10 days old; the live Copernicus read (or a clear "not saved here" note) beats month-old water
+  if (s.cm && e.time && Date.now() - Date.parse(e.time) > (force === 'quick' ? 7 : 10) * 864e5) return null;
   const g = await preGrid(e, p.family === 'chl' ? CHL : SST_C);
   return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, src: key };
 }
@@ -4745,6 +4754,7 @@ async function loadThumb(it, vkey) {
     const pe = pid && preEntry(pid);
     if (THUMBS.has(key)) it.g = THUMBS.get(key);
     else if (pe && pe.none) { it.el.querySelector('em').textContent = pe.cloud ? 'all cloud' : 'no pass that day'; it.el.classList.add('none'); return; }
+    else if (pe && it.fam === 'goes' && lowData()) { it.el.querySelector('em').textContent = 'Low data: tap to load'; return; }   // v168
     else if (pe) it.g = await preGrid(pe, conv);
     else if (it.fam === 'goes') { it.el.querySelector('em').textContent = zone && NO_HOURLY.has(zone) ? 'no hourly satellite here' : zone ? 'not saved yet' : 'outside the hourly areas'; it.el.classList.add('none'); return; }
     else if (it.s.comp) {
@@ -5125,6 +5135,7 @@ function paintHome() {
 paintHome();
 // Each area (the Jump-to zones) remembers the home port you last picked inside it
 // v165: Settings > Language (i18n.js does the translating; this only fills and saves the picker)
+{ const ld = $('lowData'); if (ld) { ld.checked = store.get('lowData', false); ld.onchange = () => store.set('lowData', ld.checked); } }
 { const ul = $('uiLang'); if (ul && window.BL_I18N) { ul.innerHTML = BL_I18N.languages.map(([k, n]) => `<option value="${k}"${k === BL_I18N.lang ? ' selected' : ''}>${n}</option>`).join(''); ul.onchange = () => BL_I18N.set(ul.value); } }
 const zoneHome = store.get('zoneHome', {});
 // v165: 'fl' and 'se' were split; carry a saved home over to the area it most likely meant
@@ -5235,7 +5246,7 @@ function autoHome() {
 // Zone switcher: jump the view and set that zone's home port (for range/bearing and the hot-spot run limit)
 const zs = $('zone');
 const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'crc', 'sc', 'ga', 'nefl', 'sefl', 'keys']], ['Gulf of Mexico', ['flg', 'gulf', 'tx']],
-  ['Atlantic islands & Caribbean', ['bah', 'bda', 'tci', 'pr', 'puntacana', 'stlucia', 'lee', 'cancun', 'roa', 'jam']],
+  ['Atlantic islands & Caribbean', ['bah', 'bda', 'tci', 'pr', 'puntacana', 'drn', 'stlucia', 'lee', 'cancun', 'roa', 'jam']],
   ['Venezuela, Colombia, the ABCs & Trinidad', ['ven', 'ctg', 'abc', 'tt']],
   ['Eastern Atlantic', ['azo', 'mad', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
   ['Mexico, Central & South America (Pacific)', ['cabo', 'mxp', 'chiapas', 'guat', 'sal', 'cr', 'crs', 'pan', 'ecu', 'col', 'gal', 'per', 'lim', 'chi']], ['Brazil', ['brn', 'bba', 'vix', 'rio']],
@@ -7331,11 +7342,50 @@ ACCT_HOOK.trips = tripSync;
 const OFF_CACHE = 'breakline-data-v2', OFF_HOURS = 48;
 const BOX_LABEL = { east: 'East Coast & Gulf of Mexico', fl: 'Florida, Bahamas & Turks and Caicos', cr: 'Costa Rica & Panama', cabo: 'Cabo & Mag Bay',
   chiapas: 'Chiapas & Guatemala', cancun: 'Cancún & Cozumel', puntacana: 'Punta Cana', stlucia: 'St. Lucia', pr: 'Puerto Rico & Virgin Islands' };
-function offZones() {
-  const zs = new Set(), add = (la, lo) => { const z = preZoneAt({ lat: la, lng: lo }); if (z) zs.add(z); };
-  const hp4 = PORTS.find((x) => x[0] === S.home); if (hp4) add(hp4[1], hp4[2]);
-  const c = map.getCenter(); add(c.lat, c.lng);
-  return [...zs];
+// v168: "Save for" picks the area. Home area = the saved zone around the home port, with the zoomed-in detail
+// (1 km temps, 15-second depth) for about 1.5 x 2 degrees around the port; This map view = the zones under the map
+// on screen, with detail for exactly what's on screen.
+function offArea() {
+  const what = $('offWhat')?.value || 'home', zs = new Set(), b = map.getBounds();
+  const hp = PORTS.find((x) => x[0] === S.home);
+  const box = what === 'home' && hp ? { s: hp[1] - 1.5, n: hp[1] + 1.5, w: hp[2] - 2, e: hp[2] + 2 } : { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() };
+  const pts = what === 'home' && hp ? [[hp[1], hp[2]]] : [[(box.s + box.n) / 2, (box.w + box.e) / 2], [box.s, box.w], [box.n, box.e], [box.s, box.e], [box.n, box.w]];
+  for (const [la, lo] of pts) { const z = preZoneAt({ lat: la, lng: lo }); if (z) zs.add(z); }
+  return { what, box, zones: [...zs] };
+}
+function offZones() { return offArea().zones; }
+// zoomed-in detail for the box: the 1 km MUR tiles, the 15-second depth tiles, and (flag on) the global daily tiles
+async function offDetail(box) {
+  const urls = [], keys = [];
+  for (let a = Math.floor(box.s); a < box.n; a++) for (let c = Math.floor(box.w); c < box.e; c++) keys.push(`${a}_${c}`);
+  if (keys.length > 600) return urls;
+  try {
+    const ix = await (await fetch(`${LIVE_BASE}mur/index.json?t=${Date.now()}`, { cache: 'no-store' })).json();
+    const days = Object.keys(ix.days || {}).filter((d) => ix.days[d].complete).sort(), day = days[days.length - 1];
+    if (day) { const have = new Set(ix.days[day].tiles), tag = day.replace(/-/g, ''); urls.push(`${LIVE_BASE}mur/index.json`); for (const k of keys) if (have.has(k)) urls.push(`${LIVE_BASE}mur/${tag}/${k}.gz`); }
+  } catch (e) { /* no 1 km copy reachable */ }
+  try {
+    const ix = await (await fetch('data/depth15/index.json')).json(), have = new Set(ix.tiles);
+    for (const k of keys) if (have.has(k)) urls.push(new URL(`data/depth15/${k}.gz`, location.origin + '/').href);
+  } catch (e) { /* none */ }
+  if (gtOn()) {
+    try {
+      const ix = await gtIndex(); urls.push(`${gtBase()}index.json`);
+      for (const [layer, lay] of Object.entries(ix?.layers || {})) {
+        const days = Object.keys(lay.days || {}).sort().slice(layer === 'ugos' || layer === 'vgos' ? -6 : -1);   // Fronts read 6 days of currents
+        for (const day of days) {
+          const m = await gtMeta(layer, day), tag = day.replace(/-/g, ''); urls.push(`${gtBase()}${layer}/${tag}/meta.json`);
+          for (let z = Math.max(0, m.zmax - 3); z <= m.zmax; z++) {
+            const S2 = m.n * m.base * 2 ** (7 - z), q = m.zooms[z];
+            for (let y = Math.max(0, Math.floor((box.s + 90) / S2)); y <= Math.min(q.ny - 1, Math.floor((box.n + 90) / S2)); y++) {
+              for (let x = Math.floor((box.w + 180) / S2); x <= Math.floor((box.e + 180) / S2); x++) { const xw = ((x % q.nx) + q.nx) % q.nx; if (gtHas(m, z, xw, y)) urls.push(`${gtBase()}${layer}/${tag}/${z}/${xw}/${y}.gz`); }
+            }
+          }
+        }
+      }
+    } catch (e) { console.warn('offline global tiles', e); }
+  }
+  return urls.map((u) => new URL(u, location.href).href);
 }
 function offFiles(zones) {
   const cutHour = new Date(Date.now() - OFF_HOURS * 3600e3).toISOString().slice(0, 13), cutDay = cutHour.slice(0, 10);
@@ -7343,8 +7393,9 @@ function offFiles(zones) {
   for (const [k, e] of Object.entries(PRE?.items || {})) {
     if (!e.file || !zones.includes(k.split('/')[0])) continue;
     const when = k.split('/').pop();
-    // the latest copy of each daily product, plus every scan and pass from the last 48 h (and the day before, for the blends)
-    if (when === 'latest' || (k.includes('/goes/') ? when.slice(0, 13) >= cutHour : when >= addDays(cutDay, -1))) files.push(e.file);
+    // the latest copy of each daily product, plus every scan and pass from the last 48 h (and the day before, for the blends),
+    // and v168: all 7 days of the saved Copernicus currents, which Fronts reads 6 days of
+    if (when === 'latest' || k.includes('/cur/cm') || (k.includes('/goes/') ? when.slice(0, 13) >= cutHour : when >= addDays(cutDay, -1))) files.push(e.file);
   }
   return files;
 }
@@ -7354,9 +7405,12 @@ async function offlinePack() {
   btn.disabled = true;
   try {
     await loadManifest(); if (!PRE) throw new Error('Couldn\'t reach the saved charts. Try again with signal.');
-    const zones = offZones(); if (!zones.length) throw new Error('Breakline doesn\'t save charts for this area yet.');
+    const area = offArea(), zones = area.zones; if (!zones.length) throw new Error('Breakline doesn\'t save charts for this area yet.');
     const c = await caches.open(OFF_CACHE), files = offFiles(zones);
-    if (offEstimateMb(files) > OFF_CAP_MB) throw new Error(`That's more than the ${OFF_CAP_MB} MB offline limit. Zoom in to a smaller area and try again.`);
+    msg('Working out what to save…');
+    const detail = await offDetail(area.box);
+    const est = offEstimateMb(files) + detail.length * 0.03;
+    if (est > OFF_CAP_MB) throw new Error(`That's about ${Math.round(est)} MB, more than the ${OFF_CAP_MB} MB offline limit. Zoom in to a smaller area (Save for: This map view) and try again.`);
     // the manifest, so the app knows what it has with no signal
     await c.put(`${LIVE_BASE}manifest.json`, new Response(JSON.stringify(PRE), { headers: { 'content-type': 'application/json' } }));
     // app files and the shipped depth/wreck/spot data (also cached by the service worker on install)
@@ -7365,16 +7419,16 @@ async function offlinePack() {
       // v166: every built-in depth grid (6 MB in all), not 8 of them: wide-zoom contours dropped out offline outside those
       'data/depth15/index.json', ...B2_NAMES.flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`])];
     let done = 0, bytes = 0, failed = 0;
-    const todo = [...files.map((f) => `${LIVE_BASE}${f}`), ...statics.map((f) => new URL(f, location.origin + '/').href)];
+    const todo = [...files.map((f) => `${LIVE_BASE}${f}`), ...detail, ...statics.map((f) => new URL(f, location.origin + '/').href)];
     const one = async (u) => {
       try {
-        if (!u.startsWith(location.origin) && await c.match(u)) { done++; return; }   // chart files never change once saved
+        if (!u.startsWith(location.origin) && !u.endsWith('.json') && await c.match(u)) { done++; return; }   // chart files never change once saved
         const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status);
         const b = await r.clone().blob(); bytes += b.size;
         await c.put(u, r);
         done++;
       } catch (e) { failed++; }
-      if ((done + failed) % 4 === 0) msg(`<progress max="${todo.length}" value="${done + failed}"></progress> Saving ${done + failed} of ${todo.length} (${files.length} charts + ${statics.length} app files)…`);
+      if ((done + failed) % 4 === 0) msg(`<progress max="${todo.length}" value="${done + failed}"></progress> Saving ${done + failed} of ${todo.length} (${files.length} charts + ${detail.length} zoomed-in tiles + ${statics.length} app files)…`);
     };
     for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(one));
     // drop chart files older than the pack window that nothing points at any more
@@ -7382,7 +7436,7 @@ async function offlinePack() {
     for (const req of await c.keys()) { const m = req.url.match(/\/live\/([^/?]+\.png)$/); if (m && !keep.has(m[1])) await c.delete(req); }
     const byFile = new Map(Object.values(PRE.items).filter((e) => e.file).map((e) => [e.file, e]));
     const days = files.map((f) => (byFile.get(f)?.time || '').slice(0, 10)).filter(Boolean).sort();
-    const info = { at: Date.now(), zones, charts: files.length, apps: statics.length, mb: +(bytes / 1048576).toFixed(1), failed, newest: days[days.length - 1] || null };
+    const info = { at: Date.now(), zones, what: area.what, box: area.box, charts: files.length, detail: detail.length, apps: statics.length, mb: +(bytes / 1048576).toFixed(1), failed, newest: days[days.length - 1] || null };
     store.set('offPack', info); offShow();
     if (failed) msg(`Saved ${done} files; ${failed} didn't download. Tap again with better signal to finish.`, true);
   } catch (e) { msg(e.message, true); } finally { btn.disabled = false; }
@@ -7397,7 +7451,7 @@ function offEstimateMb(files) {
 async function offDelete(note) {
   try {
     const c = await caches.open(OFF_CACHE);
-    for (const req of await c.keys()) if (/\/live\//.test(req.url)) await c.delete(req);
+    for (const req of await c.keys()) if (/\/live\/|\/depth15\/|blob\.vercel-storage\.com|\/gt\//.test(req.url)) await c.delete(req);
   } catch (e) { /* nothing saved */ }
   store.set('offPack', null); offShow(note); offBanner?.();
 }
@@ -7413,7 +7467,7 @@ function offShow(note) {
   const hrs = Math.round((Date.now() - p.at) / 3600e3), names = p.zones.map((z) => BOX_LABEL[z] || z).join(', ');
   const left = Math.max(0, Math.ceil(OFF_KEEP_DAYS - (Date.now() - p.at) / 864e5));
   el.innerHTML = `<b>Saved area:</b> ${hesc(names)}<br>Saved ${new Date(p.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${hrs < 1 ? 'just now' : hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`})`
-    + `${p.newest ? ` · data through ${new Date(`${p.newest}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}<br>${p.charts} charts${p.apps ? ` + ${p.apps} app files` : ''}, ${p.mb} MB · kept ${left} more day${left === 1 ? '' : 's'}`
+    + `${p.newest ? ` · data through ${new Date(`${p.newest}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}<br>${p.charts} charts${p.detail ? ` + ${p.detail} zoomed-in tiles` : ''}${p.apps ? ` + ${p.apps} app files` : ''}, ${p.mb} MB · kept ${left} more day${left === 1 ? '' : 's'}`
     + `${p.failed ? `<br>${p.failed} files didn't download; tap Download again with signal to finish.` : ''} <button id="offDel" class="linkish" type="button">Delete</button>`;
   $('offDel').onclick = () => { if (confirm('Delete the saved charts from this device?')) offDelete('Saved charts deleted.'); };
 }

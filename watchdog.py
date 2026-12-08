@@ -84,5 +84,33 @@ def main():
         print("all fresh")
 
 
+PRIO_TITLE = "Breakline tester regions have stale layers"
+
+
+def priority():
+    """v168: the prefetch writes live/stale.json; any layer in a tester region (Florida, Punta Cana, Costa Rica Pacific,
+    Brazil) older than 2 days (hourly GOES: 6 h) opens its own issue (emailed), closed again when they're all fresh."""
+    now = dt.datetime.now(dt.timezone.utc)
+    try:
+        st = json.loads(urllib.request.urlopen(urllib.request.Request(LIVE.replace("manifest.json", "stale.json") + "?nc=" + now.strftime("%H%M%S"),
+                                                                      headers={"User-Agent": "breakline-watchdog"}), timeout=60).read())
+    except Exception as ex:  # noqa: BLE001
+        print("no stale.json:", str(ex)[:80]); return
+    prio = st.get("priority") or []
+    open_issues = [i for i in gh("GET", "/issues?state=open&per_page=50") if i["title"] == PRIO_TITLE and "pull_request" not in i]
+    if prio:
+        print("tester-region layers stale:", prio)
+        if not open_issues:
+            body = ("These layers in the tester regions are older than allowed (2 days; hourly GOES 6 hours), as of the prefetch check at "
+                    f"{st.get('checked')}:\n\n" + "\n".join(f"- {x}" for x in prio) + "\n\nThis issue closes by itself when they're fresh again.")
+            print("opened", gh("POST", "/issues", {"title": PRIO_TITLE, "body": body})["html_url"])
+    else:
+        for i in open_issues:
+            gh("POST", f"/issues/{i['number']}/comments", {"body": f"Back to normal at {now:%Y-%m-%d %H:%M} UTC: every tester-region layer is fresh."})
+            gh("PATCH", f"/issues/{i['number']}", {"state": "closed"})
+        print("tester regions fresh")
+
+
 if __name__ == "__main__":
     main()
+    priority()
