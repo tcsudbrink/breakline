@@ -2589,9 +2589,11 @@ const gtOn = () => !!gtBase() && store.get('globalTilesV2', true) !== false;
 // v175: Fronts and depth from the global tiles too, behind their own switch until checked live (?gt2=1 on, ?gt2=0 off)
 {
   const m = location.search.match(/[?&]gt2=([01])/);
-  if (m) store.set('gtFrontsDepth', m[1] === '1');
+  if (m) store.set('gtFrontsDepthV2', m[1] === '1');
 }
-const gtNew = () => gtOn() && store.get('gtFrontsDepth', false) === true;
+// v186: on for everyone (checked live 2026-12-08). ?gt2=0 turns it off on a device; a new key, so a device that tested with
+// ?gt2=0 before the switch doesn't stay off
+const gtNew = () => gtOn() && store.get('gtFrontsDepthV2', true) !== false;
 // app product -> tile layer, when that product's current source is the one the tiles carry
 const GT_OF = { sst: () => S.src.sst === 'mur' && 'sst', chl: () => S.src.chl === 'cm_l4' && 'chl', zsd: () => 'zsd', ssh: () => 'sla' };
 async function gtIndex() {
