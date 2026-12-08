@@ -2504,6 +2504,12 @@ const gtBase = () => (/^(localhost|127\.)/.test(location.hostname) ? 'gt/' : GT_
 // v174: on for everyone (parity passed 2026-12-08). ?gt=0 turns it off on a device (the old path is untouched); a new key,
 // so devices that tested with ?gt=0 before the switch don't stay on the old path
 const gtOn = () => !!gtBase() && store.get('globalTilesV2', true) !== false;
+// v175: Fronts and depth from the global tiles too, behind their own switch until checked live (?gt2=1 on, ?gt2=0 off)
+{
+  const m = location.search.match(/[?&]gt2=([01])/);
+  if (m) store.set('gtFrontsDepth', m[1] === '1');
+}
+const gtNew = () => gtOn() && store.get('gtFrontsDepth', false) === true;
 // app product -> tile layer, when that product's current source is the one the tiles carry
 const GT_OF = { sst: () => S.src.sst === 'mur' && 'sst', chl: () => S.src.chl === 'cm_l4' && 'chl', zsd: () => 'zsd', ssh: () => 'sla' };
 async function gtIndex() {
@@ -2595,6 +2601,32 @@ async function gtCurrents(days, pinned) {
   const g = full[days - 1][0];
   return { ...g, u: g.v, vv: full[days - 1][1].v, us: full.map((x) => x[0].v), vs: full.map((x) => x[1].v), date: end, via: 'Breakline global' };
 }
+// v175: Fronts from the global tiles (tiles.py ftle: this app's computeFtle, run on the server for the whole ocean at
+// 0.02 degrees from the same currents tiles). Zoomed in past 0.02 degrees a cell, it draws first and the app's own
+// sharper calculation replaces it once the 6 days of currents land.
+async function gtFtle() {
+  if (!gtNew()) return null;
+  const b = map.getBounds().pad(0.15), step = Math.max(b.getNorth() - b.getSouth(), b.getEast() - b.getWest()) / 220;
+  const g = await gtGrid('ftle', { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, step, null, S.date);
+  if (g) g.fine = step >= 0.019;
+  return g;
+}
+// v175: depth from the global tiles (NOAA ETOPO 2022, 15 arc-seconds; the same data the NOAA call below returns).
+// Water deeper than 3,800 m and all-land tiles are only kept at 60 arc-seconds and coarser: fill those cells from there.
+async function gtDepth(win) {
+  if (!gtNew()) return null;
+  const t = (win.stride || 1) / 240, g = await gtGrid('depth', win, t, null);
+  if (!g) return null;
+  if (g.v.some((x) => x !== x)) {
+    const c = await gtGrid('depth', win, Math.max(4 / 240, t * 2), null).catch(() => null);
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const k = j * g.nx + i; if (g.v[k] === g.v[k]) continue;
+      const x = c ? sample(c, g.lat0 + j * g.dlat, g.lon0 + i * g.dlon) : NaN;
+      g.v[k] = x === x ? x : 10;     // nothing at any zoom: land
+    }
+  }
+  return { ...g, win };
+}
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 async function loadBathy(onSharp) {
@@ -2609,6 +2641,8 @@ async function loadBathy(onSharp) {
       // with the built-in depth to fall back on, take the NOAA tiles that land within 8 s and fill the rest from it
       const own = await depth15For(win);
       if (own) { useBathy(own); return; }
+      const gd = await gtDepth(win).catch((e) => { console.warn('global tile depth', e); return null; });
+      if (gd) { useBathy(gd); return; }
       const sharp = () => loadTiled((t) => `/erddap/pfeg/griddap/ETOPO_2022_v1_15s.asc?${q(`z[${latRange(t, true)}][${lonRange(t)}]`)}`, win, 1 / 240, 'z', undefined, quick ? 8000 : 0)
         .then((s) => {
           s.win = win; sharpPut('depth', s);
@@ -4331,7 +4365,12 @@ async function refresh() {
       add(p.name.toLowerCase(), loadGrid(prod0).then((g) => { live = true; if (S.prod !== prod0) return; S.data[prod0] = g; if (p.sst) buildSstGeo(g); partial(); status('Loading overlays…'); }));
     }
     else if (p.sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
-    if (S.prod === 'ftle') add('currents', loadCurrents(6).then((c) => { S.data.cur6 = c; S.data.ftle = computeFtle(c); }));
+    if (S.prod === 'ftle') add('currents', (async () => {
+      const t = await gtFtle().catch((e) => { console.warn('global tile fronts', e); return null; });
+      if (t && my === loading && S.prod === 'ftle') { S.data.ftle = t; if (t.fine) return; partial(); }
+      try { const c = await loadCurrents(6); S.data.cur6 = c; if (my === loading) S.data.ftle = computeFtle(c); }
+      catch (e) { if (!t) throw e; console.warn('Fronts: keeping the tile copy', e); }
+    })());
     const fishy = S.prod === 'fish' || S.prod === 'ana';
     // Where to fish / Analysis: draw from the saved copies right away, then redo the picks as the sharper or slower
     // pieces land (NOAA can take 20+ s, and HF radar is often down), instead of waiting on everything before drawing
@@ -7364,7 +7403,7 @@ function offArea() {
 function offZones() { return offArea().zones; }
 // zoomed-in detail for the box: the 1 km MUR tiles, the 15-second depth tiles, and (flag on) the global daily tiles
 async function offDetail(box) {
-  const urls = [], keys = [];
+  const urls = [], keys = []; let d15n = 0;
   for (let a = Math.floor(box.s); a < box.n; a++) for (let c = Math.floor(box.w); c < box.e; c++) keys.push(`${a}_${c}`);
   if (keys.length > 600) return urls;
   try {
@@ -7374,20 +7413,22 @@ async function offDetail(box) {
   } catch (e) { /* no 1 km copy reachable */ }
   try {
     const ix = await (await fetch('data/depth15/index.json')).json(), have = new Set(ix.tiles);
-    for (const k of keys) if (have.has(k)) urls.push(new URL(`data/depth15/${k}.gz`, location.origin + '/').href);
+    for (const k of keys) if (have.has(k)) { urls.push(new URL(`data/depth15/${k}.gz`, location.origin + '/').href); d15n++; }
   } catch (e) { /* none */ }
   if (gtOn()) {
     try {
       const ix = await gtIndex(); urls.push(`${gtBase()}index.json`);
       for (const [layer, lay] of Object.entries(ix?.layers || {})) {
+        if ((layer === 'ftle' || layer === 'depth') && !gtNew()) continue;
         const days = Object.keys(lay.days || {}).sort().slice(layer === 'ugos' || layer === 'vgos' ? -6 : -1);   // Fronts read 6 days of currents
         for (const day of days) {
           const m = await gtMeta(layer, day), tag = day.replace(/-/g, ''); urls.push(`${gtBase()}${layer}/${tag}/meta.json`);
           for (let z = Math.max(0, m.zmax - 3); z <= m.zmax; z++) {
+            if (layer === 'depth' && z >= 6 && d15n) continue;   // the app's own 15 arc-second depth already covers this area
             const S2 = m.n * m.base * 2 ** (7 - z), q = m.zooms[z];
             // v172: coarse tiles (2.5 degrees or wider) also cover 12 degrees around the area: Fronts, currents and the
             // zoomed-out background read a much wider window than the screen (a few dozen small tiles)
-            const pad = S2 >= 2.5 ? 12 : 0, bx = { s: box.s - pad, n: box.n + pad, w: box.w - pad, e: box.e + pad };
+            const pad = S2 >= (layer === 'ftle' ? 5 : 2.5) ? 12 : 0, bx = { s: box.s - pad, n: box.n + pad, w: box.w - pad, e: box.e + pad };
             for (let y = Math.max(0, Math.floor((bx.s + 90) / S2)); y <= Math.min(q.ny - 1, Math.floor((bx.n + 90) / S2)); y++) {
               for (let x = Math.floor((bx.w + 180) / S2); x <= Math.floor((bx.e + 180) / S2); x++) { const xw = ((x % q.nx) + q.nx) % q.nx; if (gtHas(m, z, xw, y)) urls.push(`${gtBase()}${layer}/${tag}/${z}/${xw}/${y}.gz`); }
             }

@@ -21,6 +21,8 @@ Sources (credentials come from the environment; the Action passes them as secret
   chl  Copernicus gap-free L4 chlorophyll, 4 km           COPERNICUSMARINE_SERVICE_USERNAME / _PASSWORD
   zsd  Copernicus gap-free L4 clarity (Secchi depth), 4 km
   sla, ugos, vgos  Copernicus DUACS altimetry: sea level anomaly + geostrophic currents, 1/8 deg
+  ftle  Fronts: app.js computeFtle run here (numba) on the published ugos/vgos tiles, 6 days, whole ocean at 0.02 deg
+  depth NOAA ETOPO 2022 (60 and 15 arc-second netCDF from NCEI), base 1/240 deg, built once: --layers depth
   --test-src saved  builds from Breakline's own published copies (no credentials) for a small --box, to test the
                     pipeline and the app end to end.
 
@@ -57,20 +59,29 @@ LAYERS = {
                  cm=("cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D", "ugos")),
     "vgos": dict(zmax=4, scale=0.001, log=False, lo=-5.0, hi=5.0, unit="m/s",
                  cm=("cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D", "vgos")),
+    # Fronts: the app's own FSLE-style calculation (app.js computeFtle), run here on the published ugos/vgos tiles for
+    # the whole ocean at 0.02 deg. Coarser zooms keep each block's strongest value, so the ridges stay visible.
+    "ftle": dict(zmax=6, scale=0.002, log=False, lo=-5.0, hi=5.0, unit="1/day", pool="max", derived=True),
+    # Depth: NOAA ETOPO 2022, a fixed dataset (built once, by hand: --layers depth). Base 1/240 deg, so z7 is ETOPO's own
+    # 15 arc-second grid, z5 its 60 arc-second grid. Land heights are kept in tiles with water (coastline + hillshade).
+    # z6-z7 only where there's water shallower than 3,800 m (past the deepest contour the app draws); deeper water and
+    # all-land tiles come from the coarser zooms, which keep every tile with any water.
+    "depth": dict(zmax=7, base=1 / 240, scale=1.0, log=False, lo=-11500.0, hi=9000.0, unit="m", static="2022-01-01"),
 }
+STATIC = {k for k, L in LAYERS.items() if L.get("static")}
 UA = {"User-Agent": "Breakline-tiles/1.0"}
 
 
-def cell(z):
-    return BASE * 2 ** (7 - z)
+def cell(z, base=BASE):
+    return base * 2 ** (7 - z)
 
 
-def span(z):
-    return N * cell(z)
+def span(z, base=BASE):
+    return N * cell(z, base)
 
 
-def grid_dims(z):
-    return math.ceil(360 / span(z) - 1e-9), math.ceil(180 / span(z) - 1e-9)
+def grid_dims(z, base=BASE):
+    return math.ceil(360 / span(z, base) - 1e-9), math.ceil(180 / span(z, base) - 1e-9)
 
 
 # ---------- sources: each returns an object with .lat (ascending), .lon (ascending), .sample(rows, cols) -> float32
@@ -220,6 +231,351 @@ def src_saved(key, day, box):
     return Grid(lat, lon, get, when, stamp)
 
 
+# ---------- Fronts (FSLE-style FTLE), the same calculation as app.js computeFtle, on the same input: the published
+# ugos/vgos tiles at z4 (0.08 deg), the grid the app itself reads (gtCurrents)
+def _gt_read(out, rel, timeout=60):
+    p = os.path.join(out, *rel.split("/"))
+    if os.path.exists(p):
+        return open(p, "rb").read()
+    base = os.environ.get("GT_PUBLIC")
+    if not base:
+        raise RuntimeError(f"{rel} not built here and GT_PUBLIC is not set")
+    return _get(base.rstrip("/") + "/" + rel, timeout=timeout)
+
+
+def _decode(b, m):
+    d = np.frombuffer(gzip.decompress(b), "<i2").reshape(m["n"], m["n"]).astype(np.int32)
+    q = (np.cumsum(d, axis=1) + 32768) % 65536 - 32768
+    return np.where(q == m["none"], np.nan, q * m["scale"]).astype(np.float32)
+
+
+def _gt_global(out, layer, day, z, box=None):
+    """One layer-day at zoom z as a global array (rows south -> north), from this run's files or the published ones."""
+    from concurrent.futures import ThreadPoolExecutor
+    tag = day.replace("-", "")
+    m = json.loads(_gt_read(out, f"{layer}/{tag}/meta.json"))
+    q, n, c = m["zooms"][str(z)], m["n"], m["base"] * 2 ** (7 - z)
+    bits = np.unpackbits(np.frombuffer(base64.b64decode(q["have"]), np.uint8))[: q["nx"] * q["ny"]]
+    want = [(k % q["nx"], k // q["nx"]) for k in np.nonzero(bits)[0]]
+    if box:
+        S = n * c
+        want = [(x, y) for x, y in want if -90 + (y + 1) * S > box[0] and -90 + y * S < box[1] and -180 + (x + 1) * S > box[2] and -180 + x * S < box[3]]
+    a = np.full((q["ny"] * n, q["nx"] * n), np.nan, np.float32)
+
+    def one(xy):
+        x, y = xy
+        a[y * n:(y + 1) * n, x * n:(x + 1) * n] = _decode(_gt_read(out, f"{layer}/{tag}/{z}/{x}/{y}.gz"), m)
+    with ThreadPoolExecutor(32) as ex:
+        list(ex.map(one, want))
+    ny, nx = round(180 / c), round(360 / c)
+    return a[:ny, :nx], m
+
+
+_FTLE = None
+
+
+def _ftle_kernel():
+    """numba-compiled advection, a line-for-line port of computeFtle's loop (RK4, 3 h steps, backward over the days;
+    a particle stops where the currents run out, as the app's `break` does). Longitude wraps around the globe."""
+    global _FTLE
+    if _FTLE:
+        return _FTLE
+    from numba import njit, prange
+
+    @njit(cache=True, inline="always")
+    def samp(A, k, lat0, dlat, lon0, dlon, ny, nx, la, lo):
+        fy = (la - lat0) / dlat
+        fx = ((lo - lon0) % 360.0) / dlon
+        if fy < -0.5 or fy > ny - 0.5:
+            return np.nan
+        y0 = min(max(int(math.floor(fy)), 0), ny - 1)
+        x0 = int(math.floor(fx)) % nx
+        y1 = min(y0 + 1, ny - 1)
+        x1 = (x0 + 1) % nx
+        ty = min(max(fy - y0, 0.0), 1.0)
+        tx = fx - math.floor(fx)
+        s = 0.0
+        w = 0.0
+        a = A[k, y0, x0]
+        if a == a:
+            wt = (1 - tx) * (1 - ty); s += a * wt; w += wt
+        b = A[k, y0, x1]
+        if b == b:
+            wt = tx * (1 - ty); s += b * wt; w += wt
+        c = A[k, y1, x0]
+        if c == c:
+            wt = (1 - tx) * ty; s += c * wt; w += wt
+        d = A[k, y1, x1]
+        if d == d:
+            wt = tx * ty; s += d * wt; w += wt
+        return s / w if w > 0.25 else np.nan
+
+    @njit(cache=True, parallel=True)
+    def advect(U, V, lat0, dlat, lon0, dlon, LA, LO, OY, OX, OK):
+        days, ny, nx = U.shape
+        T = (days - 1) * 86400.0
+        dt = -3 * 3600.0
+        steps = int(round(T / -dt))
+        for p in prange(LA.size):
+            la = LA[p]
+            lo = LO[p]
+            u0 = samp(U, days - 1, lat0, dlat, lon0, dlon, ny, nx, la, lo)
+            OK[p] = u0 == u0
+            tt = T
+            if u0 == u0:
+                kla = np.empty(4)
+                klo = np.empty(4)
+                for _ in range(steps):
+                    stop = False
+                    for st in range(4):
+                        if st == 0:
+                            y = la; x = lo; t = tt
+                        elif st == 3:
+                            y = la + kla[2] * dt; x = lo + klo[2] * dt; t = tt + dt
+                        else:
+                            y = la + kla[st - 1] * dt / 2; x = lo + klo[st - 1] * dt / 2; t = tt + dt / 2
+                        f = min(max(t / 86400.0, 0.0), days - 1.0)
+                        k = min(days - 2, int(math.floor(f)))
+                        a = f - k
+                        ua = samp(U, k, lat0, dlat, lon0, dlon, ny, nx, y, x)
+                        ub = samp(U, k + 1, lat0, dlat, lon0, dlon, ny, nx, y, x)
+                        va = samp(V, k, lat0, dlat, lon0, dlon, ny, nx, y, x)
+                        vb = samp(V, k + 1, lat0, dlat, lon0, dlon, ny, nx, y, x)
+                        u = ua + (ub - ua) * a
+                        v = va + (vb - va) * a
+                        if u != u or v != v:
+                            stop = True
+                            break
+                        kla[st] = v / 111320.0
+                        klo[st] = u / (111320.0 * math.cos(y * math.pi / 180))
+                    if stop:
+                        break
+                    la += dt / 6 * (kla[0] + 2 * kla[1] + 2 * kla[2] + kla[3])
+                    lo += dt / 6 * (klo[0] + 2 * klo[1] + 2 * klo[2] + klo[3])
+                    tt += dt
+            OY[p] = la
+            OX[p] = lo
+    _FTLE = advect
+    return advect
+
+
+def ftle_rows(U, V, g, lats, lons, wrap):
+    """FTLE for rows lats[1:-1] (lats carries one extra row each side), in 1/day, as computeFtle's last loop."""
+    advect = _ftle_kernel()
+    LA, LO = np.meshgrid(lats, lons, indexing="ij")
+    Y, X, OK = np.empty(LA.size), np.empty(LA.size), np.empty(LA.size, np.bool_)
+    advect(U, V, *g, LA.ravel().copy(), LO.ravel().copy(), Y, X, OK)
+    Y, X, OK = Y.reshape(LA.shape), X.reshape(LA.shape), OK.reshape(LA.shape)
+    step = lats[1] - lats[0]
+    d0, Td = 2 * step, U.shape[0] - 1
+    cl = np.cos(np.radians(lats[1:-1]))[:, None]
+    a = (np.roll(X, -1, 1) - np.roll(X, 1, 1))[1:-1] / d0
+    bb = (X[2:] - X[:-2]) * cl / d0
+    cc = (np.roll(Y, -1, 1) - np.roll(Y, 1, 1))[1:-1] / d0 / cl
+    dd = (Y[2:] - Y[:-2]) / d0
+    c11, c12, c22 = a * a + cc * cc, a * bb + cc * dd, bb * bb + dd * dd
+    tr, det = c11 + c22, c11 * c22 - c12 * c12
+    lmax = tr / 2 + np.sqrt(np.maximum(0, tr * tr / 4 - det))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = np.where(lmax > 0, np.log(np.sqrt(lmax)) / Td, np.nan).astype(np.float32)
+    out[~OK[1:-1]] = np.nan
+    if not wrap:
+        out[:, 0] = out[:, -1] = np.nan                    # the app leaves its grid's edge cells empty too
+    return out
+
+
+def _pool(a, f, how):
+    """Combine f x f blocks (NaN-aware): 'max' keeps the strongest value (Fronts ridges), 'mean' averages (depth)."""
+    if f == 1:
+        return a
+    ny, nx = -(-a.shape[0] // f) * f, -(-a.shape[1] // f) * f
+    p = np.full((ny, nx), np.nan, np.float32)
+    p[:a.shape[0], :a.shape[1]] = a
+    b = p.reshape(ny // f, f, nx // f, f)
+    with np.errstate(invalid="ignore"), __import__("warnings").catch_warnings():
+        __import__("warnings").simplefilter("ignore")
+        return (np.nanmax(b, axis=(1, 3)) if how == "max" else np.nanmean(b, axis=(1, 3))).astype(np.float32)
+
+
+class Pyramid:
+    """A source given as one global array at the layer's finest zoom; coarser zooms pool it (no nearest-cell thinning)."""
+    def __init__(self, a, zmax, base, how, time_iso, stamp):
+        self.a, self.zmax, self.base, self.how, self.time, self.stamp = a, zmax, base, how, time_iso, stamp
+        self.cache = {}
+
+    def for_zoom(self, z):
+        if z not in self.cache:
+            a = _pool(self.a, 2 ** (self.zmax - z), self.how)
+            c = cell(z, self.base)
+            lat, lon = -90 + (np.arange(a.shape[0]) + 0.5) * c, -180 + (np.arange(a.shape[1]) + 0.5) * c
+
+            def get(r, cc, a=a):
+                v = a[np.ix_(np.maximum(r, 0), np.maximum(cc, 0))].copy()
+                v[(r[:, None] < 0) | (cc[None, :] < 0)] = np.nan
+                return v
+            self.cache = {z: Grid(lat, lon, get, self.time, self.stamp)}     # one zoom at a time (memory)
+        return self.cache[z]
+
+
+def src_ftle(idx, out, box=None):
+    """Fronts for the newest day both current layers have, from the 6 days ending there (gaps borrow the nearest day,
+    as gtCurrents does; the newest must be real)."""
+    have = lambda k: set(idx["layers"].get(k, {}).get("days", {}))
+    common = sorted(have("ugos") & have("vgos"))
+    if not common:
+        raise RuntimeError("no ugos/vgos days published yet")
+    end = common[-1]
+    days = 6
+    dates = [(dt.date.fromisoformat(end) - dt.timedelta(days=days - 1 - k)).isoformat() for k in range(days)]
+    good = [k for k, d in enumerate(dates) if d in common]
+    if len(good) < min(math.ceil(days / 2), int(os.environ.get("BL_FTLE_MIN_DAYS", "9"))):   # env: local tests only
+        raise RuntimeError(f"only {len(good)} of {days} current days published")
+    pick = [k if k in good else min(good, key=lambda g: abs(g - k)) for k in range(days)]
+    pad = None if not box else (box[0] - 15, box[1] + 15, box[2] - 15, box[3] + 15)
+    grids = {}
+    for k in sorted(set(pick)):
+        for lay in ("ugos", "vgos"):
+            a, m = _gt_global(out, lay, dates[k], 4, pad)
+            a[~(np.abs(a) < 3)] = np.nan                   # gtCurrents' ok()
+            grids[(lay, k)] = a
+    U = np.stack([grids[("ugos", k)] for k in pick])
+    V = np.stack([grids[("vgos", k)] for k in pick])
+    c4 = cell(4)
+    g = (-90 + c4 / 2, c4, -180 + c4 / 2, c4)
+    L = LAYERS["ftle"]
+    c = cell(L["zmax"])
+    ny, nx = round(180 / c), round(360 / c)
+    res = np.full((ny, nx), np.nan, np.float32)
+    if box:
+        j0, j1 = max(1, int((box[0] + 90) / c)), min(ny - 1, int((box[1] + 90) / c) + 1)
+        i0, i1 = max(0, int((box[2] + 180) / c)), min(nx, int((box[3] + 180) / c) + 1)
+    else:
+        j0, j1, i0, i1 = 1, ny - 1, 0, nx
+    lons = -180 + (np.arange(i0, i1) + 0.5) * c
+    t0, band = time.time(), 200
+    for j in range(j0, j1, band):
+        je = min(j1, j + band)
+        lats = -90 + (np.arange(j - 1, je + 1) + 0.5) * c
+        res[j:je, i0:i1] = ftle_rows(U, V, g, lats, lons, wrap=not box)
+    print(f"ftle {end}: computed {(j1 - j0) * (i1 - i0) / 1e6:.0f} M cells in {time.time() - t0:.0f} s", flush=True)
+    stamp = "ftle:" + ",".join(f"{dates[k]}" for k in pick) + ":" + ",".join(
+        str(idx["layers"]["ugos"]["days"][dates[k]].get("stamp", "")) for k in sorted(set(pick)))
+    return Pyramid(res, L["zmax"], BASE, "max", f"{end}T12:00:00Z", stamp)
+
+
+# ---------- Depth: NOAA ETOPO 2022 (surface elevation, meters; negative = below sea level)
+ETOPO = "https://www.ngdc.noaa.gov/thredds/fileServer/global/ETOPO2022/"
+
+
+def _etopo_file(res, name):
+    tmp = os.path.join(tempfile.gettempdir(), "etopo")
+    os.makedirs(tmp, exist_ok=True)
+    p = os.path.join(tmp, f"{res}_{name}.nc")
+    if not os.path.exists(p):
+        url = f"{ETOPO}{res}/{res}_surface_elev_netcdf/ETOPO_2022_v1_{res}_{name}_surface.nc"
+        for k in range(4):
+            try:
+                open(p + ".part", "wb").write(_get(url, timeout=1800))
+                os.replace(p + ".part", p)
+                break
+            except Exception as ex:  # noqa: BLE001
+                print("  retry", name, str(ex)[:80], flush=True)
+                time.sleep(10 * (k + 1))
+        else:
+            raise RuntimeError(f"ETOPO {res} {name} failed")
+    return p
+
+
+def _etopo_read(p):
+    f = _h5(p)
+    z, lat = f["z"][:], f["lat"][:]
+    if lat[0] > lat[-1]:
+        z = z[::-1]
+    return np.clip(np.round(np.nan_to_num(z, nan=0.0)), -32000, 32000).astype(np.int16)
+
+
+class Etopo:
+    """ETOPO 2022: the 60 arc-second global grid for z0-z5 (z5 is that grid; coarser zooms average it), the 15 arc-second
+    15 x 15 degree blocks for z6 (2 x 2 average) and z7 (as is). Blocks with no water are never downloaded."""
+    def __init__(self, box=None):
+        from collections import OrderedDict
+        self.time, self.stamp, self.box = "2022-01-01T00:00:00Z", "etopo2022:v1:surface", box
+        print("depth: reading ETOPO 2022 60 arc-second grid", flush=True)
+        self.g60 = _etopo_read(_etopo_file("60s", "N90W180"))            # (10800, 21600), rows south -> north
+        w = (self.g60 < 0).reshape(12, 900, 24, 900).any(axis=(1, 3))     # 15-degree blocks holding any water
+        self.water = {(br, bc) for br, bc in zip(*np.nonzero(w))}
+        if box:
+            self.water = {(br, bc) for br, bc in self.water if -90 + (br + 1) * 15 > box[0] and -90 + br * 15 < box[1] and -180 + (bc + 1) * 15 > box[2] and -180 + bc * 15 < box[3]}
+        self.blocks, self.cache = OrderedDict(), {}
+
+    @staticmethod
+    def _name(br, bc):
+        top, left = -90 + (br + 1) * 15, -180 + bc * 15
+        return f"{'N' if top >= 0 else 'S'}{abs(top):02d}{'E' if left >= 0 else 'W'}{abs(left):03d}"
+
+    def prefetch(self):
+        from concurrent.futures import ThreadPoolExecutor
+        t0 = time.time()
+        with ThreadPoolExecutor(8) as ex:
+            list(ex.map(lambda b: _etopo_file("15s", self._name(*b)), sorted(self.water)))
+        print(f"depth: {len(self.water)} ETOPO 15 arc-second blocks with water ready in {time.time() - t0:.0f} s", flush=True)
+
+    def _block(self, br, bc):
+        k = (br, bc)
+        if k in self.blocks:
+            self.blocks.move_to_end(k)
+            return self.blocks[k]
+        b = _etopo_read(_etopo_file("15s", self._name(br, bc))) if k in self.water else None
+        self.blocks[k] = b
+        if len(self.blocks) > 60:
+            self.blocks.popitem(last=False)
+        return b
+
+    def get15(self, r, c):
+        """15 arc-second rows r / cols c (global indices, -1 = outside) -> meters."""
+        out = np.full((len(r), len(c)), np.nan, np.float32)
+        rv, cv = r >= 0, c >= 0
+        for br in np.unique(r[rv] // 3600):
+            rm = rv & (r // 3600 == br)
+            for bc in np.unique(c[cv] // 3600):
+                cm = cv & (c // 3600 == bc)
+                b = self._block(int(br), int(bc))
+                if b is None:                                # no water in this block: the 60 arc-second grid will do
+                    out[np.ix_(rm, cm)] = self.g60[np.ix_(r[rm] // 4, c[cm] // 4)]
+                else:
+                    out[np.ix_(rm, cm)] = b[np.ix_(r[rm] % 3600, c[cm] % 3600)]
+        return out
+
+    def for_zoom(self, z):
+        if z not in self.cache:
+            c = cell(z, LAYERS["depth"]["base"])
+            ny, nx = round(180 / c), round(360 / c)
+            lat, lon = -90 + (np.arange(ny) + 0.5) * c, -180 + (np.arange(nx) + 0.5) * c
+            if z == 7:
+                get = self.get15
+            elif z == 6:
+                def get(r, cc):
+                    R = np.where(r[:, None] >= 0, r[:, None] * 2 + np.arange(2), -1).ravel()
+                    C = np.where(cc[:, None] >= 0, cc[:, None] * 2 + np.arange(2), -1).ravel()
+                    return self.get15(R, C).reshape(len(r), 2, len(cc), 2).mean(axis=(1, 3))
+            else:
+                a = _pool(self.g60.astype(np.float32), 2 ** (5 - z), "mean")
+
+                def get(r, cc, a=a):
+                    v = a[np.ix_(np.maximum(r, 0), np.maximum(cc, 0))].copy()
+                    v[(r[:, None] < 0) | (cc[None, :] < 0)] = np.nan
+                    return v
+            self.cache = {z: Grid(lat, lon, get, self.time, self.stamp)}
+        return self.cache[z]
+
+    @staticmethod
+    def keep(z, v):
+        wet = v < 0
+        if z <= 5:
+            return bool(wet.any())
+        return bool((wet & (v > -3800)).any() and wet.mean() > 0.002)
+
+
 # ---------- tiles
 def encode(key, v):
     L = LAYERS[key]
@@ -230,40 +586,45 @@ def encode(key, v):
     return gzip.compress(((d + 32768) % 65536 - 32768).astype("<i2").tobytes(), 6)
 
 
-def tile_range(z, box):
-    nx, ny = grid_dims(z)
+def tile_range(z, box, base=BASE):
+    nx, ny = grid_dims(z, base)
     if not box:
         return range(nx), range(ny)
     s, n, w, e = box
-    S = span(z)
+    S = span(z, base)
     return (range(max(0, int((w + 180) // S)), min(nx, int((e + 180) // S) + 1)),
             range(max(0, int((s + 90) // S)), min(ny, int((n + 90) // S) + 1)))
 
 
 def build(key, day, src, out, box=None):
     L = LAYERS[key]
+    base = L.get("base", BASE)
     tag = day.replace("-", "")
     root = os.path.join(out, key, tag)
-    meta = dict(layer=key, date=day, time=src.time, stamp=src.stamp, n=N, base=BASE, zmax=L["zmax"], scale=L["scale"],
+    meta = dict(layer=key, date=day, time=src.time, stamp=src.stamp, n=N, base=base, zmax=L["zmax"], scale=L["scale"],
                 log=L["log"], unit=L["unit"], none=NONE, zooms={}, built=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     count, size, t0 = 0, 0, time.time()
+    keep = getattr(src, "keep", None)
     for z in range(L["zmax"] + 1):
-        nx, ny = grid_dims(z)
+        nx, ny = grid_dims(z, base)
         bits = np.zeros(nx * ny, np.uint8)
-        c, S = cell(z), span(z)
-        xs, ys = tile_range(z, box)
+        c, S = cell(z, base), span(z, base)
+        xs, ys = tile_range(z, box, base)
+        g = src.for_zoom(z) if hasattr(src, "for_zoom") else src   # pooled sources: each zoom has its own grid
         for y in ys:
             lats = -90 + y * S + (np.arange(N) + 0.5) * c
             okl = lats < 90
             for x in xs:
                 lons = -180 + x * S + (np.arange(N) + 0.5) * c
-                r, cc = src.index(lats, lons)
+                r, cc = g.index(lats, lons)
                 r[~okl] = -1
                 if (r < 0).all() or (cc < 0).all():
                     continue
-                v = src.get(r, cc)
+                v = g.get(r, cc)
                 if not np.isfinite(v).any():
                     continue                               # all land / no data: ocean-only
+                if keep and not keep(z, v):
+                    continue
                 b = encode(key, v)
                 d = os.path.join(root, str(z), str(x))
                 os.makedirs(d, exist_ok=True)
@@ -271,6 +632,7 @@ def build(key, day, src, out, box=None):
                 bits[y * nx + x] = 1
                 count += 1; size += len(b)
         meta["zooms"][str(z)] = dict(nx=nx, ny=ny, have=base64.b64encode(np.packbits(bits).tobytes()).decode(), count=int(bits.sum()))
+        print(f"  {key} z{z}: {int(bits.sum())} tiles ({time.time() - t0:.0f} s)", flush=True)
     os.makedirs(root, exist_ok=True)
     json.dump(meta, open(os.path.join(root, "meta.json"), "w"), separators=(",", ":"))
     print(f"{key} {day}: {count} tiles, {size / 1e6:.1f} MB in {time.time() - t0:.0f} s", flush=True)
@@ -293,7 +655,7 @@ def load_index(out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--layers", default="sst,chl,zsd,sla,ugos,vgos")
+    ap.add_argument("--layers", default="sst,chl,zsd,sla,ugos,vgos,ftle")
     ap.add_argument("--date")
     ap.add_argument("--box")
     ap.add_argument("--test-src")
@@ -305,6 +667,31 @@ def main():
     built, failed = [], []
     for key in a.layers.split(","):
         lay = idx["layers"].setdefault(key, {"days": {}})
+        if key in STATIC or key == "ftle":
+            # depth: a fixed dataset, built once. Fronts: follows the newest published currents day (built above in
+            # this same run, or earlier), so it is rebuilt only when that day (or one of the 5 before it) changes
+            try:
+                if key in STATIC:
+                    day = LAYERS[key]["static"]
+                    if day in lay["days"] and not a.force:
+                        continue
+                    src = Etopo(box)
+                    src.prefetch()
+                else:
+                    src = src_ftle(idx, a.out, box)
+                    day = src.time[:10]
+                    if any(d.get("stamp") == src.stamp for d in lay["days"].values()) and not a.force:
+                        print(f"{key} {day}: currents unchanged, skipped", flush=True)
+                        continue
+                info = build(key, day, src, a.out, box)
+            except Exception as ex:  # noqa: BLE001
+                failed.append(key); print(f"::warning::{key} build failed: {str(ex)[:200]}", flush=True)
+                continue
+            lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
+            built.append(f"{key}/{day}")
+            for d in sorted(lay["days"])[:-KEEP_DAYS]:
+                lay.setdefault("expired", []).append(d); lay["days"].pop(d)
+            continue
         # newest first: MUR runs ~1 day behind, ocean color ~1 day, altimetry same day
         cands = [a.date] if a.date else [(today - dt.timedelta(days=d)).isoformat() for d in range(0, 4)]
         for day in cands:
@@ -327,6 +714,21 @@ def main():
             lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
             built.append(f"{key}/{day}")
             break
+        # Fronts reads 6 days of currents: fill in any of the 5 days before the newest that aren't built (the first run,
+        # or a day Copernicus skipped and later filled in). Old days are final in Copernicus' NRT product.
+        if key in ("ugos", "vgos") and lay["days"] and not a.date and a.test_src != "saved":
+            newest = dt.date.fromisoformat(max(lay["days"]))
+            for k in range(1, 6):
+                day = (newest - dt.timedelta(days=k)).isoformat()
+                if day in lay["days"]:
+                    continue
+                try:
+                    src = src_cmems(key, day)
+                    info = build(key, day, src, a.out, box)
+                    lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
+                    built.append(f"{key}/{day}")
+                except Exception as ex:  # noqa: BLE001
+                    print(f"{key} {day}: backfill not available ({str(ex)[:120]})", flush=True)
         # keep the newest KEEP_DAYS
         for d in sorted(lay["days"])[:-KEEP_DAYS]:
             lay.setdefault("expired", []).append(d); lay["days"].pop(d)
@@ -336,6 +738,8 @@ def main():
     # stale alarm: a layer whose newest day is more than 2 days old
     stale = []
     for key, lay in idx["layers"].items():
+        if key in STATIC:
+            continue
         newest = max(lay["days"]) if lay["days"] else None
         if not newest or (today - dt.date.fromisoformat(newest)).days > 2:
             stale.append(f"{key} (newest {newest or 'none'})")
