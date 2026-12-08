@@ -36,6 +36,8 @@ jobs:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
       COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
       COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+      # the published index, so each fresh runner knows which days are already built (and which to expire)
+      GT_PUBLIC: ${{ vars.GT_PUBLIC || 'https://breakline-tiles.tcsudbrink.workers.dev' }}
     steps:
       - name: Check setup
         id: ok
