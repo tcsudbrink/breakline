@@ -2498,10 +2498,12 @@ const GT_URL = 'https://breakline-tiles.tcsudbrink.workers.dev/';   // the tile 
 const GT = { idx: null, meta: new Map(), tiles: new Map() };
 {
   const m = location.search.match(/[?&]gt=([01])/);
-  if (m) store.set('globalTiles', m[1] === '1');
+  if (m) store.set('globalTilesV2', m[1] === '1');
 }
 const gtBase = () => (/^(localhost|127\.)/.test(location.hostname) ? 'gt/' : GT_URL);
-const gtOn = () => !!gtBase() && store.get('globalTiles', false) === true;
+// v174: on for everyone (parity passed 2026-12-08). ?gt=0 turns it off on a device (the old path is untouched); a new key,
+// so devices that tested with ?gt=0 before the switch don't stay on the old path
+const gtOn = () => !!gtBase() && store.get('globalTilesV2', true) !== false;
 // app product -> tile layer, when that product's current source is the one the tiles carry
 const GT_OF = { sst: () => S.src.sst === 'mur' && 'sst', chl: () => S.src.chl === 'cm_l4' && 'chl', zsd: () => 'zsd', ssh: () => 'sla' };
 async function gtIndex() {
