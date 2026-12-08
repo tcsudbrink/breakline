@@ -3199,14 +3199,15 @@ function buildFish() {
     const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
     hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
   }
-  // v178 (sailfish picks in the coves off Los Suenos, 1-3 nm off the beach): right along the shore, temp breaks (land in
+  // v179 (sailfish picks in the coves off Los Suenos, 1-3 nm off the beach): right along the shore, temp breaks (land in
   // the satellite pixel), color edges (runoff is always greener than the sea) and eddy edges (altimetry is unreliable on
   // the shelf) are mostly artifacts. For offshore fish they fade out inside ~6 nm of land; eddies never count on the
   // shelf (inside 55 fm), as in Analysis. Done before the 95th-percentile scaling, so shore artifacts don't shrink the
   // real offshore edges either. Inshore, bottom and nearshore fish (fm < 20: kings, Spanish, cobia, Florida sails) keep them.
+  // v181: and the cell itself pays for hugging the beach (pick #4 sat on Playa Las Vueltas with no structure at all and
+  // still ranked): x0.55 within 1 nm of land, full credit from 4 nm (Kona-style drop-offs 2-3 nm out keep most of it).
+  const shore = !sp.inshore && !sp.bottom && sp.fm >= 20 ? shoreNm(g, dep) : null;
   {
-    const offshore = !sp.inshore && !sp.bottom && sp.fm >= 20;
-    const shore = offshore ? shoreNm(g, dep) : null;
     for (let k = 0; k < n; k++) {
       const f = shore ? clamp((shore[k] - 2) / 4, 0, 1) : 1;
       if (f < 1) { brk[k] *= f; chlE[k] *= f; if (plkE) plkE[k] *= f; }
@@ -3232,6 +3233,7 @@ function buildFish() {
     if (cf === cf) s *= 0.75 + 0.25 * cf;                     // murky water costs pelagics up to a quarter of the score
     parts.set([pb, pc, po, pe, sf, bf, cf, pp, ph], k * 9);
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; score[k] = s; continue; }
+    if (shore) s *= 0.55 + 0.45 * clamp((shore[k] - 1) / 3, 0, 1);
     if (fm < sp.fm) { if (sp.fmHard) continue; s *= 0.25; }   // fmHard: too shallow to drop for them at all
     if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
