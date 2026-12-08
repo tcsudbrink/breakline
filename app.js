@@ -7383,8 +7383,11 @@ async function offDetail(box) {
           const m = await gtMeta(layer, day), tag = day.replace(/-/g, ''); urls.push(`${gtBase()}${layer}/${tag}/meta.json`);
           for (let z = Math.max(0, m.zmax - 3); z <= m.zmax; z++) {
             const S2 = m.n * m.base * 2 ** (7 - z), q = m.zooms[z];
-            for (let y = Math.max(0, Math.floor((box.s + 90) / S2)); y <= Math.min(q.ny - 1, Math.floor((box.n + 90) / S2)); y++) {
-              for (let x = Math.floor((box.w + 180) / S2); x <= Math.floor((box.e + 180) / S2); x++) { const xw = ((x % q.nx) + q.nx) % q.nx; if (gtHas(m, z, xw, y)) urls.push(`${gtBase()}${layer}/${tag}/${z}/${xw}/${y}.gz`); }
+            // v172: coarse tiles (2.5 degrees or wider) also cover 12 degrees around the area: Fronts, currents and the
+            // zoomed-out background read a much wider window than the screen (a few dozen small tiles)
+            const pad = S2 >= 2.5 ? 12 : 0, bx = { s: box.s - pad, n: box.n + pad, w: box.w - pad, e: box.e + pad };
+            for (let y = Math.max(0, Math.floor((bx.s + 90) / S2)); y <= Math.min(q.ny - 1, Math.floor((bx.n + 90) / S2)); y++) {
+              for (let x = Math.floor((bx.w + 180) / S2); x <= Math.floor((bx.e + 180) / S2); x++) { const xw = ((x % q.nx) + q.nx) % q.nx; if (gtHas(m, z, xw, y)) urls.push(`${gtBase()}${layer}/${tag}/${z}/${xw}/${y}.gz`); }
             }
           }
         }
