@@ -4856,27 +4856,14 @@ async function cmFillHoles(prod, g) {
   if (n) g.filled = n;
   return g;
 }
-async function preForView(prod, force) {
-  // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
-  // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
-  const savedOnly = prod === 'goes' || (PRODUCTS[prod].family && curSrc(PRODUCTS[prod].family).comp);
-  if (!force && !savedOnly && map.getZoom() > 8) return null;
-  await preReady; if (!PRE) return null;
-  const b = map.getBounds(), zone = force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
-  const p = PRODUCTS[prod];
-  if (p.zlev && S.zlev) return null;              // saved copies are surface only
-  if (PRE_LATEST[prod]) {
-    if (!force) return null;                     // live is sharper (Copernicus 8-14 km); the saved copy is the backup
-    const e = preEntry(`${zone}/${PRE_LATEST[prod]}/latest`); if (!e?.file || (S.date && e.time.slice(0, 10) !== S.date)) return null;
-    return { ...(await preGrid(e, p.conv)), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
-  }
-  if (prod === 'goes') {
+// one saved box's hourly GOES: the prefetch's ready-made fill, or the newest clear pixel across its saved hours
+async function preGoesZone(zone, main = true) {
     const ENT = {}; for (const k of Object.keys(PRE.items)) if (k.startsWith(`${zone}/goes/`) && !PRE.items[k].none) ENT[k] = PRE.items[k];
     // "now": the prefetch's ready-made fill (one file) instead of 24 hour files (1-2 MB and 24 decodes: 5+ s on a phone)
     const fill = !S.hour && preEntry(`${zone}/goesfill/latest`), newest = Object.keys(ENT).sort().pop()?.split('/')[2];
     if (fill?.file && fill.hours?.[fill.hours.length - 1] === newest) {
       const g = await preGrid(fill, SST_C);
-      S.latestHour = newest; warmGoesHours(ENT);
+      if (main) { S.latestHour = newest; warmGoesHours(ENT); }
       return { ...g, times: fill.hours, clearPct: fill.clearPct, anyPct: fill.anyPct, win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
     }
     // newest-clear-pixel fill across the prefetched hours, same as live
@@ -4892,8 +4879,44 @@ async function preForView(prod, force) {
     const last = grids[grids.length - 1], v = last.v.slice();
     for (let k = grids.length - 2; k >= 0; k--) { const sl = grids[k].v; for (let i = 0; i < v.length; i++) if (v[i] !== v[i]) v[i] = sl[i]; }
     let fresh = 0, any = 0; for (let i = 0; i < v.length; i++) { if (last.v[i] === last.v[i]) fresh++; if (v[i] === v[i]) any++; }
-    if (!S.hour) S.latestHour = pick[pick.length - 1].split('/')[2];
+    if (!S.hour && main) S.latestHour = pick[pick.length - 1].split('/')[2];
     return { ...last, v, times: pick.map((k) => k.split('/')[2]), clearPct: Math.round(100 * fresh / v.length), anyPct: Math.round(100 * any / v.length), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
+}
+async function preForView(prod, force) {
+  // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
+  // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
+  const savedOnly = prod === 'goes' || (PRODUCTS[prod].family && curSrc(PRODUCTS[prod].family).comp);
+  if (!force && !savedOnly && map.getZoom() > 8) return null;
+  await preReady; if (!PRE) return null;
+  const b = map.getBounds(), zone = force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
+  const p = PRODUCTS[prod];
+  if (p.zlev && S.zlev) return null;              // saved copies are surface only
+  if (PRE_LATEST[prod]) {
+    if (!force) return null;                     // live is sharper (Copernicus 8-14 km); the saved copy is the backup
+    const e = preEntry(`${zone}/${PRE_LATEST[prod]}/latest`); if (!e?.file || (S.date && e.time.slice(0, 10) !== S.date)) return null;
+    return { ...(await preGrid(e, p.conv)), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
+  }
+  if (prod === 'goes') {
+    // v187: the hourly copies are saved per box, and a view straddling two boxes used only one (off Guatemala the Central
+    // America box starts at 91.5 W, so everything west of it was blank although the Chiapas box has it): stitch every box
+    // the view touches, the main one first
+    const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() };
+    const extra = Object.entries(PRE?.zones || PRE_BOX).filter(([k, x]) => k !== zone && !NO_HOURLY.has(k) && x.s < b2.n && x.n > b2.s && x.w < b2.e && x.e > b2.w)
+      .map(([k, x]) => [k, (Math.min(x.n, b2.n) - Math.max(x.s, b2.s)) * (Math.min(x.e, b2.e) - Math.max(x.w, b2.w))])
+      .sort((a, c) => c[1] - a[1]).slice(0, 3).map(([k]) => k);
+    const [main, ...more] = await Promise.all([zone, ...extra].map((z, i) => preGoesZone(z, !i).catch(() => null)));
+    const others = more.filter(Boolean);
+    if (!main || !others.length) return main || others[0] || null;
+    const all = [main, ...others], d = Math.abs(main.dlat), lo1 = (g) => g.lon0 + (g.nx - 1) * g.dlon, la1 = (g) => g.lat0 + (g.ny - 1) * g.dlat;
+    const pad = 1, s0 = Math.max(b2.s - pad, Math.min(...all.map((g) => Math.min(g.lat0, la1(g))))), n0 = Math.min(b2.n + pad, Math.max(...all.map((g) => Math.max(g.lat0, la1(g)))));
+    const w0 = Math.max(b2.w - pad, Math.min(...all.map((g) => Math.min(g.lon0, lo1(g))))), e0 = Math.min(b2.e + pad, Math.max(...all.map((g) => Math.max(g.lon0, lo1(g)))));
+    const nx = Math.max(2, Math.round((e0 - w0) / d) + 1), ny = Math.max(2, Math.round((n0 - s0) / d) + 1), v = new Float32Array(nx * ny);
+    for (let jj = 0; jj < ny; jj++) for (let ii = 0; ii < nx; ii++) {
+      const la = s0 + jj * d, lo = w0 + ii * d; let x = NaN;
+      for (const g of all) { x = sample(g, la, lo); if (x === x) break; }
+      v[jj * nx + ii] = x;
+    }
+    return { ...main, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1 } };
   }
   // Breakline's own copy of Copernicus clarity / gap-free color (prefetch.py run_cmems): the backup when Copernicus fails
   const cmK = !S.date && cmSavedKey(prod);
