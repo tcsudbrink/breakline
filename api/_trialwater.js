@@ -22,10 +22,21 @@ export async function appData() {
   for (const m of block.matchAll(/^\s{2}(\w+): \{ label: '([^']+)',(.*)$/gm)) {
     const t = m[3].match(/\bt: \[(\d+), (\d+), (\d+), (\d+)\]/); if (!t) continue;
     species[m[1]] = { label: m[2], best: [+t[2], +t[3]], hard: [+t[1], +t[4]], inshore: /inshore: true/.test(m[3]), bottom: /bottom: true/.test(m[3]) };
+    const tp = m[3].match(/\btp: \[(\d+), (\d+), (\d+), (\d+)\]/);   // v203: Eastern Pacific window (yellowfin, wahoo)
+    if (tp) species[m[1]].pac = { best: [+tp[2], +tp[3]], hard: [+tp[1], +tp[4]] };
   }
   APPDATA = { ports, species };
   return APPDATA;
 }
+
+// v203: the tropical Eastern Pacific (Mexico's Pacific side to Panama), as app.js oceanAt draws it; there a species with
+// a tp window in app.js uses it (yellowfin and wahoo feed in 84-88°F water off Costa Rica)
+export function isPac(lat, lon) {
+  if (lat > 28.5 && lon < -115.3) return false;   // California
+  return lon < -98 && lon > -150 || (lat < 16.2 && lon < -90.5) || (lat < 13.5 && lon < -87.5) || (lat < 11.2 && lon < -84.2)
+    || (lat < 9.6 && lon < -82.8) || (lat < 9.05 && lon < -77.5) || (lat < 7.5 && lon < -60 && lon > -150);
+}
+export const spAt = (s, lat, lon) => (s?.pac && isPac(lat, lon) ? { ...s, ...s.pac } : s);
 
 function localHour(u, now = new Date()) {
   const lon = Number.isFinite(u.lon) ? u.lon : PORT_LON[u.port] ?? -76;
@@ -43,7 +54,7 @@ function speciesFor(u, sp, lat) {
 export async function findWater(u) {
   const { ports, species } = await appData();
   const port = u.port && ports[u.port] ? u.port : null; if (!port) return { skip: 'no home port' };
-  const [lat, lon] = ports[port], [key, sp] = speciesFor(u, species, lat), run = Math.max(20, Math.min(150, +u.max_run || 60));
+  const [lat, lon] = ports[port], [key, sp0] = speciesFor(u, species, lat), sp = spAt(sp0, lat, lon), run = Math.max(20, Math.min(150, +u.max_run || 60));
   const man = await (await fetch(`${LIVE}manifest.json?t=${Date.now()}`)).json();
   const base = { port, portLat: lat, portLon: lon, run, tempSrc: 'hourly', depth: { on: true, lo: 20, hi: null }, temp: { on: true, lo: sp.best[0], hi: sp.best[1] } };
   // best: in the species' window AND on a temp break; else just the window

@@ -3026,7 +3026,7 @@ function buildCurGrid() {
 // Temperature windows (°F): [hard min, ideal min, ideal max, hard max], plus minimum depth (fm) and what structure matters most
 // ocean: 'atl' (Atlantic, Gulf, Caribbean), 'pac' (Eastern Pacific), or both
 const SPECIES = {
-  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [68, 72, 79, 84], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.2 } },
+  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [68, 72, 79, 84], tp: [72, 76, 86, 90], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.2 } },
   bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [63, 66, 75, 80], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.2 } },
   bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [52, 58, 68, 74], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
   mahi: { label: 'Mahi', ocean: ['atl', 'eatl', 'haw', 'aus', 'ind'], t: [70, 74, 82, 86], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
@@ -3034,7 +3034,7 @@ const SPECIES = {
   blue: { label: 'Blue marlin', ocean: ['atl', 'eatl'], t: [72, 75, 84, 88], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
   sailA: { label: 'Sailfish', ocean: ['atl', 'eatl'], t: [72, 75, 82, 86], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
   blackfin: { label: 'Blackfin tuna', ocean: 'atl', t: [68, 72, 80, 84], fm: 20, w: { brk: 0.35, chl: 0.2, bot: 0.35, eddy: 0.1 } },
-  wahoo: { label: 'Wahoo', ocean: 'both', t: [70, 73, 80, 85], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
+  wahoo: { label: 'Wahoo', ocean: 'both', t: [70, 73, 80, 85], tp: [72, 75, 85, 89], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
   // Nearshore + wreck fish (Dec 2026). Temps are anglers' rules of thumb (Saltwater Sportsman / Stearns table, NOAA, NC Sea Grant, FWC).
   kingmack: { label: 'King mackerel', ocean: 'atl', t: [65, 68, 76, 82], fm: 5, w: { brk: 0.35, chl: 0.25, bot: 0.35, eddy: 0.05 } },
   spanish: { label: 'Spanish mackerel', ocean: 'atl', t: [66, 70, 82, 86], fm: 2, w: { brk: 0.35, chl: 0.35, bot: 0.25, eddy: 0.05 } },
@@ -3080,6 +3080,13 @@ const SPECIES = {
   tarpon: { label: 'Tarpon', ocean: 'atl', inshore: true, region: 'fl', t: [72, 77, 88, 92], ft: [4, 40], like: { inlet: 1, bridge: 0.9, drop: 0.8, jetty: 0.7, pier: 0.6, shoal: 0.5, reef: 0.4, rock: 0.4 } },
 };
 for (const v of Object.values(SPECIES)) if (v.inshore) { v.fm = 0; v.w = { brk: 0.2, chl: 0.2, bot: 0.6, eddy: 0 }; }
+// v203: tp = the temp window in the tropical Eastern Pacific (Costa Rica, Panama, Guatemala, Mexico's Pacific side).
+// Yellowfin and wahoo there feed in 84-88°F surface water (the Mid-Atlantic rule of thumb tops out at 84), so from
+// Los Suenos in December, at 85-87°F everywhere, Where to fish found no yellowfin water at all. t follows the home port.
+for (const v of Object.values(SPECIES)) if (v.tp) {
+  const base = v.t;
+  Object.defineProperty(v, 't', { enumerable: true, get() { const hp = PORTS.find((x) => x[0] === S.home); return hp && oceanAt(hp[1], hp[2]) === 'pac' ? v.tp : base; } });
+}
 // Below the surface (Copernicus ocean model + clarity): sub = [depth level (ZLEV), temp window there] for fish that
 // feed down in the water column; bot = bottom-temp window for fish that live on the bottom; clr = visibility (ft) they
 // like at least (pelagics hunt by sight in clean blue water). Fish not listed here skip that part of the score.

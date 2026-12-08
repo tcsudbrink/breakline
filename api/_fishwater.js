@@ -4,7 +4,7 @@
 //   onBreak: species-window water sitting on a temp break   window: species-window water anywhere
 //   mine:    water inside YOUR temperature band (lo/hi from your catch pattern), when the app sends one
 import { matchAlert } from './check-alerts.js';
-import { appData } from './_trialwater.js';
+import { appData, spAt } from './_trialwater.js';
 
 const LIVE = 'https://tcsudbrink.github.io/breakline/live/';
 let MAN = null, MAN_T = 0;
@@ -18,7 +18,7 @@ const asofOf = (...rs) => rs.map((r) => r?.match?.asof || r?.asof).find(Boolean)
 export async function fishWater({ port, sp, run, lo, hi }) {
   const { ports, species } = await appData();
   const pp = ports[port]; if (!pp) return { none: 'unknown port' };
-  const s = species[sp] || species.yellowfin, key = species[sp] ? sp : 'yellowfin';
+  const s = spAt(species[sp] || species.yellowfin, pp[0], pp[1]), key = species[sp] ? sp : 'yellowfin';
   const R = Math.max(10, Math.min(150, Math.round((+run || 60) / 10) * 10));
   const surface = !s.inshore && !s.bottom;
   const base = { port, portLat: pp[0], portLon: pp[1], run: R, tempSrc: 'hourly',
