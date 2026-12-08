@@ -11,6 +11,8 @@
     ma: { label: 'Mid-Atlantic & Outer Banks', zones: ['east'], view: [[34.6, -77.2], [40.4, -70.2]] },
     fl: { label: 'Florida & the Bahamas', zones: ['east', 'fl'], view: [[23.8, -83.2], [28.2, -76.2]] },
     gulf: { label: 'Northern Gulf', zones: ['east'], view: [[26.6, -92.0], [30.6, -84.6]] },
+    cr: { label: 'Costa Rica', zones: ['cr'], view: [[7.6, -87.6], [11.2, -83.4]] },
+    cancun: { label: 'Isla Mujeres & Cancún', zones: ['cancun'], view: [[19.9, -87.6], [22.3, -85.4]] },
   };
   const note = document.getElementById('demoNote');
   const say = (t) => { if (note) note.textContent = t; };

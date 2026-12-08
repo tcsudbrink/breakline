@@ -1045,7 +1045,8 @@ def run_mur1k(deadline):
 
 STALE_DAYS = 3
 # v168: the regions with active testers. Every layer they use must be no more than 2 days old (hourly GOES: 6 hours).
-PRIORITY_ZONES = ("east", "fl", "puntacana", "cr", "brn", "bba", "brs")
+# 2026-12-08: + cancun (Isla Mujeres), at Tyler's ask; Costa Rica (cr) was already here
+PRIORITY_ZONES = ("east", "fl", "puntacana", "cr", "cancun", "brn", "bba", "brs")
 PRIORITY_LAYERS = {"sst/mur": 2, "chl/cm_l4": 2, "zsd/cm": 2, "cur/cmu": 2, "cur/cmv": 2, "ssh/blend": 2, "goes": 0.25}
 
 

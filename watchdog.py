@@ -89,7 +89,7 @@ PRIO_TITLE = "Breakline tester regions have stale layers"
 
 def priority():
     """v168: the prefetch writes live/stale.json; any layer in a tester region (Florida, Punta Cana, Costa Rica Pacific,
-    Brazil) older than 2 days (hourly GOES: 6 h) opens its own issue (emailed), closed again when they're all fresh."""
+    Cancún/Isla Mujeres, Brazil) older than 2 days (hourly GOES: 6 h) opens its own issue (emailed), closed again when they're all fresh."""
     now = dt.datetime.now(dt.timezone.utc)
     try:
         st = json.loads(urllib.request.urlopen(urllib.request.Request(LIVE.replace("manifest.json", "stale.json") + "?nc=" + now.strftime("%H%M%S"),
