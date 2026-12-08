@@ -7680,7 +7680,9 @@ async function offlinePack() {
     const statics = ['app', 'app.html', 'app.js', 'style.css', 'track.js', 'loran.js', 'solunar.js', 'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css',
       'vendor/d3-array.min.js', 'vendor/d3-contour.min.js', 'data/wrecks.json', 'data/spots.json', 'data/places.json', 'data/tide_stations.json',
       // v166: every built-in depth grid (6 MB in all), not 8 of them: wide-zoom contours dropped out offline outside those
-      'data/depth15/index.json', ...B2_NAMES.flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`])];
+      'data/depth15/index.json', ...B2_NAMES.flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`]),
+      // v199: and the exact files this page loaded (app.js?v=199, style.css?v=199, ...), so a reload with no signal finds them
+      ...[...document.querySelectorAll('script[src], link[rel="stylesheet"][href], link[rel="manifest"][href]')].map((x) => x.src || x.href).filter((u) => u.startsWith(location.origin))];
     let done = 0, bytes = 0, failed = 0;
     const todo = [...files.map((f) => `${LIVE_BASE}${f}`), ...detail, ...statics.map((f) => new URL(f, location.origin + '/').href)];
     const one = async (u) => {

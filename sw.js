@@ -4,8 +4,11 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v198', DATA = 'breakline-data-v2';
-const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', 'style.css?v=165', 'app.js?v=165', 'i18n.js?v=165', 'loran.js', 'solunar.js', 'outlook.js?v=165', 'manifest.webmanifest', 'icon.svg',
+const APP = 'breakline-app-v199', DATA = 'breakline-data-v2';
+// v199: the shell's versioned files follow APP. They were hard-coded at ?v=165, so since v166 the precache never held
+// the app.js/style.css the page asks for; an offline reload only worked if a normal load had happened to cache them
+const V = APP.split('-v').pop();
+const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', `style.css?v=${V}`, `app.js?v=${V}`, `i18n.js?v=${V}`, 'loran.js', 'solunar.js', `outlook.js?v=${V}`, 'manifest.webmanifest', 'icon.svg',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/d3-array.min.js', 'vendor/d3-contour.min.js',
   'data/wrecks.json', 'data/spots.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
 
@@ -100,5 +103,9 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(fetch(e.request).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(APP).then((c) => c.put(e.request, copy)); }
     return r;
-  }).catch(async () => (await caches.match(e.request)) || (/\.(js|css)$/.test(url.pathname) && url.search ? Response.error() : caches.match(e.request, { ignoreSearch: true }))));
+  }).catch(async () => (await caches.match(e.request))
+    // v199: a versioned js/css not saved under its exact URL: this version's own cache, ignoring the ?v (that cache only
+    // ever holds this version's shell, so it can't hand an old app.js to a new page); page loads (/app?r=...) likewise
+    || (/\.(js|css)$/.test(url.pathname) && url.search ? await (await caches.open(APP)).match(e.request, { ignoreSearch: true }) : await caches.match(e.request, { ignoreSearch: true }))
+    || Response.error()));
 });
