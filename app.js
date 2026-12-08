@@ -5444,7 +5444,7 @@ let homeAutoT;
 map.on('moveend', () => { clearTimeout(homeAutoT); homeAutoT = setTimeout(autoHome, 700); });
 setTimeout(autoHome, 1200);   // also on opening the app where you left the chart
 function autoHome() {
-  if (!store.get('homeAuto2', false) || NAV.on || homeKept) return;   // v149: off unless they turn it on; a jump offers the switch instead
+  if (!store.get('homeAuto2', false) || NAV.on || homeKept) return;   // v149: off unless they turn it on (v190: a jump switches on its own)
   const b = map.getBounds(); if (b.getEast() - b.getWest() > 14) return;          // zoomed out to a whole coast: leave it alone
   const c = map.getCenter(), ks = zonesAt(c.lat, c.lng); if (!ks.length) return;
   const p = portRow(S.home);
@@ -5476,12 +5476,10 @@ zs.onchange = () => {
   homeKept = false; map.stop(); map.fitBounds(z.view, { animate: false });
   const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home, hpr = portRow(S.home);
   if (name !== S.home && !(hpr && L.latLngBounds(z.view).pad(0.25).contains([hpr[1], hpr[2]]))) {
-    if (store.get('homeAuto2', false)) homeSwapNote(S.home, name, zoneName(zs.value));
-    else if (portRow(name)) {          // v149: a jump never changes your home port on its own; offer it, one tap
-      const msg = `Ranges and bearings are still from ${S.home}. Tap here to measure from ${name} instead.`;
-      status(msg, false, () => { setHome(name, { remember: false }); status(`Ranges and bearings are now from ${name}.`); setTimeout(() => status(''), 4000); });
-      setTimeout(() => { if ($('status').textContent === msg) status(''); }, 10000);
-    }
+    // v190 (Tyler: "When you jump to a new location, you should have a different home port selected for you"): a jump
+    // now switches to that area's port (the one you last picked there, else its default), with one tap to keep the old
+    // one. Panning still only switches with "auto" on.
+    if (portRow(name)) homeSwapNote(S.home, name, zoneName(zs.value));
   }
   zs.value = '';
 };
