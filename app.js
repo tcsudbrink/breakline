@@ -37,6 +37,7 @@ const ZONES = {
   sefl: { label: 'Southeast Florida: Palm Beach to Miami (Gulf Stream)', view: [[25.3, -80.6], [27.3, -78.8]], home: 'Palm Beach Inlet', box: 'fl' },
   keys: { label: 'Florida Keys: Key Largo to Key West', view: [[23.8, -83.4], [25.6, -80.0]], home: 'Islamorada (Whale Harbor)', box: 'fl' },
   bah: { label: 'Bahamas: Bimini, Berry Islands, Abacos, Nassau', view: [[23.4, -79.6], [27.0, -76.0]], home: 'Bimini', box: 'fl' },
+  sbah: { label: 'Southern Bahamas: Exumas, Cat, Long Island, Crooked, Inagua', view: [[20.7, -76.6], [24.6, -72.7]], home: 'George Town (Exuma)', box: 'fl' },
   flg: { label: 'Florida Gulf: Clearwater to Naples', view: [[24.8, -85.0], [28.4, -81.6]], home: 'Clearwater Pass', box: 'fl' },
   // v165: out to Green Canyon (west of 91W) as well as Mississippi Canyon and the Midnight Lump
   gulf: { label: 'Northern Gulf: Venice, Orange Beach, Destin', view: [[26.5, -92.5], [30.6, -85.2]], home: 'Orange Beach (Perdido Pass)', box: 'east' },
@@ -240,6 +241,12 @@ const PORTS = [
   ['West End (Grand Bahama)', 26.690, -78.970], ['Port Lucaya (Grand Bahama)', 26.510, -78.650], ['Cat Cay', 25.550, -79.270], ['Great Harbour Cay (Berry Islands)', 25.750, -77.860],
   ['Harbour Island', 25.500, -76.640], ['Spanish Wells', 25.540, -76.750], ['Cape Eleuthera', 24.840, -76.340], ['Highbourne Cay (Exumas)', 24.710, -76.820],
   ['Staniel Cay (Exumas)', 24.170, -76.440], ['George Town (Exuma)', 23.510, -75.770], ['Fresh Creek (Andros)', 24.730, -77.790], ['Stella Maris (Long Island)', 23.560, -75.270], ['San Salvador (Riding Rock)', 24.060, -74.530],
+  // v204: more of the Bahamas (Tyler: Marsh Harbour, Crooked Island and the rest of the out islands)
+  ['Spanish Cay (Abaco)', 26.948, -77.523], ['Grand Cay (Abaco)', 27.218, -78.318], ['Man-O-War Cay (Abaco)', 26.590, -77.005], ['Sandy Point (Abaco)', 26.017, -77.403],
+  ["Governor's Harbour (Eleuthera)", 25.197, -76.247], ['Rock Sound (Eleuthera)', 24.866, -76.163], ['Nicholls Town (Andros)', 25.145, -78.005], ['Mangrove Cay (Andros)', 24.240, -77.640],
+  ['Congo Town (South Andros)', 23.860, -77.530], ['Emerald Bay (Exuma)', 23.630, -75.920], ["Hawk's Nest (Cat Island)", 24.145, -75.525], ['New Bight (Cat Island)', 24.290, -75.420],
+  ['Clarence Town (Long Island)', 23.103, -74.963], ['Port Nelson (Rum Cay)', 23.640, -74.840], ['Landrail Point (Crooked Island)', 22.820, -74.345], ['Spring Point (Acklins)', 22.450, -73.960],
+  ["Abraham's Bay (Mayaguana)", 22.365, -73.000], ['Matthew Town (Great Inagua)', 20.950, -73.675], ['Duncan Town (Ragged Island)', 22.195, -75.725],
   ['Casa de Campo (La Romana)', 18.400, -68.900], ['Puerto Plata (Ocean World)', 19.830, -70.730], ['Samaná (Puerto Bahía)', 19.200, -69.360], ['Santo Domingo (Boca Chica)', 18.450, -69.610],
   ['Rincón', 18.340, -67.260], ['Palmas del Mar', 18.080, -65.790], ['Ponce', 17.970, -66.620], ['Boquerón', 18.020, -67.180], ['Christiansted (St. Croix)', 17.750, -64.700], ['Virgin Gorda (North Sound)', 18.500, -64.360],
   ['Antigua (Falmouth Harbour)', 17.010, -61.770], ['Jolly Harbour (Antigua)', 17.070, -61.890], ['Simpson Bay (St. Maarten)', 18.030, -63.100], ['Gustavia (St. Barth)', 17.900, -62.850],

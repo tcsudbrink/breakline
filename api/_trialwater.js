@@ -17,7 +17,8 @@ export async function appData() {
   if (APPDATA) return APPDATA;
   const src = await (await fetch(`${SITE}/app.js?t=${Date.now()}`)).text();
   const ports = {}, species = {};
-  for (const m of src.matchAll(/\['([^']+)', (-?\d+\.\d+), (-?\d+\.\d+)\]/g)) ports[m[1]] ??= [+m[2], +m[3]];
+  // v204: names in double quotes too (Port O'Connor, Governor's Harbour, St. George's) were left out
+  for (const m of src.matchAll(/\[(['"])(.+?)\1, (-?\d+\.\d+), (-?\d+\.\d+)\]/g)) ports[m[2]] ??= [+m[3], +m[4]];
   const block = src.slice(src.indexOf('const SPECIES = {'), src.indexOf('const REGION_OK'));
   for (const m of block.matchAll(/^\s{2}(\w+): \{ label: '([^']+)',(.*)$/gm)) {
     const t = m[3].match(/\bt: \[(\d+), (\d+), (\d+), (\d+)\]/); if (!t) continue;
