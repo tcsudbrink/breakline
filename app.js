@@ -89,6 +89,10 @@ const ZONES = {
   mad: { label: 'Madeira & Porto Santo', view: [[32.3, -17.6], [33.2, -16.0]], home: 'Funchal (Madeira)', box: 'mad' },
   mus: { label: 'Mauritius & Réunion', view: [[-21.5, 55.1], [-19.7, 58.0]], home: 'Black River (Mauritius)', box: 'mus' },
   nz: { label: 'New Zealand: Bay of Islands, Tutukaka, Whitianga', view: [[-37.4, 173.4], [-34.6, 176.6]], home: 'Russell (Bay of Islands)', box: 'nz' },
+  // v192: views east of 180 use 180-200 so the map can pan between Fiji, Tonga and Samoa without hitting the dateline
+  fiji: { label: 'Fiji: Denarau, Pacific Harbour, Suva, Savusavu, Taveuni', view: [[-19.4, 176.6], [-15.9, 180.6]], home: 'Port Denarau', box: 'fiji' },
+  ton: { label: "Tonga: Nuku'alofa, Ha'apai, Vava'u", view: [[-21.7, 184.0], [-18.3, 186.6]], home: "Nuku'alofa (Faua)", box: 'ton' },
+  sam: { label: 'Samoa & American Samoa: Apia, Pago Pago', view: [[-14.6, 187.6], [-13.2, 190.0]], home: 'Apia', box: 'sam' },
   zaf: { label: 'South Africa: Cape Point, Struisbaai, KZN', view: [[-35.6, 17.0], [-28.0, 33.0]], home: 'Cape Town (V&A Waterfront)', box: 'zaf' },
   ken: { label: 'Kenya & Tanzania: Watamu, Malindi, Pemba', view: [[-7.5, 38.8], [-2.2, 41.8]], home: 'Watamu', box: 'ken' },
   moz: { label: 'Mozambique: Bazaruto, Tofo, Ponta do Ouro', view: [[-27.0, 32.6], [-20.5, 36.5]], home: 'Vilanculos', box: 'moz' },
@@ -136,7 +140,7 @@ const PRE_BOX = {
   nz: { s: -38.5, n: -34.0, w: 172.0, e: 179.0 },
 };
 // Boxes the hourly satellite can't see (GOES-19/18 only cover the Americas): hourly temps aren't offered there
-const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey', 'mad', 'mus', 'nz']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
+const NO_HOURLY = new Set(['zaf', 'ken', 'moz', 'qld', 'nsw', 'vic', 'wa', 'azo', 'can', 'esp', 'sey', 'mad', 'mus', 'nz', 'fiji', 'ton', 'sam']);   // Azores/Canaries/Spain sit too low on GOES-19's horizon
 // older areas share big saved boxes (east, fl...), so their home-port lists group by the Jump-to view; new areas by their own box
 const NO_JUMPVIEW_GROUP = new Set(['ng', 'ne', 'ma', 'crc', 'sc', 'ga', 'nefl', 'sefl', 'keys', 'bah', 'flg', 'gulf', 'tx', 'bda', 'tci', 'pr', 'puntacana', 'drn', 'stlucia', 'cancun', 'cabo', 'chiapas', 'guat', 'cr', 'crs', 'pan']);
 const FATHOM = 1.8288;
@@ -259,6 +263,10 @@ const PORTS = [
   ['Black River (Mauritius)', -20.360, 57.370], ['Grand Baie (Mauritius)', -20.010, 57.580], ['Trou d’Eau Douce (Mauritius)', -20.240, 57.790], ['Le Morne (Mauritius)', -20.450, 57.310], ['Saint-Gilles (Réunion)', -21.050, 55.220], ['Le Port (Réunion)', -20.930, 55.290], ['Saint-Pierre (Réunion)', -21.340, 55.480],
   ['Russell (Bay of Islands)', -35.260, 174.120], ['Whangaroa', -35.050, 173.750], ['Mangonui', -34.990, 173.530], ['Tutukaka', -35.610, 174.530],
   ['Auckland (Westhaven)', -36.840, 174.750], ['Whitianga', -36.830, 175.710], ['Tauranga', -37.640, 176.170], ['Waihau Bay', -37.620, 177.920],
+  // v192: Fiji, Tonga, Samoa (stored -180..180; the map shows them past the dateline)
+  ['Port Denarau', -17.773, 177.383], ['Lautoka', -17.606, 177.437], ['Pacific Harbour (Beqa)', -18.262, 178.051], ['Suva (Royal Suva Yacht Club)', -18.125, 178.423],
+  ['Savusavu', -16.780, 179.335], ['Taveuni (Matei)', -16.690, -179.880], ["Nuku'alofa (Faua)", -21.135, -175.195], ["Pangai (Ha'apai)", -19.800, -174.350],
+  ["Neiafu (Vava'u)", -18.650, -173.983], ['Apia', -13.828, -171.762], ['Pago Pago', -14.276, -170.690],
 ];
 
 const q = (s) => encodeURIComponent(s);
@@ -5465,7 +5473,7 @@ const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'crc', '
   ['Venezuela, Colombia, the ABCs & Trinidad', ['ven', 'ctg', 'abc', 'tt']],
   ['Eastern Atlantic', ['azo', 'mad', 'can', 'cv']], ['Spain', ['gib', 'bal', 'cant']],
   ['Mexico, Central & South America (Pacific)', ['cabo', 'mxp', 'chiapas', 'guat', 'sal', 'cr', 'crs', 'pan', 'ecu', 'col', 'gal', 'per', 'lim', 'chi']], ['Brazil', ['brn', 'bba', 'vix', 'rio']],
-  ['Hawaii & U.S. West Coast', ['haw', 'cal', 'ncal', 'pnw']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey', 'mus']], ['Australia & New Zealand', ['qld', 'nsw', 'vic', 'wa', 'nz']]];
+  ['Hawaii & U.S. West Coast', ['haw', 'cal', 'ncal', 'pnw']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey', 'mus']], ['Australia & New Zealand', ['qld', 'nsw', 'vic', 'wa', 'nz']], ['South Pacific islands', ['fiji', 'ton', 'sam']]];
 for (const [label, keys] of ZONE_GROUPS) {
   const og = document.createElement('optgroup'); og.label = label;
   for (const k of keys) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }
@@ -5479,7 +5487,8 @@ zs.onchange = () => {
   if (ME.follow) { ME.follow = false; paintLocate(); }
   homeKept = false; map.stop(); map.fitBounds(z.view, { animate: false });
   const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home, hpr = portRow(S.home);
-  if (name !== S.home && !(hpr && L.latLngBounds(z.view).pad(0.25).contains([hpr[1], hpr[2]]))) {
+  const hlo = hpr ? hpr[2] + Math.round(((z.view[0][1] + z.view[1][1]) / 2 - hpr[2]) / 360) * 360 : 0;
+  if (name !== S.home && !(hpr && L.latLngBounds(z.view).pad(0.25).contains([hpr[1], hlo]))) {
     // v190 (Tyler: "When you jump to a new location, you should have a different home port selected for you"): a jump
     // now switches to that area's port (the one you last picked there, else its default), with one tap to keep the old
     // one. Panning still only switches with "auto" on.
@@ -6420,7 +6429,7 @@ function gateMode(m) {
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked
     $('gPort').innerHTML = '<option value="">Home port…</option>' + ZONE_GROUPS.map(([label, keys]) => {
-      const ports = PORTS.filter((p) => keys.some((k) => { const v = ZONES[k].view, nb = !NO_JUMPVIEW_GROUP.has(k) && PRE_BOX[ZONES[k].box]; if (nb) return p[1] >= nb.s && p[1] <= nb.n && p[2] >= nb.w && p[2] <= nb.e; return p[1] >= v[0][0] - 1.5 && p[1] <= v[1][0] + 1.5 && p[2] >= v[0][1] - 1.5 && p[2] <= v[1][1] + 1.5; }));
+      const ports = PORTS.filter((p) => keys.some((k) => { const v = ZONES[k].view, nb = !NO_JUMPVIEW_GROUP.has(k) && PRE_BOX[ZONES[k].box]; if (nb) return p[1] >= nb.s && p[1] <= nb.n && p[2] >= nb.w && p[2] <= nb.e; const lo = p[2] + Math.round(((v[0][1] + v[1][1]) / 2 - p[2]) / 360) * 360; return p[1] >= v[0][0] - 1.5 && p[1] <= v[1][0] + 1.5 && lo >= v[0][1] - 1.5 && lo <= v[1][1] + 1.5; }));
       return `<optgroup label="${label}">${ports.map((p) => `<option>${p[0]}</option>`).join('')}</optgroup>`;
     }).join('');
     // a port can sit in two neighbouring areas: keep its first listing only
