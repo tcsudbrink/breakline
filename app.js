@@ -2292,7 +2292,9 @@ async function chlSourceCheck() {
 async function loadGrid(prod) {
   if (PRODUCTS[prod]?.family === 'chl') await chlSourceCheck();
   const hit = await sharpGet(prod);
-  if (hit?.final) return hit.g;                         // sharp copy on this device, still current: no NOAA call
+  // sharp copy on this device, still current: no NOAA call. v197: unless the global tiles hold a newer day (a copy saved
+  // on the old path, e.g. while testing ?gt=0, kept the Keys on Dec 5 color / Dec 4 clarity for its hour)
+  if (hit?.final && !(await gtNewer(prod, hit.g.date))) return hit.g;
   try {
     const g = await loadGridLive(prod);
     if (hit && g.pre && (hit.g.date || '') >= (g.date || '')) return hit.g;   // never trade a sharp copy for a coarser one of the same day
@@ -2685,6 +2687,10 @@ async function gtGrid(layer, win, target, conv, date) {
   }
   return { nx, ny, v, lat0: -90 + (j0 + 0.5) * c, lon0: -180 + (i0 + 0.5) * c, dlat: c, dlon: c, times: [m.time], date: day, win: { ...win, stride: 1 }, own: true, gt: true, via: 'Breakline global' };
 }
+async function gtNewer(prod, date) {
+  const layer = GT_OF[prod]?.(); if (!layer || !gtOn() || S.date || !date) return false;
+  const d = await gtDay(layer).catch(() => null); return !!d && d > String(date).slice(0, 10);
+}
 async function gtForProd(prod, win) {
   const layer = GT_OF[prod]?.(); if (!layer || !gtOn()) return null;
   const p = PRODUCTS[prod], g = await gtGrid(layer, win, p.res * (win.stride || 1), p.conv, S.date);
@@ -2722,8 +2728,11 @@ async function gtFtle() {
 // Water deeper than 3,800 m and all-land tiles are only kept at 60 arc-seconds and coarser: fill those cells from there.
 async function gtDepth(win) {
   if (!gtNew()) return null;
-  const t = (win.stride || 1) / 240, g = await gtGrid('depth', win, t, null);
-  if (!g) return null;
+  const t = (win.stride || 1) / 240;
+  let g = await gtGrid('depth', win, t, null);
+  // v197: a view that's all deep water (or all land) has no fine tiles at all: the coarse ones cover it, rather than
+  // falling through to NOAA's live ETOPO (which returns 503/504 at times)
+  if (!g) { const c = await gtGrid('depth', win, Math.max(4 / 240, t * 2), null); return c ? { ...c, win } : null; }
   if (g.v.some((x) => x !== x)) {
     const c = await gtGrid('depth', win, Math.max(4 / 240, t * 2), null).catch(() => null);
     for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
@@ -7572,8 +7581,23 @@ function offArea() {
   const hp = PORTS.find((x) => x[0] === S.home);
   const box = what === 'home' && hp ? { s: hp[1] - 1.5, n: hp[1] + 1.5, w: hp[2] - 2, e: hp[2] + 2 } : { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() };
   const pts = what === 'home' && hp ? [[hp[1], hp[2]]] : [[(box.s + box.n) / 2, (box.w + box.e) / 2], [box.s, box.w], [box.n, box.e], [box.s, box.e], [box.n, box.w]];
-  for (const [la, lo] of pts) { const z = preZoneAt({ lat: la, lng: lo }); if (z) zs.add(z); }
-  return { what, box, zones: [...zs] };
+  // v197: every saved box under each point that's about as tight as the tightest, not just the tightest: Punta Cana sits in
+  // both the Punta Cana and Puerto Rico boxes, PR is smaller, so the pack lacked the Punta Cana box (and was named for PR).
+  // The 2x rule keeps the Keys from pulling in the whole East Coast box.
+  const BX = PRE?.zones || PRE_BOX, area = (b2) => (b2.n - b2.s) * (b2.e - b2.w);
+  for (const [la, lo] of pts) {
+    const under = Object.entries(BX).filter(([, b2]) => la >= b2.s && la <= b2.n && lo >= b2.w && lo <= b2.e);
+    const min = Math.min(...under.map(([, b2]) => area(b2)));
+    for (const [k, b2] of under) if (area(b2) <= 2 * min) zs.add(k);
+  }
+  return { what, box, zones: [...zs], name: offName(pts[0][0], pts[0][1], what === 'home' && hp ? hp[0] : null, [...zs]) };
+}
+// v197: name a saved area for the place, not the data box behind it: the Jump-to area it's in (nearest centre wins)
+function offName(la, lo, port, zones) {
+  const hits = Object.values(ZONES).filter((z) => z.view && la >= z.view[0][0] && la <= z.view[1][0] && lo >= z.view[0][1] && lo <= z.view[1][1])
+    .map((z) => [z, Math.hypot(la - (z.view[0][0] + z.view[1][0]) / 2, lo - (z.view[0][1] + z.view[1][1]) / 2)]).sort((a, b) => a[1] - b[1]);
+  const place = hits[0]?.[0].label || zones.map((k) => BOX_LABEL[k] || k).join(', ') || `${la.toFixed(1)}, ${lo.toFixed(1)}`;
+  return port ? `${port} (${place})` : place;
 }
 function offZones() { return offArea().zones; }
 // zoomed-in detail for the box: the 1 km MUR tiles, the 15-second depth tiles, and (flag on) the global daily tiles
@@ -7636,7 +7660,7 @@ async function offlinePack() {
     const c = await caches.open(OFF_CACHE), files = offFiles(zones);
     msg('Working out what to save…');
     const detail = await offDetail(area.box);
-    const est = offEstimateMb(files) + detail.length * 0.03;
+    const est = await offEstimate(area, detail);
     if (est > OFF_CAP_MB) throw new Error(`That's about ${Math.round(est)} MB, more than the ${OFF_CAP_MB} MB offline limit. Zoom in to a smaller area (Save for: This map view) and try again.`);
     // the manifest, so the app knows what it has with no signal
     await c.put(`${LIVE_BASE}manifest.json`, new Response(JSON.stringify(PRE), { headers: { 'content-type': 'application/json' } }));
@@ -7663,8 +7687,13 @@ async function offlinePack() {
     for (const req of await c.keys()) { const m = req.url.match(/\/live\/([^/?]+\.png)$/); if (m && !keep.has(m[1])) await c.delete(req); }
     const byFile = new Map(Object.values(PRE.items).filter((e) => e.file).map((e) => [e.file, e]));
     const days = files.map((f) => (byFile.get(f)?.time || '').slice(0, 10)).filter(Boolean).sort();
-    const info = { at: Date.now(), zones, what: area.what, box: area.box, charts: files.length, detail: detail.length, apps: statics.length, mb: +(bytes / 1048576).toFixed(1), failed, newest: days[days.length - 1] || null };
-    store.set('offPack', info); offShow();
+    const id = Date.now().toString(36);
+    const info = { id, name: area.name, at: Date.now(), zones, what: area.what, box: area.box, charts: files.length, detail: detail.length, apps: statics.length, mb: +(bytes / 1048576).toFixed(1), failed, newest: days[days.length - 1] || null };
+    // v197: several saved areas at once. Saving the same place again replaces it; other places stay
+    const packs = offPacks(), same = packs.filter((x) => x.name === info.name);
+    for (const x of same) store.set(`offUrls.${x.id}`, null);
+    store.set(`offUrls.${id}`, [...files.map((f) => `${LIVE_BASE}${f}`), ...detail]);
+    store.set('offPacks', [...packs.filter((x) => x.name !== info.name), info]); offShow(); offBanner();
     if (failed) msg(`Saved ${done} files; ${failed} didn't download. Tap again with better signal to finish.`, true);
   } catch (e) { msg(e.message, true); } finally { btn.disabled = false; }
 }
@@ -7675,44 +7704,107 @@ function offEstimateMb(files) {
   const by = new Map(Object.values(PRE?.items || {}).filter((e) => e.file).map((e) => [e.file, e]));
   return files.reduce((n, f) => n + (by.get(f)?.nx || 500) * (by.get(f)?.ny || 500) * 0.16, 0) / 1048576 + 8;   // + ~8 MB of app files and built-in depth grids
 }
-async function offDelete(note) {
+// v197: the zoomed-in tiles were guessed at 30 KB each, so Punta Cana read "about 8 MB" and took 18. Weigh a dozen of the
+// actual tiles (spread across the list) and scale up; they'd be downloaded by the save anyway
+const OFF_EST = new Map();
+async function offEstimate(area, detail) {
+  const key = JSON.stringify([area.zones, Object.values(area.box).map((x) => +x.toFixed(1))]);
+  if (!detail && OFF_EST.has(key)) return OFF_EST.get(key);
+  detail ||= await offDetail(area.box);
+  const gz = detail.filter((u) => u.endsWith('.gz')); let det = 0;
+  if (gz.length) {
+    const n = Math.min(12, gz.length), pick = Array.from({ length: n }, (_, i) => gz[Math.floor((i + 0.5) * gz.length / n)]);
+    const sz = (await Promise.all(pick.map((u) => fetch(u).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? b.size : null)).catch(() => null)))).filter((x) => x != null);
+    det = (sz.length ? sz.reduce((a, b) => a + b, 0) / sz.length : 40000) * gz.length / 1048576;
+  }
+  const est = offEstimateMb(offFiles(area.zones)) + det; OFF_EST.set(key, est); return est;
+}
+// v197: saved areas as a list (was one at a time). Each keeps the list of files it saved, so deleting one removes only
+// what no other saved area uses
+function offPacks() {
+  let a = store.get('offPacks', null);
+  if (!a) {
+    const old = store.get('offPack', null);
+    a = old ? [{ ...old, id: 'p0', name: old.zones.map((z) => BOX_LABEL[z] || z).join(', ') }] : [];
+    store.set('offPacks', a); store.set('offPack', null);
+  }
+  return a;
+}
+async function offDelete(id, note) {
+  const packs = offPacks(), rest = id ? packs.filter((x) => x.id !== id) : [];
   try {
     const c = await caches.open(OFF_CACHE);
-    for (const req of await c.keys()) if (/\/live\/|\/depth15\/|breakline-tiles\.[^/]*workers\.dev|\/gt\//.test(req.url)) await c.delete(req);
+    if (!rest.length) { for (const req of await c.keys()) if (/\/live\/|\/depth15\/|breakline-tiles\.[^/]*workers\.dev|\/gt\//.test(req.url)) await c.delete(req); }
+    else {
+      const keep = new Set(rest.flatMap((x) => store.get(`offUrls.${x.id}`, []) || []));
+      for (const u of store.get(`offUrls.${id}`, []) || []) if (!keep.has(u)) await c.delete(u);
+    }
   } catch (e) { /* nothing saved */ }
-  store.set('offPack', null); offShow(note); offBanner?.();
+  for (const x of packs) if (!rest.includes(x)) store.set(`offUrls.${x.id}`, null);
+  store.set('offPacks', rest); offShow(note); offBanner?.();
 }
 function offShow(note) {
-  const p = store.get('offPack', null), el = $('offMsg'); if (!el) return;
+  const el = $('offMsg'); if (!el) return;
   el.classList.remove('err');
-  if (!p) {
-    let est = '';
-    try { const z = PRE && offZones(); if (z?.length) est = ` This area (${z.map((k) => BOX_LABEL[k] || k).join(', ')}) is about ${Math.round(offEstimateMb(offFiles(z)))} MB.`; } catch (e) { /* manifest not loaded yet */ }
-    el.textContent = `${note ? `${note} ` : ''}Nothing saved yet. Do this at the dock, on Wi-Fi.${est} Saved areas are kept ${OFF_KEEP_DAYS} days.`;
-    return;
-  }
-  const hrs = Math.round((Date.now() - p.at) / 3600e3), names = p.zones.map((z) => BOX_LABEL[z] || z).join(', ');
-  const left = Math.max(0, Math.ceil(OFF_KEEP_DAYS - (Date.now() - p.at) / 864e5));
-  el.innerHTML = `<b>Saved area:</b> ${hesc(names)}<br>Saved ${new Date(p.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${hrs < 1 ? 'just now' : hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`})`
-    + `${p.newest ? ` · data through ${new Date(`${p.newest}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}<br>${p.charts} charts${p.detail ? ` + ${p.detail} zoomed-in tiles` : ''}${p.apps ? ` + ${p.apps} app files` : ''}, ${p.mb} MB · kept ${left} more day${left === 1 ? '' : 's'}`
-    + `${p.failed ? `<br>${p.failed} files didn't download; tap Download again with signal to finish.` : ''} <button id="offDel" class="linkish" type="button">Delete</button>`;
-  $('offDel').onclick = () => { if (confirm('Delete the saved charts from this device?')) offDelete('Saved charts deleted.'); };
+  const packs = offPacks(), day = (t) => new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const rows = packs.map((p) => {
+    const hrs = Math.round((Date.now() - p.at) / 3600e3), left = Math.max(0, Math.ceil(OFF_KEEP_DAYS - (Date.now() - p.at) / 864e5));
+    return `<span class="offRow"><b>${hesc(p.name || p.zones.join(', '))}</b><br>Saved ${day(p.at)} (${hrs < 1 ? 'just now' : hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`})`
+      + `${p.newest ? ` · data through ${new Date(`${p.newest}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''} · ${p.mb} MB · kept ${left} more day${left === 1 ? '' : 's'}`
+      + `${p.failed ? `<br>${p.failed} files didn't download; save this area again with signal to finish.` : ''} <button class="linkish" type="button" data-offdel="${hesc(p.id)}">Delete</button></span>`;
+  }).join('<br>');
+  el.innerHTML = `${note ? `${hesc(note)}<br>` : ''}${packs.length ? `<b>Saved areas (${packs.length})</b><br>${rows}<br>` : 'Nothing saved yet. Do this at the dock, on Wi-Fi. '}`
+    + `<span id="offEst"></span> Each saved area is kept ${OFF_KEEP_DAYS} days; saving a new one keeps the others.`;
+  el.querySelectorAll('[data-offdel]').forEach((b) => { b.onclick = () => { const p = packs.find((x) => x.id === b.dataset.offdel); if (confirm(`Delete the saved charts for ${p?.name || 'this area'} from this device?`)) offDelete(b.dataset.offdel, 'Saved area deleted.'); }; });
+  if (OFF_EST_LAST) $('offEst').textContent = OFF_EST_LAST;
 }
+// the size of what "Download" would save, worked out when the panel opens or "Save for" changes (not on every app load)
+let OFF_EST_LAST = '', OFF_EST_RUN = 0;
+async function offEstimateShow() {
+  const run = ++OFF_EST_RUN, set = (t) => { OFF_EST_LAST = t; const e = $('offEst'); if (e) e.textContent = t; };
+  if (!navigator.onLine) { set(''); return; }
+  try {
+    await loadManifest(); const area = offArea();
+    if (!area.zones.length) { set('Breakline doesn\'t save charts for this map view yet.'); return; }
+    const what = area.what === 'home' ? 'Your home area' : 'This map view';
+    set(`${what} (${area.name}): working out the size…`);
+    const est = await offEstimate(area); if (run !== OFF_EST_RUN) return;
+    set(`${what} (${area.name}) is about ${Math.round(est)} MB.`);
+  } catch (e) { if (run === OFF_EST_RUN) set(''); }
+}
+$('offWhat').addEventListener('change', offEstimateShow);
+$('btnWpts').addEventListener('click', () => setTimeout(offEstimateShow, 400));
 $('offGo').onclick = offlinePack;
 offShow();
-{ const p = store.get('offPack', null); if (p && Date.now() - p.at > OFF_KEEP_DAYS * 864e5) offDelete(`Your saved charts from ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} expired after ${OFF_KEEP_DAYS} days.`); }
-Promise.resolve(preReady).then(() => { if (!store.get('offPack', null)) offShow(); }).catch(() => {});
+{ const p = offPacks().find((x) => Date.now() - x.at > OFF_KEEP_DAYS * 864e5); if (p) offDelete(p.id, `Your saved charts for ${p.name} from ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} expired after ${OFF_KEEP_DAYS} days.`); }
 // with no signal, say so once, so nobody waits on a chart that can't load
 addEventListener('offline', () => status('No signal: showing your saved charts. Weather, tides and HF radar need a connection.', true));
 // v166: a standing "You're offline" banner while there's no connection (the toast above goes away; this stays)
+// v197: navigator.onLine only knows whether there's a network interface, not whether anything answers (a phone on a
+// boat's dead Wi-Fi, a blocked connection), so the UAT pass cut the network and saw no banner. A tiny HEAD request
+// (the service worker never answers those from cache) checks for real: every 60 s, every 15 s while down
+const NET = { down: false, t: null };
+async function netCheck() {
+  clearTimeout(NET.t);
+  let ok = navigator.onLine;
+  if (ok) {
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), 6000);
+    try { await fetch('/manifest.webmanifest', { method: 'HEAD', cache: 'no-store', signal: ac.signal }); } catch (e) { ok = false; }
+    clearTimeout(to);
+  }
+  if (NET.down !== !ok) { NET.down = !ok; offBanner(); }
+  if (document.visibilityState === 'visible') NET.t = setTimeout(netCheck, NET.down ? 15000 : 60000);
+}
 function offBanner() {
   let b = $('offBanner');
   if (!b) { b = document.createElement('div'); b.id = 'offBanner'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
-  const p = store.get('offPack', null);
-  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · nothing saved for offline yet'}`;
-  b.hidden = navigator.onLine;
+  const packs = offPacks(), p = packs[packs.length - 1];
+  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${packs.length > 1 ? ` (${packs.length} areas)` : ''}` : ' · nothing saved for offline yet'}`;
+  b.hidden = navigator.onLine && !NET.down;
 }
-addEventListener('offline', offBanner); addEventListener('online', offBanner); offBanner();
+addEventListener('offline', () => { NET.down = true; offBanner(); netCheck(); }); addEventListener('online', netCheck);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') netCheck(); });
+offBanner(); setTimeout(netCheck, 5000);
 
 // ---------- Find your water: search Breakline's saved charts for every patch inside your run that matches ----------
 // Runs on our own copies (checked against NOAA every 10 minutes), so it works even when NOAA is down.
