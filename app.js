@@ -7784,7 +7784,9 @@ async function offEstimateShow() {
     const what = area.what === 'home' ? 'Your home area' : 'This map view';
     set(`${what} (${area.name}): working out the size…`);
     const est = await offEstimate(area); if (run !== OFF_EST_RUN) return;
-    set(`${what} (${area.name}) is about ${Math.round(est)} MB.`);
+    // v202: the sampled estimate lands within ~20% either way (Punta Cana: 21 est / 18.6 saved, then 16 est / 20.6 saved),
+    // so quote a ceiling, rounded up to the next 5 MB, for people on cell data
+    set(`${what} (${area.name}) is up to ${Math.ceil(est * 1.3 / 5) * 5} MB.`);
   } catch (e) { if (run === OFF_EST_RUN) set(''); }
 }
 $('offWhat').addEventListener('change', offEstimateShow);
