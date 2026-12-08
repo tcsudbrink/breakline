@@ -8,6 +8,15 @@
 'use strict';
 
 // ---------- Config ----------
+// v166: catch script errors from the very first line. The usage logger is set up near the end of this file, so a
+// startup error above it (like v165's) was never reported; it reads these when it starts.
+const EARLY_ERRS = [];
+addEventListener('error', (e) => { if (!window.BL_READY && e.message && EARLY_ERRS.length < 5) EARLY_ERRS.push(`${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
+// if startup never finished, the logger below never started either: send them straight to the usage log
+setTimeout(() => { if (!window.BL_READY && EARLY_ERRS.length && /^https?:/.test(location.protocol)) { try { navigator.sendBeacon('/api/usage', JSON.stringify({ sid: `early-${Date.now().toString(36)}`, plat: 'web', dev: '?', ev: EARLY_ERRS.map((m) => ({ kind: 'error', t: Date.now(), msg: `startup halted: ${m}` })) })); } catch (e) { /* best effort */ } } }, 8000);
+// v166: HTML escaping, defined first. It used to sit at line ~7000, and the spot list drawn during startup (with a
+// bite window on any spot) hit it before it existed: that error stopped the rest of app.js (sync, chart taps, Ask).
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const WORLD = { s: -50, n: 60, w: -180, e: 180 };   // the whole fishing world (data windows still follow the screen)
 // Fishing zones: quick-jump views, a default home port, and the boxes the hourly prefetch covers (keep in sync with prefetch.py)
 const ZONES = {
@@ -714,6 +723,7 @@ const BREAK = {};
 const isDown = (k) => (BREAK[k]?.until || 0) > Date.now();
 const hostDown = (key) => isDown(key) || isDown(key.split('/')[0]);
 function hostFail(key) {
+  if (!navigator.onLine) return;            // v166: no signal isn't the server's fault; don't mark it down
   const s = (BREAK[key] ||= { n: 0, until: 0 }); s.n++;
   if (s.n >= 2) { s.until = Date.now() + 3 * 60 * 1000; s.n = 0; }
   const host = key.split('/')[0];
@@ -961,10 +971,13 @@ const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110),
 // v147: on desktop a new popup opens clear of an open right-side panel (Where to fish, Analysis...), so its buttons are never underneath it
 function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEach((e) => { if (e.hidden || e.offsetParent === null) return; const r = e.getBoundingClientRect(); if (r.width && r.left > innerWidth / 2) p = Math.max(p, innerWidth - r.left + 12); }); return p; }
 const map = L.map('map', {
-  zoomControl: true, attributionControl: false, minZoom: 4, maxZoom: 14,   // v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
+  // v166: zoom 4 showed only a grey data box on an empty grid (the charts load a screen-sized window, not the globe);
+  // the floor is now the widest view that still fills: 5, or 6 on very wide screens (see minZoomFor)
+  zoomControl: true, attributionControl: false, minZoom: innerWidth > 1800 ? 6 : 5, maxZoom: 14,   // v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
 }).setView(store.get('view', [38.1, -74.3]), store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
+addEventListener('resize', () => { const m = innerWidth > 1800 ? 6 : 5; if (map.getMinZoom() !== m) map.setMinZoom(m); });
 const CREDITS = ('NASA JPL MUR, NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS + WaveWatch III (via PacIOOS), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
 map.createPane('data').style.zIndex = 300;
 const reliefPane = map.createPane('relief'); reliefPane.style.zIndex = 320; reliefPane.style.mixBlendMode = 'multiply'; reliefPane.style.pointerEvents = 'none';
@@ -4273,6 +4286,7 @@ async function refresh() {
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
       // when a chart is on screen the note goes away by itself after 10 s.
       const drawn = !!S.data[S.prod];
+      if (!navigator.onLine) { status(drawn ? "You're offline: showing the charts saved on this device." : "You're offline, and this chart isn't saved on this device. It loads when you have signal.", true); return; }
       status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = hf1Cool = 0; hfSkip('lo', -1); hfSkip('hi', -1); status('Trying the data servers again…'); refresh(); });
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
@@ -5799,6 +5813,7 @@ function declutterWpts() {
   });
 }
 map.on('zoomend moveend', () => requestAnimationFrame(declutterWpts));
+var WDEL_ARM = { id: null, until: 0 };   // var, not let: drawWpts can run before this line (the v165 esc trap)
 function drawWpts() {
   setTimeout(() => requestAnimationFrame(declutterWpts), 0);
   wLayer.clearLayers();
@@ -5829,9 +5844,13 @@ function drawWpts() {
     };
     li.querySelector('.wGo').onclick = () => { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); startNav([{ lat: w.lat, lon: w.lon, name: w.name }], w.name); };
     // two taps to delete (the first turns the x into "Delete?"), then a few seconds to undo
+    if (WDEL_ARM && WDEL_ARM.id === w.id && Date.now() < WDEL_ARM.until) { const ab = li.querySelector('.wDel'); ab.classList.add('arm'); ab.textContent = 'Delete?'; }
     li.querySelector('.wDel').onclick = (e) => {
       const btn = e.currentTarget;
-      if (!btn.classList.contains('arm')) { btn.classList.add('arm'); btn.textContent = 'Delete?'; setTimeout(() => { if (btn.isConnected) { btn.classList.remove('arm'); btn.innerHTML = '&times;'; } }, 4000); return; }
+      // v166: the armed state lives outside the button, so a list redraw between the two taps (a spot sync landing)
+      // no longer resets it and asks for a third tap
+      if (!btn.classList.contains('arm') && !(WDEL_ARM && WDEL_ARM.id === w.id && Date.now() < WDEL_ARM.until)) { WDEL_ARM = { id: w.id, until: Date.now() + 4000 }; btn.classList.add('arm'); btn.textContent = 'Delete?'; setTimeout(() => { if (btn.isConnected) { btn.classList.remove('arm'); btn.innerHTML = '&times;'; } }, 4000); return; }
+      WDEL_ARM = { id: null, until: 0 };
       const gone = S.wpts.splice(i, 1)[0]; saveWpts();
       status(`Deleted "${gone.name}". Tap here to undo.`, false, () => { const g = store.get('wptsGone', {}); delete g[gone.id]; store.set('wptsGone', g); S.wpts.splice(Math.min(i, S.wpts.length), 0, { ...gone, u: Date.now() }); saveWpts(); status(`"${gone.name}" is back.`); setTimeout(() => status(''), 3000); });
       setTimeout(() => { if ($('status').textContent.startsWith(`Deleted "${gone.name}"`)) status(''); }, 8000);
@@ -7018,7 +7037,6 @@ function catchForm(ev, idx) {
   return `<div class="tc-add" data-i="${idx}"><select class="tc-sp"><option value="">Caught something here?</option>${opts}<option value="__other">Other…</option></select>` +
     `<input class="tc-n" type="number" min="1" max="500" value="1" aria-label="How many"><button class="ghost tc-go">Add</button></div>`;
 }
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function tripUi() {
   const live = !!S.trip, rv = TRIP.review;
   $('tripIdle').hidden = live || !!rv; $('tripLive').hidden = !live; $('tripReview').hidden = !rv;
@@ -7231,12 +7249,14 @@ async function offlinePack() {
     await loadManifest(); if (!PRE) throw new Error('Couldn\'t reach the saved charts. Try again with signal.');
     const zones = offZones(); if (!zones.length) throw new Error('Breakline doesn\'t save charts for this area yet.');
     const c = await caches.open(OFF_CACHE), files = offFiles(zones);
+    if (offEstimateMb(files) > OFF_CAP_MB) throw new Error(`That's more than the ${OFF_CAP_MB} MB offline limit. Zoom in to a smaller area and try again.`);
     // the manifest, so the app knows what it has with no signal
     await c.put(`${LIVE_BASE}manifest.json`, new Response(JSON.stringify(PRE), { headers: { 'content-type': 'application/json' } }));
     // app files and the shipped depth/wreck/spot data (also cached by the service worker on install)
     const statics = ['app', 'app.html', 'app.js', 'style.css', 'track.js', 'loran.js', 'solunar.js', 'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css',
       'vendor/d3-array.min.js', 'vendor/d3-contour.min.js', 'data/wrecks.json', 'data/spots.json', 'data/places.json', 'data/tide_stations.json',
-      ...['2m', 'fl', 'cr', 'cabo', 'chiapas', 'cancun', 'puntacana', 'stlucia'].flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`])];
+      // v166: every built-in depth grid (6 MB in all), not 8 of them: wide-zoom contours dropped out offline outside those
+      'data/depth15/index.json', ...B2_NAMES.flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`])];
     let done = 0, bytes = 0, failed = 0;
     const todo = [...files.map((f) => `${LIVE_BASE}${f}`), ...statics.map((f) => new URL(f, location.origin + '/').href)];
     const one = async (u) => {
@@ -7247,28 +7267,64 @@ async function offlinePack() {
         await c.put(u, r);
         done++;
       } catch (e) { failed++; }
-      if ((done + failed) % 10 === 0) msg(`Saving… ${done + failed} of ${todo.length}`);
+      if ((done + failed) % 4 === 0) msg(`<progress max="${todo.length}" value="${done + failed}"></progress> Saving ${done + failed} of ${todo.length} (${files.length} charts + ${statics.length} app files)…`);
     };
     for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(one));
     // drop chart files older than the pack window that nothing points at any more
     const keep = new Set(Object.values(PRE.items).map((e) => e.file).filter(Boolean));
     for (const req of await c.keys()) { const m = req.url.match(/\/live\/([^/?]+\.png)$/); if (m && !keep.has(m[1])) await c.delete(req); }
-    const info = { at: Date.now(), zones, charts: files.length, mb: +(bytes / 1048576).toFixed(1), failed };
+    const byFile = new Map(Object.values(PRE.items).filter((e) => e.file).map((e) => [e.file, e]));
+    const days = files.map((f) => (byFile.get(f)?.time || '').slice(0, 10)).filter(Boolean).sort();
+    const info = { at: Date.now(), zones, charts: files.length, apps: statics.length, mb: +(bytes / 1048576).toFixed(1), failed, newest: days[days.length - 1] || null };
     store.set('offPack', info); offShow();
     if (failed) msg(`Saved ${done} files; ${failed} didn't download. Tap again with better signal to finish.`, true);
   } catch (e) { msg(e.message, true); } finally { btn.disabled = false; }
 }
-function offShow() {
+// v166: about how big a download is before it starts (the saved PNGs run ~0.15 bytes per grid cell), a size cap,
+// a 7-day life for a saved area, and a Delete button
+const OFF_CAP_MB = 300, OFF_KEEP_DAYS = 7;
+function offEstimateMb(files) {
+  const by = new Map(Object.values(PRE?.items || {}).filter((e) => e.file).map((e) => [e.file, e]));
+  return files.reduce((n, f) => n + (by.get(f)?.nx || 500) * (by.get(f)?.ny || 500) * 0.16, 0) / 1048576 + 8;   // + ~8 MB of app files and built-in depth grids
+}
+async function offDelete(note) {
+  try {
+    const c = await caches.open(OFF_CACHE);
+    for (const req of await c.keys()) if (/\/live\//.test(req.url)) await c.delete(req);
+  } catch (e) { /* nothing saved */ }
+  store.set('offPack', null); offShow(note); offBanner?.();
+}
+function offShow(note) {
   const p = store.get('offPack', null), el = $('offMsg'); if (!el) return;
   el.classList.remove('err');
-  if (!p) { el.textContent = 'Nothing saved yet. Do this at the dock, on Wi-Fi.'; return; }
+  if (!p) {
+    let est = '';
+    try { const z = PRE && offZones(); if (z?.length) est = ` This area (${z.map((k) => BOX_LABEL[k] || k).join(', ')}) is about ${Math.round(offEstimateMb(offFiles(z)))} MB.`; } catch (e) { /* manifest not loaded yet */ }
+    el.textContent = `${note ? `${note} ` : ''}Nothing saved yet. Do this at the dock, on Wi-Fi.${est} Saved areas are kept ${OFF_KEEP_DAYS} days.`;
+    return;
+  }
   const hrs = Math.round((Date.now() - p.at) / 3600e3), names = p.zones.map((z) => BOX_LABEL[z] || z).join(', ');
-  el.innerHTML = `Saved ${new Date(p.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })} (${hrs < 1 ? 'just now' : `${hrs} h ago`}): ${p.charts} charts, ${p.mb} MB, for ${names}.`;
+  const left = Math.max(0, Math.ceil(OFF_KEEP_DAYS - (Date.now() - p.at) / 864e5));
+  el.innerHTML = `<b>Saved area:</b> ${hesc(names)}<br>Saved ${new Date(p.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} (${hrs < 1 ? 'just now' : hrs < 48 ? `${hrs} h ago` : `${Math.round(hrs / 24)} days ago`})`
+    + `${p.newest ? ` · data through ${new Date(`${p.newest}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}<br>${p.charts} charts${p.apps ? ` + ${p.apps} app files` : ''}, ${p.mb} MB · kept ${left} more day${left === 1 ? '' : 's'}`
+    + `${p.failed ? `<br>${p.failed} files didn't download; tap Download again with signal to finish.` : ''} <button id="offDel" class="linkish" type="button">Delete</button>`;
+  $('offDel').onclick = () => { if (confirm('Delete the saved charts from this device?')) offDelete('Saved charts deleted.'); };
 }
 $('offGo').onclick = offlinePack;
 offShow();
+{ const p = store.get('offPack', null); if (p && Date.now() - p.at > OFF_KEEP_DAYS * 864e5) offDelete(`Your saved charts from ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} expired after ${OFF_KEEP_DAYS} days.`); }
+Promise.resolve(preReady).then(() => { if (!store.get('offPack', null)) offShow(); }).catch(() => {});
 // with no signal, say so once, so nobody waits on a chart that can't load
 addEventListener('offline', () => status('No signal: showing your saved charts. Weather, tides and HF radar need a connection.', true));
+// v166: a standing "You're offline" banner while there's no connection (the toast above goes away; this stays)
+function offBanner() {
+  let b = $('offBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'offBanner'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  const p = store.get('offPack', null);
+  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · nothing saved for offline yet'}`;
+  b.hidden = navigator.onLine;
+}
+addEventListener('offline', offBanner); addEventListener('online', offBanner); offBanner();
 
 // ---------- Find your water: search Breakline's saved charts for every patch inside your run that matches ----------
 // Runs on our own copies (checked against NOAA every 10 minutes), so it works even when NOAA is down.
@@ -8153,3 +8209,6 @@ async function playFish() {
   step();
 }
 })();
+
+// v166: set only when every line above ran; a startup error anywhere leaves it unset (checked by the usage log)
+window.BL_READY = true;
