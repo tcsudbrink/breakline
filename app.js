@@ -2204,6 +2204,8 @@ async function loadGrid(prod) {
 async function loadGridLive(prod) {
   const p = PRODUCTS[prod], win = windowFor(p.res, p.cells);
   let text;
+  // v167: global daily tiles first when the flag is on (any other answer falls through to the path below, unchanged)
+  if (!p.hourly && !(p.zlev && S.zlev)) { try { const gt = await gtForProd(prod, win); if (gt) return gt; } catch (e) { console.warn('global tiles', e); } }
   // zoomed out over a prefetched zone: the hourly snapshot on our own CDN (about a second)
   try { const pg = await preForView(prod); if (pg) return pg; } catch (e) { console.warn('prefetch', e); }
   if (prod === 'goes') {
@@ -2481,6 +2483,110 @@ async function mur1kFor(win, date) {
     return { nx, ny, v, lat0: win.s, lon0: win.w, dlat: d, dlon: d, times: [`${day}T09:00:00.000Z`], date: day, win, own: true };
   } catch (e) { console.warn('mur1k', e); return null; }
 }
+// v167: global daily tiles (tiles.py), behind the breakline.globalTiles flag (?gt=1 on, ?gt=0 off). The same
+// daily layers as today, for the whole ocean, from one set of value tiles per day: SST (MUR 1 km), gap-free
+// chlorophyll and clarity (4 km), sea level and satellite currents (1/8 deg). Nothing hourly comes from here.
+// Grid: zoom z cell = 0.01 * 2^(7 - z) deg, 128 x 128 cells a tile, tile (x, y) from lon -180 / lat -90, rows S->N,
+// int16 value/scale (log10 first for log layers), 32767 = none, rows delta-coded, gzip. When a tile set is missing
+// or the flag is off, the app takes exactly the path it took before (so turning the flag off is the rollback).
+const GT_URL = '';                    // the public tile store; set once it exists (empty = flag can't turn on)
+const GT = { idx: null, meta: new Map(), tiles: new Map() };
+{
+  const m = location.search.match(/[?&]gt=([01])/);
+  if (m) store.set('globalTiles', m[1] === '1');
+}
+const gtBase = () => (/^(localhost|127\.)/.test(location.hostname) ? 'gt/' : GT_URL);
+const gtOn = () => !!gtBase() && store.get('globalTiles', false) === true;
+// app product -> tile layer, when that product's current source is the one the tiles carry
+const GT_OF = { sst: () => S.src.sst === 'mur' && 'sst', chl: () => S.src.chl === 'cm_l4' && 'chl', zsd: () => 'zsd', ssh: () => 'sla' };
+async function gtIndex() {
+  GT.idx ||= fetch(`${gtBase()}index.json?t=${Math.floor(Date.now() / 600000)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const ix = await GT.idx; if (!ix) GT.idx = null; return ix;
+}
+async function gtMeta(layer, day) {
+  const id = `${layer}/${day.replace(/-/g, '')}`;
+  if (!GT.meta.has(id)) GT.meta.set(id, fetch(`${gtBase()}${id}/meta.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((m) => {
+    m.bits = {}; for (const [z, q] of Object.entries(m.zooms)) m.bits[z] = Uint8Array.from(atob(q.have), (c) => c.charCodeAt(0));
+    return m;
+  }).catch((e) => { GT.meta.delete(id); throw e; }));
+  return GT.meta.get(id);
+}
+const gtHas = (m, z, x, y) => { const q = m.zooms[z], k = y * q.nx + x; return !!(m.bits[z][k >> 3] & (128 >> (k & 7))); };
+function gtTile(m, layer, day, z, x, y) {
+  const id = `${layer}/${day.replace(/-/g, '')}/${z}/${x}/${y}`;
+  if (!GT.tiles.has(id)) {
+    GT.tiles.set(id, !gtHas(m, z, x, y) ? Promise.resolve(null) : fetch(`${gtBase()}${id}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+      .then((b) => {
+        const d = new Int16Array(b), n = m.n, out = new Float32Array(n * n);
+        for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc = (acc + d[j * n + i]) << 16 >> 16; const x2 = acc * m.scale; out[j * n + i] = acc === m.none ? NaN : m.log ? 10 ** x2 : x2; } }
+        return out;
+      })
+      .catch((e) => { GT.tiles.delete(id); throw e; }));
+    if (GT.tiles.size > 600) GT.tiles.delete(GT.tiles.keys().next().value);
+  }
+  return GT.tiles.get(id);
+}
+// The newest day the tiles hold for a layer (or the asked-for date, if it's there); null = not built
+async function gtDay(layer, date) {
+  const ix = await gtIndex(), days = Object.keys(ix?.layers?.[layer]?.days || {}).sort();
+  if (!days.length) return null;
+  if (date) return days.includes(date) ? date : null;
+  return days[days.length - 1];
+}
+// A grid for a window from the tiles, in the product's display units (conv), at about `target` degrees a cell
+async function gtGrid(layer, win, target, conv, date) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const day = await gtDay(layer, date); if (!day) return null;
+  const m = await gtMeta(layer, day);
+  let z = Math.max(0, Math.min(m.zmax, Math.ceil(7 - Math.log2(Math.max(target, 1e-4) / m.base) - 1e-9)));
+  let c, S2, xs, ys;
+  for (;; z--) {
+    c = m.base * 2 ** (7 - z); S2 = m.n * c;
+    xs = [Math.floor((win.w + 180) / S2), Math.floor((win.e + 180 - 1e-9) / S2)]; ys = [Math.max(0, Math.floor((win.s + 90) / S2)), Math.min(m.zooms[z].ny - 1, Math.floor((win.n + 90 - 1e-9) / S2))];
+    if ((xs[1] - xs[0] + 1) * (ys[1] - ys[0] + 1) <= 48 || z === 0) break;
+  }
+  const want = [];
+  for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) want.push([x, y]);
+  if (!want.some(([x, y]) => gtHas(m, z, ((x % m.zooms[z].nx) + m.zooms[z].nx) % m.zooms[z].nx, y))) return null;
+  const got = new Map();
+  await Promise.all(want.map(([x, y]) => { const xw = ((x % m.zooms[z].nx) + m.zooms[z].nx) % m.zooms[z].nx; return gtTile(m, layer, day, z, xw, y).then((t) => got.set(`${x}_${y}`, t)); }));
+  const j0 = Math.floor((win.s + 90) / c), j1 = Math.ceil((win.n + 90) / c) - 1, i0 = Math.floor((win.w + 180) / c), i1 = Math.ceil((win.e + 180) / c) - 1;
+  const ny = Math.max(2, j1 - j0 + 1), nx = Math.max(2, i1 - i0 + 1), v = new Float32Array(nx * ny), n = m.n;
+  for (let j = 0; j < ny; j++) {
+    const J = j0 + j, ty = Math.floor(J / n), jj = J - ty * n;
+    for (let i = 0; i < nx; i++) {
+      const I = i0 + i, tx = Math.floor(I / n), t = got.get(`${tx}_${ty}`);
+      const x = t ? t[jj * n + (I - tx * n)] : NaN;
+      v[j * nx + i] = x === x && conv ? conv(x) : x;
+    }
+  }
+  return { nx, ny, v, lat0: -90 + (j0 + 0.5) * c, lon0: -180 + (i0 + 0.5) * c, dlat: c, dlon: c, times: [m.time], date: day, win: { ...win, stride: 1 }, own: true, gt: true, via: 'Breakline global' };
+}
+async function gtForProd(prod, win) {
+  const layer = GT_OF[prod]?.(); if (!layer || !gtOn()) return null;
+  const p = PRODUCTS[prod], g = await gtGrid(layer, win, p.res * (win.stride || 1), p.conv, S.date);
+  if (g) g.src = p.family ? S.src[p.family] : null;
+  return g;
+}
+// Satellite currents (Copernicus DUACS ugos/vgos) for `days` days ending at the newest (or pinned) day
+async function gtCurrents(days, pinned) {
+  if (!gtOn() || S.curSrc !== 'sat') return null;
+  const end = await gtDay('ugos', pinned); if (!end || !(await gtDay('vgos', end))) return null;
+  const win = windowFor(0.125, 360), dates = Array.from({ length: days }, (_, k) => addDays(end, k - days + 1));
+  const ok = (x) => (Math.abs(x) < 3 ? x : NaN);
+  const pairs = [];
+  for (const d of dates) {
+    const have = (await gtDay('ugos', d)) && (await gtDay('vgos', d));
+    pairs.push(have ? await Promise.all([gtGrid('ugos', win, 0.08, ok, d), gtGrid('vgos', win, 0.08, ok, d)]) : null);
+  }
+  const good = pairs.map((x, k) => (x && x[0] && x[1] ? k : -1)).filter((k) => k >= 0);
+  if (!pairs[days - 1]?.[0] || good.length < Math.ceil(days / 2)) return null;
+  const full = pairs.map((x, k) => (x && x[0] && x[1] ? x : pairs[good.reduce((a, b) => (Math.abs(b - k) < Math.abs(a - k) ? b : a))]));
+  const g = full[days - 1][0];
+  return { ...g, u: g.v, vv: full[days - 1][1].v, us: full.map((x) => x[0].v), vs: full.map((x) => x[1].v), date: end, via: 'Breakline global' };
+}
+// local testing only: a handle for the parity checks (never set on the live site)
+if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 async function loadBathy(onSharp) {
   const win = windowFor(1 / 240, 620, 0.5);
   let g = null;
@@ -2549,6 +2655,7 @@ async function loadCurrents(days = 1, latest = false) {
   // (prefetch.py run_cmcur) comes first. It's current to within a day of Copernicus' newest, loads in well under a
   // second, and doesn't care whether Copernicus is answering 500s right now. Live Copernicus only when the copy is
   // older than yesterday, doesn't cover the view, or doesn't have the date asked for.
+  { const gt = await gtCurrents(days, pinned ? S.date : null).catch((e) => { console.warn('global tile currents', e); return null; }); if (gt) return gt; }
   const own = await preCmCurrents(days, pinned ? S.date : null).catch((e) => { console.warn('saved Copernicus currents', e); return null; });
   if (own && (pinned || own.date >= addDays(isoDate(new Date()), -1))) return own;
   for (let back = 0; back < (pinned ? 1 : 2); back++) {

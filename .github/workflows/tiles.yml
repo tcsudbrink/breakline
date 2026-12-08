@@ -1,0 +1,72 @@
+# Global daily tiles (tiles.py -> upload_tiles.mjs -> Vercel Blob). Separate from the 10-minute prefetch, which keeps
+# doing every hourly layer exactly as before. Checks every 3 hours; a layer is only rebuilt when its source has a new
+# day. Fails (GitHub emails the repo owner) when any layer's newest day is more than 2 days old.
+# Needs these repository secrets: BLOB_READ_WRITE_TOKEN, EARTHDATA_TOKEN, COPERNICUSMARINE_SERVICE_USERNAME,
+# COPERNICUSMARINE_SERVICE_PASSWORD; and the variable GT_PUBLIC (the store's public URL).
+name: global-tiles
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      layers:
+        description: "layers (comma separated)"
+        default: "sst,chl,zsd,sla,ugos,vgos"
+      date:
+        description: "one date to (re)build, YYYY-MM-DD (blank = newest)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: global-tiles
+  cancel-in-progress: false
+
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+      COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+      COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+      GT_PUBLIC: ${{ vars.GT_PUBLIC }}
+    steps:
+      - name: Check setup
+        id: ok
+        run: |
+          if [ -z "$BLOB_READ_WRITE_TOKEN" ] || [ -z "$GT_PUBLIC" ]; then
+            echo "::notice::Blob store not set up yet (BLOB_READ_WRITE_TOKEN secret / GT_PUBLIC variable); nothing to do"
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ok.outputs.go == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.ok.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+      - if: steps.ok.outputs.go == 'true'
+        run: pip install numpy h5py pillow copernicusmarine
+      - uses: actions/setup-node@v4
+        if: steps.ok.outputs.go == 'true'
+        with:
+          node-version: "20"
+      - if: steps.ok.outputs.go == 'true'
+        run: npm install --no-save @vercel/blob
+      - name: Build tiles
+        id: build
+        if: steps.ok.outputs.go == 'true'
+        run: python tiles.py site_gt --layers "${{ github.event.inputs.layers || 'sst,chl,zsd,sla,ugos,vgos' }}" ${{ github.event.inputs.date && format('--date {0} --force', github.event.inputs.date) || '' }}
+      - name: Upload to Vercel Blob
+        if: steps.ok.outputs.go == 'true' && steps.build.outputs.built == 'true'
+        run: node upload_tiles.mjs site_gt
+      - name: Stale alarm
+        if: steps.ok.outputs.go == 'true' && steps.build.outputs.stale == 'true'
+        run: |
+          echo "::error::a global tile layer is more than 2 days old (see the Build tiles step)"
+          exit 1
