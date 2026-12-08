@@ -2103,7 +2103,18 @@ async function sharpPut(prod, g) {
     tx.objectStore('meta').put(meta); tx.objectStore('grid').put(rec, id);
   } catch (e) { console.warn('sharp store', e); }
 }
+// v163: NOAA's gap-filled color (DINEOF) stopped on Nov 5 2026. Someone who picked it would sit on a month-old map, so
+// once its saved base is more than 10 days old, move them to Copernicus gap-free and say so once.
+async function chlSourceCheck() {
+  if (S.src.chl !== 'dineof' || S.date) return;
+  await preReady; const z = PRE?.items && preZoneAt(map.getCenter()), e = z && PRE.items[`${z}/chl/dineof/latest`];
+  if (!e?.time || e.time.slice(0, 10) >= addDays(isoDate(new Date()), -10)) return;
+  S.src.chl = 'cm_l4'; store.set('src2', S.src);
+  status(`NOAA's gap-filled color stopped updating after ${nice(e.time.slice(0, 10))}, so you're on Copernicus gap-free color now.`);
+  setTimeout(() => { if (/gap-filled color stopped/.test($('status').textContent)) status(''); }, 8000);
+}
 async function loadGrid(prod) {
+  if (PRODUCTS[prod]?.family === 'chl') await chlSourceCheck();
   const hit = await sharpGet(prod);
   if (hit?.final) return hit.g;                         // sharp copy on this device, still current: no NOAA call
   try {
@@ -2508,8 +2519,11 @@ async function preCurrents(zone = preZoneAt(map.getCenter())) {
 async function preCmCurrents(days = 1, date = null) {
   await preReady; if (!PRE?.items) return null;
   const b = map.getBounds(), box = PRE.zones || PRE_BOX;
-  const zone = Object.keys(box).filter((z) => b.getSouth() >= box[z].s && b.getNorth() <= box[z].n && b.getWest() >= box[z].w && b.getEast() <= box[z].e)
-    .sort((a, c) => (box[a].n - box[a].s) * (box[a].e - box[a].w) - (box[c].n - box[c].s) * (box[c].e - box[c].w))[0];
+  const hasCm = (z) => Object.keys(PRE.items).some((k) => k.startsWith(`${z}/cur/cmu/`) && PRE.items[k].file);
+  // v163 (UAT R9: Fronts made 50-100 Copernicus tile asks in Texas/Hawaii): a view a little wider than any zone (a wide
+  // screen in Texas reaches past the East zone's -98) used to go live; use the zone under the middle of the chart instead
+  const zone = Object.keys(box).filter((z) => b.getSouth() >= box[z].s && b.getNorth() <= box[z].n && b.getWest() >= box[z].w && b.getEast() <= box[z].e && hasCm(z))
+    .sort((a, c) => (box[a].n - box[a].s) * (box[a].e - box[a].w) - (box[c].n - box[c].s) * (box[c].e - box[c].w))[0] || [preZoneAt(map.getCenter())].find((z) => z && hasCm(z));
   if (!zone) return null;
   const pre = `${zone}/cur/cmu/`, ent = (d, p = 'cmu') => PRE.items[`${zone}/cur/${p}/${d}`];
   const have = Object.keys(PRE.items).filter((k) => k.startsWith(pre) && PRE.items[k].file && ent(k.slice(pre.length), 'cmv')?.file).map((k) => k.slice(pre.length)).sort();
@@ -4311,8 +4325,10 @@ function pickerItems(fam) {
   // a satellite feed NOAA has stopped sending (NOAA-21 color since Nov 25 2026, the gap-filled blend since Nov 5):
   // one card saying so, not a week of "no pass that day" or an old map labeled "Latest"
   const zone = PRE && preZoneAt(map.getCenter()), stale = (key, s) => {
-    if (!zone || s.comp || s.cm || key === 'dineof') return null;   // the gap-filled blend tops itself up with the newer passes on load
+    if (!zone || s.comp || s.cm) return null;
+    // v163 (UAT R9: Hawaii/SoCal color "33 days old"): the gap-filled blend counts as stopped too once its base is old
     const ks = Object.keys(PRE.items).filter((k) => k.startsWith(`${zone}/${fam}/${key}/`) && PRE.items[k].file);
+    if (key === 'dineof') { const t = ks.length && PRE.items[ks[0]].time; return t && t.slice(0, 10) < addDays(isoDate(new Date()), -10) ? t.slice(0, 10) : null; }
     if (!ks.length) return null;
     const last = ks.map((k) => PRE.items[k].time.slice(0, 10)).sort().pop();
     return last < addDays(isoDate(new Date()), -5) ? last : null;

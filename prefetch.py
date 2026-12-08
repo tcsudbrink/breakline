@@ -834,7 +834,8 @@ def seed(base):
 # cache bucket plus GitHub Pages' own cache), and it still names the old file. Deleting it at once gave those
 # browsers a 404 and a greyed-out layer. Retired files stay ~45 minutes, then go.
 RETIRED = []
-RETIRE_S = 45 * 60
+RETIRE_S = 3 * 3600                                    # v163 (UAT R9: Florida fl_cur_cmu_*_0142 404s): 45 min was too short for
+                                                       # phones that held an older manifest; the files are small
 
 
 def retire(fn):
