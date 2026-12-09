@@ -97,6 +97,7 @@ function welcomeMessage(u) {
   const paras = [
     "Thanks for signing up for Breakline. I've set your account up as free for good, AI assistant included. No trial and no card" +
       (u.founding ? ', so ignore the "through December 31" in my earlier email.' : '.'),
+    ...(u.paid ? ["You don't need the subscription you started, either. Payments aren't live yet, so you weren't charged anything."] : []),
     ...(u.confirmed ? [] : ["One thing: you should have a confirmation email from Breakline. Click the link in it to finish setting up, then sign in at breaklinefishing.com/app. If it didn't show up, check spam or reply here and I'll sort it out."]),
     `If it helps you find fish${port ? ` out of ${port}` : ''} and you post a screenshot now and then, great. And if anything looks off or you'd change something, just reply here. It comes straight to me.`,
   ];
@@ -112,7 +113,7 @@ const WELCOME_SUBJECT = 'Your Breakline Account Is Free';
 async function runWelcome(qs) {
   const from = 'Tyler at Breakline <info@breaklinefishing.com>', reply_to = 'info@breaklinefishing.com';
   const due = (await sbAdmin('rpc/welcome_due', { method: 'POST', body: '{}' })) || [];
-  if (qs.get('dry')) return { due: due.map((u) => ({ first: u.first_name, port: u.home_port, confirmed: u.confirmed, founding: u.founding, text: welcomeMessage(u).text })) };
+  if (qs.get('dry')) return { due: due.map((u) => ({ first: u.first_name, port: u.home_port, confirmed: u.confirmed, founding: u.founding, paid: u.paid, text: welcomeMessage(u).text })) };
   if (qs.get('go') !== '1') return { error: 'add go=1 or dry=1' };
   const sent = [], failed = [];
   for (const u of due.slice(0, 20)) {

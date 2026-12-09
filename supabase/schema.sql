@@ -543,10 +543,12 @@ revoke all on public.region_usage from anon, authenticated;
 -- first), ?dry=1 shows what would go out without sending.
 alter table public.free_accounts add column if not exists welcome_pending boolean not null default false;
 alter table public.free_accounts add column if not exists welcomed_at timestamptz;
-create or replace function public.welcome_due() returns table (email text, first_name text, home_port text, confirmed boolean, founding boolean)
+drop function if exists public.welcome_due();
+create or replace function public.welcome_due() returns table (email text, first_name text, home_port text, confirmed boolean, founding boolean, paid boolean)
 language sql stable security definer set search_path = public as $$
   select f.email, p.first_name, coalesce(nullif(p.settings->>'home', ''), p.home_port),
-    u.email_confirmed_at is not null, p.founding_at is not null
+    u.email_confirmed_at is not null, p.founding_at is not null,
+    exists (select 1 from public.subscriptions s where s.user_id = p.id and s.status in ('active', 'trialing', 'past_due'))
   from public.free_accounts f
   left join auth.users u on lower(u.email) = lower(f.email)
   left join public.profiles p on p.id = u.id
