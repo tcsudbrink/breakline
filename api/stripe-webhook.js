@@ -1,7 +1,27 @@
 // POST /api/stripe-webhook: Stripe tells us when a subscription starts, renews, lapses or is cancelled.
 // Stripe -> Developers -> Webhooks -> endpoint https://www.breaklinefishing.com/api/stripe-webhook with events:
 //   checkout.session.completed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted
-import { env, json, stripe, saveSubscription, verifyStripe, planOf } from './_lib.js';
+import { env, json, stripe, saveSubscription, verifyStripe, planOf, sbAdmin, sendEmail } from './_lib.js';
+
+// Email the owner (Vercel NOTIFY_TO, same list as the sign-up alerts) every time someone finishes checkout.
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const et = (t) => new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }) + ' ET';
+async function checkoutAlert(o, sub, uid) {
+  if (!env.RESEND_API_KEY || !env.NOTIFY_TO) return;
+  const p = uid ? (await sbAdmin(`profiles?id=eq.${uid}&select=first_name,last_name,email,phone,home_port,created_at`).catch(() => null))?.[0] : null;
+  const name = [p?.first_name, p?.last_name].filter(Boolean).join(' ') || o.customer_details?.name || '(no name)';
+  const plan = planOf(sub) === 'pro_ai' ? 'Pro + AI' : 'Pro';
+  const amt = o.amount_total != null ? `$${(o.amount_total / 100).toFixed(2)} ${String(o.currency || 'usd').toUpperCase()}` : '';
+  const rows = [['Name', name], ['Email', p?.email || o.customer_details?.email], ['Phone', p?.phone], ['Home port', p?.home_port],
+    ['Plan', plan], ['Charged', amt], ['Mode', o.livemode ? 'LIVE (real money)' : 'TEST mode (no money moved)'],
+    ['Signed up', p?.created_at ? et(p.created_at) : ''], ['Checked out', et(Date.now())]].filter(([, v]) => v);
+  const html = `<h2 style="font-family:Arial,sans-serif">New Breakline checkout</h2><table style="font-family:Arial,sans-serif;font-size:15px;border-collapse:collapse">${
+    rows.map(([k, v]) => `<tr><td style="padding:4px 14px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('')}</table>`;
+  await sendEmail({ to: env.NOTIFY_TO.split(',').map((x) => x.trim()).filter(Boolean),
+    from: env.NOTIFY_FROM || 'Breakline <signups@breaklinefishing.com>',
+    subject: `${o.livemode ? '' : '[TEST] '}New Breakline checkout: ${name}, ${plan}${amt ? ` (${amt})` : ''}`,
+    html, text: rows.map(([k, v]) => `${k}: ${v}`).join('\n') }).catch((e) => console.error('checkout alert', String(e).slice(0, 200)));
+}
 
 const periodEnd = (s) => {
   const t = s.current_period_end ?? s.items?.data?.[0]?.current_period_end;   // moved onto the item in newer API versions
@@ -30,6 +50,7 @@ export async function POST(request) {
     if (ev.type === 'checkout.session.completed' && o.mode === 'subscription' && o.subscription) {
       const sub = await stripe(`subscriptions/${o.subscription}`, null, 'GET');
       await record(sub, o.client_reference_id || o.metadata?.user_id);
+      await checkoutAlert(o, sub, o.client_reference_id || o.metadata?.user_id || sub.metadata?.user_id);
     } else if (/^customer\.subscription\.(created|updated|deleted)$/.test(ev.type)) {
       await record(ev.type.endsWith('deleted') ? { ...o, status: 'canceled' } : o);
     }
