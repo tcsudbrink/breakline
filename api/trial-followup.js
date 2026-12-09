@@ -89,6 +89,51 @@ async function runFounding(qs) {
   return { due: due.length, sent: sent.length, failed: failed.length };
 }
 
+// One-time "your account is free" note for people Tyler comps by hand (free_accounts.welcome_pending, schema v48).
+// ?job=welcome&dry=1 lists what would go out; &go=1 sends, claiming each row first so nobody gets it twice.
+function welcomeMessage(u) {
+  const first = (u.first_name || '').trim(), hi = first ? `Hi ${first},` : 'Hi,';
+  const port = String(u.home_port || '').replace(/\s*\(.*\)\s*$/, '').trim();
+  const paras = [
+    "Thanks for signing up for Breakline. I've set your account up as free for good, AI assistant included. No trial and no card" +
+      (u.founding ? ', so ignore the "through December 31" in my earlier email.' : '.'),
+    ...(u.confirmed ? [] : ["One thing: you should have a confirmation email from Breakline. Click the link in it to finish setting up, then sign in at breaklinefishing.com/app. If it didn't show up, check spam or reply here and I'll sort it out."]),
+    `If it helps you find fish${port ? ` out of ${port}` : ''} and you post a screenshot now and then, great. And if anything looks off or you'd change something, just reply here. It comes straight to me.`,
+  ];
+  const text = [hi, '', ...paras.flatMap((x) => [x, '']), 'Best,', 'Tyler', 'Breakline', 'https://www.breaklinefishing.com/app'].join('\n');
+  const p = 'margin:0 0 14px;';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
+<p style="${p}">${esc(hi)}</p>${paras.map((x) => `<p style="${p}">${esc(x)}</p>`).join('')}
+<p style="margin:0">Best,<br>Tyler<br>Breakline<br><a href="https://www.breaklinefishing.com/app">breaklinefishing.com/app</a></p>
+</div>`;
+  return { text, html };
+}
+const WELCOME_SUBJECT = 'Your Breakline Account Is Free';
+async function runWelcome(qs) {
+  const from = 'Tyler at Breakline <info@breaklinefishing.com>', reply_to = 'info@breaklinefishing.com';
+  const due = (await sbAdmin('rpc/welcome_due', { method: 'POST', body: '{}' })) || [];
+  if (qs.get('dry')) return { due: due.map((u) => ({ first: u.first_name, port: u.home_port, confirmed: u.confirmed, founding: u.founding, text: welcomeMessage(u).text })) };
+  if (qs.get('go') !== '1') return { error: 'add go=1 or dry=1' };
+  const sent = [], failed = [];
+  for (const u of due.slice(0, 20)) {
+    const key = encodeURIComponent(u.email);
+    const claimed = await sbAdmin(`free_accounts?email=eq.${key}&welcomed_at=is.null`, {
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ welcomed_at: new Date().toISOString(), welcome_pending: false }),
+    });
+    if (!claimed?.length) continue;
+    try {
+      const { text, html } = welcomeMessage(u);
+      await sendEmail({ to: [u.email], subject: WELCOME_SUBJECT, html, text, from, reply_to });
+      sent.push(u.first_name || '?');
+    } catch (e) {
+      console.error('welcome', String(e).slice(0, 200));
+      await sbAdmin(`free_accounts?email=eq.${key}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ welcomed_at: null, welcome_pending: true }) });
+      failed.push(u.first_name || '?');
+    }
+  }
+  return { due: due.length, sent, failed };
+}
+
 // GET ?job=unsub: the one-click "stop these emails" links in the outlook emails
 export async function GET(request) {
   const qs = new URL(request.url).searchParams;
@@ -118,6 +163,7 @@ export async function POST(request) {
     // ?job=outlook: good-day alerts + reports (api/_outlook.js). Previews (?force=weekly&only=<user id>) go to our inbox only.
     const qs = new URL(request.url).searchParams;
     if (qs.get('job') === 'founding') return json(await runFounding(qs));
+    if (qs.get('job') === 'welcome') return json(await runWelcome(qs));
     if (qs.get('job') === 'outlook') {
       const force = qs.get('force'), only = qs.get('only');
       if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly', 'wrapped'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);

@@ -537,3 +537,19 @@ create or replace view public.region_usage with (security_invoker = true) as
   group by area
   order by count(*) desc;
 revoke all on public.region_usage from anon, authenticated;
+
+-- v48: one-time "your account is free" welcome for people we comp by hand (Tyler 2026-12-09). Flag a row with
+-- welcome_pending = true; POST /api/trial-followup?job=welcome&go=1 emails each flagged person once (claims the row
+-- first), ?dry=1 shows what would go out without sending.
+alter table public.free_accounts add column if not exists welcome_pending boolean not null default false;
+alter table public.free_accounts add column if not exists welcomed_at timestamptz;
+create or replace function public.welcome_due() returns table (email text, first_name text, home_port text, confirmed boolean, founding boolean)
+language sql stable security definer set search_path = public as $$
+  select f.email, p.first_name, coalesce(nullif(p.settings->>'home', ''), p.home_port),
+    u.email_confirmed_at is not null, p.founding_at is not null
+  from public.free_accounts f
+  left join auth.users u on lower(u.email) = lower(f.email)
+  left join public.profiles p on p.id = u.id
+  where f.welcome_pending and f.welcomed_at is null;
+$$;
+revoke all on function public.welcome_due() from public, anon, authenticated;
