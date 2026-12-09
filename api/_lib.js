@@ -1,9 +1,8 @@
 // Shared helpers for the payment functions (files starting with _ are not deployed as endpoints).
 // Secrets live in Vercel -> Project -> Settings -> Environment Variables, never in the repo:
 //   STRIPE_SECRET_KEY      sk_live_... (or sk_test_... while testing)
-//   STRIPE_PRICE_YEARLY    price_... for the $100/year plan (optional: defaults to PRICE_YEARLY below, the test-mode price;
-//                          set it to the live price when Stripe goes live)
-//   STRIPE_PRICE_AI        price_... for the $200/year Pro + AI plan (optional: defaults to PRICE_AI below, the test-mode price)
+//   STRIPE_PRICE_YEARLY    price_... for the $100/year plan (optional: defaults below, live or test to match the key)
+//   STRIPE_PRICE_AI        price_... for the $200/year Pro + AI plan (optional: defaults below, live or test to match the key)
 //   STRIPE_WEBHOOK_SECRET  whsec_... from the webhook endpoint
 //   ANTHROPIC_API_KEY      sk-ant-... for the Ask Breakline assistant (api/ask.js)
 //   SUPABASE_SECRET_KEY    sb_secret_... (Supabase -> Project Settings -> API Keys -> Secret keys)
@@ -12,8 +11,10 @@ import crypto from 'node:crypto';
 export const SB_URL = 'https://uydsbqqjuxhbhhujhsgd.supabase.co';
 const SB_PUBLISHABLE = 'sb_publishable_qQLZTM_1THgVTToQZAhiYA_IY5IEdL9';
 export const env = process.env;
-export const PRICE_YEARLY = env.STRIPE_PRICE_YEARLY || 'price_1UgPrGCnMDwUU9Cw4kUQi8wC';   // $100/year, Stripe test mode
-export const PRICE_AI = env.STRIPE_PRICE_AI || 'price_1UiF7HCnMDwUU9CwpIaixFn5';   // $200/year Pro + AI, Stripe test mode
+// Prices follow the key, so a live key can never be paired with a test price (or the reverse). Env vars still override.
+export const STRIPE_LIVE = /^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY || '');
+export const PRICE_YEARLY = env.STRIPE_PRICE_YEARLY || (STRIPE_LIVE ? 'price_1Uk6RiCnMDwUU9Cw2fPktVwy' : 'price_1UgPrGCnMDwUU9Cw4kUQi8wC');   // $100/year Pro
+export const PRICE_AI = env.STRIPE_PRICE_AI || (STRIPE_LIVE ? 'price_1Uk6SDCnMDwUU9CwIjXGURIN' : 'price_1UiF7HCnMDwUU9CwpIaixFn5');   // $200/year Pro + AI
 export const PLANS = { pro: { price: () => PRICE_YEARLY, usd: 100 }, pro_ai: { price: () => PRICE_AI, usd: 200 } };
 // which plan a Stripe subscription is on: by its price, else the plan we stamped in its metadata
 export const planOf = (sub) => {

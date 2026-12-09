@@ -2,15 +2,15 @@
 //   No live subscription: a Stripe Checkout page for that plan ($100/yr Pro or $200/yr Pro + AI).
 //   Already on Pro and asking for Pro + AI: switches the existing subscription's price in place and charges the
 //   prorated difference now (no second subscription), then sends them back to the app like a new checkout.
-import { ready, json, userFrom, subscriptionRow, stripe, origin, PLANS, env } from './_lib.js';
+import { ready, json, userFrom, subscriptionRow, stripe, origin, PLANS, STRIPE_LIVE } from './_lib.js';
 
 const LIVE = ['active', 'trialing', 'past_due'];
 
-// GET /api/checkout -> { live }: can people actually pay right now? True only with a live secret key AND a live
-// price set (a live key with the default test price breaks checkout). The app's Jan 1 paywall waits for this, so
+// GET /api/checkout -> { live }: can people actually pay right now? True only with a live secret key (the
+// prices follow the key, see _lib.js). The app's Jan 1 paywall waits for this, so
 // nobody is locked out on a paywall that can't take their money if the switch to live Stripe slips.
 export async function GET() {
-  const live = ready() && /^sk_live_/.test(env.STRIPE_SECRET_KEY || '') && /^price_/.test(env.STRIPE_PRICE_YEARLY || '');
+  const live = ready() && STRIPE_LIVE;
   return Response.json({ live }, { headers: { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'public, s-maxage=300' } });
 }
 
