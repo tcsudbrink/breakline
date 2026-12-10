@@ -122,7 +122,9 @@ GOES_HOURS = 72                                       # 3 days of hourly scans: 
 # 8-bit encodings (0 = no data): SST in deg C, chlorophyll as log10(mg/m3). Mirrored in app.js (PRE_ENC).
 ENC = {"sst": (-2.0, 34.0, False), "chl": (0.01, 50.0, True),
        "sla": (-1.5, 1.5, False), "mld": (1.0, 1000.0, True), "sss": (20.0, 42.0, False), "cur": (-2.5, 2.5, False),
-       "zsd": (0.5, 60.0, True), "afai": (-0.002, 0.004, False)}
+       "zsd": (0.5, 60.0, True), "afai": (-0.002, 0.004, False),
+       # v219: NOAA clips the index at -0.002, so clear blue water sat on the floor, read as cloud, and hid ~25% of the weed next to it
+       "afai2": (-0.0021, 0.004, False)}
 
 
 def get(url, timeout=150):
@@ -849,11 +851,11 @@ def _weed_save(items, ident, lat, lon, v, when):
             del items[ident]
         return
     fn = f"{ident.replace('/', '_').replace('-', '')}_{when[:10].replace('-', '')}.png"   # a new day gets a new name (no stale CDN copy)
-    Image.fromarray(encode("afai", v), "L").save(os.path.join(OUT, fn), optimize=True)
+    Image.fromarray(encode("afai2", v), "L").save(os.path.join(OUT, fn), optimize=True)
     old = items.get(ident)
     if old and old.get("file") and old["file"] != fn and os.path.exists(os.path.join(OUT, old["file"])):
         retire(old["file"])
-    items[ident] = {"file": fn, "enc": "afai", "time": when, "lat0": round(float(lat[0]), 5), "dlat": round(float(lat[1] - lat[0]), 7),
+    items[ident] = {"file": fn, "enc": "afai2", "time": when, "lat0": round(float(lat[0]), 5), "dlat": round(float(lat[1] - lat[0]), 7),
                     "lon0": round(float(lon[0]), 5), "dlon": round(float(lon[1] - lon[0]), 7), "nx": int(len(lon)), "ny": int(len(lat)),
                     "got": now_iso(), "src": "NOAA AOML / USF"}
 
@@ -871,7 +873,13 @@ def run_weed(items, deadline):
     jobs = [("7d", t) for t in t7] + [("1d", t) for t in reversed(t1)]
     for kind, when in jobs:
         tag = f"{kind}:{when}"
-        done = set(st.get("done", {}).get(tag, []))
+        # v219: a band only counts as done while its files are still published. On 2026-12-10 the files were lost between
+        # runs, the list still said "done", and the weedlines stayed blank with nothing pulling them again.
+        has = st.setdefault("has", {}).setdefault(tag, {})
+        def there(b, kind=kind, when=when):
+            pre = f"weed/{kind}/{b}_"
+            return sum(1 for i, e in items.items() if i.startswith(pre) and e.get("time") == when and e.get("file"))
+        done = {b for b in st.get("done", {}).get(tag, []) if has.get(str(b)) == there(b)}
         for b in range(nb):
             if b in done:
                 continue
@@ -889,11 +897,12 @@ def run_weed(items, deadline):
                 tile = f"{b}_{tj}"
                 ident = f"weed/7d/{tile}/latest" if kind == "7d" else f"weed/1d/{tile}/{when[:10]}"
                 _weed_save(items, ident, lat, lon[cols], v[:, cols], when)
-            done.add(b); changed = True
+            done.add(b); has[str(b)] = there(b); changed = True
             st.setdefault("done", {})[tag] = sorted(done)
             print("OK   weed", kind, when[:10], "band", b, flush=True)
     keep = {f"{k}:{t}" for k, t in jobs}
     st["done"] = {k: v for k, v in st.get("done", {}).items() if k in keep}   # forget days that rolled off
+    st["has"] = {k: v for k, v in st.get("has", {}).items() if k in keep}
     st["got"] = now_iso()
     # single days older than the newest 3 go (the daily prune also drops anything over a week old)
     newest = {t[:10] for t in t1}
@@ -919,18 +928,26 @@ def seed(base):
     files += [r["file"] for r in man.get("retired", []) if r.get("file") and r["file"] not in files]
 
     def dl(fn):
-        try:
-            req = urllib.request.Request(base.rstrip("/") + "/" + fn, headers={"User-Agent": "Breakline-prefetch/1.0"})
-            with urllib.request.urlopen(req, timeout=60) as r:
-                open(os.path.join(OUT, fn), "wb").write(r.read())
-            return True
-        except Exception:  # noqa: BLE001
-            return False
+        for i in range(3):                             # v219: a file that fails here drops out of the next publish, so try again
+            try:
+                req = urllib.request.Request(base.rstrip("/") + "/" + fn, headers={"User-Agent": "Breakline-prefetch/1.0"})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    b = r.read()
+                open(os.path.join(OUT, fn), "wb").write(b)
+                return True
+            except urllib.error.HTTPError as ex:
+                if ex.code == 404:
+                    return False
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(2 * (i + 1))
+        return False
     with cf.ThreadPoolExecutor(16) as ex:
         ok = dict(zip(files, ex.map(dl, files)))
     man["items"] = {k: e for k, e in man["items"].items() if not e.get("file") or ok.get(e["file"])}
     json.dump(man, open(os.path.join(OUT, "manifest.json"), "w"), separators=(",", ":"))
-    print(f"seeded {sum(ok.values())} files from {base}")
+    lost = [f for f in files if not ok.get(f)]
+    print(f"seeded {sum(ok.values())} files from {base}; lost {len(lost)}: {', '.join(lost[:12])}")
 
 
 # Replaced files are not deleted right away: browsers can hold a manifest up to ~20 minutes old (the app's 10-minute
