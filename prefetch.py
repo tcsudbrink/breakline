@@ -920,16 +920,32 @@ def seed(base):
     try:
         man = json.loads(get(base.rstrip("/") + "/manifest.json", 60))
     except Exception as ex:  # noqa: BLE001
-        print("no published manifest to seed from:", str(ex)[:60]); return
+        print("no published manifest to seed from:", str(ex)[:60]); man = None
+    # v219: GitHub Pages turns some of these ~5,500 downloads away (HTTP 429) and every file it refuses is gone from the next
+    # publish: that's how the weedlines went blank and ~450 hourly temps went missing on 2026-12-10. The previous run's
+    # Pages upload is the same files in one archive (prefetch.yml unpacks it to LAST_COPY), so take them from there and only
+    # ask Pages for what it doesn't have.
+    last = os.environ.get("LAST_COPY")
+    try:
+        prev = json.load(open(os.path.join(last, "manifest.json"))) if last else None
+    except Exception as ex:  # noqa: BLE001
+        print("no last copy:", str(ex)[:80]); prev = None
+    if prev and prev.get("items") and (not man or prev.get("updated", "") >= man.get("updated", "")):
+        man = prev
+    if not man:
+        return
     files = [e["file"] for e in man.get("items", {}).values() if e.get("file")]
     # v168 (UAT: Florida fl_cur_cmu_*_0142.png 404 while _0202 existed): files replaced in the last RETIRE_S still have
     # to be published, for browsers holding an older manifest. Each run starts empty and only fetched the listed files,
     # so a replaced file vanished at the very next publish and the 3-hour grace never happened. Carry them too.
     files += [r["file"] for r in man.get("retired", []) if r.get("file") and r["file"] not in files]
 
-    why, t0 = {}, time.time()
+    why, t0, near = {}, time.time(), [0]
 
     def dl(fn):
+        if last and os.path.isfile(os.path.join(last, fn)):
+            shutil.copyfile(os.path.join(last, fn), os.path.join(OUT, fn)); near[0] += 1
+            return True
         try:
             req = urllib.request.Request(base.rstrip("/") + "/" + fn, headers={"User-Agent": "Breakline-prefetch/1.0"})
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -953,7 +969,7 @@ def seed(base):
     man["items"] = {k: e for k, e in man["items"].items() if not e.get("file") or ok.get(e["file"])}
     json.dump(man, open(os.path.join(OUT, "manifest.json"), "w"), separators=(",", ":"))
     lost = [f for f in files if not ok.get(f)]
-    print(f"seeded {sum(1 for v in ok.values() if v)} files from {base} in {time.time() - t0:.0f} s; lost {len(lost)} {why}: {', '.join(lost[:12])}")
+    print(f"seeded {sum(1 for v in ok.values() if v)} files ({near[0]} from the last run's archive) from {base} in {time.time() - t0:.0f} s; lost {len(lost)} {why}: {', '.join(lost[:12])}")
 
 
 # Replaced files are not deleted right away: browsers can hold a manifest up to ~20 minutes old (the app's 10-minute

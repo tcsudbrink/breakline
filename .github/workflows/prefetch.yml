@@ -41,6 +41,24 @@ jobs:
           path: site/live/mur
           key: mur-${{ github.run_id }}
           restore-keys: mur-
+      # v219: the previous run's published site in one archive. Downloading ~5,500 files one by one from Pages got some refused
+      # (429), and refused files dropped out of the next publish. If this step fails, prefetch.py downloads them as before.
+      - name: Get the last published copy
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: https://api.github.com/repos/${{ github.repository }}/actions
+        run: |
+          set -euo pipefail
+          curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API/artifacts?name=github-pages&per_page=20" -o "$RUNNER_TEMP/arts.json"
+          url=$(python -c "import json,sys; a=[x for x in json.load(open(sys.argv[1]))['artifacts'] if not x['expired'] and x['workflow_run']['head_branch']=='${{ github.ref_name }}']; print(max(a,key=lambda x:x['created_at'])['archive_download_url'])" "$RUNNER_TEMP/arts.json")
+          curl -sfL -H "Authorization: Bearer $GH_TOKEN" "$url" -o "$RUNNER_TEMP/last.zip"
+          mkdir -p "$RUNNER_TEMP/last"
+          unzip -q "$RUNNER_TEMP/last.zip" -d "$RUNNER_TEMP"
+          tar -xf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/last"
+          rm -f "$RUNNER_TEMP/last.zip" "$RUNNER_TEMP/artifact.tar"
+          ls "$RUNNER_TEMP/last/live" | wc -l
       # Its own limit under the job's 25, so a fetch that hangs (a call stuck past Python's timeouts, e.g. on DNS) fails
       # just this step and the always() steps below still queue the next run, instead of the whole job being killed
       # and the chain stopping. 21, not less: a catch-up run after a 3-hour gap (2026-12-07) took 20 minutes here.
@@ -50,6 +68,7 @@ jobs:
         env:
           LIVE_SEED: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/live
           PREFETCH_BUDGET_S: "480"
+          LAST_COPY: ${{ runner.temp }}/last/live
         run: |
           mkdir -p site/live
           python prefetch.py site/live
