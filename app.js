@@ -596,7 +596,7 @@ const store = {
   set: (k, v) => { localStorage.setItem('breakline.' + k, JSON.stringify(v)); if (SYNC_KEYS.includes(k)) ACCT_HOOK.settings?.(); },
 };
 // Settings saved to the signed-in account (everything else stays on this device)
-const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish'];
+const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish', 'spotIcons'];
 const ACCT_HOOK = {};
 const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
@@ -6119,13 +6119,21 @@ function nowConditions(lat, lon) {
   NOWC.set(key, p);
   return p;
 }
-function openReading(latlng, title, pick) {
+// when you saved it and what the water was then, so it can be compared with the readings below
+function spotInfo(w) {
+  const d = w.t && new Date(w.t), was = [w.sst ? `${w.sst}°F` : '', w.fm ? fmTxt(w.fm) : ''].filter(Boolean).join(', ');
+  const a = [d && d.getTime() === d.getTime() ? `Saved ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : '', was ? `${was} when saved` : ''].filter(Boolean).join(' · ');
+  const b = nextBite(w.lat, w.lon);
+  return `<div class="pp-spot">${a ? `<small>${a}</small>` : ''}${b ? `<small class="bite">${esc(b)}</small>` : ''}${w.note ? `<p>${esc(w.note)}</p>` : ''}</div>`;
+}
+function openReading(latlng, title, pick, spot) {
+  if (spot) title = `<span class="pp-sico">${spotSvg(iconOf(spot))}</span><span class="pp-sname">${esc(spot.name)}</span>`;
   const { lat, lng } = latlng;
   // Build the popup as a DOM element (not an HTML string): Leaflet re-renders string content when it pans
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
-  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
-    <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(pick ? pick.name : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
+  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
+    <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
   // Now the four you check first sit in one row at the top, and a real button under them opens the full list in place.
@@ -6141,7 +6149,7 @@ function openReading(latlng, title, pick) {
       growPop(pop);
       const c = el.closest('.leaflet-popup-content'); if (c) c.scrollTop = 0;
     };
-    el.querySelector('.coord').after(now, more, el.querySelector('table'));
+    (el.querySelector('.pp-spot') || el.querySelector('.coord')).after(now, more, el.querySelector('table'));
     el.querySelector('.ppbt').textContent = 'Best times'; el.querySelector('.ppwx').textContent = 'Weather';
   }
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
@@ -6205,12 +6213,29 @@ function openReading(latlng, title, pick) {
   bb.onclick = (e) => { e.stopPropagation(); bb.remove(); mountBestTimes(el.querySelector('.ppBtOut'), lat, lng); setTimeout(() => growPop(pop), 600); setTimeout(() => growPop(pop), 2500); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };
+  if (spot) {
+    const box = el.querySelector('.ppIcons'), ib = el.querySelector('.ppIcon'), db = el.querySelector('.ppDel');
+    ib.onclick = () => { box.hidden = !box.hidden; ib.setAttribute('aria-expanded', !box.hidden); growPop(pop); if (!box.hidden) setTimeout(() => box.scrollIntoView({ block: 'nearest' }), 30); };
+    box.onclick = (e) => {
+      const k = e.target.closest('button')?.dataset.k; if (!k) return;
+      setSpotIcon(spot, k); el.querySelector('.pp-sico').innerHTML = spotSvg(k);
+      box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.k === k));
+    };
+    db.onclick = () => { if (!db.classList.contains('arm')) { db.classList.add('arm'); db.textContent = 'Tap again to delete'; setTimeout(() => { if (db.isConnected) { db.classList.remove('arm'); db.textContent = 'Delete spot'; } }, 4000); return; } map.closePopup(pop); deleteSpot(spot); };
+  }
   // v157 (round 6: typing added to the default, saving "Spot 1ZZ UAT R6"): the box starts empty with "Spot N" as
   // the hint, a suggested name is selected on tap so typing replaces it, and Enter saves
   const nm = el.querySelector('.ppName');
   nm.onfocus = () => nm.select();
   nm.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); el.querySelector('.ppSave').click(); } };
   el.querySelector('.ppSave').onclick = () => {
+    if (spot) {                                        // a spot sync may have swapped the object: rename the one in the list now
+      const n = el.querySelector('.ppName').value.trim().slice(0, 80), w = S.wpts.find((x) => x.id === spot.id); if (!n || !w) return;
+      el.querySelector('.ppName').blur(); if (n === w.name) return;
+      w.name = spot.name = n; w.u = Date.now(); saveWpts(); el.querySelector('.pp-sname').textContent = n;
+      status(`Renamed to "${n}".`); setTimeout(() => { if ($('status').textContent.startsWith('Renamed to')) status(''); }, 3000);
+      return;
+    }
     const name = (el.querySelector('.ppName').value || '').trim() || `Spot ${S.wpts.length + 1}`;
     const sst = sample(S.data.sst, lat, lng), z = sample(S.data.bathy, lat, lng), [ta, tb] = tds(lat, lng);
     S.wpts.push({ id: newId(), u: Date.now(), name, lat: +lat.toFixed(5), lon: +lng.toFixed(5), t: new Date().toISOString(),
@@ -6429,6 +6454,36 @@ map.on('click', (e) => {
 
 // Waypoints
 const wLayer = L.layerGroup().addTo(map);
+// v213 (Tyler): tap a saved spot for its card, and give it its own icon. Icons are kept by spot id and travel with the settings.
+// key: [name, GPX symbol, drawing]
+const SPOT_ICON = {
+  pin: ['Diamond', '', '<path d="M12 4.5 19.5 12 12 19.5 4.5 12Z"/>'],
+  fish: ['Fish', 'Fishing Hot Spot Facility', '<path d="M2 12C5 6.5 11 5.5 16 10l5.5-4v12L16 14C11 18.500 5 17.500 2 12Z"/><circle cx="7" cy="11" r="1.200" fill="#111" stroke="none"/>'],
+  wreck: ['Wreck', 'Shipwreck', '<path d="M2.500 13.500 21.500 10l-3.500 9.500H7Z"/><path d="M11 11.500 9.500 3l7 5.500"/>'],
+  reef: ['Reef', 'Reef', '<path d="M2.500 19.500c0-4 3-4.500 3.500-8.500 .5-4.500 5-4.500 5.500-.5 1.500-3 5-2.500 5.500 1 .4 3 4.500 3.500 4.500 8Z"/>'],
+  anchor: ['Anchor', 'Anchor', '<g class="ln"><circle cx="12" cy="5" r="2.200"/><path d="M12 7.500V21M7.500 11h9M4 14.500a8 7 0 0 0 16 0"/></g>'],
+  buoy: ['Buoy', 'Buoy, White', '<path d="M12 2.500v5"/><path d="M9 7.500h6l2.500 9h-11Z"/><path d="M4 16.500h16l-2 4H6Z"/>'],
+  star: ['Star', 'Star', '<path d="m12 2.500 2.900 6.300 6.800.8-5 4.700 1.300 6.800L12 17.700l-6 3.400 1.300-6.800-5-4.700 6.800-.8Z"/>'],
+  flag: ['Flag', 'Flag, Blue', '<path d="M6 3h13l-3.500 4.500L19 12H6Z"/><path d="M6 2.500V21.500"/>'],
+  birds: ['Birds', 'Birds', '<g class="ln"><path d="M2 9.500c3-3.500 5.500-2.500 7 1 1.500-3.500 4-4.500 7-1M10 17c2.500-3 4.500-2 6 .8 1.300-2.800 3.500-3.800 6-.8"/></g>'],
+  x: ['X', 'X', '<g class="ln"><path d="M5.500 5.500l13 13M18.500 5.500l-13 13"/></g>'],
+  dock: ['Dock', 'Marina', '<path d="M3 11.500 12 4l9 7.500V20H3Z"/><path d="M10 20v-5h4v5" fill="#111"/>'],
+  hazard: ['Hazard', 'Danger Area', '<path d="M12 3 22 20.500H2Z"/><path d="M12 9.500v5M12 17.300v.4"/>'],
+};
+const spotIcons = store.get('spotIcons', null) || {};
+const iconOf = (w) => (SPOT_ICON[spotIcons[w.id]] ? spotIcons[w.id] : 'pin');
+const spotSvg = (k) => `<svg class="sp-ico" viewBox="0 0 24 24" aria-hidden="true">${SPOT_ICON[k][2]}</svg>`;
+function setSpotIcon(w, k) { spotIcons[w.id] = k; store.set('spotIcons', spotIcons); drawWpts(); }
+function openSpot(w, fly) {
+  if (fly) map.setView([w.lat, w.lon], Math.max(map.getZoom(), 9), { animate: false });
+  openReading(L.latLng(w.lat, w.lon), '', null, w);
+}
+function deleteSpot(w) {
+  const i = S.wpts.findIndex((x) => x.id === w.id); if (i < 0) return;
+  const gone = S.wpts.splice(i, 1)[0]; saveWpts();
+  status(`Deleted "${gone.name}". Tap here to undo.`, false, () => { const g = store.get('wptsGone', {}); delete g[gone.id]; store.set('wptsGone', g); S.wpts.splice(Math.min(i, S.wpts.length), 0, { ...gone, u: Date.now() }); saveWpts(); status(`"${gone.name}" is back.`); setTimeout(() => status(''), 3000); });
+  setTimeout(() => { if ($('status').textContent.startsWith(`Deleted "${gone.name}"`)) status(''); }, 8000);
+}
 function saveWpts(fromCloud) {
   if (!fromCloud) {
     const now = Date.now(), keep = new Set(S.wpts.map((w) => w.id)), gone = store.get('wptsGone', {});
@@ -6458,11 +6513,14 @@ function drawWpts() {
   const list = $('wList'); list.innerHTML = '';
   $('wCount').textContent = S.wpts.length ? `(${S.wpts.length})` : '';
   S.wpts.forEach((w, i) => {
-    L.marker([w.lat, w.lon], { title: w.name, icon: L.divIcon({ className: '', html: '<div class="wpt-icon"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }) })
-      .bindTooltip(w.name, { permanent: true, direction: 'right', offset: [8, 0], className: 'wpt-label' }).addTo(wLayer);
+    const ik = iconOf(w), mk = L.marker([w.lat, w.lon], { title: w.name, zIndexOffset: 600, icon: L.divIcon({ className: 'wpt-hit', html: spotSvg(ik), iconSize: [32, 32], iconAnchor: [16, 16] }) })
+      .bindTooltip(esc(w.name), { permanent: true, interactive: true, direction: 'right', offset: [ik === 'pin' ? 4 : 7, 0], className: 'wpt-label' }).addTo(wLayer);
+    // planning a route or placing a catch: the tap is a point, same as a tap on the water
+    const tap = (e) => { L.DomEvent.stopPropagation(e); if (TRIP.pinning || MEAS.on) map.fire('click', { latlng: mk.getLatLng(), containerPoint: map.latLngToContainerPoint(mk.getLatLng()), originalEvent: {} }); else openSpot(w); };
+    mk.on('click', tap); mk.getTooltip().on('click', tap);
     const li = document.createElement('li');
-    li.innerHTML = `<b>${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
-    li.querySelector('b').onclick = () => map.setView([w.lat, w.lon], Math.max(map.getZoom(), 9));
+    li.innerHTML = `<b>${spotSvg(ik)}${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
+    li.querySelector('b').onclick = () => { if (innerWidth <= 1024) { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); } openSpot(w, true); };
     // v157: rename in place. Enter or tapping away saves, Esc cancels; the edit time syncs to your other devices.
     li.querySelector('.wRen').onclick = (e) => {
       e.stopPropagation();
@@ -6489,9 +6547,7 @@ function drawWpts() {
       // no longer resets it and asks for a third tap
       if (!btn.classList.contains('arm') && !(WDEL_ARM && WDEL_ARM.id === w.id && Date.now() < WDEL_ARM.until)) { WDEL_ARM = { id: w.id, until: Date.now() + 4000 }; btn.classList.add('arm'); btn.textContent = 'Delete?'; setTimeout(() => { if (btn.isConnected) { btn.classList.remove('arm'); btn.innerHTML = '&times;'; } }, 4000); return; }
       WDEL_ARM = { id: null, until: 0 };
-      const gone = S.wpts.splice(i, 1)[0]; saveWpts();
-      status(`Deleted "${gone.name}". Tap here to undo.`, false, () => { const g = store.get('wptsGone', {}); delete g[gone.id]; store.set('wptsGone', g); S.wpts.splice(Math.min(i, S.wpts.length), 0, { ...gone, u: Date.now() }); saveWpts(); status(`"${gone.name}" is back.`); setTimeout(() => status(''), 3000); });
-      setTimeout(() => { if ($('status').textContent.startsWith(`Deleted "${gone.name}"`)) status(''); }, 8000);
+      deleteSpot(w);
     };
     list.appendChild(li);
   });
@@ -6499,7 +6555,7 @@ function drawWpts() {
 $('wClear').onclick = () => { if (S.wpts.length && confirm(`Delete all ${S.wpts.length} spots?`)) { S.wpts = []; saveWpts(); } };
 $('wGpx').onclick = () => {
   const esc = (s) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-  const body = S.wpts.map((w) => `  <wpt lat="${w.lat}" lon="${w.lon}"><name>${esc(w.name)}</name><desc>${esc([`TD ${fmtTd(w.lat, w.lon)}`, w.sst && `${w.sst}F`, w.fm && `${w.fm} fm`].filter(Boolean).join(', '))}</desc></wpt>`).join('\n');
+  const body = S.wpts.map((w) => `  <wpt lat="${w.lat}" lon="${w.lon}"><name>${esc(w.name)}</name><desc>${esc([`TD ${fmtTd(w.lat, w.lon)}`, w.sst && `${w.sst}F`, w.fm && `${w.fm} fm`].filter(Boolean).join(', '))}</desc>${SPOT_ICON[iconOf(w)][1] ? `<sym>${SPOT_ICON[iconOf(w)][1]}</sym>` : ''}</wpt>`).join('\n');
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Breakline" xmlns="http://www.topografix.com/GPX/1/1">\n${body}\n</gpx>\n`;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
   a.download = `breakline-spots-${isoDate(new Date())}.gpx`; a.click();
@@ -6609,6 +6665,7 @@ function applySettings(st) {
     if (st.zoneHome && typeof st.zoneHome === 'object') { Object.assign(zoneHome, st.zoneHome); store.set('zoneHome', zoneHome); }
     if (Array.isArray(st.routes)) { ROUTES.splice(0, ROUTES.length, ...st.routes); store.set('routes', ROUTES); drawRoutes(); }
     if (Array.isArray(st.skipFish) && st.skipFish.join() !== S.skip.join()) setSkip(st.skipFish.filter((k) => SPECIES[k]));
+    if (st.spotIcons && typeof st.spotIcons === 'object') { Object.assign(spotIcons, st.spotIcons); store.set('spotIcons', spotIcons); drawWpts(); }
     if (typeof st.inletCall === 'boolean') { store.set('inletCall', st.inletCall); if ($('inletCall')) $('inletCall').checked = st.inletCall; paintOlChip?.(); }
     if (st.boat && typeof st.boat === 'object') { Object.assign(BOAT, st.boat); store.set('boat', BOAT); $('rtKts').value = BOAT.kts; $('rtGph').value = BOAT.gph || ''; }
   } finally { ACCT.applying = false; }
@@ -7163,16 +7220,17 @@ $('printChart').onclick = () => { $('layers').hidden = true; document.body.class
 $('wGpxIn').onchange = async () => {
   const f = $('wGpxIn').files[0]; if (!f) return;
   const doc = new DOMParser().parseFromString(await f.text(), 'application/xml');
-  const pts = [...doc.querySelectorAll('wpt')].map((w) => ({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: (w.querySelector('name')?.textContent || '').trim(), note: (w.querySelector('desc,cmt')?.textContent || '').trim() }))
+  const pts = [...doc.querySelectorAll('wpt')].map((w) => ({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: (w.querySelector('name')?.textContent || '').trim(), note: (w.querySelector('desc,cmt')?.textContent || '').trim(), sym: (w.querySelector('sym')?.textContent || '').trim() }))
     .filter((p) => p.lat === p.lat && p.lon === p.lon && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
   const have = new Set(S.wpts.map((w) => `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`));
   let n = 0;
   for (const p of pts) {
     if (have.has(`${p.lat.toFixed(5)},${p.lon.toFixed(5)}`)) continue;
-    S.wpts.push({ name: (p.name || `Spot ${S.wpts.length + 1}`).slice(0, 80), lat: p.lat, lon: p.lon, note: p.note ? p.note.slice(0, 500) : undefined }); n++;
+    const id = newId(), ik = p.sym && Object.keys(SPOT_ICON).find((k) => SPOT_ICON[k][1] === p.sym); if (ik) spotIcons[id] = ik;
+    S.wpts.push({ id, u: Date.now(), name: (p.name || `Spot ${S.wpts.length + 1}`).slice(0, 80), lat: p.lat, lon: p.lon, note: p.note ? p.note.slice(0, 500) : undefined }); n++;
   }
   $('wGpxIn').value = '';
-  if (n) { saveWpts(); status(`Imported ${n} spot${n === 1 ? '' : 's'} from ${f.name}${pts.length > n ? ` (${pts.length - n} already here)` : ''}.`); }
+  if (n) { store.set('spotIcons', spotIcons); saveWpts(); status(`Imported ${n} spot${n === 1 ? '' : 's'} from ${f.name}${pts.length > n ? ` (${pts.length - n} already here)` : ''}.`); }
   else status(pts.length ? 'Those spots are already in your list.' : 'No waypoints found in that file.', true);
 };
 

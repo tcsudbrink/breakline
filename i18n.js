@@ -16,6 +16,7 @@
       name: 'Español',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'Change icon': 'Cambiar icono', 'Delete spot': 'Borrar punto', 'Tap again to delete': 'Toca otra vez para borrar', 'Rename': 'Renombrar', 'Diamond': 'Rombo', 'Fish': 'Pez', 'Wreck': 'Naufragio', 'Reef': 'Arrecife', 'Anchor': 'Ancla', 'Buoy': 'Boya', 'Star': 'Estrella', 'Flag': 'Bandera', 'Birds': 'Aves', 'Dock': 'Muelle', 'Hazard': 'Peligro',
         'Fish you go for': 'Peces que buscas', "Leave out fish I don't want": 'Quitar peces que no quiero', 'Left out': 'Excluidos', 'Choose fish': 'Elegir peces', 'Keep at least one fish.': 'Deja al menos un pez.', "Uncheck any fish you don't want. It won't show up in Where to fish, the suggestions, Ask Breakline or your emails.": 'Desmarca los peces que no quieras. No aparecerán en Dónde pescar, las sugerencias, Ask Breakline ni tus correos.',
         'All ports, A to Z': 'Todos los puertos, de la A a la Z', 'Seas': 'Olas', 'See all readings': 'Ver todas las lecturas', 'Hide readings': 'Ocultar lecturas',
         'Temp break': 'Quiebre de temp.', 'Color edge': 'Borde de color', '1.5 kt current': 'Corriente 1.5 kt', 'Sea height': 'Altura del mar', 'Green water': 'Agua verde',
@@ -230,6 +231,7 @@
       name: 'Português',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'Change icon': 'Mudar ícone', 'Delete spot': 'Apagar ponto', 'Tap again to delete': 'Toque de novo para apagar', 'Rename': 'Renomear', 'Diamond': 'Losango', 'Fish': 'Peixe', 'Wreck': 'Naufrágio', 'Reef': 'Recife', 'Anchor': 'Âncora', 'Buoy': 'Boia', 'Star': 'Estrela', 'Flag': 'Bandeira', 'Birds': 'Aves', 'Dock': 'Píer', 'Hazard': 'Perigo',
         'Fish you go for': 'Peixes que você procura', "Leave out fish I don't want": 'Tirar peixes que não quero', 'Left out': 'Excluídos', 'Choose fish': 'Escolher peixes', 'Keep at least one fish.': 'Deixe pelo menos um peixe.', "Uncheck any fish you don't want. It won't show up in Where to fish, the suggestions, Ask Breakline or your emails.": 'Desmarque os peixes que não quiser. Eles não vão aparecer em Onde pescar, nas sugestões, no Ask Breakline nem nos seus e-mails.',
         'All ports, A to Z': 'Todos os portos, de A a Z', 'Seas': 'Ondas', 'See all readings': 'Ver todas as leituras', 'Hide readings': 'Ocultar leituras',
         'Temp break': 'Quebra de temp.', 'Color edge': 'Borda de cor', '1.5 kt current': 'Corrente 1,5 kt', 'Sea height': 'Altura do mar', 'Green water': 'Água verde',
