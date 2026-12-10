@@ -7,6 +7,7 @@
 import { sbAdmin, sendEmail } from './_lib.js';
 import { matchAlert } from './check-alerts.js';
 import { PORT_LON } from './_ports.js';
+import '../outlook.js';
 
 const SITE = 'https://www.breaklinefishing.com', LIVE = 'https://tcsudbrink.github.io/breakline/live/';
 const FROM = 'Tyler at Breakline <info@breaklinefishing.com>';
@@ -45,17 +46,17 @@ function localHour(u, now = new Date()) {
 }
 
 // pick the species: theirs if it's an offshore surface fish, else yellowfin (mahi down south)
-function speciesFor(u, sp, lat) {
-  const s = sp[u.species];
-  if (s && !s.inshore && !s.bottom) return [u.species, s];
-  const k = lat < 30 ? 'mahi' : 'yellowfin';
+function speciesFor(u, sp, lat, lon) {
+  const s = sp[u.species], O = globalThis.BLOutlook;
+  if (s && !s.inshore && !s.bottom && !O.offSeason(u.species, lat, lon)) return [u.species, s];
+  const k = O.standIn(lat < 30 ? 'mahi' : 'yellowfin', lat, lon).key;      // v208: never email about a fish that isn't around
   return [k, sp[k]];
 }
 
 export async function findWater(u) {
   const { ports, species } = await appData();
   const port = u.port && ports[u.port] ? u.port : null; if (!port) return { skip: 'no home port' };
-  const [lat, lon] = ports[port], [key, sp0] = speciesFor(u, species, lat), sp = spAt(sp0, lat, lon), run = Math.max(20, Math.min(150, +u.max_run || 60));
+  const [lat, lon] = ports[port], [key, sp0] = speciesFor(u, species, lat, lon), sp = spAt(sp0, lat, lon), run = Math.max(20, Math.min(150, +u.max_run || 60));
   const man = await (await fetch(`${LIVE}manifest.json?t=${Date.now()}`)).json();
   const base = { port, portLat: lat, portLon: lon, run, tempSrc: 'hourly', depth: { on: true, lo: 20, hi: null }, temp: { on: true, lo: sp.best[0], hi: sp.best[1] } };
   // best: in the species' window AND on a temp break; else just the window

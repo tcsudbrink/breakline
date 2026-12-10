@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import { env, sbAdmin, sendEmail } from './_lib.js';
 import '../outlook.js';
-import { fishWater } from './_fishwater.js';
+import { fishWater, spLabel } from './_fishwater.js';
 import { wrappedFor, wrappedHtml } from './_wrapped.js';
 
 const O = globalThis.BLOutlook;
@@ -184,7 +184,7 @@ async function build(u, kind, period, p, tz, n, ol, port) {
 const WATER = new Map();
 async function withFishing(u, ol, port, tz, res) {
   try {
-    const sp = u.settings?.species || 'yellowfin', run = u.settings?.maxRun || 60;
+    const own = u.settings?.species || 'yellowfin', alt = O.standIn(own, port[1], port[2]), sp = alt.key, run = u.settings?.maxRun || 60;
     const cs = await sbAdmin(`catches?user_id=eq.${u.id}&deleted_at=is.null&species=eq.${encodeURIComponent(sp)}&select=species,n,lat,lon,caught_at,conditions,why&limit=500`).catch(() => []);
     const P = O.patterns(cs || [], { home: port, tz }).find((x) => x.species === sp && x.ready) || null;
     const lo = P?.T ? +P.T[0].toFixed(1) : null, hi = P?.T ? +P.T[2].toFixed(1) : null;
@@ -192,7 +192,8 @@ async function withFishing(u, ol, port, tz, res) {
     if (!WATER.has(wk)) WATER.set(wk, fishWater({ port: port[0], sp, run, lo, hi }).catch((e) => { res.errors.push(`water ${port[0]}: ${String(e).slice(0, 80)}`); return null; }));
     const w = await WATER.get(wk), water = w && !w.none ? w : null;
     const fish = O.fishScores(ol.days, { water, pres: ol.pres, turns: ol.turns, tz, lon: port[2], P, inshore: water?.inshore, run: water?.run || run, tideName: ol.tide, spLabel: water?.label || O.spName(sp) });
-    return { ...ol, waterLine: O.waterLine(water, water?.run || run, tz, port[2]), days: ol.days.map((d, i) => ({ ...d, fish: fish[i] })) };
+    const wl = O.waterLine(water, water?.run || run, tz, port[2]);
+    return { ...ol, waterLine: wl && alt.note ? alt.note([await spLabel(own), water?.label || O.spName(sp)]) + wl : wl, days: ol.days.map((d, i) => ({ ...d, fish: fish[i] })) };
   } catch (e) { res.errors.push(`fishing ${u.id.slice(0, 8)}: ${String(e).slice(0, 80)}`); return ol; }
 }
 

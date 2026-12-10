@@ -396,7 +396,50 @@
     });
   }
 
+  // ---------- what's usually around, by month (v208) ----------
+  // The scores read the water, not the calendar: white marlin water can show up off Ocean City in December with no white
+  // marlin in it. SEASON = when a fish is usually around; nothing in the app or the emails recommends one outside it.
+  // RULES = times you mostly can't keep one: only used when fish are put up against each other ("any fish", "try this").
+  // [first month, last month], both included; 10.22 = through October 7. Fish not listed have no calendar there.
+  // Typical years, not regulations. RULES from NOAA Fisheries, checked 2026-12-09: Atlantic mako retention is zero; red
+  // snapper is open days a year in the South Atlantic and varies by state in the Gulf; 2026 South Atlantic gag May 1-Aug 2
+  // and blueline May 1-Sep 1, golden closed Mar 27; Gulf gag Sep, amberjack Sep 1-Oct 13; Mid-Atlantic sea bass May 1-Dec 31.
+  const SEASON = {
+    north: { yellowfin: [5, 12], bigeye: [6, 12], mahi: [6, 10], white: [6, 10.22], blue: [6, 10.22], sailA: [7, 9], blackfin: [6, 11], wahoo: [7, 11], kingmack: [6, 10], spanish: [6, 9], cobia: [5, 9], amberjack: [6, 10], falsealb: [6, 11], bonito: [5, 11] },
+    obx: { bluefin: [11, 4], mahi: [5, 10], white: [5, 10], blue: [5, 10], sailA: [6, 9], kingmack: [4, 11], spanish: [4, 10], cobia: [5, 9], falsealb: [4, 12], bonito: [4, 11] },
+    south: { bluefin: [12, 4] }, gulf: {},
+  };
+  const RULES = {
+    north: { blueline: [5, 10], seabass: [5, 12] },
+    obx: { gag: [5, 7], blueline: [5, 8], golden: [1, 3], redgrouper: [6, 12], seabass: [5, 12] },
+    south: { gag: [5, 7], blueline: [5, 8], golden: [1, 3], redgrouper: [5, 12] },
+    gulf: { bluefin: [0, 0], gag: [9, 9], amberjack: [9, 10] },
+  };
+  const MON = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  // US Atlantic and Gulf only; everywhere else there's no calendar kept, so nothing is held back
+  const coastOf = (la, lo) => (la < 24 || la > 47 || lo > -60 || lo < -98.5 ? null : la >= 36.5 ? 'north' : la >= 33.8 && lo > -79 ? 'obx' : la < 31 && lo < -81.2 ? 'gulf' : 'south');
+  const during = (w, ymd) => { const m = +ymd.slice(5, 7) + (+ymd.slice(8, 10) - 1) / 31, end = Number.isInteger(w[1]) ? w[1] + 1 : w[1]; return w[0] <= w[1] ? m >= w[0] && m < end : m >= w[0] || m < end; };
+  const today = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  // null = usually around (or no calendar kept), else when they are: { when: 'June to October 7' }
+  function offSeason(k, la, lo, ymd) {
+    const w = SEASON[coastOf(la, lo)]?.[k]; if (!w || during(w, ymd || today())) return null;
+    const e = Math.floor(w[1]), d = Math.round((w[1] - e) * 31);
+    return { when: `${MON[w[0]]} to ${MON[e]}${d ? ` ${d}` : ''}` };
+  }
+  function mostlyClosed(k, la, lo, ymd) {
+    const c = coastOf(la, lo); if (!c) return false;
+    if (k === 'mako' || k === 'snapper') return true;
+    const w = RULES[c][k]; return !!w && !during(w, ymd || today());
+  }
+  // the fishing score and the emails follow the fish picked in the app. When it's out of season, they read the water for one that isn't.
+  function standIn(k, la, lo, ymd) {
+    const off = offSeason(k, la, lo, ymd); if (!off) return { key: k, note: '' };
+    const key = (la < 30 ? ['mahi', 'yellowfin', 'bluefin'] : ['yellowfin', 'bluefin', 'mahi']).find((x) => !offSeason(x, la, lo, ymd)) || 'yellowfin';
+    return { key, off, note: (names) => `${names[0]} aren't usually around here now (${off.when} is typical), so this looks at ${names[1].toLowerCase()} instead. ` };
+  }
+
   globalThis.BLOutlook = {
+    offSeason, mostlyClosed, standIn,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor,
     patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,

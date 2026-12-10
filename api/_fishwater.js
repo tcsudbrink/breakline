@@ -15,6 +15,7 @@ async function manifest() {
 const pick = (r) => (r?.match?.nm2 >= 5 ? { nm2: r.match.nm2, dist: r.match.dist, brg: r.match.brg, lat: r.match.lat, lon: r.match.lon } : null);
 const asofOf = (...rs) => rs.map((r) => r?.match?.asof || r?.asof).find(Boolean) || null;
 
+export const spLabel = async (k) => (await appData()).species[k]?.label || 'Those fish';
 export async function fishWater({ port, sp, run, lo, hi }) {
   const { ports, species } = await appData();
   const pp = ports[port]; if (!pp) return { none: 'unknown port' };

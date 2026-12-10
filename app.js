@@ -604,7 +604,7 @@ const S = {
   range: {}, auto: true,
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
-  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
+  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
@@ -3178,11 +3178,12 @@ const FISH_IN = { key: '' }, FISH_OUT = new Map();
 function putFish(o) { S.data.fish = o.fishGrid; S.fishT = o.fishT; S.fishCur = o.fishCur; S.fishX = o.fishX; S.fishInfo = o.fishInfo; S.fishSpots = o.fishSpots; S.fishSea = o.fishSea; }
 function buildFish() {
   const o = scoreFish(S.species); if (!o) return;
-  putFish(o);
-  if (mixOn()) mixFish(); else altFish();
+  S.fishOff = offNow();
+  putFish(S.fishOff ? { ...o, fishSpots: [], fishGrid: { ...o.fishGrid, v: new Float32Array(o.fishGrid.v.length).fill(NaN) } } : o);
+  if (mixOn()) mixFish(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
 }
-function scoreFish(spk, probe = false) {
+function scoreFish(spk, probe = false, rank = null) {            // rank(cell, score): pick and order the spots by this instead
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[spk] || SPECIES.yellowfin, spk);   // nudged by your logged catches
   if (!sst) return null;
   // work on a ~2-3 km grid over the SST window
@@ -3208,7 +3209,7 @@ function scoreFish(spk, probe = false) {
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
   const outKey = [inKey, spk, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard ? `${WRECKS?.length}/${SPOTS?.length}` : ''].join('|');
   const hit = FISH_OUT.get(outKey);
-  if (hit) return hit;                                          // same data, same species, same view: nothing to redo
+  if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
   if (FISH_IN.key !== inKey) {
     const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
@@ -3343,6 +3344,7 @@ function scoreFish(spk, probe = false) {
     const adj = new Map(order.slice(0, 4000).map((k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon, d = runNm(k, la, lo); return [k, score[k] * (1 - 0.006 * Math.max(0, d - 20))]; }));
     order = [...adj.keys()].sort((a, b) => adj.get(b) - adj.get(a));
   }
+  if (rank) { const rk = new Map(order.map((k) => [k, rank(k, score[k])])); order = order.filter((k) => rk.get(k) > 0).sort((a, b) => rk.get(b) - rk.get(a)); }
   const spots = [];
   for (const k of order) {
     const j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
@@ -3384,30 +3386,65 @@ const MIX = { tok: 0, key: '', run: '', out: null }, ALT = { tok: 0, key: '', ru
 const mixOn = () => S.prod === 'fish' && !!S.mix && !PLAY?.fish;
 const fishName = () => (S.mix && S.prod === 'fish' ? MIX_LBL[S.mix] : SPECIES[S.species]?.label || '');
 const onBottom = (k) => !!SPECIES[k].bottom || k === 'amberjack';       // reef and wreck fish, though scored like the others
-// The scores read the water, not the calendar. Before one fish is put up against another, leave out the ones that aren't
-// usually around (typical months, by area) or that you mostly can't keep. This only affects "any fish" and "try this
-// fish": picking a fish yourself always scores it. Typical seasons, not regulations: the app still says to check those.
-// Rules behind it (NOAA Fisheries, checked 2026-12-09): Atlantic mako retention is zero; red snapper is open days a year in
-// the South Atlantic and varies by state in the Gulf; 2026 South Atlantic gag May 1-Aug 2 and blueline May 1-Sep 1, golden
-// closed Mar 27; Gulf gag Sep, amberjack Sep 1-Oct 13; Mid-Atlantic black sea bass May 1-Dec 31.
-const MONTHS = {
-  north: { yellowfin: [5, 12], bigeye: [6, 12], mahi: [6, 10], white: [6, 10], blue: [6, 9], sailA: [7, 9], blackfin: [6, 11], wahoo: [7, 11], kingmack: [6, 10], spanish: [6, 9], cobia: [5, 9], amberjack: [6, 10], falsealb: [6, 11], bonito: [5, 11], blueline: [5, 10], seabass: [5, 12] },
-  obx: { bluefin: [11, 4], mahi: [5, 10], white: [5, 10], blue: [5, 10], sailA: [6, 9], kingmack: [4, 11], spanish: [4, 10], cobia: [5, 9], falsealb: [4, 12], bonito: [4, 11], gag: [5, 7], blueline: [5, 8], golden: [1, 3], redgrouper: [6, 12], seabass: [5, 12] },
-  south: { bluefin: [12, 4], gag: [5, 7], blueline: [5, 8], golden: [1, 3], redgrouper: [5, 12] },
-  gulf: { bluefin: [0, 0], gag: [9, 9], amberjack: [9, 10] },
-};
-function inSeason(k, la, lo) {
-  if (spOcean !== 'atl') return true;
-  if (k === 'mako' || k === 'snapper') return false;
-  if (la < 24 || lo > -60) return true;                         // Bahamas, Caribbean, Bermuda: no calendar kept
-  const w = MONTHS[la >= 36.5 ? 'north' : la >= 33.8 && lo > -79 ? 'obx' : la < 31 && lo < -81.2 ? 'gulf' : 'south'][k]; if (!w) return true;
-  const m = S.date ? +S.date.slice(5, 7) : new Date().getMonth() + 1;
-  return w[0] <= w[1] ? m >= w[0] && m <= w[1] : m >= w[0] || m <= w[1];
+// v208: what's usually around by month, and what you mostly can't keep, live in outlook.js (the emails use them too)
+const homeLL = () => { const p = PORTS.find((x) => x[0] === S.home), c = map.getCenter(); return p ? [p[1], p[2]] : [c.lat, c.lng]; };
+const seasonOff = (k) => window.BLOutlook?.offSeason(k, ...homeLL(), S.date || undefined) || null;
+const inSeason = (k) => !seasonOff(k) && !window.BLOutlook?.mostlyClosed(k, ...homeLL(), S.date || undefined);
+const anyKey = () => `${S.species}|${S.home}`;
+// the fish you picked isn't around now: no picks and no heat map, just when they are. "Score it anyway" brings them back.
+function offNow() { return !S.mix && S.anyway !== anyKey() ? seasonOff(S.species) : null; }
+const offTxt = () => tx("{f} aren't usually around {p} now. Typical season: {w}.", { f: tx(SPECIES[S.species].label), p: S.home || '', w: S.fishOff.when });
+function scoreAnyway() { S.anyway = anyKey(); ALT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw(); }
+// ---------- v208: billfish with meat fish close by ----------
+// Marlin and sailfish water often has mahi, tuna or wahoo on it too, and often doesn't. Each billfish pick lists the ones
+// that score 50+ within 5 nm; with S.meat on, only those spots are picked, ranked on both (60% the billfish, 40% the rest).
+const BILLFISH = new Set(['white', 'blue', 'sailA', 'striped', 'blueP', 'black', 'sailP', 'spear']);
+const MEATFISH = ['mahi', 'dorado', 'yellowfin', 'bigeye', 'bluefin', 'bluefinP', 'blackfin', 'albacore', 'wahoo'];
+const MEAT_NM = 5, MEAT = { tok: 0, key: '', run: '', list: null };
+const meatable = () => !S.mix && BILLFISH.has(S.species) && !S.fishOff;
+function meatPeak(g, r) {                                        // best score within 5 nm of each cell (two passes: across, then down)
+  const rj = Math.max(1, Math.round(MEAT_NM / 60 / g.dlat)), ri = Math.max(1, Math.round(MEAT_NM / 60 / g.dlon / Math.cos(g.lat0 * Math.PI / 180)));
+  const a = new Float32Array(r.length), b = new Float32Array(r.length);
+  for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { let m = 0; for (let x = Math.max(0, i - ri); x <= Math.min(g.nx - 1, i + ri); x++) { const v = r[j * g.nx + x]; if (v > m) m = v; } a[j * g.nx + i] = m; }
+  for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { let m = 0; for (let y = Math.max(0, j - rj); y <= Math.min(g.ny - 1, j + rj); y++) { const v = a[y * g.nx + i]; if (v > m) m = v; } b[j * g.nx + i] = m; }
+  return b;
+}
+function meatApply() {
+  const L0 = MEAT.list || [], g = S.data.fish;
+  if (S.meat && L0.length && L0[0].v.length === g.v.length) {
+    const top = bestScore(), best = new Float32Array(g.v.length);
+    for (const { v } of L0) for (let i = 0; i < best.length; i++) if (v[i] > best[i]) best[i] = v[i];
+    const o = scoreFish(S.species, true, (k, sc) => (best[k] >= 50 && sc >= top * 0.6 ? sc * 0.6 + best[k] * 0.4 : 0));
+    if (o?.fishSpots.length) S.fishSpots = o.fishSpots;
+  }
+  for (const s of S.fishSpots || []) {
+    const i = Math.round((s.lat - g.lat0) / g.dlat) * g.nx + Math.round((s.lon - g.lon0) / g.dlon);
+    s.near = L0.map(({ k, v }) => [SPECIES[k].label, Math.round(v[i])]).filter(([, x]) => x >= 50).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  }
+}
+function meatFish() {
+  if (PLAY?.fish || !meatable()) { MEAT.tok++; MEAT.run = ''; return; }
+  const key = poolKey('meat');
+  if (MEAT.key === key) { meatApply(); return; }
+  if (S.meat && S.prod === 'fish') S.fishSpots = null;           // the bar says "Scoring the water…"
+  if (MEAT.run === key) return;
+  sweep(MEAT, 'meat', S.meat ? 100 : 700, (list) => {
+    const g = list[0]?.g; MEAT.list = list.map(({ k, v }) => ({ k, v: meatPeak(g, v) }));
+    if (!meatable()) return;
+    if (!S.fishSpots) { const o = scoreFish(S.species); S.fishSpots = o ? o.fishSpots : []; }
+    meatApply(); if (S.meat) altFish(); renderSpots(); chart.draw();
+    if (S.prod === 'ana' && S.meat) { buildAnalysis(); renderAnalysis(); }
+  });
+}
+function setMeat(on) {
+  S.meat = !!on; store.set('meat', S.meat);
+  buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } chart.draw();
 }
 function fishPool(grp) {
   const hp0 = PORTS.find((x) => x[0] === S.home), c = map.getCenter(), ins = !!SPECIES[S.species]?.inshore;
   const la = hp0 ? hp0[1] : c.lat, lo = hp0 ? hp0[2] : c.lng;
-  const all = speciesFor(spOcean, la, lo).filter(([k, v]) => !(v.drop && !v.bottom) && inSeason(k, la, lo)).map(([k]) => k);   // daytime swords are their own trip
+  if (grp === 'meat') { const L0 = speciesFor(spOcean, la, lo).map(([k]) => k); return MEATFISH.filter((k) => L0.includes(k) && inSeason(k)); }
+  const all = speciesFor(spOcean, la, lo).filter(([k, v]) => !(v.drop && !v.bottom) && inSeason(k)).map(([k]) => k);   // daytime swords are their own trip
   if (grp === 'alt') return all.filter((k) => k !== S.species && !!SPECIES[k].inshore === ins);
   return all.filter((k) => !SPECIES[k].inshore && k !== 'swordN' && onBottom(k) === (grp === 'bot'));
 }
@@ -3442,12 +3479,12 @@ function mergeFish(list) {
 }
 const poolKey = (grp) => [grp, spOcean, S.species, FISH_IN.key, S.home, S.maxRun, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
 async function sweep(T, grp, wait, done) {
-  const my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && S.prod === 'fish' && !PLAY?.fish;
+  const my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
     await new Promise((z) => setTimeout(z, wait)); if (!live()) return;
     const keys = fishPool(grp); await loadDepths(keys); if (!live()) return;
     const list = [], it = scoreEach(keys);
-    for (let x = it.next(); !x.done; x = it.next()) { list.push(grp === 'alt' ? { k: x.value.k, s: x.value.o.fishSpots[0]?.score || 0 } : x.value); await new Promise((z) => setTimeout(z, 0)); if (!live()) return; }
+    for (let x = it.next(); !x.done; x = it.next()) { list.push(grp === 'alt' ? { k: x.value.k, s: x.value.o.fishSpots[0]?.score || 0 } : grp === 'meat' ? { k: x.value.k, v: x.value.o.fishGrid.v, g: x.value.o.fishGrid } : x.value); await new Promise((z) => setTimeout(z, 0)); if (!live()) return; }
     T.key = key; done(list);
   } catch (e) { console.warn('scoring other fish', e); if (my === T.tok) { T.key = key; done([]); } } finally { if (my === T.tok) T.run = ''; }
 }
@@ -3730,8 +3767,12 @@ function renderSpots() {
   const home = PORTS.find((x) => x[0] === S.home);
   el.innerHTML = (S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
-    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b><small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
-  }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>';
+    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
+  }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>';
+  if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
+  for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
+  { const n = $('meatNote'), on = meatable() && S.meat && !!S.fishSpots?.length; n.hidden = !on;
+    if (on) n.textContent = S.fishSpots[0].near?.length ? tx('Ranked on both: the billfish first, then what scores 50 or better within 5 nm.') : tx('No mahi, tuna or wahoo water near the billfish spots right now, so these are the best billfish spots.'); }
   const fi = S.fishInfo;
   const ins = !!SPECIES[S.species]?.inshore;
   if (ins) fillTides(el);
@@ -4231,7 +4272,8 @@ function renderAnalysis() {
     if (s2) { const [d, b] = rangeBearing([s1.lat, s1.lon], [s2.lat, s2.lon]); plan += ` If it's quiet, slide ${d.toFixed(0)} nm ${card(b)} to <b>#2</b> (${s2.why.slice(0, 3).join(', ')}).${near(s2)}`; }
     if (s3) { const [d, b] = rangeBearing([(s2 || s1).lat, (s2 || s1).lon], [s3.lat, s3.lon]); plan += ` Then <b>#3</b> is ${d.toFixed(0)} nm ${card(b)} of that.`; }
     h.push(`<h4>Where I'd go · ${A.sp.label}</h4><p>${plan}</p><ul>${sp.slice(0, 3).map((s, i) => `<li data-ll="${s.lat},${s.lon}"><b>#${i + 1}</b> ${pos(s.lat, s.lon)}</li>`).join('')}</ul><p class="hint">Max run ${S.maxRun} nm from ${port}; species, run and depth are set in Where to fish.</p>`);
-  } else h.push(`<h4>Where I'd go</h4><p>Nothing scores well inside ${S.maxRun} nm for ${A.sp.label.toLowerCase()}. Try a longer run or another species in Where to fish.</p>`);
+  } else if (S.fishOff) h.push(`<h4>Where I'd go</h4><p>${esc(offTxt())} Pick another fish in Where to fish.</p>`);
+  else h.push(`<h4>Where I'd go</h4><p>Nothing scores well inside ${S.maxRun} nm for ${A.sp.label.toLowerCase()}. Try a longer run or another species in Where to fish.</p>`);
   h.push(`<p class="hint">Chart key: color bands = water temp (thin labeled lines are the band edges), hatched = green (off-color) water, white lines = temp breaks (B1…, with how many days each has held, or "new"), green dashed = color edge, pink dotted = 1.5 kt current, red/blue rings = altimetry highs/lows. Computer-drawn from satellite data, not a human analyst: check it against what you see.</p>`);
   el.innerHTML = h.join('');
   el.querySelectorAll('[data-ll]').forEach((li) => {
@@ -7256,6 +7298,7 @@ function hotWhy(s, i) {
     if (top) pts.push(`For ${nm}, Breakline weighs ${W[top[0]]} the most.`);
   } else pts.push(...s.why.map((x) => esc(x)));
   if (s.also?.length) pts.push(`Also good here for ${s.also.map(([l, x]) => `${l.toLowerCase()} (${x})`).join(', ')}.`);
+  if (s.near?.length) { pts.splice(1, 0, `<b>Meat fish close by:</b> ${s.near.map(([l, x]) => `${l.toLowerCase()} (${x}/100)`).join(', ')} within ${MEAT_NM} nm.`); tips.push(`Mix in a few baits for ${s.near[0][0].toLowerCase()} too.`); }
   if (s.fish) tips.push(`Check the season and limits for ${nm} first.`);
   if (learned(spk)) pts.push(`Tuned to your ${learned(spk).n} logged ${nm}.`);
   if (dist === dist) pts.push(`${dist.toFixed(0)} nm @ ${Math.round(brg)}°T from ${esc(S.home)}, ${runTxt(dist)}.`);
@@ -8445,7 +8488,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         species_band: sp ? `${sp.label}: best ${sp.t[1]}-${sp.t[2]}°F` : null, radius_nm: R, directions: dirs,
         note: 'Satellite water: hourly where clear, else the daily blend. The boat gauge is the truth on the spot; use this for which way to look.' };
     },
-    async find_spots({ species, home_port, max_run_nm, min_depth_fm, max_depth_fm }) {
+    async find_spots({ species, near_meat, home_port, max_run_nm, min_depth_fm, max_depth_fm }) {
       if (home_port) {
         const want = home_port.toLowerCase(), port = PORTS.find((p) => p[0].toLowerCase() === want) || PORTS.find((p) => p[0].toLowerCase().includes(want));
         if (!port) return { error: `No port called "${home_port}". Ask which inlet they mean, or use their home port.` };
@@ -8460,12 +8503,15 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         if (!o) return { error: `"${species}" isn't scored in this area. Available here: ${opts.map((x) => x.text).join(', ')}` };
         if (o.value !== spSel.value) { spSel.value = o.value; spSel.dispatchEvent(new Event('change')); }
       }
+      const meat = near_meat ?? store.get('meat', false) === true;   // for this question only: not saved as their setting
+      if (meat !== S.meat || S.anyway) { S.meat = meat; S.anyway = null; buildFish(); }      // "Score it anyway" is for the chart: the assistant always goes by the season
       if (max_run_nm) { $('maxRun').value = Math.max(20, Math.min(200, max_run_nm)); $('maxRun').dispatchEvent(new Event('input')); $('maxRun').dispatchEvent(new Event('change')); }
       if (min_depth_fm != null || max_depth_fm != null) { $('depMin').value = min_depth_fm ?? ''; $('depMax').value = max_depth_fm ?? ''; $('depMin').dispatchEvent(new Event('change')); $('depMax').dispatchEvent(new Event('change')); }
       await settle(); await refresh(); await settle();
-      for (let t = 0; S.mix && !S.fishSpots && t < 60; t++) await sleep(250);
+      if (S.fishOff) return { species: fishName(), home_port: S.home, out_of_season: `${SPECIES[S.species].label} aren't usually around ${S.home} now. Typical season: ${S.fishOff.when}. No picks given.`, usually_around_now: aroundNow() };
+      for (let t = 0; (!S.fishSpots || (meatable() && MEAT.run)) && t < 60; t++) await sleep(250);
       const spots = (S.fishSpots || []).slice(0, 8).map((s, i) => ({
-        n: i + 1, ...(s.fish ? { fish: SPECIES[s.fish].label } : {}), score: s.score, position: fmtLL(s.lat, s.lon), loran: inLoran(s.lat, s.lon) ? fmtTd(s.lat, s.lon) : null,
+        n: i + 1, ...(s.fish ? { fish: SPECIES[s.fish].label } : {}), score: s.score, ...(s.near ? { meat_fish_within_5nm: s.near.map(([l, x]) => `${l} ${x}/100`).join(', ') || 'none scoring 50 or better' } : {}), position: fmtLL(s.lat, s.lon), loran: inLoran(s.lat, s.lon) ? fmtTd(s.lat, s.lon) : null,
         from_home: where(s.lat, s.lon), why: plain(hotWhy(s, i).html).replace(/^Why go here:\s*/, '').slice(0, 700),
       }));
       const fish = fishName();
@@ -8527,7 +8573,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   const chip = (txt, act, v, on) => `<button type="button" class="ask-chip${on ? ' on' : ''}" data-act="${act}" data-v="${sx(v ?? '')}">${sx(txt)}</button>`;
   const fishList = () => [...$('species').options].map((o) => [o.value, o.textContent]);
   function fishChips(all) {
-    const L0 = fishList(), rank = (k) => (k === $('species').value ? -2 : k.startsWith('mix:') ? -1 : POP.includes(k) ? POP.indexOf(k) : 99);
+    const L0 = fishList().filter(([k]) => k.startsWith('mix:') || (all ? !seasonOff(k) : inSeason(k))), rank = (k) => (k === $('species').value ? -2 : k.startsWith('mix:') ? -1 : POP.includes(k) ? POP.indexOf(k) : 99);
     const show = all ? L0 : L0.slice().sort((a, b) => rank(a[0]) - rank(b[0])).slice(0, 8);
     return show.map(([k, l]) => chip(tx(l), 'fish', k, k === $('species').value)).join('') + (all || L0.length <= 8 ? '' : chip(tx('More fish…'), 'allfish'));
   }
@@ -8624,11 +8670,13 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(120, input.scrollHeight)}px`; });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('askForm').requestSubmit(); } });
 
+  // what's usually around the home port this month, so the assistant never sends someone after a fish that left
+  function aroundNow() { return [...$('species').options].map((o) => o.value).filter((k) => SPECIES[k] && !SPECIES[k].inshore && inSeason(k)).map((k) => SPECIES[k].label).join(', '); }
   function ctxLine() {
     const c = map.getCenter(), sp = SPECIES[S.species], tz = { timeZone: 'America/New_York' };
     const day = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', ...tz });
     const tm = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...tz });
-    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? fishName() : 'none'}. Max run setting: ${S.maxRun} nm. Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // GPS only goes out through where_am_i / scan_around, when they ask about where they are (privacy policy)
+    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? fishName() : 'none'}. Max run setting: ${S.maxRun} nm. Offshore fish usually around that port now: ${aroundNow()}. Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // GPS only goes out through where_am_i / scan_around, when they ask about where they are (privacy policy)
   }
   async function post() {
     const { data } = await ACCT.sb.auth.getSession();
@@ -8703,13 +8751,13 @@ function olPattern() {
   try { return BLOutlook.patterns(S.catches || [], { home: portRow(S.home), tz: olTz() }).find((x) => x.species === S.species && x.ready) || null; } catch (e) { return null; }
 }
 function olWater(p, P) {
-  const q = new URLSearchParams({ job: 'water', port: p[0], sp: S.species || 'yellowfin', run: String(Math.round((S.maxRun || 60) / 10) * 10) });
+  const q = new URLSearchParams({ job: 'water', port: p[0], sp: BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2]).key, run: String(Math.round((S.maxRun || 60) / 10) * 10) });
   if (P?.T) { q.set('lo', P.T[0].toFixed(1)); q.set('hi', P.T[2].toFixed(1)); }
   return fetch(`/api/trial-followup?${q}`).then((r) => (r.ok ? r.json() : null)).then((w) => (w && !w.none ? w : null)).catch(() => null);
 }
 function olLoad(force) {
   const p = portRow(S.home); if (!p || !window.BLOutlook) return Promise.resolve(null);
-  const P = olPattern();
+  const alt = BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2]), P = alt.note ? null : olPattern();   // v208: their fish is out of season: read the water for one that isn't
   const k = `${p[0]}|${JSON.stringify(olLimits())}|${S.species}|${S.maxRun}|${P?.T || ''}|${Math.floor(Date.now() / (30 * 60e3))}`;
   if (!force && OL.key === k) return OL.busy || Promise.resolve(OL.data);
   OL.key = k;
@@ -8720,6 +8768,7 @@ function olLoad(force) {
       const w = await water; d.water = w;
       const fish = BLOutlook.fishScores(d.days, { water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun, tideName: d.tide, spLabel: w?.label });
       d.waterLine = BLOutlook.waterLine(w, w?.run || S.maxRun, olTz(), p[2]);
+      if (alt.note && d.waterLine) d.waterLine = alt.note([SPECIES[S.species].label, SPECIES[alt.key].label]) + d.waterLine;
       d.days = d.days.map((x, i) => ({ ...x, fish: fish[i] }));
       return d;
     })
@@ -8985,6 +9034,7 @@ async function playFish() {
       if (!PLAY?.fish || S.prod !== 'fish') break;
       if (o) { S.fc = o; S.data.curfc = frames[Math.min(2, Math.round(o / 6))]; S.data.sst = computeDrift(sst0, frames, o); S.data.goes = goes0 ? computeDrift(goes0, frames, o) : goes0; }
       buildFish(); if (S.mix) { const m = mergeFish([...scoreEach(fishPool(S.mix))]); if (m) putFish(m); }
+      else if (S.meat && meatable() && MEAT.list) meatApply();
       states.push({ o, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, info: S.fishInfo });
       S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0;
       status(`Working out where to fish for the next 12 hours… ${states.length} of ${OFF.length}`);
@@ -9023,7 +9073,7 @@ function freeBox() {
 const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerGroup().addTo(map), ring: null };
 {
   const bar = $('pickBar');
-  const fishItems = () => (S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: i + 1, score: s.score, fish: s.fish ? SPECIES[s.fish].label : '', why: s.why?.[2] || s.why?.[0] || '', open: () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }) }));
+  const fishItems = () => (S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: i + 1, score: s.score, fish: s.fish ? SPECIES[s.fish].label : '', near: s.near?.[0], why: s.why?.[2] || s.why?.[0] || '', open: () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }) }));
   const items = () => PN.ask || (S.prod === 'fish' ? fishItems() : []);
   const homeOf = () => PORTS.find((x) => x[0] === S.home);
   const near = (list, lat, lon, nm = 1.5) => { let best = -1, bd = nm; list.forEach((p, i) => { const d = rangeBearing([lat, lon], [p.lat, p.lon])[0]; if (d <= bd) { bd = d; best = i; } }); return best; };
@@ -9065,7 +9115,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     if (ME.follow) { ME.follow = false; paintLocate(); }
     map.setView(map.unproject(map.project([p.lat, p.lon], z).subtract(off), z), z, { animate: false });
   }
-  const key = () => [S.mix, S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc].join('|');
+  const key = () => [S.mix, S.meat, S.anyway, S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc].join('|');
   // called before every re-score is shown. Same fish, port and run: keep the list being stepped through. Otherwise start over.
   function hold() {
     if (key() !== PN.key) { PN.key = key(); PN.kept = null; if (!PN.busy) { clearAsk(); PN.at = null; PN.i = 0; PN.fit = true; PN.off = false; } return; }
@@ -9088,7 +9138,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     for (const el of [$('pbAlt'), $('fishAlt')]) {
       el.hidden = !on; if (!on) continue;
       el.disabled = !b;
-      el.innerHTML = b ? `<span>${tx('Slow for {f} right now.', { f: tx(SPECIES[S.species].label) })}</span> <b>${tx('Try {f}, {s}/100', { f: tx(SPECIES[b.k].label), s: b.s })}</b> <small>${tx('Check the season and limits first')}.</small>` : `<span>${tx('Slow right now, and no other fish scores much better in range.')}</span>`;
+      el.innerHTML = b ? `<span>${S.fishOff ? '' : tx('Slow for {f} right now.', { f: tx(SPECIES[S.species].label) })}</span> <b>${tx('Try {f}, {s}/100', { f: tx(SPECIES[b.k].label), s: b.s })}</b> <small>${tx('Check the season and limits first')}.</small>` : `<span>${S.fishOff ? tx('No other fish scores well in range right now.') : tx('Slow right now, and no other fish scores much better in range.')}</span>`;
       el.onclick = () => { if (!ALT.best) return; map.closePopup(); $('species').value = ALT.best.k; $('species').onchange(); };
       el.title = b ? tx('Check the season and limits first') : '';
     }
@@ -9108,12 +9158,13 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     bar.classList.toggle('none', !p); bar.classList.toggle('one', list.length < 2);
     // looking at water outside the run isn't the same as nothing scoring: offer the way back
     const hp0 = homeOf(), c0 = map.getCenter(), away = fishy && !busy && !p && hp0 && rangeBearing([c0.lat, c0.lng], [hp0[1], hp0[2]])[0] > (S.maxRun || 60) && !map.getBounds().contains([hp0[1], hp0[2]]);
-    bar.classList.toggle('away', !!away); $('pbAll').textContent = away ? tx('Go to my area') : tx('Show all');
-    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : tx('Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : tx('Try another fish or a longer run'); }
+    bar.classList.toggle('away', !!away); const off = fishy && !busy && !p && !away && S.fishOff; bar.classList.toggle('off', !!off);
+    $('pbAll').textContent = away ? tx('Go to my area') : off ? tx('Score it anyway') : tx('Show all');
+    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : off ? tx('{f}: not the season', { f: tx(nm) }) : tx('Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : off ? tx('Usually around {w}', { w: S.fishOff.when }) : tx('Try another fish or a longer run'); }
     else {
       const h = homeOf(), [d, b] = h ? rangeBearing([h[1], h[2]], [p.lat, p.lon]) : [NaN, NaN];
       $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
-      $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : ''].filter(Boolean).join(' · ');
+      $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : '', p.near ? `+ ${tx(p.near[0]).toLowerCase()}` : ''].filter(Boolean).join(' · ');
     }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('List & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
@@ -9145,7 +9196,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     L.DomEvent.disableClickPropagation(bar);
     $('pbPrev').onclick = () => select(PN.i - 1); $('pbNext').onclick = () => select(PN.i + 1);
     $('pbInfo').onclick = $('pbWhy').onclick = () => select(PN.i, { details: true });
-    $('pbAll').onclick = () => { map.closePopup(); if (items().length) { fitAll(innerWidth > 640); return; } const h = homeOf(); if (h) { PN.kept = null; PN.fit = true; map.setView([h[1], h[2]], 8, { animate: false }); } };
+    $('pbAll').onclick = () => { map.closePopup(); if (bar.classList.contains('off')) { scoreAnyway(); return; } if (items().length) { fitAll(innerWidth > 640); return; } const h = homeOf(); if (h) { PN.kept = null; PN.fit = true; map.setView([h[1], h[2]], 8, { animate: false }); } };
     $('pbGo').onclick = () => { const p = items()[PN.i]; if (p) startNav([{ lat: p.lat, lon: p.lon, name: p.label || `#${p.n}` }], p.label || `${p.fish || SPECIES[S.species]?.label || 'Spot'} #${p.n}`); };
     $('pbList').onclick = () => { map.closePopup(); if (PN.ask) PN_HOOK.chat?.(); else setFishCollapsed(!S.fishCollapsed); };
     $('pbX').onclick = () => { map.closePopup(); if (PN.ask) { clearAsk(); PN.off = S.prod === 'fish'; } else PN.off = true; paint(); };

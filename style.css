@@ -967,3 +967,9 @@ body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel,
 #pbAlt[hidden], #fishAlt[hidden], #pickBar.setup #pbAlt { display: none !important; } #pbAlt b, #fishAlt b { color: #fbe36a; }
 #pbAlt b::after, #fishAlt b::after { content: ' \203A'; } #pickBar #pbAlt:disabled, #fishPanel #fishAlt:disabled { border-color: var(--line); background: none; cursor: default; color: var(--muted); }
 #pbAlt small, #fishAlt small { display: block; color: var(--muted); font-size: 11.5px; }
+
+/* v208: billfish near meat fish, and fish that aren't in season */
+label.meat { display: flex; align-items: center; gap: 9px; cursor: pointer; } label.meat[hidden], #meatNote[hidden] { display: none !important; }
+label.meat input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent, #35c2ff); } #pickBar .pb-set label.meat span { width: auto; flex: 1; color: var(--text); }
+#spotList small.near { color: #fbe36a; } #spotList li.off button { margin-top: 8px; }
+#pickBar.none.off #pbAll { display: block; }
