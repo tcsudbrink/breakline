@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=206">
+<link rel="stylesheet" href="style.css?v=207">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -271,6 +271,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <button id="pbNext" type="button" aria-label="Next spot" title="Next spot">&#8250;</button>
     <button id="pbX" type="button" class="x" aria-label="Close" title="Close">&times;</button>
   </div>
+  <button id="pbAlt" type="button" hidden></button>
   <div class="pb-btns"><button id="pbWhy" type="button">Why here</button><button id="pbGo" type="button" title="Steer here with your GPS">Go to</button><button id="pbAll" type="button">Show all</button><button id="pbList" type="button">List &amp; filters</button></div>
 </section>
 
@@ -283,6 +284,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl">fm</span></div>
   <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, steep bottom and eddy edges, and marks it down in strong current. A starting point, not a promise.</p>
   <p id="fishBasis" class="hint"></p>
+  <button id="fishAlt" type="button" hidden></button>
   <ol id="spotList"></ol>
   <h3 id="fishTimesHdr">Best times</h3>
   <div id="fishTimes"></div>
@@ -454,12 +456,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=206"></script>
+<script src="i18n.js?v=207"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=206"></script>
+<script src="outlook.js?v=207"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=206"></script>
+<script src="app.js?v=207"></script>
 </body>
 </html>

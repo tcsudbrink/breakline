@@ -813,7 +813,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 /* v151: shorter tap readout on phones (app.js openReading) */
 @media (max-width: 700px) {
   .pp-short:not(.pp-full) table { display: block; max-height: 7.4em; overflow: hidden; }
-  .pp-short:not(.pp-full) .ppMatch, .pp-short:not(.pp-full) .pp-why ul { display: none; }
+  .pp-short:not(.pp-full) .ppMatch, .pp-short:not(.pp-full) .pp-why li:nth-child(n+4) { display: none; }
   .pp-short .save { margin-top: 6px; }
   .pp-short .pp-btns { margin-top: 6px; }
   .pp-short .pp-btns button { white-space: nowrap; padding: 6px 4px; font-size: 12px; }
@@ -960,3 +960,10 @@ body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel,
 #lgMini::before { content: ''; position: absolute; left: 12px; top: 8px; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 #legend.mini #lgMini::before { top: 12px; transform: rotate(225deg); } #lgMini:hover::before { border-color: var(--accent); }
 #legend.mini #lgTrack, #legend.mini #lgFoot { display: none; } #legend.mini #lgTitle { margin-bottom: 2px; }
+
+/* v207: tappable numbers, and a better fish when the one you picked is slow */
+.pn-hit { cursor: pointer; border-radius: 50%; } .pn-hit:hover { box-shadow: 0 0 0 3px rgba(53,194,255,.75); }
+#pickBar #pbAlt, #fishPanel #fishAlt { display: block; width: 100%; margin-top: 7px; padding: 8px 10px; text-align: left; font-size: 13px; line-height: 1.35; white-space: normal; border: 1px solid #fbe36a; border-radius: 9px; background: rgba(251,227,106,.1); color: var(--text); cursor: pointer; }
+#pbAlt[hidden], #fishAlt[hidden], #pickBar.setup #pbAlt { display: none !important; } #pbAlt b, #fishAlt b { color: #fbe36a; }
+#pbAlt b::after, #fishAlt b::after { content: ' \203A'; } #pickBar #pbAlt:disabled, #fishPanel #fishAlt:disabled { border-color: var(--line); background: none; cursor: default; color: var(--muted); }
+#pbAlt small, #fishAlt small { display: block; color: var(--muted); font-size: 11.5px; }

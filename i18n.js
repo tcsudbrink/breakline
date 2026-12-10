@@ -16,6 +16,7 @@
       name: 'Español',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'Slow for {f} right now.': '{f}: flojo por ahora.', 'Try {f}, {s}/100': 'Prueba {f}, {s}/100', 'Slow right now, and no other fish scores much better in range.': 'Flojo por ahora, y ningún otro pez puntúa mucho mejor a tu alcance.', 'Check the season and limits first': 'Revisa antes la temporada y los límites', 'Best overall': 'Lo mejor en general',
         'What are you after?': '¿Qué buscas?', 'Fishing for': 'Pescar', 'Leaving from': 'Salida desde', 'Show me spots': 'Ver puntos', 'Shrink the color key': 'Reducir la leyenda', 'Show the color key': 'Mostrar la leyenda',
         'Go to': 'Ir al punto', 'Go to my area': 'Ir a mi zona', 'You\'re looking outside your run': 'Estás fuera de tu alcance', 'Spots are scored out of {p}': 'Los puntos se miden desde {p}', 'Ask it as a question': 'Hacerla como pregunta', 'Thinking': 'Pensando', 'Working': 'Trabajando', 'Looking at the chart': 'Mirando la carta', 'Reading that spot': 'Leyendo ese punto', 'Scoring the water': 'Evaluando el agua', 'Checking tomorrow\'s water': 'Revisando el agua de mañana', 'Pulling the forecast': 'Consultando el pronóstico', 'Marking it on the map': 'Marcándolo en el mapa', 'Checking the water where you are': 'Revisando el agua donde estás', 'Scanning the water around you': 'Explorando el agua a tu alrededor',
         'What are you fishing for?': '¿Qué quieres pescar?',
@@ -225,6 +226,7 @@
       name: 'Português',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'Slow for {f} right now.': '{f}: fraco no momento.', 'Try {f}, {s}/100': 'Tente {f}, {s}/100', 'Slow right now, and no other fish scores much better in range.': 'Fraco no momento, e nenhum outro peixe pontua muito melhor ao seu alcance.', 'Check the season and limits first': 'Verifique antes a temporada e os limites', 'Best overall': 'O melhor no geral',
         'What are you after?': 'O que você procura?', 'Fishing for': 'Pescar', 'Leaving from': 'Saindo de', 'Show me spots': 'Ver pontos', 'Shrink the color key': 'Reduzir a legenda', 'Show the color key': 'Mostrar a legenda',
         'Go to': 'Ir ao ponto', 'Go to my area': 'Ir à minha área', 'You\'re looking outside your run': 'Você está fora do seu alcance', 'Spots are scored out of {p}': 'Os pontos são medidos a partir de {p}', 'Ask it as a question': 'Enviar como pergunta', 'Thinking': 'Pensando', 'Working': 'Trabalhando', 'Looking at the chart': 'Olhando a carta', 'Reading that spot': 'Lendo esse ponto', 'Scoring the water': 'Avaliando a água', 'Checking tomorrow\'s water': 'Verificando a água de amanhã', 'Pulling the forecast': 'Buscando a previsão', 'Marking it on the map': 'Marcando no mapa', 'Checking the water where you are': 'Verificando a água onde você está', 'Scanning the water around you': 'Explorando a água ao seu redor',
         'What are you fishing for?': 'O que você quer pescar?',
