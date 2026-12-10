@@ -1027,6 +1027,8 @@ label.meat input { width: 20px; height: 20px; flex: none; margin: 0; accent-colo
 #whyCard button { font: inherit; color: var(--text); background: none; border: 0; cursor: pointer; }
 #whyCard button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .wy-hd { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--muted); }
+#wyT { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#whyCard #wyVid { flex: none; height: 32px; padding: 0 10px; margin: 0 8px; border: 1px solid var(--line); border-radius: 9px; font-size: 12.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; } #whyCard #wyVid.go { background: #fbe36a; border-color: #fbe36a; color: #10151b; }
 #whyCard .wy-hd .x { width: 40px; height: 32px; margin-right: -8px; font-size: 22px; line-height: 1; color: var(--muted); }
 .wy-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 17px; color: #fff; }
 #wyD { font-weight: 800; font-variant-numeric: tabular-nums; } #wyD.up { color: #7fe3a1; } #wyD.dn { color: #ff9c8a; }

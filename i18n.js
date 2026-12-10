@@ -20,6 +20,12 @@
     es: {
       name: 'Español',
       STR: {
+        // v217: save it as a video; mixed layer
+        'Save video': 'Guardar video', 'Share video': 'Compartir video', 'Making video {n}%': 'Creando video {n}%',
+        'Saved. Save again': 'Guardado. Guardar otra vez', 'Not on this browser': 'No en este navegador', 'Couldn\'t make it. Try again': 'No se pudo. Reintentar',
+        'This browser can\'t make videos. Update it, or use Chrome, Edge or Safari.': 'Este navegador no puede crear videos. Actualízalo o usa Chrome, Edge o Safari.', 'Why fish here for {f}?': '¿Por qué pescar {f} aquí?', 'Spot #{n}: {s}/100': 'Punto #{n}: {s}/100',
+        'Here\'s what the water says.': 'Esto es lo que dice el agua.', 'Altimetry (eddies)': 'Altimetría (remolinos)', '{n} ft deep: shallow, so bait and fish stay near the surface.': '{n} ft de profundidad: poca, así que la carnada y los peces se quedan cerca de la superficie.',
+        '{n} ft deep: fish can spread out and go deep, so points come off.': '{n} ft de profundidad: los peces pueden dispersarse y bajar, así que resta puntos.', '{n} ft deep: about average, so it changes nothing here.': '{n} ft de profundidad: normal, así que aquí no cambia nada.',
         // v216: Why here, played on the chart
         'Play why': 'Ver por qué', 'Pause': 'Pausa', 'Replay': 'Repetir',
         'Play': 'Ver', 'Previous layer': 'Capa anterior', 'Next layer': 'Capa siguiente',
@@ -262,6 +268,12 @@
     pt: {
       name: 'Português',
       STR: {
+        // v217: save it as a video; mixed layer
+        'Save video': 'Salvar vídeo', 'Share video': 'Compartilhar vídeo', 'Making video {n}%': 'Criando vídeo {n}%',
+        'Saved. Save again': 'Salvo. Salvar de novo', 'Not on this browser': 'Não neste navegador', 'Couldn\'t make it. Try again': 'Não deu certo. Tentar de novo',
+        'This browser can\'t make videos. Update it, or use Chrome, Edge or Safari.': 'Este navegador não consegue criar vídeos. Atualize-o ou use Chrome, Edge ou Safari.', 'Why fish here for {f}?': 'Por que pescar {f} aqui?', 'Spot #{n}: {s}/100': 'Ponto #{n}: {s}/100',
+        'Here\'s what the water says.': 'Isto é o que a água diz.', 'Altimetry (eddies)': 'Altimetria (redemoinhos)', '{n} ft deep: shallow, so bait and fish stay near the surface.': '{n} ft de profundidade: rasa, então a isca e os peixes ficam perto da superfície.',
+        '{n} ft deep: fish can spread out and go deep, so points come off.': '{n} ft de profundidade: os peixes podem se espalhar e descer, então tira pontos.', '{n} ft deep: about average, so it changes nothing here.': '{n} ft de profundidade: normal, então aqui não muda nada.',
         // v216: Why here, played on the chart
         'Play why': 'Ver por quê', 'Pause': 'Pausar', 'Replay': 'Repetir',
         'Play': 'Ver', 'Previous layer': 'Camada anterior', 'Next layer': 'Próxima camada',
