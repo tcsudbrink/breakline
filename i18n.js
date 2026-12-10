@@ -26,6 +26,7 @@
         'This browser can\'t make videos. Update it, or use Chrome, Edge or Safari.': 'Este navegador no puede crear videos. Actualízalo o usa Chrome, Edge o Safari.', 'Why fish here for {f}?': '¿Por qué pescar {f} aquí?', 'Spot #{n}: {s}/100': 'Punto #{n}: {s}/100',
         'Here\'s what the water says.': 'Esto es lo que dice el agua.', 'Altimetry (eddies)': 'Altimetría (remolinos)', '{n} ft deep: shallow, so bait and fish stay near the surface.': '{n} ft de profundidad: poca, así que la carnada y los peces se quedan cerca de la superficie.',
         '{n} ft deep: fish can spread out and go deep, so points come off.': '{n} ft de profundidad: los peces pueden dispersarse y bajar, así que resta puntos.', '{n} ft deep: about average, so it changes nothing here.': '{n} ft de profundidad: normal, así que aquí no cambia nada.',
+        'No reading here, so it goes by the closest water that has one.': 'Aquí no hay lectura, así que se usa la del agua más cercana que sí tiene.',
         // v220: reef edge for Florida sailfish
         'Reef edge': 'Borde del arrecife',
         'On the reef edge in {n} ft, with charted reefs or wrecks close by.': 'En el borde del arrecife, en {n} ft, con arrecifes o naufragios marcados cerca.',
@@ -254,6 +255,10 @@
         [/^Daily water temp for ([A-Z][a-z]{2}) (\d+) isn't out yet, so this uses ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `La temperatura diaria del ${b} ${MON.es[a] || a} aún no sale; se usa la del ${d} ${MON.es[c] || c}.`],
         [/^You're offline · showing charts saved (.+)$/, (m, a) => `Sin conexión · mostrando cartas guardadas el ${a}`],
         [/^You're offline · nothing saved for offline yet$/, () => 'Sin conexión · nada guardado todavía'],
+        // v221: places and hours with no hourly temps saved
+        [/^No hourly temps saved for this area\. Use daily Temp\.$/, () => 'No hay temperaturas por hora guardadas para esta zona. Usa la temperatura diaria.'],
+        [/^No hourly satellite temps here: the U\.S\. GOES satellites only see the Americas\. Use daily Temp\.$/, () => 'No hay temperaturas por hora aquí: los satélites GOES de EE. UU. solo ven las Américas. Usa la temperatura diaria.'],
+        [/^No hourly temps saved for that hour \(the archive starts (.+)\)\. Use daily Temp\.$/, (m, a) => `No hay temperaturas guardadas para esa hora (el archivo empieza el ${a}). Usa la temperatura diaria.`],
         [/^Some data didn't load \((.+)\)\. (Showing the last good chart\. )?Tap here to try again\.$/, (m, a, b) => `Algunos datos no cargaron (${a}). ${b ? 'Mostrando la última carta buena. ' : ''}Toca aquí para reintentar.`],
         [/^Ranges and bearings are still from (.+)\. Tap here to measure from (.+) instead\.$/, (m, a, b) => `La distancia y el rumbo siguen midiéndose desde ${a}. Toca aquí para medir desde ${b}.`],
         [/^Ranges and bearings are now from (.+)\.$/, (m, a) => `La distancia y el rumbo ahora se miden desde ${a}.`],
@@ -285,6 +290,7 @@
         'This browser can\'t make videos. Update it, or use Chrome, Edge or Safari.': 'Este navegador não consegue criar vídeos. Atualize-o ou use Chrome, Edge ou Safari.', 'Why fish here for {f}?': 'Por que pescar {f} aqui?', 'Spot #{n}: {s}/100': 'Ponto #{n}: {s}/100',
         'Here\'s what the water says.': 'Isto é o que a água diz.', 'Altimetry (eddies)': 'Altimetria (redemoinhos)', '{n} ft deep: shallow, so bait and fish stay near the surface.': '{n} ft de profundidade: rasa, então a isca e os peixes ficam perto da superfície.',
         '{n} ft deep: fish can spread out and go deep, so points come off.': '{n} ft de profundidade: os peixes podem se espalhar e descer, então tira pontos.', '{n} ft deep: about average, so it changes nothing here.': '{n} ft de profundidade: normal, então aqui não muda nada.',
+        'No reading here, so it goes by the closest water that has one.': 'Sem leitura aqui, então vale a da água mais próxima que tem uma.',
         // v220: reef edge for Florida sailfish
         'Reef edge': 'Borda do recife',
         'On the reef edge in {n} ft, with charted reefs or wrecks close by.': 'Na borda do recife, em {n} ft, com recifes ou naufrágios marcados perto.',
@@ -511,6 +517,10 @@
         [/^(?:Saved ([A-Z][a-z]{2}) (\d+), (\d{4}))?(?: · )?(?:(.+) when saved)?$/, (m, mo, d, y, was) => [mo ? `Salvo em ${d} ${MON.pt[mo] || mo} ${y}` : '', was ? `${was} ao salvar` : ''].filter(Boolean).join(' · ')],
         [/^([A-Z][a-z]{2}) (\d+) isn't out yet for this layer, so this is ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `Esta camada ainda não tem ${b} ${MON.pt[a] || a}; esta é de ${d} ${MON.pt[c] || c}.`],
         [/^Daily water temp for ([A-Z][a-z]{2}) (\d+) isn't out yet, so this uses ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `A temperatura diária de ${b} ${MON.pt[a] || a} ainda não saiu; usamos a de ${d} ${MON.pt[c] || c}.`],
+        // v221: places and hours with no hourly temps saved
+        [/^No hourly temps saved for this area\. Use daily Temp\.$/, () => 'Não há temperaturas por hora salvas para esta área. Use a temperatura diária.'],
+        [/^No hourly satellite temps here: the U\.S\. GOES satellites only see the Americas\. Use daily Temp\.$/, () => 'Não há temperaturas por hora aqui: os satélites GOES dos EUA só veem as Américas. Use a temperatura diária.'],
+        [/^No hourly temps saved for that hour \(the archive starts (.+)\)\. Use daily Temp\.$/, (m, a) => `Não há temperaturas salvas para essa hora (o arquivo começa em ${a}). Use a temperatura diária.`],
         [/^Some data didn't load \((.+)\)\. (Showing the last good chart\. )?Tap here to try again\.$/, (m, a, b) => `Alguns dados não carregaram (${a}). ${b ? 'Mostrando a última carta boa. ' : ''}Toque aqui para tentar de novo.`],
         [/^Ranges and bearings are still from (.+)\. Tap here to measure from (.+) instead\.$/, (m, a, b) => `A distância e o rumo ainda são medidos de ${a}. Toque aqui para medir de ${b}.`],
         [/^Ranges and bearings are now from (.+)\.$/, (m, a) => `A distância e o rumo agora são medidos de ${a}.`],

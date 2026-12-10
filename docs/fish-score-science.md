@@ -78,7 +78,7 @@ Atlantic blue marlin, Pacific sailfish, tropical Pacific yellowfin, black marlin
 | Low oxygen | Strong effect on how deep fish swim | Threshold fixed |
 | Salinity | No study ties catch to salinity edges | Left at its small 6% share |
 | Clarity | No offshore study found. Overlaps with chlorophyll | Left as is |
-| Strong current | No study supports marking fish down for it. Ours is there because it is hard to fish | Left as is; see below |
+| Strong current | No study supports marking fish down for it. Ours is there because it is hard to fish | Made gradual in v221; see below |
 | Sargassum | 73% of recreational mahi came from it (Farrell 2014) | Counts for mahi since v219. It can only add points: the satellite misses thin lines and what clouds hide, and the larger fish (over 82 cm) were more often away from the mats. Newer sightings count for more. Atlantic, Gulf and Caribbean only. How much it adds is our judgment, not a published number |
 
 ## Picks before and after (same morning, December 10)
@@ -107,8 +107,24 @@ These show the scores now agree better with the published ranges. They do not sh
 
 **Florida reef edge for sailfish (v220).** A bonus, not a limit: full in about 85-210 ft, fading out by 50 and 300 ft, and bigger on charted reefs or wrecks. It only adds points, so good water off the reef keeps its score. Ocean-side ports from Sebastian to Key West. Depths come from search summaries of these articles, not a full read: 100-200 ft off South Florida ([Sport Fishing](https://www.sportfishingmag.com/story/howto/winter-sailfish-tips-from-top-captains/)), and 80 to 250 or 300 ft off Stuart ([Marlin](https://www.marlinmag.com/winter-sailfish-in-stuart-florida)). On December 10 it put reef-edge spots among the top picks from Palm Beach, Stuart, Islamorada and Key West next to the deeper ones, and changed nothing at Port Canaveral.
 
+## v221: five scoring fixes (December 10, 2026)
+
+A second reviewer (ChatGPT) read the scoring cold. We confirmed these five in the code or the source before changing them.
+
+1. **Mid-Atlantic minimum depths.** Ours ruled out water the fleet fishes. From home ports between about Block Island and Norfolk the minimums are now: yellowfin 30 fathoms (was 40), white marlin 20 (was 40), blue marlin 30 (was 100), wahoo 20 (was 30), mahi 15 (was 20). Source: Bill Figley's 1983 survey of Mid-Atlantic tuna and marlin fishing ([NJ, p. 3](https://repository.library.noaa.gov/view/noaa/38908/noaa_38908_DS1.pdf), opened). It is old, and it is one survey. Surface fish also lose points gradually as it gets shallower than the minimum, down to a quarter of the score at half the depth, instead of all at once.
+2. **Florida reef edge, Gulf side.** The v220 bonus also covered Gulf water north of the Keys with the same depths. It now counts on the ocean side only.
+3. **Missing readings.** A gap in temperature at depth, bottom temperature or clarity used to count as perfect. It now goes by the nearest water with a reading within about 20 nm, then the area's average.
+4. **Strong current.** The score now fades steadily from 1.2 knots instead of dropping at 2.0 and jumping at 2.5. This is about how hard it is to fish, not a published number.
+5. **Stale picks.** Logging a catch can tune a fish's score, but the app could keep showing picks scored before the change. They now redo.
+
+While checking these, winter picks off Key West exposed one more: water at about 150 ft was marked "too warm" at the same temperature that scored full at the surface. That depth is usually the same mixed water, so down to about 150 ft its warm limit is now never lower than the surface one.
+
+On December 10 the top Mid-Atlantic picks were nearly unchanged, because the best water that day was already past the old minimums. Off Key West, blackfin and white marlin picks moved onto the reef edge in roughly 330-650 ft.
+
+Raised by the reviewer and not checked yet: tilefish on steep walls versus mud, the cold ends for bigeye and bluefin, and whether one front can be counted several times.
+
 ## Open questions
 
 - **Shallow dead zone.** Oxygen for bottom fish is read at about 100 ft, so low-oxygen water shallower than that is not marked down yet.
-- **Florida sailfish depth.** No study gives a depth for the winter reef edge, so the bonus below rests on captains and magazines, not research.
+- **Florida sailfish depth.** No study gives a depth for the winter reef edge, so the v220 bonus above rests on captains and magazines, not research.
 - **How good can this get?** Published models leave about 65-85% of the variation in catch unexplained. Scoring our picks against logged trips, including blank days, would teach us more than further reading.
