@@ -2682,8 +2682,9 @@ async function gtIndex() {
   return ix;
 }
 async function gtMeta(layer, day) {
-  const id = `${layer}/${day.replace(/-/g, '')}`;
-  if (!GT.meta.has(id)) GT.meta.set(id, fetch(`${gtBase()}${id}/meta.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((m) => {
+  const id = `${layer}/${day.replace(/-/g, '')}`, rev = (await gtIndex())?.layers?.[layer]?.days?.[day]?.rev, q = rev ? `?r=${rev}` : '';   // v216: a day built again
+  if (!GT.meta.has(id)) GT.meta.set(id, fetch(`${gtBase()}${id}/meta.json${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((m) => {
+    m.q = q;
     m.bits = {}; for (const [z, q] of Object.entries(m.zooms)) m.bits[z] = Uint8Array.from(atob(q.have), (c) => c.charCodeAt(0));
     return m;
   }).catch((e) => { GT.meta.delete(id); throw e; }));
@@ -2693,7 +2694,7 @@ const gtHas = (m, z, x, y) => { const q = m.zooms[z], k = y * q.nx + x; return !
 function gtTile(m, layer, day, z, x, y) {
   const id = `${layer}/${day.replace(/-/g, '')}/${z}/${x}/${y}`;
   if (!GT.tiles.has(id)) {
-    GT.tiles.set(id, !gtHas(m, z, x, y) ? Promise.resolve(null) : fetch(`${gtBase()}${id}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+    GT.tiles.set(id, !gtHas(m, z, x, y) ? Promise.resolve(null) : fetch(`${gtBase()}${id}.gz${m.q || ''}`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
       .then((b) => {
         const d = new Int16Array(b), n = m.n, out = new Float32Array(n * n);
         for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc = (acc + d[j * n + i]) << 16 >> 16; const x2 = acc * m.scale; out[j * n + i] = acc === m.none ? NaN : m.log ? 10 ** x2 : x2; } }
@@ -2807,10 +2808,19 @@ async function gtCurrents(days, pinned) {
 // v175: Fronts from the global tiles (tiles.py ftle: this app's computeFtle, run on the server for the whole ocean at
 // 0.02 degrees from the same currents tiles). Zoomed in past 0.02 degrees a cell, it draws first and the app's own
 // sharper calculation replaces it once the 6 days of currents land.
+// v216: Dec 10 2026's Fronts were built from a blank current day and came out 0 everywhere: a flat map is no map, use the day before
+async function gtFronts(win, target, day) {
+  for (let k = 0; k < 3; k++) {
+    const d = k ? await gtDay('ftle', addDays(day, -1)) || (await gtGap('ftle', addDays(day, -1))) : day || (await gtDay('ftle')); if (!d) return null;
+    const g = await gtGrid('ftle', win, target, null, d); if (g?.v.some((x) => x > 0.02)) return g;
+    day = d;
+  }
+  return null;
+}
 async function gtFtle() {
   if (!gtNew()) return null;
   const b = map.getBounds().pad(0.15), step = Math.max(b.getNorth() - b.getSouth(), b.getEast() - b.getWest()) / 220;
-  const g = await gtGrid('ftle', { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, step, null, S.date);
+  const g = await gtFronts({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, step, S.date);
   if (g) g.fine = step >= 0.019;
   return g;
 }
@@ -3183,20 +3193,46 @@ const DEEP = {
   yellowtail: { bot: [54, 58, 68, 72], clr: 20 }, albacore: { sub: [3, [54, 57, 64, 68]], clr: 40 }, sbt: { sub: [3, [50, 54, 64, 68]], clr: 25 },
 };
 for (const [k, v] of Object.entries(SPECIES)) Object.assign(v, DEEP[k] || (v.inshore ? { bot: v.t } : {}));
+// v216 (Tyler: make fronts, salinity and oxygen count). w.frt = fronts worked out from the currents, w.sal = salinity edges:
+// both are structure, like a temp break, so the other weights shrink to make room. Fronts come from altimetry, which is
+// unreliable on the shelf: no front there means "no reading", not a lower score, so nearshore water isn't marked down.
+// ox = what oxygen does: 'up' = surface feeders, low oxygen at ~300 ft squeezes them up into the top layer (a bonus, mostly
+// the tropical Eastern Pacific); 'dn' = fish on the bottom, which leave water that runs short of it (the Gulf's dead zone).
+// Bigeye and swordfish live with low oxygen, so it changes nothing for them.
+for (const [k, v] of Object.entries(SPECIES)) {
+  if (v.inshore || v.drop) { if (v.bottom) v.ox = 'dn'; continue; }
+  if (v.bottom || k === 'amberjack') { v.ox = 'dn'; continue; }
+  const frt = v.fm >= 15 ? 0.12 : 0, sal = 0.06, sum = v.w.brk + v.w.chl + v.w.bot + v.w.eddy;
+  for (const x of ['brk', 'chl', 'bot', 'eddy']) v.w[x] = v.w[x] / sum * (1 - frt - sal);
+  if (frt) v.w.frt = frt; v.w.sal = sal;
+  if (k !== 'bigeye' && k !== 'swordN') v.ox = 'up';
+}
+const OX_UP = 3.5, OX_DN = 2.5;                                  // mg/L: where the squeeze starts / where bottom fish start leaving
 // The extra Copernicus layers the picks use. Kept apart from the chart layers so the chart's depth picker doesn't move them.
 const FX = {
   sub: { cm: 'thetao', res: 0.083, cells: 360, conv: (c) => (c > -3 && c < 40 ? C2F(c) : NaN) },
   bot: { cm: 'tob', res: 0.083, cells: 360, conv: (c) => (c > -3 && c < 40 ? C2F(c) : NaN) },
   plk: { cm: 'phyc', res: 0.25, cells: 300, conv: (x) => (x > 0 && x < 100 ? x : NaN) },
   clr: { cm: 'zsd', res: 0.0417, cells: 420, conv: (m) => (m > 0 && m < 100 ? m * 3.28084 : NaN) },
+  sal: { cm: 'so', res: 0.083, cells: 360, conv: (x) => (x > 20 && x < 42 ? x : NaN) },
+  ox: { cm: 'o2', res: 0.25, cells: 300, lev: 5, conv: (x) => (x >= 0 && x < 500 ? x * 0.032 : NaN) },     // ~300 ft, for surface feeders
+  oxb: { cm: 'o2', res: 0.25, cells: 300, lev: 2, conv: (x) => (x >= 0 && x < 500 ? x * 0.032 : NaN) },    // ~100 ft, for bottom fish
+  frt: { res: 0.04, cells: 300 },                                // Breakline's own Fronts tiles
 };
+const oxKey = (sp) => (sp.ox === 'up' ? 'ox' : sp.ox === 'dn' ? 'oxb' : null);
 // which of them the current species still needs for this view: [[key, depth level]]
 function fxNeeded() {
   const sp = SPECIES[S.species] || SPECIES.yellowfin, want = [['plk', 0], ['clr', 0]];
   if (sp.sub) want.push(['sub', sp.sub[0]]); if (sp.bot) want.push(['bot', 0]);
+  if (sp.w.frt) want.push(['frt', 0]); if (sp.w.sal) want.push(['sal', 0]); if (sp.ox) want.push([oxKey(sp), FX[oxKey(sp)].lev]);
   return want.filter(([k, lev]) => { const g = S.data[`fx_${k}`], f = FX[k]; return !(covers(g, f.res, f.cells) && (g.lev || 0) === lev); });
 }
 async function loadFx(k, lev) {
+  if (k === 'frt') {
+    const w = windowFor(FX.frt.res, FX.frt.cells), day = S.date ? (await gtGap('ftle', S.date)) || S.date : null;
+    const g = gtNew() ? await gtFronts(w, FX.frt.res * w.stride, day) : null;
+    return g && { ...g, win: w, lev };
+  }
   const f = FX[k], win = windowFor(f.res, f.cells), cs = lev ? { ...CM[f.cm], elev: ZLEV[lev].e } : CM[f.cm];
   if (CM_SAVED[f.cm] && !S.date) {      // v162: clarity for the picks from Breakline's own copy, like the clarity chart
     await preReady;
@@ -3286,8 +3322,9 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const n = g.nx * g.ny;
   const fxS = sp.sub ? subAt(sp.sub[0]) : null, fxB = sp.bot ? S.data.fx_bot : null;
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
+  const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard ? `${WRECKS?.length}/${SPOTS?.length}` : ''].join('|');
+  const outKey = [inKey, spk, JSON.stringify(sp.t), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard ? `${WRECKS?.length}/${SPOTS?.length}` : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -3315,14 +3352,18 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   }
   const { T, Td, hourly, dep, lchl, cur, nh, nw } = FISH_IN;
   const Tsub = new Float32Array(n).fill(NaN), Tbot = new Float32Array(n).fill(NaN), lplk = new Float32Array(n).fill(NaN), clr = new Float32Array(n).fill(NaN);
-  if (fxS || fxB || fxP || fxC) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+  const frt = new Float32Array(n).fill(NaN), sal = new Float32Array(n).fill(NaN), oxy = new Float32Array(n).fill(NaN);
+  if (fxS || fxB || fxP || fxC || fxF || fxL || fxO) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
     const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
     if (fxS && dep[k] < subE - 5) Tsub[k] = sample(fxS, la, lo);          // only where the water is deeper than that level
     if (fxB && dep[k] < 0) Tbot[k] = sample(fxB, la, lo);
     if (fxP) { const x = sample(fxP, la, lo); if (x > 0) lplk[k] = Math.log10(x); }
     if (fxC) clr[k] = sample(fxC, la, lo);
+    if (fxF) frt[k] = sample(fxF, la, lo);
+    if (fxL) sal[k] = sample(fxL, la, lo);
+    if (fxO && dep[k] < oxE - 5) oxy[k] = sample(fxO, la, lo);
   }
-  const fishInfo = { hourlyPct: nw ? Math.round(100 * nh / nw) : 0, hour: S.data.goes?.times?.slice(-1)[0], cur: !!(S.data.curb || S.data.hf), sub: !!fxS, bot: !!fxB, plk: !!fxP, clr: !!fxC };
+  const fishInfo = { hourlyPct: nw ? Math.round(100 * nh / nw) : 0, hour: S.data.goes?.times?.slice(-1)[0], cur: !!(S.data.curb || S.data.hf), sub: !!fxS, bot: !!fxB, plk: !!fxP, clr: !!fxC, frt: !!fxF, sal: !!fxL, ox: !!fxO };
   const grad = (vals, perNm) => {
     const out = new Float32Array(n).fill(NaN);
     for (let j = 1; j < g.ny - 1; j++) {
@@ -3340,17 +3381,21 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   // Temp breaks from the hourly field, except across the seam where hourly meets the daily fill (that edge isn't a real break)
   // v185: T is blended across the hourly/daily seam now, so its own gradient has no seam step in it
   // v207: breaks, edges and walls are the same for every fish with the same shore and deep-drop rules: work them out once
-  const stKey = [!sp.inshore && !sp.bottom && sp.fm >= 20, !!sp.drop, gid(fxP), gid(S.data.ssh)].join('|');
+  const stKey = [!sp.inshore && !sp.bottom && sp.fm >= 20, !!sp.drop, gid(fxP), gid(S.data.ssh), gid(fxF), gid(fxL)].join('|');
   const struct0 = FISH_IN.st[stKey] || (FISH_IN.st[stKey] = (() => {
   const gT = grad(T);
   // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
   // runoff edge out to a pick 3 nm off Punta Coyote): none within 2 nm of land, full from 7 nm. Eddies: none on the shelf.
   const shore = !sp.inshore && !sp.bottom && sp.fm >= 20 ? shoreNm(g, dep) : null;
   const raw = (a, isEddy) => { if (!shore && !isEddy) return a; for (let k = 0; k < n; k++) { const f = shore ? clamp((shore[k] - 2) / 5, 0, 1) : 1; a[k] *= isEddy && !(dep[k] < -55 * FATHOM) ? 0 : f; } return a; };
-  const brk = maxFilter(g, raw(gT), r), chlE = maxFilter(g, raw(grad(lchl)), r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), sp.drop ? Math.max(1, Math.round(1.5 / Math.abs(g.dlat * 60))) : r);   // deep drop: you need to be on the wall itself
-  const eddy = sshUp ? maxFilter(g, raw(grad(sshUp), true), r) : null;
+  const e0 = { brk: raw(gT), chl: raw(grad(lchl)) };             // the edges themselves, unspread: the Why here playback lights them up
+  const brk = maxFilter(g, e0.brk, r), chlE = maxFilter(g, e0.chl, r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), sp.drop ? Math.max(1, Math.round(1.5 / Math.abs(g.dlat * 60))) : r);   // deep drop: you need to be on the wall itself
+  const eddy = sshUp ? maxFilter(g, e0.eddy = raw(grad(sshUp), true), r) : null;
   // plankton edges: the model sees under clouds, so it stands in for color where the satellite couldn't see
-  const plkE = fxP ? maxFilter(g, raw(grad(lplk)), r) : null;
+  const plkE = fxP ? maxFilter(g, e0.plk = raw(grad(lplk)), r) : null;
+  const salE = fxL ? maxFilter(g, e0.sal = raw(grad(sal)), r) : null;
+  const frtE = fxF ? maxFilter(g, e0.frt = raw(frt.slice()), r) : null;
+  if (frtE) for (let k = 0; k < n; k++) if (!(dep[k] < -55 * FATHOM)) frtE[k] = NaN;
   // v179 (sailfish picks in the coves off Los Suenos, 1-3 nm off the beach): right along the shore, temp breaks (land in
   // the satellite pixel), color edges (runoff is always greener than the sea) and eddy edges (altimetry is unreliable on
   // the shelf) are mostly artifacts. For offshore fish they fade out inside ~6 nm of land; eddies never count on the
@@ -3361,14 +3406,16 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   {
     for (let k = 0; k < n; k++) {
       const f = shore ? clamp((shore[k] - 2) / 4, 0, 1) : 1;
-      if (f < 1) { brk[k] *= f; chlE[k] *= f; if (plkE) plkE[k] *= f; }
+      if (f < 1) { brk[k] *= f; chlE[k] *= f; if (plkE) plkE[k] *= f; if (salE) salE[k] *= f; }
       if (eddy) eddy[k] *= dep[k] < -55 * FATHOM ? f : 0;
     }
   }
   const nb = pctNorm(brk), nc = pctNorm(chlE), nbo = pctNorm(bot), ne = eddy ? pctNorm(eddy) : 1, np = plkE ? pctNorm(plkE) : 1;
-  return { shore, brk, chlE, bot, eddy, plkE, nb, nc, nbo, ne, np };
+  // scaled like the others, but never by less than a real edge: flat water stays flat instead of its noise counting as one
+  const nl = salE ? Math.max(0.02, pctNorm(salE)) : 1, nf = frtE ? Math.max(0.15, pctNorm(frtE)) : 1;
+  return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, nb, nc, nbo, ne, np, nl, nf, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne] } };
   })());
-  const { shore, brk, chlE, bot, eddy, plkE, nb, nc, nbo, ne, np } = struct0;
+  const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, nb, nc, nbo, ne, np, nl, nf } = struct0;
   // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
   let hard = null;
   if (sp.w.hard) {
@@ -3379,36 +3426,54 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
     hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
   }
-  const score = new Float32Array(n).fill(NaN), parts = new Float32Array(n * 9).fill(NaN);
-  const home = PORTS.find((x) => x[0] === S.home);
-  for (let k = 0; k < n; k++) {
-    if (!(dep[k] < 0) || T[k] !== T[k]) continue;
+  const score = new Float32Array(n).fill(NaN);
+  const home = PORTS.find((x) => x[0] === S.home), W = sp.w, wAll = W.brk + W.chl + W.bot + W.eddy + (W.hard || 0) + (W.frt || 0) + (W.sal || 0);
+  // v216: one formula for the chart, the picks and the Why here playback. With `rec`, it also writes down each part and the
+  // running score after it (rec.steps), so the playback always ends on the number shown.
+  const cell = (k, rec) => {
+    if (!(dep[k] < 0) || T[k] !== T[k]) return NaN;
     const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW != null ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
     // the water the fish actually swims in: temp at their feeding depth, or on the bottom for bottom fish
     const sf = Tsub[k] === Tsub[k] ? tempFit(Tsub[k], sp.sub[1]) : NaN, bf = Tbot[k] === Tbot[k] ? tempFit(Tbot[k], sp.bot) : NaN;
-    const tf = tf0 * (sf === sf ? 0.55 + 0.45 * sf : 1) * (bf === bf ? 1 - bw + bw * bf : 1);
+    const mS = sf === sf ? 0.55 + 0.45 * sf : 1, mB = bf === bf ? 1 - bw + bw * bf : 1, tf = tf0 * mS * mB;
     const pcC = chlE[k] === chlE[k] ? Math.min(1, chlE[k] / nc) : NaN, pp = plkE && plkE[k] === plkE[k] ? Math.min(1, plkE[k] / np) : 0;
     const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
     const ph = hard ? hard[k] : 0;
-    const struct = sp.w.brk * pb + sp.w.chl * pc + sp.w.bot * po + sp.w.eddy * pe + (sp.w.hard || 0) * ph;
+    const pf = W.frt && frtE && frtE[k] === frtE[k] ? clamp(frtE[k] / nf, 0, 1) : NaN, pl = W.sal && salE && salE[k] === salE[k] ? Math.min(1, salE[k] / nl) : NaN;
+    // no front or salinity reading here: the rest carries the score, as if that layer weren't part of it
+    const wk = wAll / (wAll - (W.frt && pf !== pf ? W.frt : 0) - (W.sal && pl !== pl ? W.sal : 0));
+    const struct = wk * (W.brk * pb + W.chl * pc + W.bot * po + W.eddy * pe + (W.hard || 0) * ph + (pf === pf ? W.frt * pf : 0) + (pl === pl ? W.sal * pl : 0));
     const sw = sp.structW || 0.7;
-    let s = 100 * tf * (1 - sw + sw * struct);
+    let s = 100 * tf * (1 - sw + sw * struct), st = null;
+    if (rec) {
+      st = rec.steps = []; let t = 100 * tf0 * (1 - sw); const on = (key, v) => st.push([key, t = v]);
+      if (sp.surfW !== 0) on('temp', t); if (sf === sf) on('sub', t * mS); if (bf === bf) on('bot', t * mB);
+      const add = (key, w, p) => { if (w && p === p) on(key, t + 100 * tf * sw * wk * w * p); };
+      add('brk', W.brk, pb); add(pcC === pcC && pcC >= 0.6 * pp ? 'chl' : fxP ? 'plk' : 'chl', W.chl, pc); add('frt', W.frt, pf); add('sal', W.sal, pl);
+      if (eddy) add('ssh', W.eddy, pe); add('wall', W.bot, po); add('hard', W.hard, ph);
+    }
+    const on2 = (key) => { if (st) st.push([key, s]); };
     const cf = sp.clr && clr[k] === clr[k] ? Math.min(1, clr[k] / sp.clr) : NaN;
-    if (cf === cf) s *= 0.75 + 0.25 * cf;                     // murky water costs pelagics up to a quarter of the score
-    parts.set([pb, pc, po, pe, sf, bf, cf, pp, ph], k * 9);
-    if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; score[k] = s; continue; }
+    if (cf === cf) { s *= 0.75 + 0.25 * cf; on2('clr'); }     // murky water costs pelagics up to a quarter of the score
+    const ox = oxy[k];
+    if (ox === ox) { s = Math.min(100, s * (sp.ox === 'up' ? 1 + 0.1 * clamp((OX_UP - ox) / 2, 0, 1) : 1 - 0.5 * clamp((OX_DN - ox) / 1.5, 0, 1))); on2('ox'); }
+    if (rec) Object.assign(rec, { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, ox, sal: sal[k], frt: frt[k] });
+    if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
+    const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
-    if (fm < sp.fm) { if (sp.fmHard) continue; s *= 0.25; }   // fmHard: too shallow to drop for them at all
-    if (sp.fmMax && fm > sp.fmMax) { if (probe) continue; s *= 0.25; }
+    if (fm < sp.fm) { if (sp.fmHard) return NaN; s *= 0.25; }   // fmHard: too shallow to drop for them at all
+    if (sp.fmMax && fm > sp.fmMax) { if (probe) return NaN; s *= 0.25; }
     if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
+    if (s < s1 * 0.99) on2('depth');
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
     // Edges of the Stream still score; the middle of it doesn't.
     // v130: swordfish are fished IN the Stream (Florida's daytime deep drop off Miami and the Keys is right under it, with
     // heavy weights and electric reels; night drifts ride it too): curOk = current they're fished in at full credit.
     const kt = cur[k];
-    if (kt === kt) s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : 0.05;
-    score[k] = s;
-  }
+    if (kt === kt) { s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : 0.05; on2('cur'); }
+    return s;
+  };
+  for (let k = 0; k < n; k++) score[k] = cell(k);
   // v176: the run is measured by water from the home inlet (seaDist), not as a straight line across land. Cells the
   // depth chart doesn't cover use the built-in 2-minute depth; no depth at all counts as water.
   let sea = null;
@@ -3433,19 +3498,20 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (cur[k] > (sp.curOk ? sp.curOk + 1.5 : 2.0)) continue;   // never send you into the middle of the Stream (swordfish: they fish it)
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
-    const [pb, pc, po, pe, sf, bf, cf, pp, ph] = parts.subarray(k * 9, k * 9 + 9);
+    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, ox } = rec;
     const why = sp.surfW === 0 ? [] : [`${T[k].toFixed(1)}°F${hourly[k] ? '' : ' (daily)'}`];
     if (sf === sf) why.push(`${Tsub[k].toFixed(0)}°F at ${ZLEV[sp.sub[0]].l.replace('~', '')}`);
     if (bf === bf) why.push(`${Tbot[k].toFixed(0)}°F on the bottom`);
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
-    if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (ph > 0.6) why.push('on charted reefs / wrecks');
+    if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ph > 0.6) why.push('on charted reefs / wrecks');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(fmTxt(-dep[k] / FATHOM));
     if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
     if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [sp.sub[1][1], sp.sub[1][2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
-      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]) } });
+      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, ox, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
+      steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
     if (spots.length >= 8) break;
   }
   const fishGrid = { ...g, v: score, date: (S.data.goes?.date || sst.date), times: S.data.goes?.times?.slice(-1) };
@@ -3538,6 +3604,8 @@ const depthsIn = (k) => (!SPECIES[k].sub || !!subAt(SPECIES[k].sub[0])) && (!SPE
 async function loadDepths(keys) {
   const jobs = [], day = S.date;
   for (const lev of new Set(keys.filter((k) => SPECIES[k].sub).map((k) => SPECIES[k].sub[0]))) if (!subAt(lev)) jobs.push(loadFx('sub', lev).then((g) => SUBS.set(lev, { g, day })));
+  for (const x of new Set(keys.map((k) => oxKey(SPECIES[k])).filter(Boolean))) if (!covers(S.data[`fx_${x}`], FX[x].res, FX[x].cells)) jobs.push(loadFx(x, FX[x].lev).then((g) => { if (S.date === day) S.data[`fx_${x}`] = g; }));
+  for (const x of ['frt', 'sal']) if (keys.some((k) => SPECIES[k].w[x]) && !covers(S.data[`fx_${x}`], FX[x].res, FX[x].cells)) jobs.push(loadFx(x, 0).then((g) => { if (S.date === day) S.data[`fx_${x}`] = g; }));
   if (keys.some((k) => SPECIES[k].bot) && !covers(S.data.fx_bot, FX.bot.res, FX.bot.cells)) jobs.push(loadFx('bot', 0).then((g) => { if (S.date === day) S.data.fx_bot = g; }));
   await Promise.race([Promise.allSettled(jobs), new Promise((z) => setTimeout(z, 9000))]);     // never hold the picks for a slow server
 }
@@ -3557,7 +3625,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
+const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -4979,7 +5047,7 @@ function updateDate() {
   if (rOnly) { $('dNext').disabled = false; $('dNext').title = 'Radar forecast: step ahead 1 hour'; }
   paintPlayBtn();
 }
-function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'shear', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
+function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'shear', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr', 'fx_frt', 'fx_sal', 'fx_ox', 'fx_oxb']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
 
 // ---------- Chart picker: thumbnails of every source x day for the current view ----------
 const PK = { fam: 'sst', items: [], token: 0 };
@@ -6209,6 +6277,7 @@ function openReading(latlng, title, pick, spot) {
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
   // v148: a button that removes itself on click (Weather forecast) left Leaflet unable to tell the click came from the popup; stop it here
   ['click', 'dblclick', 'mousedown', 'pointerdown', 'touchstart'].forEach((t) => el.addEventListener(t, (ev) => ev.stopPropagation()));   // v143: taps inside the popup never reach the map
+  if (pick?.play) { const b = el.querySelector('.ppPlay'); if (b) b.onclick = () => { map.closePopup(); pick.play(); }; }
   const po = POP_OPTS();
   // a recommended spot is placed just above the stepper first; keep the readout inside the room above it so nothing lands under the bar
   if (pick?.fit) po.maxHeight = Math.max(150, map.latLngToContainerPoint(latlng).y - po.autoPanPaddingTopLeft.y - 56);
@@ -7500,13 +7569,17 @@ function hotWhy(s, i) {
     if (d.ph > 0.6) { pts.push('<b>Hard bottom:</b> charted reefs, wrecks or rock right here. Bottom fish hold tight to structure.'); tips.push('Mark the structure on the sounder, then anchor or drift up-current of it so baits fall onto it.'); }
     else if (d.ph > 0.3) pts.push('Charted reefs or wrecks are a mile or two away: worth checking on the way.');
     if (d.pe > 0.6) { pts.push('<b>On an eddy edge:</b> current runs here and warm and cool water meet.'); tips.push('Fish the edge of the eddy, not the middle.'); }
+    if (d.pf > 0.6) { pts.push('<b>On a front:</b> the currents are pulling water together here, which gathers weed, foam and bait.'); tips.push('Look for a weedline or foam and work along it.'); }
+    if (d.pl > 0.6) pts.push(`<b>On a salinity edge</b>${d.sal === d.sal ? ` (${d.sal.toFixed(1)} PSU)` : ''}: two kinds of water meet here.`);
+    if (d.ox < OX_UP && d.oxAs === 'up') pts.push(`<b>Low oxygen below</b> (${d.ox.toFixed(1)} mg/L at ${d.oxAt}): it keeps the fish up near the surface.`);
+    if (d.ox < OX_DN && d.oxAs === 'dn') pts.push(`<b>Low oxygen</b> (${d.ox.toFixed(1)} mg/L at ${d.oxAt}): bottom fish move out of water like this, so the score is cut.`);
     if (d.sub) pts.push(d.sub.fit >= 1 ? `<b>${d.sub.T.toFixed(0)}°F at ${d.sub.at}</b>, where ${nm} feed: right in their range there (${d.sub.ok[0]}-${d.sub.ok[1]}°F).` : `<b>${d.sub.T.toFixed(0)}°F at ${d.sub.at}</b>, where ${nm} feed: ${d.sub.fit > 0 ? 'a little outside' : 'outside'} their range there (${d.sub.ok[0]}-${d.sub.ok[1]}°F), so the score is trimmed.`);
     if (d.bot) pts.push(`<b>${d.bot.T.toFixed(0)}°F on the bottom</b> (${d.bot.fit >= 1 ? 'in' : 'outside'} their ${d.bot.ok[0]}-${d.bot.ok[1]}°F range).`);
     if (d.vis === d.vis && d.visOk) pts.push(d.vis >= d.visOk ? `About <b>${Math.round(d.vis)} ft of visibility</b>: clean water ${nm} hunt in.` : `Only about <b>${Math.round(d.vis)} ft of visibility</b>; ${nm} like ${d.visOk}+ ft, so the score is trimmed a little.`);
     if (d.plkOnly) pts.push('<b>Plankton edge:</b> clouds hid the satellite color here, but the ocean model shows a food edge.');
     if (d.kt === d.kt) pts.push(d.kt <= 1.2 ? `${d.kt.toFixed(1)} kt of current: easy to fish.` : `${d.kt.toFixed(1)} kt of current: strong, so expect a fast drift.`);
     pts.push(`${Math.round(d.fm).toLocaleString()} fm of water.`);
-    const W = { brk: 'temp breaks', chl: 'color edges', bot: 'steep bottom', eddy: 'eddy edges', hard: 'reefs and wrecks' }, top = Object.entries(spc?.w || {}).sort((a, b) => b[1] - a[1])[0];
+    const W = { brk: 'temp breaks', chl: 'color edges', bot: 'steep bottom', eddy: 'eddy edges', hard: 'reefs and wrecks', frt: 'fronts', sal: 'salinity edges' }, top = Object.entries(spc?.w || {}).sort((a, b) => b[1] - a[1])[0];
     if (top) pts.push(`For ${nm}, Breakline weighs ${W[top[0]]} the most.`);
   } else pts.push(...s.why.map((x) => esc(x)));
   if (s.also?.length) pts.push(`Also good here for ${s.also.map(([l, x]) => `${l.toLowerCase()} (${x})`).join(', ')}.`);
@@ -7517,7 +7590,8 @@ function hotWhy(s, i) {
   if (!tips.length || (s.fish && tips.length === 1)) tips.unshift(spc?.bottom ? 'Drop baits on the bottom over the hardest structure on the sounder; move if nothing bites in 15 minutes.' : spc?.inshore ? 'The tides and best times for this spot are in the Where to fish list.' : 'Troll a wide pattern through the area and look for bait, birds and weed.');
   return {
     title: `Hot spot ${i + 1} for ${nm}`,
-    html: `<b>Why go here:</b> #${i + 1} of ${n}, scores <b>${s.score}/100</b>.<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>What to do:</b> ${tips.join(' ')}`,
+    play: s.d?.steps?.length ? () => WHYP.start(s, spk, i) : null,
+    html: `${s.d?.steps?.length ? `<button type="button" class="ppPlay">▶ ${tx('Play why')}</button>` : ''}<b>Why go here:</b> #${i + 1} of ${n}, scores <b>${s.score}/100</b>.<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>What to do:</b> ${tips.join(' ')}`,
     name: `${spc ? spc.label : 'Hot spot'} ${i + 1} · ${dayTxt()}`,
     note: `Where to fish #${i + 1} for ${nm}, ${s.score}/100 on ${dayTxt()}: ${s.why.join(', ')}`,
   };
@@ -9519,6 +9593,133 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     if (document.querySelector('.panel:not([hidden]), .ask-panel:not([hidden])') || document.body.classList.contains('pp-open') || NAV.on) return;
     clearInterval(t); start();
   }, 1500);
+}
+// ---------- v216: "Why here", played on the chart (Tyler: "play a video showing ... all of the layers for that area") ----------
+// Steps through every layer the score used at one pick, on the live chart: the layer fades in, its edges light up, one line
+// says what it did, and the score moves by exactly that much (scoreFish's rec.steps). Nothing is fetched: it draws the same
+// grids the pick was scored on.
+const WHYP = { on: false };
+{
+  const card = document.createElement('section'); card.id = 'whyCard'; card.hidden = true; card.setAttribute('aria-label', 'Why here');
+  card.innerHTML = `<div class="wy-hd"><b id="wyT"></b><button type="button" class="x" id="wyX" aria-label="Close" title="Close">&times;</button></div>
+    <div class="wy-row"><b id="wyName"></b><span id="wyD"></span></div><p id="wyTxt" aria-live="polite"></p>
+    <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
+    <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
+  $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', ssh: 'Sea height', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', ssh: 'ssh', wall: 'bottom', hard: 'bottom', clr: 'zsd', ox: 'o2', depth: 'bottom', cur: 'cur', end: 'fish' };
+  const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy' };
+  const dF = (t) => `${t.toFixed(1)}°F`;
+  const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
+  // what each layer reads at the spot, in one or two short sentences
+  function line(key, d, nm) {
+    const v = { f: nm };
+    if (key === 'temp') return tx(d.tf >= 1 ? '{t}, right in the range {f} like ({a}-{b}°F).' : '{t}, outside the range {f} like best ({a}-{b}°F).', { ...v, t: dF(d.T), a: d.ok[0], b: d.ok[1] });
+    if (key === 'sub') return tx(d.sub.fit >= 1 ? '{t} at {z}: right for {f}.' : '{t} at {z}: not ideal for {f}, so points come off.', { ...v, t: `${Math.round(d.sub.T)}°F`, z: d.sub.at });
+    if (key === 'bot') return tx(d.bot.fit >= 1 ? '{t} on the bottom: right for {f}.' : '{t} on the bottom: not ideal for {f}, so points come off.', { ...v, t: `${Math.round(d.bot.T)}°F` });
+    if (key === 'brk') return tx(d.pb > 0.6 ? 'Right on a temp break, the bright line. Bait stacks up here.' : d.pb > 0.3 ? 'A weaker temp break runs close by.' : 'No temp break here, so it adds little.');
+    if (key === 'chl') return `${d.chl === d.chl ? `${d.chl.toFixed(2)} mg/m³. ` : ''}${edge(d.pc)}`;
+    if (key === 'plk') return edge(d.pc);
+    if (key === 'frt') return tx(d.pf > 0.6 ? 'On a front: currents pull water, weed and bait together here.' : d.pf > 0.3 ? 'A weaker front runs close by.' : 'No front here, so it adds little.');
+    if (key === 'sal') return `${d.sal === d.sal ? `${d.sal.toFixed(1)} PSU. ` : ''}${edge(d.pl)}`;
+    if (key === 'ssh') return tx(d.pe > 0.6 ? 'On the edge of an eddy, where the current runs.' : d.pe > 0.3 ? 'An eddy edge is close by.' : 'Not near an eddy edge, so it adds little.');
+    if (key === 'wall') return `${Math.round(d.fm).toLocaleString()} fm. ${tx(d.po > 0.6 ? 'Steep bottom pushes bait up here.' : d.po > 0.3 ? 'Some slope close by.' : 'Fairly flat here, so it adds little.')}`;
+    if (key === 'hard') return tx(d.ph > 0.6 ? 'Charted reefs or wrecks right here.' : d.ph > 0.3 ? 'Charted reefs or wrecks close by.' : 'None charted close by.');
+    if (key === 'clr') return tx(d.vis >= d.visOk ? 'You can see about {n} ft down: clean enough for {f}.' : 'You can see about {n} ft down: murkier than {f} like, so points come off.', { ...v, n: Math.round(d.vis) });
+    if (key === 'ox') { const a = { ...v, o: d.ox.toFixed(1), z: d.oxAt }; return d.oxAs === 'up' ? tx(d.ox < OX_UP ? '{o} mg/L at {z}: low, which keeps {f} up near the surface.' : '{o} mg/L at {z}: plenty, so it changes nothing here.', a) : tx(d.ox < OX_DN ? '{o} mg/L at {z}: low, and bottom fish move out of it.' : '{o} mg/L at {z}: plenty, so it changes nothing here.', a); }
+    if (key === 'depth') return tx('{n} fm: not the depth or distance from land {f} like best, so points come off.', { ...v, n: Math.round(d.fm).toLocaleString() });
+    if (key === 'cur') return tx(d.steps.cut ? '{k} kt: strong and hard to fish, so points come off.' : '{k} kt: easy to fish.', { k: d.kt.toFixed(1) });
+    return '';
+  }
+  // layers that had no say: either they don't matter for this fish, or they weren't loaded here
+  function leftOut(d, nm) {
+    const has = new Set(d.steps.map((x) => x[0])), no = [], miss = [];
+    const put = (k, counts) => { if (!has.has(k)) (counts ? miss : no).push(tx(NAME[k]).toLowerCase()); };
+    put('frt', !!d.w.frt); put('sal', !!d.w.sal); put('ox', !!d.oxAs);
+    return [no.length ? tx("Doesn't count for {f}: {l}.", { f: nm, l: no.join(', ') }) : '', miss.length ? tx('No reading here: {l}.', { l: miss.join(', ') }) : ''].filter(Boolean).join(' ');
+  }
+  function gridFor(key) {
+    const D = S.data, d = WHYP.s.d;
+    return { temp: S.fishT, brk: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, wall: D.bathy, hard: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
+  }
+  // only the part on screen (plus a margin), so a frame draws quickly on a phone
+  function crop(g) {
+    const b = map.getBounds().pad(0.35), sh = Math.round(((g.lon0 + (g.nx - 1) * g.dlon / 2) - b.getCenter().lng) / 360) * 360, cl = (x, n) => clamp(x, 0, n - 1);
+    const i0 = cl(Math.floor((b.getWest() + sh - g.lon0) / g.dlon), g.nx), i1 = cl(Math.ceil((b.getEast() + sh - g.lon0) / g.dlon), g.nx), j0 = cl(Math.floor((b.getSouth() - g.lat0) / g.dlat), g.ny), j1 = cl(Math.ceil((b.getNorth() - g.lat0) / g.dlat), g.ny);
+    const nx = i1 - i0 + 1, ny = j1 - j0 + 1; if (nx < 2 || ny < 2) return null;
+    const v = new Float32Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = g.v[(j0 + j) * g.nx + i0 + i];
+    return { nx, ny, dlat: g.dlat, dlon: g.dlon, lat0: g.lat0 + j0 * g.dlat, lon0: g.lon0 + i0 * g.dlon, v };
+  }
+  function paintLayer(key) {
+    const g0 = gridFor(key), g = g0 && crop(g0), pk = PROD[key], p = PRODUCTS[pk], lt = LUTS[pk]; if (!g) return null;
+    if (pk === 'bottom') {
+      const hi = Math.max(50, ...viewValues(g).filter((z) => z < 0).map((z) => -z / FATHOM).filter((x, i) => i % 7 === 0));
+      return rasterize(g, (la, lo, o) => { const z = sample(g, la, lo); if (!(z < 0)) return; const sh = sample(S.data.shade, la, lo), f = sh === sh ? 0.28 + 0.9 * sh : 1, i = Math.round(clamp(Math.sqrt(-z / FATHOM / hi), 0, 1) * 255) * 3; o[0] = Math.min(255, lt[i] * f); o[1] = Math.min(255, lt[i + 1] * f); o[2] = Math.min(255, lt[i + 2] * f); o[3] = 255; });
+    }
+    const vals = viewValues(g); if (vals.length < 4) return null;
+    let lo = vals[Math.floor(vals.length * 0.02)], hi = vals[Math.floor(vals.length * 0.98)];
+    if (p.diverging) { const m = Math.max(Math.abs(lo), Math.abs(hi), 5); lo = -m; hi = m; } else if (p.log) { lo = Math.max(0.01, lo); hi = Math.max(lo * 2, hi); } else if (hi - lo < p.step * 4) hi = lo + p.step * 4;
+    const E = WHYP.s.d.edges, e = E && E[EDGE[key]], eg = e?.[0] ? { ...E.g, v: e[0] } : null, dim = key === 'brk' ? 0.62 : 1;
+    return rasterize(g, (la, ln, o) => {
+      const x = sample(g, la, ln); if (x !== x) return;
+      const i = Math.round(clamp(tOf(p, x, [lo, hi]), 0, 1) * 255) * 3, a = eg ? clamp((sample(eg, la, ln) / e[1] - 0.5) / 0.35, 0, 0.92) || 0 : 0;
+      o[0] = lt[i] * dim * (1 - a) + 255 * a; o[1] = lt[i + 1] * dim * (1 - a) + 244 * a; o[2] = lt[i + 2] * dim * (1 - a) + 150 * a; o[3] = 255;
+    });
+  }
+  const frame = (i) => { const key = WHYP.steps[i]?.key; if (!key) return null; if (!WHYP.cache.has(key)) { let r = null; try { r = paintLayer(key); } catch (e) { console.warn('why: layer', key, e); } WHYP.cache.set(key, r); } return WHYP.cache.get(key); };
+  function show(i, quiet) {
+    const n = WHYP.steps.length; WHYP.i = clamp(i, 0, n - 1);
+    const st = WHYP.steps[WHYP.i], r = frame(WHYP.i), old = WHYP.img;
+    if (r) {
+      WHYP.img = L.imageOverlay(r.url, r.bounds, { pane: 'data', className: 'smooth why-img', opacity: 1 }).addTo(map);
+      const el = WHYP.img.getElement(); if (old && !quiet) { el.style.opacity = 0; requestAnimationFrame(() => requestAnimationFrame(() => { el.style.opacity = 1; })); }
+      if (old) setTimeout(() => map.removeLayer(old), quiet ? 0 : 650);
+    }
+    $('wyName').textContent = tx(NAME[st.key]); $('wyTxt').textContent = st.txt;
+    const dl = st.delta; $('wyD').textContent = st.key === 'end' ? '' : dl > 0 ? `+${dl}` : dl < 0 ? `−${-dl}` : '0'; $('wyD').className = dl > 0 ? 'up' : dl < 0 ? 'dn' : '';
+    $('wyFill').style.width = `${st.total}%`; $('wyS').textContent = `${st.total}/100`;
+    card.querySelectorAll('#wyDots i').forEach((x, k) => x.classList.toggle('on', k <= WHYP.i));
+    $('wyPrev').disabled = WHYP.i === 0; $('wyNext').disabled = WHYP.i === n - 1;
+    button(); clearTimeout(WHYP.t);
+    setTimeout(() => { if (WHYP.on) frame(WHYP.i + 1); }, 700);           // the next layer is drawn while this one is being read
+    if (WHYP.play && WHYP.i < n - 1) WHYP.t = setTimeout(() => show(WHYP.i + 1), Math.max(3000, 1400 + st.txt.length * 38)); else if (WHYP.play) { WHYP.play = false; button(); }
+  }
+  function button() { const end = WHYP.i === WHYP.steps.length - 1 && !WHYP.play; $('wyPlay').textContent = WHYP.play ? `❚❚ ${tx('Pause')}` : end ? `↻ ${tx('Replay')}` : `▶ ${tx('Play')}`; }
+  WHYP.start = (s, spk, i) => {
+    if (WHYP.on) stop(); if (PLAY) playStop();
+    const d = s.d, nm = tx(SPECIES[spk].label).replace(/ \(.*\)$/, '').toLowerCase(), steps = [];
+    d.steps.cut = d.steps.some(([k, t], j) => k === 'cur' && j && Math.round(t) < Math.round(d.steps[j - 1][1]));
+    let was = 0; for (const [key, t] of d.steps) { const total = Math.round(t); steps.push({ key, total, delta: total - was, txt: line(key, d, nm) }); was = total; }
+    steps.push({ key: 'end', total: s.score, delta: 0, txt: `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: nm })} ${leftOut(d, nm)}`.trim() });
+    Object.assign(WHYP, { on: true, s, spk, steps, i: 0, play: true, img: null, cache: new Map(), prod: S.prod });
+    $('wyT').textContent = `${tx('Why here')} · #${i + 1} ${tx(SPECIES[spk].label)}`;
+    $('wyDots').innerHTML = steps.map((x, k) => `<i data-k="${k}" title="${esc(tx(NAME[x.key]))}"></i>`).join('');
+    card.hidden = false; document.body.classList.add('whyplay');
+    if (S.prod === 'fish' && !S.fishCollapsed) { WHYP.list = true; setFishCollapsed(true); } else if (S.prod === 'ana' && !$('anaPanel').hidden) { WHYP.ana = true; $('anaPanel').hidden = true; }
+    if (ME.follow) { ME.follow = false; paintLocate(); }
+    WHYP.mark = L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pn-ring', html: '<i></i>', iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(map);
+    // close enough to see the edges, with the spot in the clear part of the chart above the card
+    const z = clamp(map.getZoom(), 8, 10), m = map.getContainer().getBoundingClientRect(), q = card.getBoundingClientRect(), sz = map.getSize(), off = L.point(0, ((q.top - m.top) + 90) / 2 - sz.y / 2);
+    map.setView(map.unproject(map.project([s.lat, s.lon], z).subtract(off), z), z, { animate: false });
+    show(0);
+  };
+  function stop() {
+    if (!WHYP.on) return; WHYP.on = false; clearTimeout(WHYP.t); card.hidden = true; document.body.classList.remove('whyplay');
+    document.querySelectorAll('.why-img').forEach((x) => x.remove()); if (WHYP.img) map.removeLayer(WHYP.img); if (WHYP.mark) map.removeLayer(WHYP.mark);
+    if (WHYP.list && S.prod === 'fish') setFishCollapsed(false); if (WHYP.ana && S.prod === 'ana') $('anaPanel').hidden = false;
+    WHYP.list = WHYP.ana = false; WHYP.img = WHYP.mark = WHYP.cache = null; PN_HOOK.paint?.();
+  }
+  WHYP.stop = stop;
+  const hold = (i) => { WHYP.play = false; show(i); };
+  $('wyX').onclick = stop; $('wyPrev').onclick = () => hold(WHYP.i - 1); $('wyNext').onclick = () => hold(WHYP.i + 1);
+  $('wyPlay').onclick = () => { if (WHYP.play) { WHYP.play = false; clearTimeout(WHYP.t); button(); return; } WHYP.play = true; show(WHYP.i === WHYP.steps.length - 1 ? 0 : WHYP.i + 1); };
+  $('wyDots').onclick = (e) => { const k = e.target.dataset?.k; if (k != null) hold(+k); };
+  // moving the chart redraws this layer for the new view; picking another chart, opening a readout or Escape ends it
+  map.on('moveend', () => { if (!WHYP.on || !WHYP.cache) return; clearTimeout(WHYP.mv); WHYP.mv = setTimeout(() => { if (!WHYP.on) return; WHYP.cache = new Map(); const p = WHYP.play; WHYP.play = false; show(WHYP.i, true); if (p) { WHYP.play = true; button(); WHYP.t = setTimeout(() => show(WHYP.i + 1), 3000); } }, 250); });
+  map.on('popupopen', stop);
+  document.addEventListener('click', (e) => { if (WHYP.on && e.target.closest?.('#rail button, #tabs button, #dPrev, #dNext, #dLatest, #dPlay')) stop(); }, true);
+  document.addEventListener('keydown', (e) => { if (!WHYP.on) return; if (e.key === 'Escape') stop(); else if (e.key === 'ArrowRight') hold(WHYP.i + 1); else if (e.key === 'ArrowLeft') hold(WHYP.i - 1); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && WHYP.on && WHYP.play) { WHYP.play = false; clearTimeout(WHYP.t); button(); } });
 }
 })();
 

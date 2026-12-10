@@ -1019,3 +1019,24 @@ label.meat input { width: 20px; height: 20px; flex: none; margin: 0; accent-colo
 #keyPanel .x { position: sticky; float: right; top: 0; right: 0; z-index: 4; width: 40px; height: 36px; margin: -6px -8px 0 0; padding: 0; background: #0d1a29; border-radius: 50%; line-height: 1; }
 .panel > h3:has(> .x) { display: flex; justify-content: space-between; align-items: center; min-height: 36px; margin-top: -6px !important; } .panel > h3 > .x { float: none; margin: 0 -8px 0 0; min-width: 40px; min-height: 36px; font-size: 22px; }
 .leaflet-container a.leaflet-popup-close-button { background: #0e1c2c; z-index: 2; } .leaflet-container a.leaflet-popup-close-button:hover { background: #22374f; }
+
+/* v216: Why here, played on the chart */
+.pp .ppPlay { display: block; width: 100%; min-height: 42px; margin: 0 0 8px; border: 0; border-radius: 10px; background: #fbe36a; color: #14202c; font: 700 14.5px/1 system-ui, sans-serif; cursor: pointer; }
+#whyCard { position: absolute; left: calc(var(--rail) + (100% - var(--rail)) / 2); transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 1003; width: min(440px, calc(100vw - var(--rail) - 24px)); box-sizing: border-box; padding: 8px 12px 10px; background: var(--panel); border: 1px solid rgba(251,227,106,.45); border-radius: 14px; backdrop-filter: blur(8px); box-shadow: 0 8px 28px rgba(0,0,0,.45); color: var(--text); }
+#whyCard[hidden] { display: none; }
+#whyCard button { font: inherit; color: var(--text); background: none; border: 0; cursor: pointer; }
+#whyCard button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.wy-hd { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--muted); }
+#whyCard .wy-hd .x { width: 40px; height: 32px; margin-right: -8px; font-size: 22px; line-height: 1; color: var(--muted); }
+.wy-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 17px; color: #fff; }
+#wyD { font-weight: 800; font-variant-numeric: tabular-nums; } #wyD.up { color: #7fe3a1; } #wyD.dn { color: #ff9c8a; }
+#wyTxt { margin: 3px 0 8px; min-height: 2.7em; font-size: 14px; line-height: 1.35; }
+.wy-sc { display: flex; align-items: center; gap: 10px; } .wy-bar { flex: 1; height: 10px; border-radius: 6px; background: rgba(255,255,255,.14); overflow: hidden; }
+#wyFill { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #f0745f, #fbe36a); transition: width .7s ease; } #wyS { font-size: 15px; color: #fbe36a; font-variant-numeric: tabular-nums; }
+.wy-ct { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+#whyCard .wy-ct button { min-width: 42px; height: 40px; border: 1px solid var(--line); border-radius: 9px; font-size: 13.5px; font-weight: 600; white-space: nowrap; } #whyCard .wy-ct #wyPlay { padding: 0 12px; } #whyCard .wy-ct #wyPrev, #whyCard .wy-ct #wyNext { font-size: 22px; line-height: 1; padding-bottom: 3px; } #whyCard .wy-ct button:disabled { opacity: .35; cursor: default; }
+#wyDots { flex: 1; display: flex; gap: 3px; min-width: 0; } #wyDots i { flex: 1; height: 30px; cursor: pointer; background: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.2)) center / 100% 5px no-repeat; } #wyDots i.on { background-image: linear-gradient(#fbe36a, #fbe36a); }
+body.whyplay .leaflet-data-pane img:not(.why-img) { opacity: 0 !important; } .why-img { transition: opacity .6s ease; }
+body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none !important; }
+@media (max-width: 640px) { #whyCard { left: 8px; right: 8px; width: auto; transform: none; bottom: calc(var(--bar) + 8px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .why-img, #wyFill { transition: none; } }

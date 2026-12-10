@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=215">
+<link rel="stylesheet" href="style.css?v=216">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -290,7 +290,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Leaving from</span><button type="button" class="port-btn" title="Change home port"></button></div>
   <div class="row2"><span class="lbl">Max run</span><input id="maxRun" type="range" min="20" max="200" step="5"><span id="maxRunVal" class="val"></span></div>
   <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl">fm</span></div>
-  <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, steep bottom and eddy edges, and marks it down in strong current. A starting point, not a promise.</p>
+  <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, fronts, salinity edges, eddy edges and steep bottom. Murky water and strong current take points off, and oxygen counts where it runs low. Tap a spot, then Play why, to watch how it adds up. A starting point, not a promise.</p>
   <p id="fishBasis" class="hint"></p>
   <button id="fishAlt" type="button" hidden></button>
   <ol id="spotList"></ol>
@@ -465,12 +465,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=215"></script>
+<script src="i18n.js?v=216"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=215"></script>
+<script src="outlook.js?v=216"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=215"></script>
+<script src="app.js?v=216"></script>
 </body>
 </html>

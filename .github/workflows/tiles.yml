@@ -11,6 +11,9 @@ name: global-tiles
 on:
   schedule:
     - cron: "17 */3 * * *"
+  push:                  # a change to the builder rebuilds right away instead of waiting for the next 3-hour check
+    branches: [main]
+    paths: [tiles.py]
   workflow_dispatch:
     inputs:
       layers:

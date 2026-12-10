@@ -457,6 +457,9 @@ def src_ftle(idx, out, box=None):
         je = min(j1, j + band)
         lats = -90 + (np.arange(j - 1, je + 1) + 0.5) * c
         res[j:je, i0:i1] = ftle_rows(U, V, g, lats, lons, wrap=not box)
+    # one current day with nothing in it stops every particle where it starts, and the whole ocean comes out 0 (Dec 10 2026)
+    if not np.nanmax(np.abs(res)) > 0.02:
+        raise RuntimeError(f"Fronts for {end} came out flat")
     print(f"ftle {end}: computed {(j1 - j0) * (i1 - i0) / 1e6:.0f} M cells in {time.time() - t0:.0f} s", flush=True)
     stamp = "ftle:" + ",".join(f"{dates[k]}" for k in pick) + ":" + ",".join(
         str(idx["layers"]["ugos"]["days"][dates[k]].get("stamp", "")) for k in sorted(set(pick)))
@@ -654,6 +657,16 @@ def load_index(out):
     return {"v": 1, "layers": {}}
 
 
+def put_day(lay, day, src, info):
+    """List a built day. Tiles cache for a year at their dated path, so a day built again gets a revision the app adds to
+    the address; otherwise anyone who saw the first copy would keep it."""
+    old = lay["days"].get(day)
+    if old or day in lay.get("blank", []):
+        info = dict(info, rev=(old or {}).get("rev", 0) + 1)
+    lay["blank"] = [d for d in lay.get("blank", []) if d != day]
+    lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -696,7 +709,7 @@ def main():
             except Exception as ex:  # noqa: BLE001
                 failed.append(key); print(f"::warning::{key} build failed: {str(ex)[:200]}", flush=True)
                 continue
-            lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
+            put_day(lay, day, src, info)
             built.append(f"{key}/{day}")
             for d in sorted(lay["days"])[:-KEEP_DAYS]:
                 lay.setdefault("expired", []).append(d); lay["days"].pop(d)
@@ -724,8 +737,7 @@ def main():
                 print(f"{key} {day}: blank at the source, trying the day before", flush=True)
                 lay["blank"] = sorted(set(lay["blank"]) | {day})
                 continue
-            lay["blank"] = [d for d in lay["blank"] if d != day]
-            lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
+            put_day(lay, day, src, info)
             built.append(f"{key}/{day}")
             break
         # Fronts reads 6 days of currents: fill in any of the 5 days before the newest that aren't built (the first run,
@@ -742,8 +754,7 @@ def main():
                     if not info["tiles"]:
                         lay["blank"] = sorted(set(lay["blank"]) | {day})
                         continue
-                    lay["blank"] = [d for d in lay["blank"] if d != day]
-                    lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
+                    put_day(lay, day, src, info)
                     built.append(f"{key}/{day}")
                 except Exception as ex:  # noqa: BLE001
                     print(f"{key} {day}: backfill not available ({str(ex)[:120]})", flush=True)

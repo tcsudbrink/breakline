@@ -20,6 +20,23 @@
     es: {
       name: 'Español',
       STR: {
+        // v216: Why here, played on the chart
+        'Play why': 'Ver por qué', 'Pause': 'Pausa', 'Replay': 'Repetir',
+        'Play': 'Ver', 'Previous layer': 'Capa anterior', 'Next layer': 'Capa siguiente',
+        'Temp where they feed': 'Temp. donde comen', 'Bottom shape': 'Forma del fondo', 'Reefs and wrecks': 'Arrecifes y naufragios',
+        'Dissolved oxygen': 'Oxígeno disuelto', 'Depth and distance off': 'Profundidad y distancia', 'The score': 'El puntaje',
+        'Right on an edge, the bright line.': 'Justo en un borde, la línea brillante.', 'An edge runs close by.': 'Un borde pasa cerca.', 'No real edge here, so it adds little.': 'Aquí no hay un borde claro, así que suma poco.',
+        '{t}, right in the range {f} like ({a}-{b}°F).': '{t}, justo en el rango ideal para {f} ({a}-{b}°F).', '{t}, outside the range {f} like best ({a}-{b}°F).': '{t}, fuera del rango ideal para {f} ({a}-{b}°F).', '{t} at {z}: right for {f}.': '{t} a {z}: ideal para {f}.',
+        '{t} at {z}: not ideal for {f}, so points come off.': '{t} a {z}: no es ideal para {f}, así que resta puntos.', '{t} on the bottom: right for {f}.': '{t} en el fondo: ideal para {f}.', '{t} on the bottom: not ideal for {f}, so points come off.': '{t} en el fondo: no es ideal para {f}, así que resta puntos.',
+        'Right on a temp break, the bright line. Bait stacks up here.': 'Justo en un quiebre de temperatura, la línea brillante. Aquí se junta la carnada.', 'A weaker temp break runs close by.': 'Un quiebre de temperatura más débil pasa cerca.', 'No temp break here, so it adds little.': 'Aquí no hay quiebre de temperatura, así que suma poco.',
+        'On a front: currents pull water, weed and bait together here.': 'En un frente: las corrientes juntan agua, sargazo y carnada aquí.', 'A weaker front runs close by.': 'Un frente más débil pasa cerca.', 'No front here, so it adds little.': 'Aquí no hay frente, así que suma poco.',
+        'On the edge of an eddy, where the current runs.': 'En el borde de un remolino, donde corre la corriente.', 'An eddy edge is close by.': 'El borde de un remolino está cerca.', 'Not near an eddy edge, so it adds little.': 'Lejos del borde de un remolino, así que suma poco.',
+        'Steep bottom pushes bait up here.': 'El fondo empinado empuja la carnada hacia arriba.', 'Some slope close by.': 'Hay algo de pendiente cerca.', 'Fairly flat here, so it adds little.': 'Bastante plano, así que suma poco.',
+        'Charted reefs or wrecks right here.': 'Arrecifes o naufragios marcados justo aquí.', 'Charted reefs or wrecks close by.': 'Arrecifes o naufragios marcados cerca.', 'None charted close by.': 'Ninguno marcado cerca.',
+        'You can see about {n} ft down: clean enough for {f}.': 'Se ve hasta unos {n} ft: agua limpia para {f}.', 'You can see about {n} ft down: murkier than {f} like, so points come off.': 'Se ve hasta unos {n} ft: más turbia de lo ideal para {f}, así que resta puntos.', '{o} mg/L at {z}: low, which keeps {f} up near the surface.': '{o} mg/L a {z}: bajo, lo que mantiene {f} cerca de la superficie.',
+        '{o} mg/L at {z}: plenty, so it changes nothing here.': '{o} mg/L a {z}: suficiente, así que aquí no cambia nada.', '{o} mg/L at {z}: low, and bottom fish move out of it.': '{o} mg/L a {z}: bajo, y los peces de fondo se van.', '{n} fm: not the depth or distance from land {f} like best, so points come off.': '{n} fm: no es la profundidad o distancia de tierra ideal para {f}, así que resta puntos.',
+        '{k} kt: easy to fish.': '{k} kt: fácil de pescar.', '{k} kt: strong and hard to fish, so points come off.': '{k} kt: fuerte y difícil de pescar, así que resta puntos.', 'Doesn\'t count for {f}: {l}.': 'No cuenta para {f}: {l}.',
+        'No reading here: {l}.': 'Sin lectura aquí: {l}.', 'It all adds up to {s}/100 for {f}.': 'Todo suma {s}/100 para {f}.',
         // v205: guided chat, spot stepper, tour
         'land': 'tierra', 'shoreline': 'orilla', 'not out yet': 'aún no sale', 'Wind now': 'Viento ahora', 'Seas now': 'Olas ahora', 'Front strength': 'Fuerza del frente', 'Current shear': 'Cizalla de corriente', 'Weed': 'Sargazo', 'Hot-spot score': 'Puntuación', 'Current': 'Corriente', 'Spot': 'Punto', 'Fish haven': 'Arrecife artificial', 'Obstruction': 'Obstrucción', 'From you': 'Desde ti', 'Tide': 'Marea', 'loading…': 'cargando…', 'Wind & seas': 'Viento y olas',
         'Change icon': 'Cambiar icono', 'Delete spot': 'Borrar punto', 'Tap again to delete': 'Toca otra vez para borrar', 'Rename': 'Renombrar', 'Diamond': 'Rombo', 'Fish': 'Pez', 'Wreck': 'Naufragio', 'Reef': 'Arrecife', 'Anchor': 'Ancla', 'Buoy': 'Boya', 'Star': 'Estrella', 'Flag': 'Bandera', 'Birds': 'Aves', 'Dock': 'Muelle', 'Hazard': 'Peligro',
@@ -245,6 +262,23 @@
     pt: {
       name: 'Português',
       STR: {
+        // v216: Why here, played on the chart
+        'Play why': 'Ver por quê', 'Pause': 'Pausar', 'Replay': 'Repetir',
+        'Play': 'Ver', 'Previous layer': 'Camada anterior', 'Next layer': 'Próxima camada',
+        'Temp where they feed': 'Temp. onde comem', 'Bottom shape': 'Forma do fundo', 'Reefs and wrecks': 'Recifes e naufrágios',
+        'Dissolved oxygen': 'Oxigênio dissolvido', 'Depth and distance off': 'Profundidade e distância', 'The score': 'A pontuação',
+        'Right on an edge, the bright line.': 'Bem em uma borda, a linha brilhante.', 'An edge runs close by.': 'Uma borda passa perto.', 'No real edge here, so it adds little.': 'Aqui não há uma borda clara, então soma pouco.',
+        '{t}, right in the range {f} like ({a}-{b}°F).': '{t}, bem na faixa ideal para {f} ({a}-{b}°F).', '{t}, outside the range {f} like best ({a}-{b}°F).': '{t}, fora da faixa ideal para {f} ({a}-{b}°F).', '{t} at {z}: right for {f}.': '{t} a {z}: ideal para {f}.',
+        '{t} at {z}: not ideal for {f}, so points come off.': '{t} a {z}: não é ideal para {f}, então tira pontos.', '{t} on the bottom: right for {f}.': '{t} no fundo: ideal para {f}.', '{t} on the bottom: not ideal for {f}, so points come off.': '{t} no fundo: não é ideal para {f}, então tira pontos.',
+        'Right on a temp break, the bright line. Bait stacks up here.': 'Bem em uma quebra de temperatura, a linha brilhante. A isca se junta aqui.', 'A weaker temp break runs close by.': 'Uma quebra de temperatura mais fraca passa perto.', 'No temp break here, so it adds little.': 'Aqui não há quebra de temperatura, então soma pouco.',
+        'On a front: currents pull water, weed and bait together here.': 'Em uma frente: as correntes juntam água, sargaço e isca aqui.', 'A weaker front runs close by.': 'Uma frente mais fraca passa perto.', 'No front here, so it adds little.': 'Aqui não há frente, então soma pouco.',
+        'On the edge of an eddy, where the current runs.': 'Na borda de um redemoinho, onde a corrente passa.', 'An eddy edge is close by.': 'A borda de um redemoinho está perto.', 'Not near an eddy edge, so it adds little.': 'Longe da borda de um redemoinho, então soma pouco.',
+        'Steep bottom pushes bait up here.': 'O fundo íngreme empurra a isca para cima.', 'Some slope close by.': 'Há algum declive perto.', 'Fairly flat here, so it adds little.': 'Bem plano, então soma pouco.',
+        'Charted reefs or wrecks right here.': 'Recifes ou naufrágios marcados bem aqui.', 'Charted reefs or wrecks close by.': 'Recifes ou naufrágios marcados perto.', 'None charted close by.': 'Nenhum marcado perto.',
+        'You can see about {n} ft down: clean enough for {f}.': 'Dá para ver até uns {n} ft: água limpa para {f}.', 'You can see about {n} ft down: murkier than {f} like, so points come off.': 'Dá para ver até uns {n} ft: mais turva que o ideal para {f}, então tira pontos.', '{o} mg/L at {z}: low, which keeps {f} up near the surface.': '{o} mg/L a {z}: baixo, o que mantém {f} perto da superfície.',
+        '{o} mg/L at {z}: plenty, so it changes nothing here.': '{o} mg/L a {z}: suficiente, então aqui não muda nada.', '{o} mg/L at {z}: low, and bottom fish move out of it.': '{o} mg/L a {z}: baixo, e os peixes de fundo saem.', '{n} fm: not the depth or distance from land {f} like best, so points come off.': '{n} fm: não é a profundidade ou distância da terra ideal para {f}, então tira pontos.',
+        '{k} kt: easy to fish.': '{k} kt: fácil de pescar.', '{k} kt: strong and hard to fish, so points come off.': '{k} kt: forte e difícil de pescar, então tira pontos.', 'Doesn\'t count for {f}: {l}.': 'Não conta para {f}: {l}.',
+        'No reading here: {l}.': 'Sem leitura aqui: {l}.', 'It all adds up to {s}/100 for {f}.': 'Tudo soma {s}/100 para {f}.',
         // v205: guided chat, spot stepper, tour
         'land': 'terra', 'shoreline': 'margem', 'not out yet': 'ainda não saiu', 'Wind now': 'Vento agora', 'Seas now': 'Ondas agora', 'Front strength': 'Força da frente', 'Current shear': 'Cisalhamento da corrente', 'Weed': 'Sargaço', 'Hot-spot score': 'Pontuação', 'Current': 'Corrente', 'Spot': 'Ponto', 'Fish haven': 'Recife artificial', 'Obstruction': 'Obstrução', 'From you': 'De você', 'Tide': 'Maré', 'loading…': 'carregando…', 'Wind & seas': 'Vento e ondas',
         'Change icon': 'Mudar ícone', 'Delete spot': 'Apagar ponto', 'Tap again to delete': 'Toque de novo para apagar', 'Rename': 'Renomear', 'Diamond': 'Losango', 'Fish': 'Peixe', 'Wreck': 'Naufrágio', 'Reef': 'Recife', 'Anchor': 'Âncora', 'Buoy': 'Boia', 'Star': 'Estrela', 'Flag': 'Bandeira', 'Birds': 'Aves', 'Dock': 'Píer', 'Hazard': 'Perigo',
