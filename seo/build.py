@@ -14,6 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = 'https://www.breaklinefishing.com'
 UPDATED = '2026-12-05'
 UPDATED_TXT = 'December 5, 2026'
+# pages revised since: slug -> (date, text)
+REVISED = {k: ('2026-12-10', 'December 10, 2026') for k in ('fish-water-temperature-chart', 'bottom-fishing-charts')}
 
 # ---------- species table straight from app.js ----------
 src = open(os.path.join(ROOT, 'app.js'), encoding='utf-8').read()
@@ -120,9 +122,9 @@ PAGES['fish-water-temperature-chart'] = dict(
     title='Fish Water Temperature Chart: Tuna, Marlin, Mahi, Snapper and More · Breakline',
     desc='Preferred water temperatures for 40+ saltwater species: yellowfin, bluefin, bigeye, mahi, wahoo, marlin, sailfish, swordfish, snapper, grouper, tilefish, sea bass, striped bass, redfish and more.',
     h1='Saltwater fish water temperature chart',
-    answer='Most offshore pelagics want warm water: mahi about <b>74-82°F</b> and blue marlin about <b>75-84°F</b>, yellowfin tuna about <b>72-79°F</b> and white marlin about <b>71-78°F</b>, bluefin tuna much cooler at about <b>58-68°F</b>. Bottom fish follow the bottom temperature instead: red snapper about <b>64-78°F</b> on the bottom, black sea bass about <b>50-64°F</b>, tilefish colder still. The full table is below.',
+    answer='Most offshore pelagics want warm water: mahi and white marlin about <b>73-84°F</b>, blue marlin about <b>75-84°F</b> and yellowfin tuna about <b>71-84°F</b>, with bluefin tuna much cooler at about <b>57-72°F</b>. Bottom fish follow the bottom temperature instead: red snapper about <b>64-82°F</b> on the bottom, black sea bass about <b>49-76°F</b>, golden tilefish colder still at about <b>49-57°F</b>. The full table is below.',
     body='''
-<p>These are the windows Breakline's <b>Where to fish</b> picks use. "Best" is where the species is most often caught; "fishable" is the outer edge where you can still find them. Fish follow food as much as temperature, so the best water is usually a temperature in range <i>plus</i> an edge: a temp break, a color change, a canyon wall or an eddy edge. See <a href="/how-to-read-sst-charts">how to read an SST chart</a>.</p>
+<p>These are the windows Breakline's <b>Where to fish</b> picks use. They were checked in December 2026 against published tagging, catch and survey studies. "Best" is where the species is most often found or caught; "fishable" is the outer edge where you can still find them. Fish follow food as much as temperature, so the best water is usually a temperature in range <i>plus</i> an edge: a temp break, a color change, a canyon wall or an eddy edge. See <a href="/how-to-read-sst-charts">how to read an SST chart</a>.</p>
 ''' + TEMP_TABLES + '''
 <h2>How to use these numbers</h2>
 <ul>
@@ -355,11 +357,11 @@ PAGES['bottom-fishing-charts'] = dict(
 <h2>Depth and bottom temperature by species</h2>
 ''' + table(['Species', 'Best bottom temp', 'Where Breakline looks'], '\n'.join(
         f"<tr><td>{html.escape(s['label'])}</td><td><b>{s['bot'][1]}-{s['bot'][2]}°F</b></td><td>{d}</td></tr>" for s, d in zip(bot, [
-            'Hard bottom and wrecks, best 15-45 fathoms (90-270 ft); Hatteras south and the Gulf',
+            'Hard bottom and wrecks, best 11-55 fathoms (65-330 ft); Hatteras south and the Gulf',
             'Ledges and reefs, best 8-40 fathoms (50-240 ft); Hatteras south and the Gulf',
-            'Hard bottom, best 12-50 fathoms (70-300 ft); Hatteras south and the Gulf',
+            'Hard bottom, best 8-40 fathoms (50-240 ft); Hatteras south and the Gulf',
             'Reefs and wrecks, best 10-35 fathoms (60-210 ft); Hatteras south and the Gulf',
-            'Wrecks, reefs and rock, best 5-40 fathoms (30-240 ft); the Carolinas north, deeper in winter',
+            'Wrecks, reefs and rock, best 5-55 fathoms (30-330 ft); the Carolinas north, deeper in winter',
             'Steep walls and the shelf edge, best 45-120 fathoms (270-720 ft)',
             'Clay slopes on the outer shelf and canyons, best 80-200 fathoms (480-1,200 ft)',
         ]))) + '''
@@ -379,7 +381,7 @@ PAGES['bottom-fishing-charts'] = dict(
 <li>If nothing bites in 15 minutes, move to the next pick. Breakline ranks several within your run.</li>
 </ul>
 ''',
-    faq=[('What depth are red snapper in?', 'Most are caught in about 90-270 feet (15-45 fathoms) over hard bottom and wrecks, though they range shallower and deeper.'),
+    faq=[('What depth are red snapper in?', 'Most are found in about 65-330 feet (11-55 fathoms) over hard bottom and wrecks, though they range shallower and deeper.'),
          ('What bottom temperature do black sea bass like?', next((f"About {s['bot'][1]}-{s['bot'][2]}°F on the bottom. They move offshore to deeper, warmer bottom water in winter." for s in SP if s['key'] == 'seabass'), '')),
          ('How deep are golden tilefish?', 'Usually about 480-1,200 feet (80-200 fathoms) on clay slopes along the outer shelf and canyons, in bottom water around the low to mid 50s °F.'),
          ('Does surface temperature matter for bottom fishing?', 'Very little. Bottom fish live in the bottom water, which can be 10-20°F colder than the surface in summer. Breakline scores them on bottom temperature instead.')],
@@ -461,7 +463,7 @@ def page(slug, p):
     url = f'{SITE}/{slug}'
     ld = [
         {'@context': 'https://schema.org', '@type': 'Article', 'headline': strip(p['h1']), 'description': p['desc'],
-         'datePublished': UPDATED, 'dateModified': UPDATED, 'mainEntityOfPage': url, 'image': f'{SITE}/img/sst.jpg',
+         'datePublished': UPDATED, 'dateModified': REVISED.get(slug, (UPDATED,))[0], 'mainEntityOfPage': url, 'image': f'{SITE}/img/sst.jpg',
          'author': {'@type': 'Organization', 'name': 'Breakline', 'url': SITE},
          'publisher': {'@type': 'Organization', 'name': 'Breakline', 'url': SITE, 'logo': {'@type': 'ImageObject', 'url': f'{SITE}/icon.svg'}}},
         {'@context': 'https://schema.org', '@type': 'FAQPage', 'mainEntity': [
@@ -488,7 +490,7 @@ def page(slug, p):
 <meta property="og:description" content="{e(p['desc'])}">
 <meta property="og:url" content="{url}">
 <meta property="og:image" content="{SITE}/img/sst.jpg">
-<meta property="article:modified_time" content="{UPDATED}">
+<meta property="article:modified_time" content="{REVISED.get(slug, (UPDATED,))[0]}">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="site.css">
 <script src="track.js"></script>
@@ -505,14 +507,14 @@ def page(slug, p):
 <main class="art">
   <p class="crumbs"><a href="/">Breakline</a> › <a href="/fishing-guides">Fishing guides</a></p>
   <h1>{p['h1']}</h1>
-  <p class="upd">Updated {UPDATED_TXT} · By the Breakline team</p>
+  <p class="upd">Updated {REVISED.get(slug, (0, UPDATED_TXT))[1]} · By the Breakline team</p>
   <p class="answer">{p['answer']}</p>
   {p['body']}
   <section class="faq"><h2>Questions</h2>{faq}</section>
   <div class="cta-box">
     <h2>See it on today's chart</h2>
-    <p>Breakline puts water temp, color, altimetry, currents, weedlines and picks for 40+ species on one chart, updated every hour. 5 days free, no card needed, then $100 a year.</p>
-    <a class="btn big" href="/app?signup">Start your 5-day free trial</a>
+    <p>Breakline puts water temp, color, altimetry, currents, weedlines and picks for 40+ species on one chart, updated every hour. Free through December 31, no card needed, then $100 a year.</p>
+    <a class="btn big" href="/app?signup">Start free through December 31</a>
   </div>
   <h2>Related guides</h2>
   <div class="rel">{rel}</div>
@@ -552,7 +554,7 @@ def main():
     for slug in ['fishing-guides', *PAGES]:
         if f'{SITE}/{slug}' not in urls:
             urls.append(f'{SITE}/{slug}')
-    lines = [f'  <url><loc>{u}</loc>' + (f'<lastmod>{UPDATED}</lastmod>' if u.rsplit('/', 1)[-1] in PAGES or u.endswith('fishing-guides') else '') + '</url>' for u in urls]
+    lines = [f'  <url><loc>{u}</loc>' + (f'<lastmod>{REVISED.get(u.rsplit(chr(47), 1)[-1], (UPDATED,))[0]}</lastmod>' if u.rsplit('/', 1)[-1] in PAGES or u.endswith('fishing-guides') else '') + '</url>' for u in urls]
     open(sm, 'w', encoding='utf-8', newline='\n').write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + '\n'.join(lines) + '\n</urlset>\n')
     # llms.txt: a plain map of the site for AI crawlers and answer engines
     ll = ['# Breakline', '',

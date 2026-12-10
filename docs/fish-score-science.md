@@ -1,0 +1,111 @@
+# Where to fish: the scores checked against published research
+
+December 10, 2026 (v218). Four research passes over tagging, catch and survey studies, done without seeing our numbers, then compared with the app.
+
+**How to read the Checked column.** *Opened* = I opened the paper or its abstract and saw the figure. *Reported* = a research pass read it, but I could not open it again (NOAA's library and some journals block downloads). *Thin* = no good study exists.
+
+Temperatures are °F as [coldest, best from, best to, hottest].
+
+## The one outright mistake
+
+**Oxygen.** The published line where tuna and billfish get squeezed toward the surface is 3.5 **mL/L** ([Prince 2010](https://iotc.org/sites/default/files/documents/proceedings/2011/wpb/IOTC-2011-WPB09-INF07.pdf), opened). That is about 5.0 mg/L. We had typed it as 3.5 **mg/L**, so the bonus came on too late. Now 5.0.
+
+## Surface fish: what changed
+
+Most of the old windows came from anglers' rules of thumb. The common fault was a top end set too low, which marked down or zeroed water the fish are known to use.
+
+| Fish | Was | Now | Why | Checked |
+|---|---|---|---|---|
+| Yellowfin (Atlantic, Gulf) | 68, 72, 79, 84 | 65, 71, 84, 89 | Gulf fish are tied to 82-86°F water ([Ramírez-Mendoza 2024](https://www.nature.com/articles/s41598-024-58613-7)); NOAA range 64-88°F | Opened / reported |
+| Bigeye | 63, 66, 75, 80 | 60, 66, 79, 84 | Found from 55 to 84°F; depth matters more than the surface | Reported |
+| Atlantic bluefin | 52, 58, 68, 74 | 50, 57, 72, 80 | Off North Carolina in winter, 71% of time in 68-73°F; up to 82°F ([Walli 2009](https://doi.org/10.1371/journal.pone.0006151)) | Opened |
+| Mahi | 70, 74, 82, 86 | 66, 73, 84, 90 | Recreational catch peaks at 81°F, fish above 66°F ([Farrell 2014](https://scholars.duke.edu/publication/1020334)) | Opened (abstract) |
+| White marlin | 68, 71, 78, 83 | 68, 73, 84, 88 | Mostly in 75-84°F water, surface above 72°F ([ICCAT](https://www.iccat.int/Documents/SCRS/Manual/CH2/2_1_7_WHM_ENG.pdf)) | Opened |
+| Sailfish (Atlantic) | 72, 75, 82, 86 | 71, 76, 84, 90 | Florida catches average 79°F ([Pratt 2021](https://nsuworks.nova.edu/mako/vol2021/iss1/1)); tagged fish mostly 77-84°F | Opened (abstract) / reported |
+| Blackfin | 68, 72, 80, 84 | 66, 72, 83, 89 | 89% of time in 71-80°F, range to 91°F; only nine fish, one spring month | Reported, thin |
+| Wahoo | 70, 73, 80, 85 | 66, 71, 82, 87 | Baja tags 77 ± 2°F, Atlantic tags mostly 64-82°F | Reported |
+| Wahoo (tropical E. Pacific) | 72, 75, 85, 89 | 68, 73, 84, 89 | Same, plus tuna-boat catches at 68-77°F | Reported |
+| King mackerel | 65, 68, 76, 82 | 65, 69, 82, 88 | Most abundant above 68°F ([Gulf Council 2016](https://fisheryprogress.org/sites/default/files/documents_actions/EFH-5-Year-Revew-plus-App-A-and-B_Final_12-2016.pdf)); the top end is a judgment call | Opened, thin |
+| Spanish mackerel | 66, 70, 82, 86 | 62, 70, 82, 92 | Adults found from 60 to 93°F (same report) | Opened |
+| Cobia | 66, 68, 80, 86 | 63, 68, 84, 89 | Almost all time above 64°F ([Jensen & Graves 2020](https://doi.org/10.1186/s40317-020-00212-0)); picks 73-85°F in warm months | Opened / reported |
+| False albacore | 62, 67, 73, 78 | 60, 67, 84, 89 | Most abundant at 75-86°F ([ICCAT](https://www.iccat.int/Documents/SCRS/Manual/CH2/2_1_10_5_LTA_ENG.pdf)), tropical Atlantic | Opened, thin |
+| Mako | 60, 64, 70, 75 | 58, 64, 74, 81 | Mostly 64-72°F ([Santos 2021](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2021.686343/full)), but long spells at 72-81°F ([Vaudo 2016](https://digitalcommons.uri.edu/bio_facpubs/593)) | Opened |
+| Dorado (E. Pacific) | 72, 76, 84, 88 | 66, 75, 84, 90 | Best 75-82°F, range 65-88°F. Fades out at 90 so Costa Rica's 88°F water in peak season isn't a flat zero (our call) | Reported |
+| Striped marlin | 66, 69, 77, 81 | 62, 69, 81, 87 | One Cabo study says 72-75°F, a later one 79-82°F; a wide window covers both | Reported, conflicting |
+| Blue marlin (Pacific) | 76, 79, 86, 90 | 74, 77, 86, 90 | Hawaii and Central Pacific 77-84°F | Reported |
+| Pacific bluefin | 59, 62, 68, 72 | 55, 62, 70, 77 | Party boats 63-70°F, gillnets 55-64°F ([Runcie 2019](https://doi.org/10.1111/fog.12418)) | Opened (summary) |
+| Yellowtail | 59, 63, 70, 74 | 57, 63, 74, 79 | South Australia: activity keeps rising to 78°F | Reported |
+| Albacore | 58, 61, 66, 70 | 54, 59, 68, 71 | Catch peaks at 59-68°F, 99% of tags 54-70°F | Reported |
+| Southern bluefin | 55, 59, 66, 70 | 55, 61, 71, 75 | Young fish in the Bight do best at 66-72°F ([Eveson 2015](https://www.gfdl.noaa.gov/wp-content/uploads/files/administrative/2015_marine_workshop/eveson_etal_2015_gab_forecasting.pdf)). Big fish use 50-68°F water, so the cool end stays. Also fished on the shelf now (20 fathoms, was 40) | Opened |
+| Swordfish, night | 62, 66, 80, 85 | 57, 64, 84, 90 | Range 57-88°F. At ~215 ft, Florida fish sit in 74-79°F at night ([Lerner 2013](https://billfish.org/wp-content/uploads/2023/09/swordfish-vertical-distribution-and-habitat-use-in-relation-to-diel-and-lunar-cycles-in-the-western-north-atlantic.pdf)); our window there stopped at 70°F, now 79°F | Opened / reported |
+
+**Hawaii albacore** were scored on a cool California surface window, so they could never score there. Tropical fish live at 500-1,000 ft by day in 64-77°F water ([Domokos 2007](https://www.soest.hawaii.edu/PFRP/reprints/domokos_Am_Samoa_albacore.pdf), opened; two fish). Hawaii now uses temperature at about 510 ft.
+
+Temperature at depth was also widened for yellowfin, bigeye, Atlantic bluefin and southern bluefin.
+
+## Bottom fish (bottom temperature)
+
+| Fish | Was | Now | Why | Checked |
+|---|---|---|---|---|
+| Red snapper | 58, 64, 78, 84; 15-45 fathoms | 57, 64, 82, 88; 11-55 fathoms | Found at 57-86°F (Gulf Council 2016); shallower in the eastern Gulf, deeper in the western Gulf | Opened / reported |
+| Red grouper | 58, 62, 76, 80; 12-50 fathoms | 58, 64, 78, 86; 8-40 fathoms | Mostly 66-77°F, range 59-86°F, mainly under 200 ft | Reported |
+| Gray triggerfish | 60, 66, 80, 84 | 58, 70, 84, 88 | Rare below 68°F, peak 81°F ([SEDAR41-DW11](https://sedarweb.org/documents/s41dw11-habitat-models-for-gray-triggerfish-collected-in-fishery-independent-trap-surveys-off-the-southeastern-united-states)) | Opened |
+| Black sea bass | 44, 50, 64, 70; 5-40 fathoms | 45, 49, 76, 82; 5-55 fathoms | Fall fish mostly 61-81°F; body works best at 76°F ([Slesinger 2019](https://doi.org/10.1371/journal.pone.0218390)); deeper in winter | Opened / reported |
+| Blueline tilefish | 48, 52, 60, 64 | 48, 56, 68, 74 | Adults 57-64°F (Gulf Council 2016); Florida says 59-73°F | Opened / reported |
+
+**Tilefish and hard bottom.** Blueline numbers fall as hard bottom increases ([Spanik 2025](https://spo.nmfs.noaa.gov/sites/default/files/pdf-content/fish-bull/1233_03_Spanik_508.pdf), opened). Golden tilefish dig in clay. Charted reefs and wrecks no longer add points for either; that share moved to steep bottom.
+
+## Inshore
+
+| Fish | Was | Now | Why | Checked |
+|---|---|---|---|---|
+| Flounder | 50, 58, 76, 84 | 46, 58, 80, 90 | Summer flounder to 81°F, southern flounder to 95°F | Reported |
+| Striped bass | 45, 52, 66, 74 | 41, 50, 74, 84 | Maryland calls up to 82°F suitable, over 86°F unsuitable ([MDNR 2022](https://www.chesapeakebay.net/channel_files/44200/j.fish_git_172022_revising_striped_bass_oxygen_and_water_temperature_thresholds_for_the_chespeake_bay.pptx.pdf)); ocean fish 41-59°F | Opened / reported |
+| Snook | 64, 72, 86, 90 | 58, 70, 86, 92 | Stop feeding near 58°F | Reported |
+| Tarpon | 72, 77, 88, 92 | 68, 76, 88, 92 | Show up from 68-77°F ([Stephens 2024](https://doi.org/10.1371/journal.pone.0298394)); studies disagree on the warm end | Opened |
+
+## What held up
+
+Atlantic blue marlin, Pacific sailfish, tropical Pacific yellowfin, black marlin, spearfish, bonito, daytime swordfish (depth and bottom temperature), gag grouper, golden tilefish temperature, amberjack, red drum and speckled trout. Spearfish, bonito and amberjack held up mostly because so little has been published.
+
+## The ocean layers
+
+| Layer | What the research says | What we did |
+|---|---|---|
+| Temp breaks and fronts | Real but modest, and not always consistent | Kept |
+| Eddies: edge or middle? | Split. Hawaii longliners catch more in warm-core middles; other studies favor edges. It varies by ocean and fish, and nobody has tested it for trolling | Kept edges |
+| Mixed layer | A shallow layer helps surface fishing for tuna and sailfish. Blue marlin sightings at Central American lodges went the other way (Blondin 2023, reported) | Removed for blue marlin |
+| Low oxygen | Strong effect on how deep fish swim | Threshold fixed |
+| Salinity | No study ties catch to salinity edges | Left at its small 6% share |
+| Clarity | No offshore study found. Overlaps with chlorophyll | Left as is |
+| Strong current | No study supports marking fish down for it. Ours is there because it is hard to fish | Left as is; see below |
+| Sargassum | 73% of recreational mahi came from it (Farrell 2014) | Not in the mahi score yet |
+
+## Picks before and after (same morning, December 10)
+
+Top pick's score. Small moves are partly the hourly temperature updating between runs.
+
+| Port and fish | Before | After |
+|---|---|---|
+| Kona albacore | none | 98 |
+| Palm Beach false albacore | none | 79 |
+| Palm Beach king mackerel | 35 | 75 |
+| Palm Beach swordfish, night | 31 | 72 |
+| Los Sueños dorado | none | 30 |
+| Grand Isle amberjack | 70 | 85 |
+| Oregon Inlet bluefin | 85 | 93 |
+| Oregon Inlet black sea bass | 92 | 100 |
+| Oregon Inlet yellowfin | 91 | 88 |
+| Palm Beach sailfish | 83 | 84 |
+| Grand Isle red snapper | 80 | 83 |
+| Los Sueños sailfish | 52 | 45 |
+| Grand Isle blue marlin | 76 | 68 |
+
+These show the scores now agree better with the published ranges. They do not show that more fish get caught.
+
+## Open questions
+
+- **Shallow dead zone.** Oxygen for bottom fish is read at about 100 ft, so low-oxygen water shallower than that is not marked down yet.
+- **Florida sailfish.** The studies say they hug coasts and reefs more than other billfish. No study gives a depth for the winter reef edge.
+- **Weedlines for mahi.** The strongest single finding we do not use.
+- **How good can this get?** Published models leave about 65-85% of the variation in catch unexplained. Scoring our picks against logged trips, including blank days, would teach us more than further reading.

@@ -328,7 +328,7 @@ const LAYER_GUIDE = {
     what: 'Surface water temperature from satellites. Pick the source under the Water temp button: single passes are the sharpest but clouds leave holes; the blended and cloud-free products fill the holes by estimating, so they smooth out small breaks.',
     good: ['Temperature breaks: places where the colors bunch up tight, meaning the water changes 1-2°F or more within a mile or two. Bait collects on them and predators patrol them.',
       'Work the warm side of a break, and anywhere a break crosses structure (canyon heads, the 100 fathom curve, humps).',
-      'Match the water to the fish: open Where to fish and pick a species to see its sweet spot (yellowfin about 72-79°F, white marlin 71-78°F, mahi 74-82°F, bluefin 58-68°F).'],
+      'Match the water to the fish: open Where to fish and pick a species to see its sweet spot (yellowfin about 71-84°F, white marlin 73-84°F, mahi 73-84°F, bluefin 57-72°F).'],
     watch: 'A pass is a snapshot of the very top skin of the water, and it can be a day or more old. Breaks move several miles a day in the Gulf Stream.',
   },
   goes: {
@@ -383,7 +383,7 @@ const LAYER_GUIDE = {
   },
   o2: {
     what: 'Dissolved oxygen in the water, in mg/L, from the Copernicus ocean model (an estimate, not a measurement). Use the depth buttons to look below the surface: the surface is almost always well oxygenated, so the deeper levels are where this layer earns its keep.',
-    good: ['Tuna and billfish burn a lot of oxygen. Yellowfin, skipjack, marlin and sailfish mostly stay in water above about 3.5 mg/L; bigeye and swordfish can dive into much lower oxygen.',
+    good: ['Tuna and billfish burn a lot of oxygen. Yellowfin, skipjack, marlin and sailfish mostly stay in water above about 5 mg/L; bigeye and swordfish can dive into much lower oxygen.',
       'Where low-oxygen water comes up shallow (it shows as orange and red at 150-300 ft), the fish get squeezed into the top layer. That makes them easier to raise on the troll and on topwater. This is a big deal in the eastern Pacific (Costa Rica, Panama, Guatemala, Chiapas, Cabo).',
       'Where oxygen stays high deep down (blue), fish can spread out and dive, so run some baits deeper.',
       'Nearshore in the northern Gulf in summer, red near the bottom is the "dead zone": bottom fish move out of it.'],
@@ -3115,62 +3115,64 @@ function buildCurGrid() {
 // ---------- Where to fish ----------
 // Temperature windows (°F): [hard min, ideal min, ideal max, hard max], plus minimum depth (fm) and what structure matters most
 // ocean: 'atl' (Atlantic, Gulf, Caribbean), 'pac' (Eastern Pacific), or both
+// v218 (Tyler: "deep dive into scientific research ... double check the scores"): windows checked against tagging, catch and
+// survey studies; sources and what is still thin are in docs/fish-score-science.md. Change a number there and here together.
 const SPECIES = {
-  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [68, 72, 79, 84], tp: [72, 76, 86, 90], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.2 } },
-  bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [63, 66, 75, 80], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.2 } },
-  bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [52, 58, 68, 74], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
-  mahi: { label: 'Mahi', ocean: ['atl', 'eatl', 'haw', 'aus', 'ind'], t: [70, 74, 82, 86], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
-  white: { label: 'White marlin', ocean: ['atl', 'eatl'], t: [68, 71, 78, 83], fm: 40, w: { brk: 0.35, chl: 0.25, bot: 0.25, eddy: 0.15 } },
+  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [65, 71, 84, 89], tp: [72, 76, 86, 90], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.2 } },
+  bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [60, 66, 79, 84], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.2 } },
+  bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [50, 57, 72, 80], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
+  mahi: { label: 'Mahi', ocean: ['atl', 'eatl', 'haw', 'aus', 'ind'], t: [66, 73, 84, 90], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
+  white: { label: 'White marlin', ocean: ['atl', 'eatl'], t: [68, 73, 84, 88], fm: 40, w: { brk: 0.35, chl: 0.25, bot: 0.25, eddy: 0.15 } },
   blue: { label: 'Blue marlin', ocean: ['atl', 'eatl'], t: [72, 75, 84, 88], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
-  sailA: { label: 'Sailfish', ocean: ['atl', 'eatl'], t: [72, 75, 82, 86], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
-  blackfin: { label: 'Blackfin tuna', ocean: 'atl', t: [68, 72, 80, 84], fm: 20, w: { brk: 0.35, chl: 0.2, bot: 0.35, eddy: 0.1 } },
-  wahoo: { label: 'Wahoo', ocean: 'both', t: [70, 73, 80, 85], tp: [72, 75, 85, 89], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
+  sailA: { label: 'Sailfish', ocean: ['atl', 'eatl'], t: [71, 76, 84, 90], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
+  blackfin: { label: 'Blackfin tuna', ocean: 'atl', t: [66, 72, 83, 89], fm: 20, w: { brk: 0.35, chl: 0.2, bot: 0.35, eddy: 0.1 } },
+  wahoo: { label: 'Wahoo', ocean: 'both', t: [66, 71, 82, 87], tp: [68, 73, 84, 89], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
   // Nearshore + wreck fish (Dec 2026). Temps are anglers' rules of thumb (Saltwater Sportsman / Stearns table, NOAA, NC Sea Grant, FWC).
-  kingmack: { label: 'King mackerel', ocean: 'atl', t: [65, 68, 76, 82], fm: 5, w: { brk: 0.35, chl: 0.25, bot: 0.35, eddy: 0.05 } },
-  spanish: { label: 'Spanish mackerel', ocean: 'atl', t: [66, 70, 82, 86], fm: 2, w: { brk: 0.35, chl: 0.35, bot: 0.25, eddy: 0.05 } },
-  cobia: { label: 'Cobia', ocean: 'atl', t: [66, 68, 80, 86], fm: 3, w: { brk: 0.25, chl: 0.2, bot: 0.5, eddy: 0.05 } },
+  kingmack: { label: 'King mackerel', ocean: 'atl', t: [65, 69, 82, 88], fm: 5, w: { brk: 0.35, chl: 0.25, bot: 0.35, eddy: 0.05 } },
+  spanish: { label: 'Spanish mackerel', ocean: 'atl', t: [62, 70, 82, 92], fm: 2, w: { brk: 0.35, chl: 0.35, bot: 0.25, eddy: 0.05 } },
+  cobia: { label: 'Cobia', ocean: 'atl', t: [63, 68, 84, 89], fm: 3, w: { brk: 0.25, chl: 0.2, bot: 0.5, eddy: 0.05 } },
   amberjack: { label: 'Greater amberjack', ocean: 'atl', t: [62, 65, 75, 82], fm: 15, w: { brk: 0.15, chl: 0.1, bot: 0.7, eddy: 0.05 } },
-  falsealb: { label: 'False albacore (little tunny)', ocean: 'atl', t: [62, 67, 73, 78], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
+  falsealb: { label: 'False albacore (little tunny)', ocean: 'atl', t: [60, 67, 84, 89], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
   bonito: { label: 'Atlantic bonito', ocean: 'atl', t: [60, 65, 75, 79], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
-  mako: { label: 'Mako shark', ocean: ['atl', 'cal'], t: [60, 64, 70, 75], fm: 20, w: { brk: 0.5, chl: 0.25, bot: 0.15, eddy: 0.1 } },
+  mako: { label: 'Mako shark', ocean: ['atl', 'cal'], t: [58, 64, 74, 81], fm: 20, w: { brk: 0.5, chl: 0.25, bot: 0.15, eddy: 0.1 } },
   // Eastern Pacific (Cabo, Mexico Pacific, Central America)
-  dorado: { label: 'Dorado', ocean: ['pac', 'cal'], t: [72, 76, 84, 88], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
-  striped: { label: 'Striped marlin', ocean: ['pac', 'cal', 'haw', 'aus', 'ind'], t: [66, 69, 77, 81], fm: 50, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
-  blueP: { label: 'Blue marlin', ocean: ['pac', 'haw', 'aus', 'ind'], t: [76, 79, 86, 90], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
+  dorado: { label: 'Dorado', ocean: ['pac', 'cal'], t: [66, 75, 84, 90], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
+  striped: { label: 'Striped marlin', ocean: ['pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 69, 81, 87], fm: 50, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
+  blueP: { label: 'Blue marlin', ocean: ['pac', 'haw', 'aus', 'ind'], t: [74, 77, 86, 90], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
   black: { label: 'Black marlin', ocean: ['pac', 'aus', 'ind'], t: [75, 78, 85, 89], fm: 30, w: { brk: 0.3, chl: 0.2, bot: 0.4, eddy: 0.1 } },
   sailP: { label: 'Sailfish', ocean: ['pac', 'aus', 'ind'], t: [77, 80, 86, 90], fm: 20, w: { brk: 0.4, chl: 0.3, bot: 0.2, eddy: 0.1 } },
   // Hawaii, California, Australia, Africa (v52)
   spear: { label: 'Shortbill spearfish', ocean: ['haw'], t: [72, 75, 82, 86], fm: 100, w: { brk: 0.35, chl: 0.15, bot: 0.3, eddy: 0.2 } },
-  bluefinP: { label: 'Pacific bluefin', ocean: ['cal'], t: [59, 62, 68, 72], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
-  yellowtail: { label: 'Yellowtail (kingfish)', ocean: ['cal', 'aus'], t: [59, 63, 70, 74], fm: 15, w: { brk: 0.25, chl: 0.25, bot: 0.45, eddy: 0.05 } },
-  albacore: { label: 'Albacore', ocean: ['cal', 'haw', 'aus', 'ind', 'eatl'], t: [58, 61, 66, 70], fm: 100, w: { brk: 0.45, chl: 0.25, bot: 0.1, eddy: 0.2 } },
-  sbt: { label: 'Southern bluefin', ocean: ['aus'], t: [55, 59, 66, 70], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.25, eddy: 0.1 } },
+  bluefinP: { label: 'Pacific bluefin', ocean: ['cal'], t: [55, 62, 70, 77], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
+  yellowtail: { label: 'Yellowtail (kingfish)', ocean: ['cal', 'aus'], t: [57, 63, 74, 79], fm: 15, w: { brk: 0.25, chl: 0.25, bot: 0.45, eddy: 0.05 } },
+  albacore: { label: 'Albacore', ocean: ['cal', 'haw', 'aus', 'ind', 'eatl'], t: [54, 59, 68, 71], fm: 100, w: { brk: 0.45, chl: 0.25, bot: 0.1, eddy: 0.2 } },
+  sbt: { label: 'Southern bluefin', ocean: ['aus'], t: [55, 61, 71, 75], fm: 20, w: { brk: 0.35, chl: 0.3, bot: 0.25, eddy: 0.1 } },
   // Swordfish, two ways. Daytime: baits on the bottom in 250-400 fm, so it's nearly all bottom structure (walls, ledges,
   // canyon edges) and bottom temp; the surface barely matters. Night: drifting the shelf edge and canyons as they come up to feed.
   // fmBest = the depth they're fished in (scores taper outside it); surfW/botW = how much surface vs bottom temp counts;
   // structW = how much of the score structure carries (0.7 for everything else).
   swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 200, fmBest: [250, 400], fmHard: true, surfW: 0, botW: 0.85, structW: 0.9, drop: true, curOk: 4, w: { brk: 0, chl: 0, bot: 1, eddy: 0 } },   // v131: surface doesn't matter at all; bottom temp + the wall + the depth
-  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 66, 80, 85], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
+  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [57, 64, 84, 90], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
   // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
-  snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 45], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 64, 78, 84], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
+  snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
   gag: { label: 'Gag grouper', ocean: 'atl', region: 'se', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 62, 76, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
-  redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [12, 50], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 62, 76, 80], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },
-  trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 35], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [60, 66, 80, 84], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
-  seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [44, 50, 64, 70], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
-  blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.85, drop: true, bot: [48, 52, 60, 64], w: { brk: 0.05, chl: 0.05, bot: 0.7, eddy: 0, hard: 0.2 } },
-  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.85, bot: [46, 49, 57, 60], w: { brk: 0.1, chl: 0.05, bot: 0.75, eddy: 0, hard: 0.1 } },
+  redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 5, fmBest: [8, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 64, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },
+  trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 35], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 70, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.85, drop: true, bot: [48, 56, 68, 74], w: { brk: 0.05, chl: 0.05, bot: 0.9, eddy: 0 } },
+  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.85, bot: [46, 49, 57, 60], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
-  flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [50, 58, 76, 84], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
-  striper: { label: 'Striped bass', ocean: 'atl', inshore: true, region: 'north', t: [45, 52, 66, 74], ft: [3, 60], like: { inlet: 1, jetty: 1, bridge: 0.95, rock: 0.9, drop: 0.8, shoal: 0.8, pier: 0.6, reef: 0.5 } },
+  flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [46, 58, 80, 90], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
+  striper: { label: 'Striped bass', ocean: 'atl', inshore: true, region: 'north', t: [41, 50, 74, 84], ft: [3, 60], like: { inlet: 1, jetty: 1, bridge: 0.95, rock: 0.9, drop: 0.8, shoal: 0.8, pier: 0.6, reef: 0.5 } },
   reddrum: { label: 'Red drum', ocean: 'atl', inshore: true, t: [52, 62, 82, 88], ft: [1, 20], like: { shoal: 1, inlet: 0.9, jetty: 0.9, reef: 0.75, drop: 0.65, rock: 0.6, pier: 0.6, bridge: 0.6 } },
   trout: { label: 'Speckled trout', ocean: 'atl', inshore: true, region: 'south', t: [55, 64, 80, 86], ft: [2, 15], like: { drop: 1, shoal: 0.9, reef: 0.85, bridge: 0.7, inlet: 0.6, rock: 0.6, pier: 0.6, jetty: 0.6 } },
-  snook: { label: 'Snook', ocean: 'atl', inshore: true, region: 'fl', t: [64, 72, 86, 90], ft: [2, 25], like: { bridge: 1, jetty: 1, inlet: 1, pier: 0.9, drop: 0.6, rock: 0.6, shoal: 0.5, reef: 0.4 } },
-  tarpon: { label: 'Tarpon', ocean: 'atl', inshore: true, region: 'fl', t: [72, 77, 88, 92], ft: [4, 40], like: { inlet: 1, bridge: 0.9, drop: 0.8, jetty: 0.7, pier: 0.6, shoal: 0.5, reef: 0.4, rock: 0.4 } },
+  snook: { label: 'Snook', ocean: 'atl', inshore: true, region: 'fl', t: [58, 70, 86, 92], ft: [2, 25], like: { bridge: 1, jetty: 1, inlet: 1, pier: 0.9, drop: 0.6, rock: 0.6, shoal: 0.5, reef: 0.4 } },
+  tarpon: { label: 'Tarpon', ocean: 'atl', inshore: true, region: 'fl', t: [68, 76, 88, 92], ft: [4, 40], like: { inlet: 1, bridge: 0.9, drop: 0.8, jetty: 0.7, pier: 0.6, shoal: 0.5, reef: 0.4, rock: 0.4 } },
 };
 // v207: nearshore fish had a minimum depth but no maximum, so cobia could score best in 1,000 fathoms 74 miles out
-for (const [k, m] of Object.entries({ cobia: 30, spanish: 15, kingmack: 40, falsealb: 40, bonito: 40, amberjack: 60, seabass: 60 })) SPECIES[k].fmMax = m;
+for (const [k, m] of Object.entries({ cobia: 30, spanish: 15, kingmack: 40, falsealb: 40, bonito: 40, amberjack: 60, seabass: 75 })) SPECIES[k].fmMax = m;
 for (const v of Object.values(SPECIES)) if (v.inshore) { v.fm = 0; v.w = { brk: 0.2, chl: 0.2, bot: 0.6, eddy: 0 }; }
 // v203: tp = the temp window in the tropical Eastern Pacific (Costa Rica, Panama, Guatemala, Mexico's Pacific side).
 // Yellowfin and wahoo there feed in 84-88°F surface water (the Mid-Atlantic rule of thumb tops out at 84), so from
@@ -3183,16 +3185,23 @@ for (const v of Object.values(SPECIES)) if (v.tp) {
 // feed down in the water column; bot = bottom-temp window for fish that live on the bottom; clr = visibility (ft) they
 // like at least (pelagics hunt by sight in clean blue water). Fish not listed here skip that part of the score.
 const DEEP = {
-  yellowfin: { sub: [3, [62, 66, 78, 84]], clr: 40 }, bigeye: { sub: [5, [54, 58, 70, 76]], clr: 40 },
-  bluefin: { sub: [3, [46, 52, 64, 70]], clr: 20 }, mahi: { clr: 45 }, white: { sub: [2, [64, 68, 78, 83]], clr: 50 },
+  yellowfin: { sub: [3, [62, 66, 82, 88]], clr: 40 }, bigeye: { sub: [5, [52, 57, 76, 83]], clr: 40 },
+  bluefin: { sub: [3, [46, 50, 72, 79]], clr: 20 }, mahi: { clr: 45 }, white: { sub: [2, [64, 68, 78, 83]], clr: 50 },
   blue: { sub: [3, [68, 72, 82, 86]], clr: 55 }, sailA: { clr: 40 }, blackfin: { sub: [3, [62, 66, 78, 82]], clr: 40 },
   wahoo: { sub: [2, [66, 70, 80, 84]], clr: 45 }, dorado: { clr: 45 }, striped: { sub: [2, [62, 66, 76, 80]], clr: 45 },
   blueP: { sub: [3, [70, 74, 84, 88]], clr: 55 }, black: { sub: [2, [70, 74, 84, 88]], clr: 40 }, sailP: { clr: 40 },
   spear: { sub: [3, [66, 70, 80, 84]], clr: 55 }, bluefinP: { sub: [3, [52, 56, 66, 70]], clr: 25 },
-  swordD: { bot: [40, 44, 56, 62] }, swordN: { sub: [4, [52, 56, 70, 76]] },
-  yellowtail: { bot: [54, 58, 68, 72], clr: 20 }, albacore: { sub: [3, [54, 57, 64, 68]], clr: 40 }, sbt: { sub: [3, [50, 54, 64, 68]], clr: 25 },
+  swordD: { bot: [40, 44, 56, 62] }, swordN: { sub: [4, [52, 56, 79, 84]] },
+  yellowtail: { bot: [54, 58, 68, 72], clr: 20 }, albacore: { sub: [3, [54, 57, 64, 68]], clr: 40 }, sbt: { sub: [3, [50, 54, 70, 74]], clr: 25 },
 };
 for (const [k, v] of Object.entries(SPECIES)) Object.assign(v, DEEP[k] || (v.inshore ? { bot: v.t } : {}));
+// v218: albacore in the tropics live at 500-1,000 ft under 78-82°F surface water (Domokos 2007), so Hawaii's are scored at
+// ~510 ft and the surface hardly counts. Their cool-water surface window (California, South Africa) found none there at all.
+{
+  const v = SPECIES.albacore, t0 = v.t, sub0 = v.sub, hi = () => { const hp = PORTS.find((x) => x[0] === S.home); return !!hp && oceanAt(hp[1], hp[2]) === 'haw'; };
+  Object.defineProperty(v, 't', { enumerable: true, get: () => (hi() ? [60, 66, 84, 88] : t0) });
+  Object.defineProperty(v, 'sub', { enumerable: true, get: () => (hi() ? [6, [58, 64, 77, 82]] : sub0) });
+}
 // v216 (Tyler: make fronts, salinity and oxygen count). w.frt = fronts worked out from the currents, w.sal = salinity edges:
 // both are structure, like a temp break, so the other weights shrink to make room. Fronts come from altimetry, which is
 // unreliable on the shelf: no front there means "no reading", not a lower score, so nearshore water isn't marked down.
@@ -3205,13 +3214,14 @@ for (const [k, v] of Object.entries(SPECIES)) {
   const frt = v.fm >= 15 ? 0.12 : 0, sal = 0.06, sum = v.w.brk + v.w.chl + v.w.bot + v.w.eddy;
   for (const x of ['brk', 'chl', 'bot', 'eddy']) v.w[x] = v.w[x] / sum * (1 - frt - sal);
   if (frt) v.w.frt = frt; v.w.sal = sal;
-  if (k !== 'bigeye' && k !== 'swordN') { v.ox = 'up'; if (v.fm >= 15) v.mld = true; }
+  if (k !== 'bigeye' && k !== 'swordN') { v.ox = 'up'; if (v.fm >= 15 && k !== 'blue' && k !== 'blueP') v.mld = true; }
 }
 // v217 (Tyler: "Shouldn't altimetry play a role as well along with mixed layer depth?"). Altimetry already did (w.eddy). Mixed
 // layer, same rule as the chart's own notes: shallow pins bait and fish near the surface (up to +10%), deep lets them spread
-// out (down to -10%), 150-200 ft changes nothing. Only past 55 fm: on the shelf the water is often mixed to the bottom.
+// out (down to -10%), 150-200 ft changes nothing. Not blue marlin (v218): lodge catches off Central America rose with a DEEPER layer.
+// Only past 55 fm: on the shelf the water is often mixed to the bottom.
 const MLD_LO = 150, MLD_HI = 200, mldFit = (ft) => 1 + 0.1 * clamp((MLD_LO - ft) / 75, 0, 1) - 0.1 * clamp((ft - MLD_HI) / 150, 0, 1);
-const OX_UP = 3.5, OX_DN = 2.5;                                  // mg/L: where the squeeze starts / where bottom fish start leaving
+const OX_UP = 5, OX_DN = 2.5;                                  // mg/L: where the squeeze starts (3.5 mL/L in Prince 2010 = 5.0 mg/L; v216 read it as mg/L) / where bottom fish start leaving
 // The extra Copernicus layers the picks use. Kept apart from the chart layers so the chart's depth picker doesn't move them.
 const FX = {
   sub: { cm: 'thetao', res: 0.083, cells: 360, conv: (c) => (c > -3 && c < 40 ? C2F(c) : NaN) },
