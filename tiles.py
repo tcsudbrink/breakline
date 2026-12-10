@@ -461,8 +461,11 @@ def src_ftle(idx, out, box=None):
     if not np.nanmax(np.abs(res)) > 0.02:
         raise RuntimeError(f"Fronts for {end} came out flat")
     print(f"ftle {end}: computed {(j1 - j0) * (i1 - i0) / 1e6:.0f} M cells in {time.time() - t0:.0f} s", flush=True)
+    # a currents day built again keeps its source stamp, so its revision counts too (else Fronts made from the blank copy stays)
+    cur = lambda lay, k: idx["layers"][lay]["days"][dates[k]]
     stamp = "ftle:" + ",".join(f"{dates[k]}" for k in pick) + ":" + ",".join(
-        str(idx["layers"]["ugos"]["days"][dates[k]].get("stamp", "")) for k in sorted(set(pick)))
+        str(cur("ugos", k).get("stamp", "")) + "".join(f"@{lay[0]}{cur(lay, k)['rev']}" for lay in ("ugos", "vgos") if cur(lay, k).get("rev"))
+        for k in sorted(set(pick)))
     return Pyramid(res, L["zmax"], BASE, "max", f"{end}T12:00:00Z", stamp)
 
 
