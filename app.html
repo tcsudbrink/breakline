@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=204">
+<link rel="stylesheet" href="style.css?v=205">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -150,6 +150,9 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <!-- Settings -->
 <section id="settings" class="panel" hidden>
   <div class="pinx"><button class="x" data-close="settings" aria-label="Close settings" title="Close">&times;</button></div>
+  <h3>How to use Breakline</h3>
+  <div class="row set-how"><button id="tourGo" type="button">Show me around</button><a class="btnlike ghost" href="/guide" target="_blank" rel="noopener">Full guide</a></div>
+
   <h3>Home inlet</h3>
   <select id="homePort"></select>
   <p class="hint">Range and bearing in the readout are measured from here.</p>
@@ -210,7 +213,6 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row"><button id="fbSendBtn">Send</button></div>
   <p id="fbNote" class="hint"></p>
 
-  <p class="hint set-guide"><a href="/guide" target="_blank" rel="noopener">How to use Breakline: tutorials for every feature &rarr;</a></p>
 </section>
 
 <!-- Waypoints drawer -->
@@ -248,21 +250,22 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 
 <!-- Ask Breakline: the Claude assistant (Pro + AI) -->
 <section id="askPanel" class="ask-panel" hidden aria-label="Ask Breakline">
-  <header class="ask-head"><b>Ask Breakline</b><span id="askLeft" class="hint"></span><button id="askNew" class="ghost" title="Start a new chat">New</button><button id="askClose" class="x" aria-label="Close">&times;</button></header>
-  <div id="askLog" class="ask-log" aria-live="polite">
-    <div class="ask-hello">
-      <p>Ask about the water and I'll answer from today's charts, then show you on the map.</p>
-      <div class="ask-ideas">
-        <button>Where should I fish tomorrow?</button>
-        <button>Where's the nearest temp break to my inlet?</button>
-        <button>How do the seas look tomorrow morning?</button>
-        <button>I'm out here and the water doesn't look right. Which way?</button>
-      </div>
-    </div>
-  </div>
+  <header class="ask-head"><b>Ask Breakline</b><span id="askLeft" class="hint"></span><button id="askNew" class="ghost" title="Start a new chat">New chat</button><button id="askClose" class="x" aria-label="Close">&times;</button></header>
+  <div id="askLog" class="ask-log" aria-live="polite"></div>
   <div id="askUpsell" class="ask-upsell" hidden></div>
   <form id="askForm" class="ask-form"><textarea id="askInput" rows="1" maxlength="600" placeholder="Ask about the water, a spot or a trip…"></textarea><button id="askGo" type="submit">Ask</button></form>
   <p class="ask-fine">Answers come from Breakline's charts and can be wrong. Always check the NOAA marine forecast before you go.</p>
+</section>
+
+<!-- v205: step through the recommended spots, from Where to fish or Ask Breakline -->
+<section id="pickBar" hidden aria-label="Recommended spots">
+  <div class="pb-main">
+    <button id="pbPrev" type="button" aria-label="Previous spot" title="Previous spot">&#8249;</button>
+    <button id="pbInfo" type="button"><b id="pbTitle"></b><small id="pbSub"></small></button>
+    <button id="pbNext" type="button" aria-label="Next spot" title="Next spot">&#8250;</button>
+    <button id="pbX" type="button" class="x" aria-label="Close" title="Close">&times;</button>
+  </div>
+  <div class="pb-btns"><button id="pbWhy" type="button">Why here</button><button id="pbGo" type="button" title="Steer here with your GPS">Go to</button><button id="pbAll" type="button">Show all</button><button id="pbList" type="button">List &amp; filters</button></div>
 </section>
 
 <!-- Where to fish -->
@@ -443,12 +446,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=204"></script>
+<script src="i18n.js?v=205"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=204"></script>
+<script src="outlook.js?v=205"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=204"></script>
+<script src="app.js?v=205"></script>
 </body>
 </html>

@@ -1083,7 +1083,7 @@ const vOf = (p, t, [lo, hi]) => (p.log ? 10 ** (Math.log10(lo) + t * (Math.log10
 // ---------- Map ----------
 // Popups stay clear of the buttons on the right edge and the date bar / Jump to at the top
 const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110), keepInView: true,
-  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : Math.max(70, panelRightPad()), 24) });
+  autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : Math.max(70, panelRightPad()), Math.max(24, PN_HOOK.pad?.() || 0)) });
 // v147: on desktop a new popup opens clear of an open right-side panel (Where to fish, Analysis...), so its buttons are never underneath it
 function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEach((e) => { if (e.hidden || e.offsetParent === null) return; const r = e.getBoundingClientRect(); if (r.width && r.left > innerWidth / 2) p = Math.max(p, innerWidth - r.left + 12); }); return p; }
 const map = L.map('map', {
@@ -1747,7 +1747,7 @@ let WRECKS = null;
 let firstDrawDone = null; const firstDraw = new Promise((r) => { firstDrawDone = r; setTimeout(r, 2500); });
 firstDraw.then(() => fetch('data/wrecks.json')).then((r) => r.json()).then((d) => { WRECKS = d.rows; chart?.draw(); }).catch(() => {});
 function drawWrecks(ctx, size, z) {
-  if (!WRECKS || z < 8) return;
+  if (!WRECKS || z < (size.x <= 640 ? 9 : 8)) return;
   const b = map.getBounds().pad(0.05), occ = new Set();
   ctx.save(); ctx.lineWidth = 1.4;
   for (const [la, lo, t] of WRECKS) {
@@ -1830,7 +1830,8 @@ function drawSpots(ctx, size, z, boxes) {
   ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   let n = 0;
   // labels: a few at a time zoomed out, more as you zoom in (hundreds of names made the Mid-Atlantic unreadable)
-  const cap = z < 8.5 ? 35 : z < 9.5 ? 70 : z < 10.5 ? 140 : 260;
+  // v205: a phone shows about a third as much chart, so about a third as many names; fewer still under the picks
+  const phone = size.x <= 640, cap = Math.round((z < 8.5 ? 35 : z < 9.5 ? 70 : z < 10.5 ? 140 : 260) * (phone ? (z < 9.5 ? (S.prod === 'fish' ? 0.15 : 0.35) : 0.5) : 1));
   // markers whose name doesn't fit: below zoom 12 they gather into one numbered marker per ~44 px instead of a carpet
   const CL = new Map(), clusterZ = z < 12;
   // fishermen's named spots first (bigger, orange), then reefs (green, only when zoomed in)
@@ -1916,7 +1917,7 @@ function drawBuoys() {
   const z = map.getZoom(), list = BUOYS.filter((b) => /^\d{5}$/.test(b.id) || z >= 9);
   buoyLayer = L.layerGroup(list.map((b) => {
     const label = b.wtmp != null ? `${Math.round(C2F(b.wtmp))}°` : b.wvht != null ? `${(b.wvht * 3.28084).toFixed(0)}'` : '';
-    return L.marker([b.lat, b.lon], { icon: L.divIcon({ className: '', html: `<div class="buoy"><i></i>${label ? `<span>${label}</span>` : ''}</div>`, iconSize: [32, 32], iconAnchor: [16, 16] }), zIndexOffset: 500, title: `Buoy ${b.id}` })
+    return L.marker([b.lat, b.lon], { icon: L.divIcon({ className: '', html: `<div class="buoy"><i></i>${label ? `<span>${label}</span>` : ''}</div>`, iconSize: [32, 32], iconAnchor: [16, 16] }), zIndexOffset: 500, keyboard: false, title: `Buoy ${b.id}` })
       .bindPopup(() => buoyHtml(b), POP_OPTS(300));
   })).addTo(map);
 }
@@ -3360,7 +3361,11 @@ function buildFish() {
   if (FISH_OUT.size > 16) FISH_OUT.delete(FISH_OUT.keys().next().value);
   renderSpots();
 }
+// v205: the pick stepper (bottom of this file) hangs its functions here: paint(), at(lat, lon), go(i), askOn()
+const PN_HOOK = {};
+if (S.prod === 'fish') S.fishCollapsed = innerWidth <= 1024;   // reopened on Where to fish
 function drawHotspots(ctx) {
+  if (PN_HOOK.askOn?.() && S.prod === 'fish') return;   // the assistant's own numbered spots are up: one set of numbers at a time
   ctx.save(); ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   (S.fishSpots || []).forEach((s, i) => {
     const [x, y] = project(s.lat, s.lon);
@@ -3604,6 +3609,7 @@ async function fillTides(el) {
   }
 }
 function renderSpots() {
+  PN_HOOK.hold?.();   // v205: while someone is stepping through the spots, a pan must not renumber them
   const el = $('spotList'); if (!el) return;
   const how = $('fishHow');
   if (how) { how.dataset.def ||= how.textContent; how.textContent = S.species === 'swordD' ? 'Daytime swords: scored only on bottom temp, the wall (steep bottom) and depth, best 250 to 400 fm and nothing under 200 fm. Surface temp does not count. Stream current is fine: the Florida drop is fished in it. A starting point, not a promise.' : how.dataset.def; }
@@ -3620,7 +3626,8 @@ function renderSpots() {
   if (ins) {
     $('fishBasis').textContent = `Inshore picks: inlets, jetties, piers, reefs, shoals${map.getZoom() >= 12 ? ' and drop-offs (NOAA high-res bottom)' : ''} on screen, scored on water temp and depth for ${SPECIES[S.species].label.toLowerCase()}.${map.getZoom() < 12 ? ' Zoom in closer to add drop-offs.' : ''} Each pick lists the tides at the nearest NOAA station and when to fish them, the solunar periods (★ = lines up with that tide), and the wind.`;
   } else $('fishBasis').textContent = (learned(S.species) ? `Tuned to your ${learned(S.species).n} logged catches. ` : '') + (fi ? (SPECIES[S.species]?.surfW === 0 ? `${fi.bot ? 'Bottom temp from the ocean model.' : 'Bottom temp not loaded, so this is the wall and depth only.'} ${fi.cur ? `Current over ${SPECIES[S.species].curOk} kt counts against a spot.` : ''}` : `Water temp: hourly GOES${fi.hour ? ` (${niceHour(fi.hour)})` : ''} for ${fi.hourlyPct}% of the area, daily cloud-free for the rest. ${fi.cur ? (SPECIES[S.species]?.curOk ? `Current over ${SPECIES[S.species].curOk} kt counts against a spot.` : 'Strong current (over ~1.2 kt) counts against a spot; nothing over 2 kt is listed.') : 'Currents not loaded.'}`) : '');
-  el.querySelectorAll('li[data-i]').forEach((li) => { li.onclick = () => { const s = S.fishSpots[+li.dataset.i]; map.setView([s.lat, s.lon], Math.max(map.getZoom(), SPECIES[S.species]?.inshore ? 13 : 9)); openPick({ lat: s.lat, lon: s.lon, ...hotWhy(s, +li.dataset.i) }); }; });
+  PN_HOOK.paint?.();
+  el.querySelectorAll('li[data-i]').forEach((li) => { li.onclick = () => { const s = S.fishSpots[+li.dataset.i]; if (innerWidth <= 1024) { setFishCollapsed(true); PN_HOOK.go?.(+li.dataset.i); return; } map.setView([s.lat, s.lon], Math.max(map.getZoom(), SPECIES[S.species]?.inshore ? 13 : 9)); openPick({ lat: s.lat, lon: s.lon, ...hotWhy(s, +li.dataset.i) }); }; });
 }
 
 // ---------- Ocean analysis: outline the features, then write up the water and where to go ----------
@@ -4615,7 +4622,7 @@ async function refresh() {
     if (S.prod === 'shear') buildShear();
     if (fishy) buildFish();
     if (S.prod === 'ana') buildAnalysis();
-    $('fishPanel').hidden = S.prod !== 'fish' || S.fishCollapsed;
+    $('fishPanel').hidden = S.prod !== 'fish' || S.fishCollapsed; PN_HOOK.paint?.();
     $('anaPanel').hidden = S.prod !== 'ana' || S.anaCollapsed;
     if (S.prod === 'fish') showFishTimes();
     if (needSsh && S.data.ssh && S.prod !== 'fish') buildRings(S.data.ssh); else S.geo.rings = [];
@@ -5213,7 +5220,7 @@ function showFishTimes() {
   mountBestTimes(el, hp3[1], hp3[2]);
 }
 function setFishCollapsed(c) {
-  S.fishCollapsed = c; $('fishPanel').hidden = c || S.prod !== 'fish';
+  S.fishCollapsed = c; $('fishPanel').hidden = c || S.prod !== 'fish'; PN_HOOK.paint?.();
   document.querySelector('.prod[data-prod=fish]')?.classList.toggle('collapsed', c);
 }
 $('fishClose').onclick = () => setFishCollapsed(true);
@@ -5259,11 +5266,13 @@ document.querySelectorAll('.prod').forEach((b) => {
     // a page newer than this script (a saved copy served when the network blinked): reload once to get the matching code
     if (!PRODUCTS[b.dataset.prod]) { if (!sessionStorage.getItem('bl-reloaded')) { sessionStorage.setItem('bl-reloaded', '1'); location.reload(); } return; }
     // tapping Where to fish again just tucks the list away; the numbered spots stay on the chart
+    if (b.dataset.prod === 'fish' && S.prod === 'fish' && PN_HOOK.back?.()) return;   // the stepper was closed: bring it back first
     if (b.dataset.prod === 'fish' && S.prod === 'fish') { setFishCollapsed(!S.fishCollapsed); return; }
-    if (b.dataset.prod === 'fish') S.fishCollapsed = false;
+    // v205: on a phone the list covered the very spots it was listing. The stepper shows first; List & filters opens this
+    if (b.dataset.prod === 'fish') { S.fishCollapsed = innerWidth <= 1024; PN_HOOK.fresh?.(); }
     if (b.dataset.prod === 'ana' && S.prod === 'ana') { setAnaCollapsed(!S.anaCollapsed); return; }
     if (b.dataset.prod === 'ana') S.anaCollapsed = false;
-    S.prod = b.dataset.prod; store.set('prod', S.prod); S.auto = true;
+    S.prod = b.dataset.prod; store.set('prod', S.prod); S.auto = true; PN_HOOK.paint?.();
     if (S.fc && !FC_MAX[S.prod]) S.fc = 0; else if (S.fc) S.fc = Math.min(S.fc, FC_MAX[S.prod]);
     markActiveProd();
     if (reliefLayer) { map.removeLayer(reliefLayer); reliefLayer = null; }
@@ -5889,7 +5898,10 @@ function openReading(latlng, title, pick) {
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
   // v148: a button that removes itself on click (Weather forecast) left Leaflet unable to tell the click came from the popup; stop it here
   ['click', 'dblclick', 'mousedown', 'pointerdown', 'touchstart'].forEach((t) => el.addEventListener(t, (ev) => ev.stopPropagation()));   // v143: taps inside the popup never reach the map
-  const pop = L.popup(POP_OPTS()).setLatLng(latlng).setContent(el);
+  const po = POP_OPTS();
+  // a recommended spot is placed just above the stepper first; keep the readout inside the room above it so nothing lands under the bar
+  if (pick?.fit) po.maxHeight = Math.max(150, map.latLngToContainerPoint(latlng).y - po.autoPanPaddingTopLeft.y - 56);
+  const pop = L.popup(po).setLatLng(latlng).setContent(el);
   const rowEls = ([k, v, info]) => {
     const tr = document.createElement('tr'); tr.innerHTML = `<td>${k}</td><td>${v}</td>`;
     if (!info) return [tr];
@@ -7116,7 +7128,7 @@ function hotWhy(s, i) {
   if (!tips.length) tips.push(spc?.bottom ? 'Drop baits on the bottom over the hardest structure on the sounder; move if nothing bites in 15 minutes.' : spc?.inshore ? 'The tides and best times for this spot are in the Where to fish list.' : 'Troll a wide pattern through the area and look for bait, birds and weed.');
   return {
     title: `Hot spot ${i + 1} for ${nm}`,
-    html: `<b>Why go here:</b> #${i + 1} of ${n}, scores <b>${s.score}/100</b>.<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul><b>What to do:</b> ${tips.join(' ')}`,
+    html: `<b>Why go here:</b> #${i + 1} of ${n}, scores <b>${s.score}/100</b>.<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>What to do:</b> ${tips.join(' ')}`,
     name: `${spc ? spc.label : 'Hot spot'} ${i + 1} · ${dayTxt()}`,
     note: `Where to fish #${i + 1} for ${nm}, ${s.score}/100 on ${dayTxt()}: ${s.why.join(', ')}`,
   };
@@ -7136,7 +7148,7 @@ function fwWhy(a, i) {
   const nm2 = a.nm2 < 10 ? a.nm2.toFixed(1) : Math.round(a.nm2).toLocaleString();
   return {
     title: `Water match ${i + 1}`,
-    html: `<b>Why go here:</b> about <b>${nm2} sq nm</b> of water that fits every setting in your Find your water search (#${i + 1} of ${h.areas.length}, biggest first).<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul><b>What to do:</b> the circle marks the middle of the patch; the whole shaded area matches. Patches move with the current, so work toward the side the current is pushing it.`,
+    html: `<b>Why go here:</b> about <b>${nm2} sq nm</b> of water that fits every setting in your Find your water search (#${i + 1} of ${h.areas.length}, biggest first).<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>What to do:</b> the circle marks the middle of the patch; the whole shaded area matches. Patches move with the current, so work toward the side the current is pushing it.`,
     name: `Water match ${i + 1} · ${dayTxt()}`,
     note: `Find your water match ${i + 1} on ${dayTxt()}: ${pts.join(', ').replace(/<[^>]+>/g, '')}`,
   };
@@ -7146,10 +7158,10 @@ function pickAt(pt) {
   const R = L.Browser.mobile ? 18 : 13; let best = null;
   const look = (lat, lon, mk, bias) => { const [x, y] = project(lat, lon), d = Math.hypot(x - pt.x, y - pt.y) - bias; if (d <= R && (!best || d < best.d)) best = { d, mk }; };
   (S.fwHits?.areas?.slice(0, 15) || []).forEach((a, i) => look(a.lat, a.lon, () => ({ lat: a.lat, lon: a.lon, ...fwWhy(a, i) }), 0.5));
-  if (S.prod === 'fish' || S.prod === 'ana') (S.fishSpots || []).forEach((s, i) => look(s.lat, s.lon, () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }), 0));
+  if ((S.prod === 'fish' && !PN_HOOK.askOn?.()) || S.prod === 'ana') (S.fishSpots || []).forEach((s, i) => look(s.lat, s.lon, () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }), 0));
   return best ? best.mk() : null;
 }
-function openPick(p) { openReading(L.latLng(p.lat, p.lon), p.title, p); }
+function openPick(p) { if (PN_HOOK.at?.(p.lat, p.lon)) p.fit = true; openReading(L.latLng(p.lat, p.lon), p.title, p); }
 
 function guideHtml(k) {
   const p = PRODUCTS[k], g = LAYER_GUIDE[k]; if (!g) return '';
@@ -8206,7 +8218,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
 // api/ask.js makes one Claude call per round; the tools below run here, on the charts already loaded, and move the map.
 (() => {
   const panel = $('askPanel'); if (!panel) return;
-  const ASK = { msgs: [], busy: false, pin: null };
+  const ASK = { msgs: [], busy: false, turn: [], guide: null };
   const log = $('askLog'), input = $('askInput'), go = $('askGo'), ups = $('askUpsell');
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const plain = (h) => {
@@ -8215,7 +8227,10 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     return d.textContent.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   };
   const sx = (h) => String(h).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const md = (t) => sx(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*/gm, '').replace(/^\s*[-*] /gm, '• ');
+  // a position in an answer is a button: tap it and the chart goes there
+  const LL = /(\d{1,2})°\s?(\d{1,2}(?:\.\d+)?)['′’]?\s?([NS])[\s,/]+(\d{1,3})°\s?(\d{1,2}(?:\.\d+)?)['′’]?\s?([EW])/g;
+  const md = (t) => sx(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+\s*/gm, '').replace(/^\s*[-*] /gm, '• ')
+    .replace(LL, (m, a, am, ns, o, om, ew) => `<button type="button" class="ask-ll" data-ll="${((+a + am / 60) * (ns === 'S' ? -1 : 1)).toFixed(5)},${((+o + om / 60) * (ew === 'W' ? -1 : 1)).toFixed(5)}">${m}</button>`);
   // count chart loads in flight so a tool can wait until the map has finished drawing what it asked for
   let RUNNING = 0; const baseRefresh = refresh;
   refresh = async (...a) => { RUNNING++; try { return await baseRefresh(...a); } finally { RUNNING--; } };
@@ -8227,6 +8242,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   function setLayer(prod) {
     if (S.prod === prod) return;
     document.querySelector(`.prod[data-prod="${prod}"]`)?.click();
+    S.fishCollapsed = S.anaCollapsed = true;   // v205: their lists opened on top of the chat and closed it mid-answer
   }
   function goTo(lat, lon, zoom) { map.setView([lat, lon], Math.max(5, Math.min(13, zoom ?? map.getZoom())), { animate: false }); }
   const inView = (lat, lon) => map.getBounds().pad(-0.05).contains([lat, lon]);
@@ -8317,7 +8333,10 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         n: i + 1, score: s.score, position: fmtLL(s.lat, s.lon), loran: inLoran(s.lat, s.lon) ? fmtTd(s.lat, s.lon) : null,
         from_home: where(s.lat, s.lon), why: plain(hotWhy(s, i).html).replace(/^Why go here:\s*/, '').slice(0, 700),
       }));
-      return { species: SPECIES[S.species]?.label, home_port: S.home, max_run_nm: S.maxRun, basis: $('fishBasis').textContent.trim(),
+      const fish = SPECIES[S.species]?.label;
+      ASK.turn = ASK.turn.filter((x) => x.fish !== fish).concat((S.fishSpots || []).slice(0, 8).map((s, i) => { const o = { lat: s.lat, lon: s.lon, ...hotWhy(s, i) }; return { lat: s.lat, lon: s.lon, n: i + 1, score: s.score, fish, open: () => o }; }));
+      if (ASK.turn.length) { PN.setAsk(ASK.turn.slice()); PN.fitAll(innerWidth > 640); }
+      return { species: fish, home_port: S.home, max_run_nm: S.maxRun, basis: $('fishBasis').textContent.trim(),
         spots: spots.length ? spots : 'Nothing scores well in range. Try a longer run or another species.' };
     },
     async tomorrow({ lat, lon, zoom }) {
@@ -8332,10 +8351,12 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       catch (e) { return { error: `Forecast unavailable right now (${e.message}).` }; }
     },
     async show_on_map({ lat, lon, label }) {
-      goTo(lat, lon, Math.max(map.getZoom(), 9));
-      if (ASK.pin) map.removeLayer(ASK.pin);
-      ASK.pin = L.marker([lat, lon], { title: label, icon: L.divIcon({ className: 'ask-pin', html: '<i></i>', iconSize: [22, 22], iconAnchor: [11, 22] }) }).addTo(map);
-      setTimeout(() => openReading(L.latLng(lat, lon), sx(label)), 400);
+      let i = PN.near(ASK.turn, lat, lon, 1);
+      if (i < 0) { ASK.turn.push({ lat, lon, label, open: () => null }); i = ASK.turn.length - 1; } else ASK.turn[i].star = true;
+      const it = ASK.turn[i]; if (!it.n) it.open = () => null;
+      PN.setAsk(ASK.turn.slice(), i);
+      // v205: on a phone the readout closed the chat before the answer arrived. The spot buttons under the answer open it instead
+      PN.select(i, { details: innerWidth > 1024, zoom: ASK.turn.some((x) => x.n) ? undefined : Math.max(map.getZoom(), 9) });
       return { shown: true, position: fmtLL(lat, lon), from_home: where(lat, lon) };
     },
   };
@@ -8354,17 +8375,117 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     else if (tier === 'none') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT})`}.${buy('Get Pro + AI')}`;
     else if (a?.limit && a.used >= a.limit) html = tier === 'trial' ? `That's today's 5 free trial questions${NATIVE ? '. More tomorrow.' : `. Pro + AI (${PRICE_AI_TXT}) gets you 30 a day.`}${buy('Get Pro + AI')}` : "That's 30 questions today. Your allowance resets at midnight Eastern.";
     ups.innerHTML = html; ups.hidden = !html;
-    input.disabled = go.disabled = !!html || ASK.busy;
+    input.disabled = go.disabled = !!html || ASK.busy; panel.classList.toggle('locked', !!html);
   }
   ups.addEventListener('click', (e) => { const b = e.target.closest('button[data-plan]'); if (b) ACCT_HOOK.checkout?.(b, (t, bad) => { if (bad) add('ask-msg err', sx(t)); }, b.dataset.plan); });
   function open(on = panel.hidden) {
     panel.hidden = !on; $('btnAsk').classList.toggle('active', on);
-    if (on) { paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
+    if (on) { if (log.querySelector('.ask-hello') || !log.children.length) hello(); paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
   }
   $('btnAsk').onclick = () => open();
-  $('askClose').onclick = () => open(false);
-  $('askNew').onclick = () => { if (ASK.busy) return; ASK.msgs = []; log.innerHTML = ''; add('ask-msg bot', 'New chat. What do you want to know about the water?'); };
-  log.addEventListener('click', (e) => { const b = e.target.closest('.ask-ideas button'); if (b) { input.value = b.textContent; $('askForm').requestSubmit(); } });
+  const shut = () => { open(false); if (PN.ask?.length > 1 && innerWidth <= 1024) PN.fitAll(false); };   // the chart was framed for the strip above the chat
+  $('askClose').onclick = shut;
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); });
+  // ---------- v205: the chat opens by asking what you're after and where you're leaving from (no question is used up until it has both) ----------
+  const POP = ['yellowfin', 'bluefin', 'mahi', 'wahoo', 'bigeye', 'dorado', 'sailA', 'sailP', 'white', 'blue', 'blueP', 'striped', 'striper', 'kingmack', 'cobia', 'reddrum', 'snook', 'tarpon'];
+  const IDEAS = ["Where's the nearest temp break to my inlet?", 'How do the seas look tomorrow morning?', "I'm out here and the water doesn't look right. Which way?"];
+  const chip = (txt, act, v, on) => `<button type="button" class="ask-chip${on ? ' on' : ''}" data-act="${act}" data-v="${sx(v ?? '')}">${sx(txt)}</button>`;
+  const fishList = () => [...$('species').options].map((o) => [o.value, o.textContent]);
+  function fishChips(all) {
+    const L0 = fishList(), rank = (k) => (k === S.species ? -1 : POP.includes(k) ? POP.indexOf(k) : 99);
+    const show = all ? L0 : L0.slice().sort((a, b) => rank(a[0]) - rank(b[0])).slice(0, 7);
+    return show.map(([k, l]) => chip(tx(l), 'fish', k, k === S.species)).join('') + (all || L0.length <= 7 ? '' : chip(tx('More fish…'), 'allfish'));
+  }
+  function hello() {
+    ASK.guide = { step: 'fish' }; log.innerHTML = '';
+    const d = document.createElement('div'); d.className = 'ask-hello';
+    d.innerHTML = `<div class="ask-msg bot">${sx(tx('What are you fishing for?'))}</div><div class="ask-chips">${fishChips()}</div>
+      <p class="ask-or">${sx(tx('Or ask about the water'))}</p><div class="ask-ideas">${IDEAS.map((q) => `<button type="button">${sx(tx(q))}</button>`).join('')}</div>`;
+    log.append(d); log.scrollTop = 0; input.placeholder = tx('Type a fish, or ask anything…');
+  }
+  const dropChips = () => log.querySelectorAll('.ask-chips:not(.ask-spots)').forEach((x) => x.remove());
+  const botAsk = (txt, chips) => { add('ask-msg bot', sx(txt)); add('ask-chips', chips); };
+  function gFish(k) {
+    const l = fishList().find((x) => x[0] === k)?.[1]; if (!l) return;
+    ASK.guide = { step: 'port', fish: l }; dropChips(); add('ask-msg me', sx(tx(l)));
+    const home = PORTS.find((x) => x[0] === S.home);
+    if (home) botAsk(tx('Leaving from {p}?', { p: S.home }), chip(tx('Yes, {p}', { p: S.home }), 'port', S.home, true) + chip(tx('Somewhere else'), 'ports'));
+    else gPorts();
+    input.placeholder = tx('Or type another inlet or town…');
+  }
+  function gPorts() {
+    ASK.guide.step = 'port'; dropChips();
+    const c = map.getCenter(), from = PORTS.find((x) => x[0] === S.home), at = from ? [from[1], from[2]] : [c.lat, c.lng];
+    const L0 = PORTS.filter((p) => p[0] !== S.home).map((p) => [rangeBearing(at, [p[1], p[2]])[0], p[0]]).sort((a, b) => a[0] - b[0]).slice(0, 6);
+    botAsk(tx('Which inlet or town? Tap one, or type it below.'), L0.map(([, n]) => chip(n, 'port', n)).join(''));
+  }
+  function gPort(n) {
+    Object.assign(ASK.guide, { step: 'day', port: n }); dropChips(); add('ask-msg me', sx(n));
+    botAsk(tx('When are you going?'), chip(tx('Today'), 'day', 'today') + chip(tx('Tomorrow'), 'day', 'tomorrow'));
+    input.placeholder = tx('Or type a day…');
+  }
+  function gDay(v, raw) {
+    const { fish, port } = ASK.guide; ASK.guide = null; dropChips();
+    const name = tx(fish), f = /^(es|pt)$/.test(window.BL_I18N?.lang) ? name.toLowerCase() : fish.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+    ask(raw ? tx('Where should I fish for {f}, leaving from {p}? When: {d}', { f, p: port, d: raw }) : tx(v === 'today' ? 'Where should I fish for {f} today, leaving from {p}?' : 'Where should I fish for {f} tomorrow, leaving from {p}?', { f, p: port }));
+  }
+  // what anglers type for a fish, by species key (first one scored in their area wins)
+  const ALIAS = { yellowfin: 'yft|atun aleta amarilla|aleta amarilla|atum amarelo|albacora laje', bluefin: 'bft|atun rojo|atun azul|atum azul|giants', bigeye: 'bet|patudo', mahi: 'dolphin|dorado|dourado|mahi mahi', dorado: 'dolphin|mahi|dourado|mahi mahi',
+    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
+  // something typed while the chat is asking: an answer if it reads like one, otherwise it's their own question
+  function guided(q) {
+    const g = ASK.guide; if (!g) return false;
+    const w = fold(q.trim()), short = w.split(/\s+/).length <= 4 && !/\?/.test(w); if (!w || !short) return false;
+    if (g.step === 'fish') {
+      const al = Object.keys(ALIAS).find((k) => ALIAS[k].split('|').includes(w) && fishList().some((x) => x[0] === k)); if (al) { gFish(al); return true; }
+      const L0 = fishList().map(([k, l]) => [k, fold(l), fold(tx(l))]), hit = L0.find((x) => x[1] === w || x[2] === w) || L0.find((x) => w.length > 2 && (x[1].includes(w) || x[2].includes(w)));
+      if (!hit) return false; gFish(hit[0]); return true;
+    }
+    if (g.step === 'port') {
+      if (/^(y|yes|yep|yeah|si|sim)$/.test(w) && PORTS.some((x) => x[0] === S.home)) { gPort(S.home); return true; }
+      if (/^(no|nope|nao|other|another|else|somewhere else|otro|otra|outro|outra)$/.test(w) || w === fold(tx('Somewhere else'))) { add('ask-msg me', sx(q.trim())); gPorts(); return true; }
+      const at = (t) => ` ${fold(t).replace(/[^a-z0-9]+/g, ' ')}`.includes(` ${w}`);   // whole words from the start: "no" is not MoNtauk
+      const hits = PORTS.filter((p) => at(p[0]) || at(portZone(p))).slice(0, 8);
+      if (hits.length === 1 || (hits[0] && fold(hits[0][0]) === w)) { gPort(hits[0][0]); return true; }
+      dropChips(); add('ask-msg me', sx(q.trim()));
+      if (hits.length) botAsk(tx('Which one?'), hits.map((p) => chip(p[0], 'port', p[0])).join('')); else { botAsk(tx('I don\'t have a port by that name. Try the inlet or the nearest town.'), chip(tx('Show me ports nearby'), 'ports') + chip(tx('Ask it as a question'), 'raw', q.trim())); }
+      return true;
+    }
+    if (/today|hoy|hoje|now|this (morning|afternoon)/.test(w)) gDay('today'); else if (/^(tomorrow|manana|amanha)\b/.test(w)) gDay('tomorrow');
+    else if (/\d|sun|mon|tue|wed|thu|fri|sat|week|lun|mar|mie|jue|vie|sab|dom|seg|ter|qua|qui|sex|semana/.test(w)) gDay(null, q.trim()); else return false;
+    return true;
+  }
+  $('askNew').onclick = () => { if (ASK.busy) return; ASK.msgs = []; ASK.turn = []; PN.clearAsk(); PN.paint(); hello(); };
+  // a spot from an answer: show it on the chart (on a phone the chat steps aside; Back to chat brings it back)
+  function jump(list, i) {
+    PN.setAsk(list, i);
+    if (innerWidth <= 1024) { open(false); if (list.length > 1) PN.fitAll(false); }
+    PN.select(i, { details: innerWidth > 1024, zoom: list.length > 1 && list.some((x) => x.n) ? undefined : Math.max(map.getZoom(), 9) });
+  }
+  PN_HOOK.chat = () => open(true);
+  function spotRow() {
+    const list = ASK.turn.slice(); if (!list.length) return;
+    const many = new Set(list.map((x) => x.fish).filter(Boolean)).size > 1;
+    const el = add('ask-chips ask-spots', `<p>${sx(tx('Tap a spot to see it on the chart'))}</p>` + list.map((x, i) => { const w = where(x.lat, x.lon).match(/^([\d.]+) nm/); return `<button type="button" class="ask-chip${x.star || !x.n ? ' on' : ''}" data-act="spot" data-v="${i}">${x.n ? `<b>${x.n}</b> ${many ? `${sx(tx(x.fish))} · ` : ''}${x.score}/100` : `<b>★</b> ${sx(x.label)}`}${w ? ` · ${Math.round(w[1])} nm` : ''}</button>`; }).join(''));
+    el.spots = list;
+    // a long answer plus its buttons: start reading at the top of the answer, not at the buttons
+    const a = [...log.querySelectorAll('.ask-msg.bot')].pop(); if (a) log.scrollTop = Math.min(log.scrollTop, a.offsetTop - log.offsetTop - 8);
+  }
+  log.addEventListener('click', (e) => {
+    const ll = e.target.closest('.ask-ll'), c = e.target.closest('.ask-chip'), b = e.target.closest('.ask-ideas button');
+    if (ll) {
+      const [la, lo] = ll.dataset.ll.split(',').map(Number), rows = [...log.querySelectorAll('.ask-spots')].reverse();
+      for (const r of rows) { const i = PN.near(r.spots || [], la, lo, 0.6); if (i >= 0) { jump(r.spots, i); return; } }
+      const t = ll.textContent; jump([{ lat: la, lon: lo, label: t, open: () => null }], 0); return;
+    }
+    if (c?.dataset.act === 'spot') { jump(c.parentElement.spots, +c.dataset.v); return; }
+    if (ASK.busy || !ups.hidden) return;            // signed out or out of questions: the note under the chat says why
+    if (b) { ASK.guide = null; ask(b.textContent); return; }
+    if (!c) return;
+    const v = c.dataset.v;
+    if (c.dataset.act === 'fish') gFish(v); else if (c.dataset.act === 'allfish') c.parentElement.innerHTML = fishChips(true);
+    else if (c.dataset.act === 'port') gPort(v); else if (c.dataset.act === 'raw') ask(v); else if (c.dataset.act === 'ports') gPorts(); else if (c.dataset.act === 'day') gDay(v);
+  });
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(120, input.scrollHeight)}px`; });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('askForm').requestSubmit(); } });
 
@@ -8382,11 +8503,12 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   async function ask(q) {
     if (ASK.busy || !q.trim()) return;
-    ASK.busy = true; input.value = ''; input.style.height = 'auto'; paintUpsell();
+    ASK.busy = PN.busy = true; ASK.turn = []; ASK.guide = null; dropChips(); input.placeholder = tx('Ask about the water, a spot or a trip…');
+    input.value = ''; input.style.height = 'auto'; paintUpsell();
     add('ask-msg me', sx(q.trim()));
     const start = ASK.msgs.length;
     ASK.msgs.push({ role: 'user', content: [{ type: 'text', text: `${ctxLine()}\n\n${q.trim()}` }] });
-    let step = add('ask-step', 'Thinking…'), answered = false;
+    let step = add('ask-step', `${tx('Thinking')}…`), answered = false;
     try {
       for (let round = 0; round < 10; round++) {
         const r = await post();
@@ -8395,36 +8517,36 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
           if (round === 0) ASK.msgs.length = start;                        // the question never reached the assistant
           if (r.status === 429) { paintUpsell(); if (ups.hidden) add('ask-msg err', 'No questions left today.'); }
           else add('ask-msg err', sx(r.error || `The assistant didn't answer (${r.status}).`));
-          if (r.code === 'too_long') { ASK.msgs = []; add('ask-msg bot', 'Starting a fresh chat. Ask again.'); }
+          if (r.code === 'too_long') { ASK.msgs = []; add('ask-msg bot', sx(tx('Starting a fresh chat. Ask again.'))); }
           return;
         }
         ASK.msgs.push({ role: 'assistant', content: r.content });
-        for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', 'Working…'); }
+        for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', `${tx('Working')}…`); }
         if (r.stop_reason === 'refusal') { add('ask-msg bot', "I can't help with that one. Ask me about the water, a spot or a trip."); break; }
         if (r.stop_reason === 'pause_turn') continue;
         if (r.stop_reason !== 'tool_use') break;
         const results = [];
         for (const b of r.content.filter((x) => x.type === 'tool_use')) {
-          step.remove(); step = add('ask-step', `${TOOL_LABEL[b.name] || 'Working'}…`);
+          step.remove(); step = add('ask-step', `${tx(TOOL_LABEL[b.name] || 'Working')}…`);
           let out;
           try { out = TOOLS[b.name] ? await Promise.race([TOOLS[b.name](b.input || {}), sleep(35e3).then(() => ({ error: 'The chart is still loading (NOAA is slow). Answer from what you already have, or say to try again in a minute.' }))]) : { error: 'unknown tool' }; }
           catch (e) { console.warn('ask tool', b.name, e); out = { error: e.message || String(e) }; }
           results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out?.error ? { is_error: true } : {}) });
         }
         ASK.msgs.push({ role: 'user', content: results });
-        step.remove(); step = add('ask-step', 'Thinking…');
+        step.remove(); step = add('ask-step', `${tx('Thinking')}…`);
       }
       if (!answered) add('ask-msg bot', 'I lost the thread on that one. Try asking it a different way.');
     } catch (e) {
       console.warn('ask', e);
       add('ask-msg err', !netOff() ? 'Something went wrong. Try again.' : "You're offline. Ask Breakline needs a connection.");
     } finally {
-      step?.remove(); ASK.busy = false; paintUpsell();
+      step?.remove(); spotRow(); ASK.busy = PN.busy = false; paintUpsell();
     }
   }
-  $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
+  $('askForm').addEventListener('submit', (e) => { e.preventDefault(); if (!ASK.busy && guided(input.value)) { input.value = ''; return; } ask(input.value); });
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__askTools = TOOLS;   // local testing only
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
 })();
 // ---------- Outlook (v99): inlet go/no-go, best times to cross the inlet, a score for each fishing day, your fish
 // patterns, and the good-day alert + daily/weekly/monthly/quarterly report settings. Scoring lives in outlook.js,
@@ -8747,6 +8869,210 @@ async function playFish() {
     PLAY.t = setTimeout(step, PLAY.i === 0 ? 2600 : 1600);
   };
   step();
+}
+// ---------- v205: step through recommended spots (Where to fish, or the spots Ask Breakline just gave) ----------
+const tx = (s, v = {}) => Object.entries(v).reduce((t, [k, x]) => t.replace(`{${k}}`, x), window.BL_I18N ? BL_I18N.t(s) : s);
+// the part of the chart not covered by a bar or a panel, in map-container pixels
+function freeBox() {
+  const m = map.getContainer().getBoundingClientRect(), phone = innerWidth <= 640;
+  const b = { l: phone ? 14 : 30, t: phone ? 104 : 96, r: m.width - 52, b: m.height - 14 };
+  for (const id of ['pickBar', 'askPanel', 'fishPanel', 'foot', 'navPanel']) {
+    const el = $(id); if (!el || el.hidden) continue;
+    const q = el.getBoundingClientRect(); if (!q.height || !q.width) continue;
+    if (phone || id === 'pickBar' || id === 'foot' || id === 'navPanel') b.b = Math.min(b.b, q.top - m.top - 8);
+    else if (q.left - m.left > m.width / 2 - 60) b.r = Math.min(b.r, q.left - m.left - 12);
+  }
+  if (b.b - b.t < 60) b.t = Math.max(10, b.b - 60);
+  return b;
+}
+const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerGroup().addTo(map), ring: null };
+{
+  const bar = $('pickBar');
+  const fishItems = () => (S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: i + 1, score: s.score, why: s.why?.[2] || s.why?.[0] || '', open: () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }) }));
+  const items = () => PN.ask || (S.prod === 'fish' ? fishItems() : []);
+  const homeOf = () => PORTS.find((x) => x[0] === S.home);
+  const near = (list, lat, lon, nm = 1.5) => { let best = -1, bd = nm; list.forEach((p, i) => { const d = rangeBearing([lat, lon], [p.lat, p.lon])[0]; if (d <= bd) { bd = d; best = i; } }); return best; };
+  function ring(p) {
+    if (PN.ring) { map.removeLayer(PN.ring); PN.ring = null; }
+    if (p) PN.ring = L.marker([p.lat, p.lon], { interactive: false, keyboard: false, zIndexOffset: -100, icon: L.divIcon({ className: 'pn-ring', html: '<i></i>', iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(map);
+  }
+  function drawPins() {
+    PN.pins.clearLayers();
+    (PN.ask || []).forEach((p, i) => L.marker([p.lat, p.lon], { title: p.label || `#${p.n}`, icon: L.divIcon({ className: 'pn-pin', html: `<b>${p.n || '★'}</b>`, iconSize: [26, 26], iconAnchor: [13, 13] }) })
+      .on('click', () => select(i, { details: true })).addTo(PN.pins));
+  }
+  // keep the zoom (a new zoom re-scores the picks and renumbers them): move only when the spot is off the clear part of the chart
+  function reveal(p, zoom) {
+    const b = freeBox(), z = zoom ?? map.getZoom(), pt = map.latLngToContainerPoint([p.lat, p.lon]);
+    if (z === map.getZoom() && pt.x > b.l + 16 && pt.x < b.r - 16 && pt.y > b.t + 16 && pt.y < b.b - 16) return;
+    if (ME.follow) { ME.follow = false; paintLocate(); }
+    const sz = map.getSize(), off = L.point((b.l + b.r) / 2 - sz.x / 2, (b.t + b.b) / 2 - sz.y / 2);
+    map.setView(map.unproject(map.project([p.lat, p.lon], z).subtract(off), z), z, { animate: false });
+  }
+  function fitAll(withHome = true) {
+    const L0 = items(); if (!L0.length) return;
+    const h = homeOf(), pts = L0.map((p) => [p.lat, p.lon]); if (withHome && h) pts.push([h[1], h[2]]);
+    const b = freeBox(), sz = map.getSize(), q = innerWidth <= 640 ? 15 : 22;
+    if (ME.follow) { ME.follow = false; paintLocate(); }
+    map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [b.l + q, b.t + q], paddingBottomRight: [sz.x - b.r + q, sz.y - b.b + q], maxZoom: SPECIES[S.species]?.inshore ? 13 : 9, animate: false });
+  }
+  // put the spot near the bottom of the clear chart, so its readout (which opens upward) has room above the bar
+  function seat(p) {
+    const b = freeBox(), z = map.getZoom(), sz = map.getSize(), off = L.point((b.l + b.r) / 2 - sz.x / 2, b.b - 24 - sz.y / 2);
+    if (ME.follow) { ME.follow = false; paintLocate(); }
+    map.setView(map.unproject(map.project([p.lat, p.lon], z).subtract(off), z), z, { animate: false });
+  }
+  const key = () => [S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc].join('|');
+  // called before every re-score is shown. Same fish, port and run: keep the list being stepped through. Otherwise start over.
+  function hold() {
+    if (key() !== PN.key) { PN.key = key(); PN.kept = null; if (!PN.busy) { clearAsk(); PN.at = null; PN.i = 0; PN.fit = true; PN.off = false; } return; }
+    if (PN.kept && !PN.busy && !PLAY?.fish) S.fishSpots = PN.kept;
+  }
+  function select(i, { details, zoom, quiet } = {}) {
+    if (!PN.ask && S.prod === 'fish' && S.fishSpots?.length) PN.kept = S.fishSpots;
+    const list = items(); if (!list.length) return;
+    PN.i = ((i % list.length) + list.length) % list.length; PN.off = false;
+    const p = list[PN.i], had = document.body.classList.contains('pp-open');
+    PN.at = [p.lat, p.lon];
+    paint();
+    if (!quiet && !details) reveal(p, zoom); else if (zoom && zoom !== map.getZoom()) map.setView([p.lat, p.lon], zoom, { animate: false });
+    if (details || (had && !quiet)) { const o = p.open(); if (o?.html) openPick(o); else { seat(p); openReading(L.latLng(p.lat, p.lon), p.label && !/°/.test(p.label) ? esc(p.label) : ''); } }
+    return p;
+  }
+  function paint() {
+    if (!bar) return;
+    const list = items(), fishy = !PN.ask && S.prod === 'fish', on = !PN.off && (!!PN.ask || fishy);
+    // the picks were re-scored (new water, new zoom): stay on the same piece of water, not the same number
+    if (fishy && PN.at && list.length) { const k = near(list, PN.at[0], PN.at[1], 4); PN.i = k >= 0 ? k : 0; if (k < 0) PN.at = [list[0].lat, list[0].lon]; }
+    const was = bar.hidden;
+    bar.hidden = !on; document.body.classList.toggle('picking', on);
+    const p = on ? list[PN.i] : null; ring(p);
+    if (!on) return;
+    const nm = SPECIES[S.species]?.label || '', busy = fishy && !S.fishSpots;
+    bar.classList.toggle('none', !p); bar.classList.toggle('one', list.length < 2);
+    // looking at water outside the run isn't the same as nothing scoring: offer the way back
+    const hp0 = homeOf(), c0 = map.getCenter(), away = fishy && !busy && !p && hp0 && rangeBearing([c0.lat, c0.lng], [hp0[1], hp0[2]])[0] > (S.maxRun || 60) && !map.getBounds().contains([hp0[1], hp0[2]]);
+    bar.classList.toggle('away', !!away); $('pbAll').textContent = away ? tx('Go to my area') : tx('Show all');
+    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : tx('Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : tx('Try another fish or a longer run'); }
+    else {
+      const h = homeOf(), [d, b] = h ? rangeBearing([h[1], h[2]], [p.lat, p.lon]) : [NaN, NaN];
+      $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
+      $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : ''].filter(Boolean).join(' · ');
+    }
+    $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('List & filters');
+    // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
+    if (fishy && p && PN.fit) {
+      PN.fit = false;
+      setTimeout(() => {
+        const L1 = items(), b = freeBox(); if (PN.ask || S.prod !== 'fish' || !L1.length) return;
+        const seen = L1.filter((q) => { const t = map.latLngToContainerPoint([q.lat, q.lon]); return t.x > b.l && t.x < b.r && t.y > b.t && t.y < b.b; }).length;
+        const xy = L1.map((q) => map.latLngToContainerPoint([q.lat, q.lon])), span = (k) => Math.max(...xy.map((t) => t[k])) - Math.min(...xy.map((t) => t[k]));
+        if (seen < L1.length * 0.75 || !(xy[0].x > b.l + 16 && xy[0].x < b.r - 16 && xy[0].y > b.t + 16 && xy[0].y < b.b - 16) || (L1.length > 2 && Math.max(span('x'), span('y')) < 110)) fitAll(innerWidth > 640);
+      }, was ? 60 : 0);
+    }
+  }
+  function clearAsk() { if (!PN.ask) return; PN.ask = null; PN.i = 0; PN.at = null; drawPins(); if (S.prod === 'fish') chart.draw(); }
+  Object.assign(PN, { items, select, paint, fitAll, reveal, near, clearAsk,
+    setAsk(list, i = 0) { const had = !!PN.ask; PN.ask = list.length ? list : null; PN.i = i; PN.off = false; PN.at = null; drawPins(); if (had !== !!PN.ask && S.prod === 'fish') chart.draw(); paint(); } });
+  Object.assign(PN_HOOK, { paint, askOn: () => !!PN.ask, go: (i) => { clearAsk(); select(i); },
+    fresh() { if (PN.busy) return; clearAsk(); PN.off = false; PN.at = null; PN.i = 0; PN.fit = true; PN.kept = null; }, hold,
+    back() { if (!PN.off) return false; PN.off = false; paint(); return true; },
+    pad: () => (!bar || bar.hidden || !bar.offsetHeight ? 0 : map.getContainer().getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 8),
+    at(lat, lon) {
+      const list = items(), k = near(list, lat, lon, 0.05); if (k < 0) return false;
+      if (!PN.ask && S.prod === 'fish') PN.kept = S.fishSpots;
+      PN.i = k; PN.at = [lat, lon]; PN.off = false; paint(); seat(list[k]); return true;
+    } });
+  // inshore spots come from what's on screen, so moving the chart by hand asks for a new set
+  map.on('dragend', () => { if (SPECIES[S.species]?.inshore) { PN.kept = null; PN.at = null; } });
+  if (bar) {
+    L.DomEvent.disableClickPropagation(bar);
+    $('pbPrev').onclick = () => select(PN.i - 1); $('pbNext').onclick = () => select(PN.i + 1);
+    $('pbInfo').onclick = $('pbWhy').onclick = () => select(PN.i, { details: true });
+    $('pbAll').onclick = () => { map.closePopup(); if (items().length) { fitAll(innerWidth > 640); return; } const h = homeOf(); if (h) { PN.kept = null; PN.fit = true; map.setView([h[1], h[2]], 8, { animate: false }); } };
+    $('pbGo').onclick = () => { const p = items()[PN.i]; if (p) startNav([{ lat: p.lat, lon: p.lon, name: p.label || `#${p.n}` }], p.label || `${SPECIES[S.species]?.label || 'Spot'} #${p.n}`); };
+    $('pbList').onclick = () => { map.closePopup(); if (PN.ask) PN_HOOK.chat?.(); else setFishCollapsed(!S.fishCollapsed); };
+    $('pbX').onclick = () => { map.closePopup(); if (PN.ask) { clearAsk(); PN.off = S.prod === 'fish'; } else PN.off = true; paint(); };
+  }
+  paint();
+}
+// ---------- v205: on a phone the key, ruler and radar buttons sit behind one "more" button; Jump to moves into the home port box ----------
+{
+  const corner = map.getContainer().querySelector('.leaflet-top.leaflet-right');
+  const MoreCtl = L.Control.extend({ options: { position: 'topright' }, onAdd() {
+    const b = L.DomUtil.create('button', 'locate-btn more-btn'); b.title = 'More chart buttons'; b.setAttribute('aria-label', 'More chart buttons'); b.setAttribute('aria-expanded', 'false');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+    L.DomEvent.disableClickPropagation(b);
+    b.onclick = () => { const o = corner.classList.toggle('more-open'); b.setAttribute('aria-expanded', String(o)); };
+    return b;
+  } });
+  new MoreCtl().addTo(map);
+  const z = $('zone'), home = z.parentElement, after = z.nextSibling;
+  const place = () => { const phone = innerWidth <= 640; if (phone && z.parentElement === home) $('homePick').querySelector('.hp-head').after(z); else if (!phone && z.parentElement !== home) home.insertBefore(z, after); };
+  place(); addEventListener('resize', place);
+  z.addEventListener('change', () => { if (innerWidth <= 640) hpOpen(false); });
+}
+// ---------- v205: first-time tour. Runs once on each device for a new account; Settings > Show me around replays it ----------
+{
+  const STEPS = [
+    [null, 'Welcome to Breakline', "A quick look around, under a minute. You can replay it any time from Settings."],
+    ['#rail .prods', 'Pick a chart', 'Water temp, color, currents, weather and more. Tap one and the map changes.'],
+    ['map', 'Tap the water', 'Tap anywhere on the chart to read the temp, depth, current, wind and seas there. Save it as a spot or steer to it.'],
+    ['#homeTop', 'Set your home port', 'Runs, bearings and recommended spots are measured from here. Tap it to change ports.'],
+    ['.prod[data-prod=fish]', 'Where to fish', 'Scores the water inside your run for the fish you pick. Use the arrows to step from spot to spot.'],
+    ['#btnAsk', 'Ask Breakline', "Tell it what you're after and where you're leaving from. It answers from today's charts and marks the spots."],
+    ['#btnSettings', "That's it", 'This tour and the full guide are in Settings whenever you want them.'],
+  ];
+  let i = 0, el = null;
+  const end = () => { if (!el) return; el.remove(); el = null; store.set('tour', 1); removeEventListener('resize', show); removeEventListener('keydown', key); };
+  const key = (e) => {
+    if (e.key === 'Tab') { const L0 = [...el.querySelectorAll('button')], k = L0.indexOf(document.activeElement); e.preventDefault(); L0[(k + (e.shiftKey ? -1 : 1) + L0.length) % L0.length]?.focus(); return; }
+    if (e.key === 'Escape') end(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1);
+  };
+  const go = (d) => { i += d; if (i >= STEPS.length) end(); else { i = Math.max(0, i); show(); } };
+  function show() {
+    if (!el) return;
+    const [sel, title, body] = STEPS[i], hole = el.querySelector('.tour-hole'), card = el.querySelector('.tour-card');
+    let r = null;
+    if (sel === 'map') { const m = map.getContainer().getBoundingClientRect(), w = Math.min(150, m.width * 0.4); r = { left: m.left + m.width / 2 - w / 2, top: m.top + m.height * 0.42 - w / 2, width: w, height: w }; }
+    else if (sel) { const t = document.querySelector(sel); t?.scrollIntoView({ block: 'nearest', inline: 'center' }); const q = t?.getBoundingClientRect(); if (q?.width) r = q; }
+    hole.hidden = !r; el.classList.toggle('dim', !r);
+    const P = 6;
+    if (r) {
+      const l = Math.max(2, r.left - P), t = Math.max(2, r.top - P), R = Math.min(innerWidth - 2, r.left + r.width + P), B = Math.min(innerHeight - 2, r.top + r.height + P);
+      Object.assign(hole.style, { left: `${l}px`, top: `${t}px`, width: `${R - l}px`, height: `${B - t}px` }); r = { l, t, R, B };
+    }
+    card.innerHTML = `<b>${esc(tx(title))}</b><p>${esc(tx(body))}</p><div class="tour-row"><span>${i + 1} / ${STEPS.length}</span>${i ? `<button type="button" class="ghost" data-d="-1">${esc(tx('Back'))}</button>` : `<button type="button" class="ghost" data-d="x">${esc(tx('Skip'))}</button>`}<button type="button" data-d="1">${esc(tx(i === STEPS.length - 1 ? 'Done' : i ? 'Next' : 'Show me'))}</button></div>${i && i < STEPS.length - 1 ? `<button type="button" class="tour-x" data-d="x" aria-label="${esc(tx('Close'))}">&times;</button>` : ''}`;
+    const c = card.getBoundingClientRect(); let x = (innerWidth - c.width) / 2, y = (innerHeight - c.height) / 2;
+    if (r) {
+      x = Math.max(12, Math.min(innerWidth - c.width - 12, (r.l + r.R) / 2 - c.width / 2));
+      if (r.B + 12 + c.height < innerHeight - 8) y = r.B + 12; else if (r.t - 12 - c.height > 8) y = r.t - 12 - c.height;
+      else { y = Math.max(12, Math.min(innerHeight - c.height - 12, (r.t + r.B) / 2 - c.height / 2)); x = r.R + 12 + c.width < innerWidth ? r.R + 12 : Math.max(12, r.l - 12 - c.width); }
+    }
+    Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
+    card.querySelector('[data-d="1"]').focus({ preventScroll: true });
+  }
+  function start() {
+    if (el) return;
+    document.querySelectorAll('.panel, .ask-panel').forEach((x) => { if (x.id === 'fishPanel') setFishCollapsed(true); else x.hidden = true; });
+    ['btnLayers', 'btnWpts', 'btnFind', 'btnSettings'].forEach((x) => $(x)?.classList.remove('open')); $('btnAsk').classList.remove('active');
+    map.closePopup(); hpOpen(false);
+    el = document.createElement('div'); el.id = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', tx('Show me around')); el.setAttribute('data-noi18n', '');
+    el.innerHTML = '<div class="tour-hole" hidden></div><div class="tour-card"></div>'; document.body.append(el); i = 0;
+    el.addEventListener('click', (e) => { const d = e.target.closest('[data-d]')?.dataset.d; if (d === 'x') end(); else if (d) go(+d); });
+    addEventListener('resize', show); addEventListener('keydown', key); show();
+  }
+  $('tourGo').onclick = start;
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__tour = start;
+  // new account (first 7 days), signed in, chart drawn, nothing else open
+  let tries = 0;
+  const t = setInterval(() => {
+    if (store.get('tour', 0) || ++tries > 120) { clearInterval(t); return; }
+    const born = Date.parse(ACCT.user?.created_at || ''); if (!born || !$('gate').hidden) return;
+    if (Date.now() - born > 7 * 864e5) { clearInterval(t); return; }
+    if (document.querySelector('.panel:not([hidden]), .ask-panel:not([hidden])') || document.body.classList.contains('pp-open') || NAV.on) return;
+    clearInterval(t); start();
+  }, 1500);
 }
 })();
 

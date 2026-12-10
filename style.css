@@ -846,3 +846,101 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 #offBanner[hidden] { display: none; }
 #offMsg progress { width: 100%; height: 8px; display: block; margin: 4px 0; accent-color: #4fc3f7; }
 .linkish { background: none; border: 0; padding: 0 2px; color: #ff9e8a; text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* v205: step through the recommended spots */
+#pickBar { position: absolute; left: calc(var(--rail) + (100% - var(--rail)) / 2); transform: translateX(-50%); bottom: calc(104px + env(safe-area-inset-bottom)); z-index: 1002; width: min(400px, calc(100vw - var(--rail) - 24px));
+  background: var(--panel); border: 1px solid rgba(251,227,106,.45); border-radius: 14px; backdrop-filter: blur(8px); box-shadow: 0 8px 28px rgba(0,0,0,.45); padding: 6px; }
+#pickBar[hidden], body.navigating #pickBar { display: none; }
+#pickBar button { font: inherit; color: var(--text); background: none; border: 0; cursor: pointer; }
+.pb-main { display: flex; align-items: stretch; gap: 4px; }
+.pb-main #pbPrev, .pb-main #pbNext { flex: 0 0 44px; height: 44px; border-radius: 10px; background: #fbe36a; color: #14202c; font-size: 28px; line-height: 1; padding: 0 0 4px; }
+.pb-main #pbX { flex: 0 0 34px; font-size: 22px; line-height: 1; color: var(--muted); }
+#pbInfo { flex: 1; min-width: 0; text-align: center; padding: 2px 4px; }
+#pbInfo b, #pbInfo small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pbInfo b { font-size: 14px; color: #fff; } #pbInfo small { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 1px; }
+.pb-btns { display: flex; gap: 5px; margin-top: 6px; }
+.pb-btns button { flex: 1 1 auto; min-height: 34px; padding: 0 6px; border: 1px solid var(--line) !important; border-radius: 9px; font-size: 12.5px !important; font-weight: 600 !important; white-space: nowrap; }
+.pb-btns button:hover { border-color: var(--accent) !important; }
+#pickBar.away #pbAll { display: block !important; }
+#pickBar.one #pbPrev, #pickBar.one #pbNext, #pickBar.one #pbAll, #pickBar.none #pbPrev, #pickBar.none #pbNext, #pickBar.none #pbWhy, #pickBar.none #pbGo, #pickBar.none #pbAll { display: none; }
+.pn-ring i { display: block; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #35c2ff; box-shadow: 0 0 0 2px rgba(0,0,0,.6), inset 0 0 0 1px rgba(0,0,0,.5); animation: pnPulse 1.4s ease-in-out infinite alternate; }
+@keyframes pnPulse { from { transform: scale(.86); } to { transform: scale(1.08); } }
+.pn-pin b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fbe36a; border: 2px solid #000; color: #000; font: 800 12px system-ui, sans-serif; }
+
+/* v205: the chat asks first; spots and positions in an answer are buttons */
+.ask-hello { display: flex; flex-direction: column; gap: 10px; }
+.ask-hello .ask-or { margin: 6px 0 0; font-size: 12px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ask-chip { background: #13243a; color: var(--text); border: 1px solid #2b4864; border-radius: 18px; padding: 8px 13px; font: 600 13px system-ui, sans-serif; cursor: pointer; text-align: left; }
+.ask-chip:hover { border-color: var(--accent); } .ask-chip.on { border-color: var(--accent); background: rgba(53,194,255,.14); }
+.ask-chips.ask-spots p { flex: 0 0 100%; margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.ask-spots .ask-chip b { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; background: #fbe36a; color: #000; font-size: 11.5px; margin-right: 3px; }
+.ask-ll { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ask-panel.locked .ask-hello, .ask-panel.locked .ask-chips:not(.ask-spots) { opacity: .45; pointer-events: none; }
+.ask-head #askNew { white-space: nowrap; }
+.set-how { margin-top: 6px; } .set-how > * { flex: 1; text-align: center; text-decoration: none; }
+
+/* v205: first-time tour */
+#tour { position: fixed; inset: 0; z-index: 5000; } #tour.dim { background: rgba(2,8,15,.72); }
+.tour-hole { position: fixed; border-radius: 12px; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax rgba(2,8,15,.72); pointer-events: none; transition: all .22s ease; }
+.tour-hole[hidden] { display: none; }
+.tour-card { position: fixed; width: min(330px, calc(100vw - 24px)); background: #0e1c2c; border: 1px solid #2b4864; border-radius: 14px; padding: 16px; box-shadow: 0 14px 44px rgba(0,0,0,.6); }
+.tour-card > b { display: block; font-size: 17px; color: #fff; padding-right: 26px; } .tour-card p { margin: 6px 0 14px; font-size: 14px; line-height: 1.45; color: #c4d1de; }
+.tour-row { display: flex; align-items: center; gap: 8px; } .tour-row span { margin-right: auto; color: var(--muted); font-size: 12px; }
+.tour-row button { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: #04121d; font: 700 14px system-ui, sans-serif; cursor: pointer; }
+.tour-row button.ghost { background: none; color: var(--text); border-color: var(--line); }
+.tour-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+
+/* v205: a calmer phone screen: no empty readout bar, a slim color bar, two map buttons, one chip under the date */
+.more-btn { display: none; color: var(--text); }
+@media (max-width: 640px) {
+  #readout { display: none; }
+  #legend { padding: 5px 10px 2px; }
+  #lgTitle { margin-bottom: 1px; gap: 8px; } #lgTitle > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #lgTitle > span:last-child { flex: 0 1 auto; }
+  #lgFoot:has(#lgAuto.on) { display: none; }
+  #lgFoot { padding-bottom: 4px; }
+  .more-btn { display: grid; }
+  .leaflet-right:not(.more-open) .key-btn, .leaflet-right:not(.more-open) .measure-btn:not(.on), .leaflet-right:not(.more-open) .radar-btn:not(.on) { display: none; }
+  .locate-btn { width: 40px; height: 40px; border-radius: 10px; }
+  #homePick > #zone { width: 100%; max-width: none; border-radius: 8px; margin-bottom: 6px; }
+  #topLeft > #homeTop { max-width: none; }
+  #pickBar { left: 8px; right: 8px; width: auto; transform: none; bottom: calc(var(--bar) + 8px + env(safe-area-inset-bottom)); }
+  body.picking #foot { display: none; }
+  body:has(.panel:not([hidden])) #pickBar, body:has(.ask-panel:not([hidden])) #pickBar, body:has(#picker:not([hidden])) #pickBar { display: none; }
+  .panel .x, .ask-head .x { min-width: 40px; min-height: 36px; }
+  .ask-panel { height: min(58vh, 520px); }
+}
+#rail button.ask.active .ico { color: #04121d; }
+.pp .pp-btns { align-items: stretch; } .pp .pp-btns button { margin: 0; min-height: 36px; }
+@media (min-width: 1025px) { body:has(.panel.side:not([hidden])) #pickBar, body:has(.ask-panel:not([hidden])) #pickBar { left: calc(var(--rail) + (100% - var(--rail) - 400px) / 2); } }
+@media (min-width: 641px) and (max-width: 1024px) { #pickBar { bottom: calc(122px + env(safe-area-inset-bottom)); } }
+
+/* v205, after testing on phone, tablet and desktop */
+body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel, #tripPanel, #keyPanel, #locHelp, #homePick):not([hidden])) #pickBar { display: none; }
+@media (max-width: 1024px) { body:has(:is(#fishPanel, #askPanel):not([hidden])) #pickBar { display: none; } }
+/* the rail is 186 px now: centre the top bars, the Charts picker and the steering panel on the chart, not on window + rail (they ran off the right edge) */
+@media (min-width: 641px) {
+  #datebar, #picker, #navPanel, .modebar, #wxMode, #tripChip { left: calc((100% + var(--rail)) / 2); }
+  #datebar { max-width: calc(100% - var(--rail) - 116px); }
+  #fwPanel { max-height: calc(100% - 180px); }
+}
+@media (min-width: 641px) and (max-width: 1100px) { #topLeft { top: 52px; } }
+@media (min-width: 641px) and (max-width: 900px) { #olPanel { left: calc(var(--rail) + 10px); width: auto; } }
+#layers { overflow-x: hidden; }
+.set-how a.btnlike { color: var(--text); }
+.lg-i { position: relative; } .lg-i::after { content: ''; position: absolute; inset: -12px; }
+#pickBar button:focus-visible, .ask-chip:focus-visible, .ask-ideas button:focus-visible, .tour-card button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+/* bigger targets where there are fingers */
+@media (max-width: 1024px), (hover: none) {
+  .panel h3 .x, .ask-head .x, .layer-info .li-x { min-width: 40px; min-height: 36px; }
+  .ask-head #askNew { min-height: 36px; padding: 0 12px; } .ask-chip { min-height: 40px; }
+  .pb-btns button { min-height: 40px; } .pb-main #pbX { flex-basis: 40px; }
+  #homeTop { min-height: 36px; } #measureBar button { min-height: 36px; } #datebar button { height: 36px; min-width: 34px; } #datebar #dPlay:not(.wide) { height: 28px; min-width: 28px; }
+}
+@media (max-width: 640px) {
+  .leaflet-top.leaflet-right { display: flex; flex-direction: column; align-items: flex-end; }
+  .leaflet-top.leaflet-right > .key-btn { order: 5; } .leaflet-top.leaflet-right > .measure-btn { order: 6; } .leaflet-top.leaflet-right > .radar-btn { order: 7; }
+  .ask-form textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pbInfo b { font-size: 13.5px; }
+}
+@media (min-width: 641px) and (max-width: 1100px) { body.pp-open #olChip { visibility: hidden; } }
