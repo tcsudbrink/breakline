@@ -1641,6 +1641,13 @@ function weedDetect(g7, g1s) {
   return out;
 }
 // any land within about 4 nm (coastal water and beaches read high on the algae index)
+// v215 (round 13: "land" in a Pamlico Sound creek): depth comes in ~1/4 nm squares of whole meters, so a creek, marsh edge or
+// beach reads 0 to 2 m up. With water in the next square over, call it the shoreline, not land.
+function shoreline(la, lo, z) {
+  if (z > 2.5) return false; const d = Math.max(0.0063, (S.data.bathy?.dlat || 0) * 1.2), e = d / Math.cos(la * Math.PI / 180);
+  for (const [a, b] of [[d, 0], [-d, 0], [0, e], [0, -e], [d, e], [d, -e], [-d, e], [-d, -e]]) if (depthAt(la + a, lo + b) < 0) return true;
+  return false;
+}
 function nearLand(la, lo) { const d = 0.067, cl = Math.cos(la * Math.PI / 180); for (const [a, b] of [[d, 0], [-d, 0], [0, d / cl], [0, -d / cl], [d * 0.7, d * 0.7 / cl], [-d * 0.7, d * 0.7 / cl], [d * 0.7, -d * 0.7 / cl], [-d * 0.7, -d * 0.7 / cl]]) { const z = depthAt(la + a, lo + b); if (z === z && z >= 0) return true; } return false; }
 function weedPts() { if (WEED && !WEED.pts && S.data.bathy) WEED.pts = weedDetect(WEED.g7, WEED.g1s); return WEED?.pts || []; }
 // What the weed layer can say about the screen right now (never a silent blank)
@@ -2358,6 +2365,10 @@ async function loadGrid(prod) {
 async function loadGridLive(prod) {
   const p = PRODUCTS[prod], win = windowFor(p.res, p.cells);
   let text;
+  if (S.date && !(p.zlev && S.zlev)) {
+    const late = await postedBefore(prod).catch(() => null), g = late && await loadPosted(prod, win, late).catch((e) => { console.warn('posted day', e); return null; });
+    if (g) return g;
+  }
   // v167: global daily tiles first when the flag is on (any other answer falls through to the path below, unchanged)
   if (!p.hourly && !(p.zlev && S.zlev)) { try { const gt = await gtForProd(prod, win); if (gt) return gt; } catch (e) { console.warn('global tiles', e); } }
   // zoomed out over a prefetched zone: the hourly snapshot on our own CDN (about a second)
@@ -2695,10 +2706,42 @@ function gtTile(m, layer, day, z, x, y) {
 }
 // The newest day the tiles hold for a layer (or the asked-for date, if it's there); null = not built
 async function gtDay(layer, date) {
-  const ix = await gtIndex(), days = Object.keys(ix?.layers?.[layer]?.days || {}).sort();
+  // v215: a day Copernicus served blank got published with no tiles in it (sea height, currents, Fronts on Dec 9 2026)
+  const ix = await gtIndex(), D = ix?.layers?.[layer]?.days || {}, days = Object.keys(D).filter((d) => D[d].tiles !== 0).sort();
   if (!days.length) return null;
   if (date) return days.includes(date) ? date : null;
   return days[days.length - 1];
+}
+// A day the tiles know is blank at the source: the day before it, when that one is there (else null)
+async function gtGap(layer, date) {
+  const lay = (await gtIndex())?.layers?.[layer]; if (!lay || !date) return null;
+  if (lay.days?.[date]?.tiles !== 0 && !(lay.blank || []).includes(date)) return null;
+  for (let k = 1; k <= 3; k++) { const d = await gtDay(layer, addDays(date, -k)); if (d) return d; }
+  return null;
+}
+// v215 (round 13: stepping back to yesterday sent ~20 refused asks a layer to NASA, NOAA and Copernicus, and Analysis sat
+// on "Loading"): a recent day the source hasn't posted yet. Returns the newest day that is out, from Breakline's own
+// lists (the tile index and the saved charts), so nothing is asked of a server that will only say no.
+async function postedBefore(prod) {
+  const p = PRODUCTS[prod]; if (!S.date || !p || p.hourly || p.future || S.date < addDays(isoDate(new Date()), -3)) return null;
+  const src = p.family ? curSrc(p.family) : null; if (src && !src.gap && !src.cm) return null;
+  const layer = gtOn() && GT_OF[prod]?.(), gap = layer && await gtGap(layer, S.date).catch(() => null); if (gap) return gap;
+  let newest = (layer && await gtDay(layer).catch(() => null)) || '';
+  await preReady;
+  const cm = src ? src.cm : p.cm, key = cm ? CM_SAVED[cm] : src ? `${p.family}/${S.src[p.family]}` : null;
+  if (key && PRE?.items) for (const [k, e] of Object.entries(PRE.items)) if (e.file && e.time && k.includes(`/${key}/`)) { const d = e.time.slice(0, 10); if (d > newest) newest = d; }
+  return newest && newest < S.date ? newest : null;
+}
+async function loadPosted(prod, win, day) {
+  const p = PRODUCTS[prod], zone = PRE && preZoneAt(map.getCenter());
+  // NOAA's blend often beats NASA's by a day: use it when Breakline already has that day saved
+  if (prod === 'sst' && S.src.sst === 'mur' && zone && PRE.items[`${zone}/sst/geopolar/${S.date}`]?.file) { const sub = await murStandIn(win).catch(() => null); if (sub) return sub; }
+  const gt = await gtForProd(prod, win, day).catch(() => null); if (gt) return { ...gt, asked: S.date };
+  if (!zone) return null;
+  const cm = p.family ? curSrc(p.family).cm : p.cm, id = cm ? `${zone}/${CM_SAVED[cm]}/latest` : `${zone}/${p.family}/${S.src[p.family]}/${day}`, e = PRE.items[id]?.file && preEntry(id);
+  if (!e) return null;
+  const g = await preGrid(e, p.family === 'sst' ? SST_C : p.family === 'chl' ? CHL : p.conv);
+  return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, src: p.family ? S.src[p.family] : 'cmems', asked: S.date };
 }
 // A grid for a window from the tiles, in the product's display units (conv), at about `target` degrees a cell
 async function gtGrid(layer, win, target, conv, date) {
@@ -2737,15 +2780,16 @@ async function gtNewer(prod, date) {
   const layer = GT_OF[prod]?.(); if (!layer || !gtOn() || S.date || !date) return false;
   const d = await gtDay(layer).catch(() => null); return !!d && d > String(date).slice(0, 10);
 }
-async function gtForProd(prod, win) {
+async function gtForProd(prod, win, day = S.date) {
   const layer = GT_OF[prod]?.(); if (!layer || !gtOn()) return null;
-  const p = PRODUCTS[prod], g = await gtGrid(layer, win, p.res * (win.stride || 1), p.conv, S.date);
+  const p = PRODUCTS[prod], g = await gtGrid(layer, win, p.res * (win.stride || 1), p.conv, day);
   if (g) g.src = p.family ? S.src[p.family] : null;
   return g;
 }
 // Satellite currents (Copernicus DUACS ugos/vgos) for `days` days ending at the newest (or pinned) day
 async function gtCurrents(days, pinned) {
   if (!gtOn() || S.curSrc !== 'sat') return null;
+  if (pinned) pinned = (await gtGap('ugos', pinned)) || pinned;
   const end = await gtDay('ugos', pinned); if (!end || !(await gtDay('vgos', end))) return null;
   const win = windowFor(0.125, 360), dates = Array.from({ length: days }, (_, k) => addDays(end, k - days + 1));
   const ok = (x) => (Math.abs(x) < 3 ? x : NaN);
@@ -3159,6 +3203,11 @@ async function loadFx(k, lev) {
     const b = map.getBounds(), zone = PRE && (preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()));
     const e = zone && preEntry(`${zone}/${CM_SAVED[f.cm]}/latest`);
     if (e?.file) { const g = await preGrid(e, f.conv); return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, lev }; }
+  }
+  // v215: a past day's clarity comes from the global tiles too (or the newest day out, when that one isn't yet)
+  if (k === 'clr' && S.date && gtOn()) {
+    const g = await gtGrid('zsd', win, f.res, f.conv, (await postedBefore('zsd').catch(() => null)) || S.date).catch(() => null);
+    if (g) return { ...g, lev };
   }
   const g = await loadCmems(cs, win, S.date || null);
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
@@ -4269,7 +4318,7 @@ function renderAnalysis() {
   const pos = (la, lo) => `<span class="ll" data-ll="${la},${lo}">${fmtLL(la, lo)}${inLoran(la, lo) ? ` · TD ${fmtTd(la, lo)}` : ''}</span>`;
   const f1 = (x) => (x === x ? x.toFixed(1) : '?');
   const h = [];
-  h.push(`<p class="hint">As of ${A.asOf}. Water temp is hourly GOES where it's clear (${S.fishInfo?.hourlyPct ?? 0}% of the area), daily cloud-free elsewhere. Covers what's on your screen.</p>`);
+  h.push(`<p class="hint">As of ${A.asOf}. ${S.date ? `Water temp is the daily cloud-free map${S.data.sst?.date ? ` from ${nice(S.data.sst.date)}` : ''}.` : `Water temp is hourly GOES where it's clear (${S.fishInfo?.hourlyPct ?? 0}% of the area), daily cloud-free elsewhere.`} Covers what's on your screen.</p>`);
   // The big picture
   const big = [];
   if (A.temps) big.push(`Surface water on the chart runs ${f1(A.temps.lo)} to ${f1(A.temps.hi)}°F, middle of the pack ${f1(A.temps.mid)}°F.`);
@@ -4825,7 +4874,7 @@ async function refresh() {
     if (S.prod === 'ana') renderAnalysis();
     built = true; firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
-    const gg = S.data[S.prod];
+    const gg = S.data[S.prod], ask = gg?.asked ? gg : fishy && S.data.sst?.asked ? S.data.sst : null, md = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     if (fail) {
       // v151: tapping used to re-run the load against the same switched-off server, fail at once and put the same
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
@@ -4836,6 +4885,7 @@ async function refresh() {
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
+    else if (ask) status(fishy ? `Daily water temp for ${md(ask.asked)} isn't out yet, so this uses ${md(ask.date)}.` : `${md(ask.asked)} isn't out yet for this layer, so this is ${md(ask.date)}.`);
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
     else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
@@ -5204,6 +5254,8 @@ async function preForView(prod, force) {
   return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, src: key };
 }
 
+// the newest day any saved chart has of a cloud-free daily source ('9' = unknown: ask as before)
+const thumbNewest = (it) => Object.entries(PRE?.items || {}).filter(([k, e]) => e.file && e.time && k.includes(`/${it.fam}/${it.key}/`)).map(([, e]) => e.time.slice(0, 10)).sort().pop() || '9';
 async function loadThumb(it, vkey) {
   if (it.stale) { it.el.querySelector('em').textContent = 'not updating right now'; it.el.classList.add('none'); it.el.disabled = true; return; }
   const fam = PK.fam, view = PK.view, conv = fam === 'chl' ? CHL : SST_C, key = `${it.fam}|${it.key}|${it.day || it.t}|${vkey}`;
@@ -5212,7 +5264,7 @@ async function loadThumb(it, vkey) {
     const zone = preZone(view) || (it.fam === 'goes' ? preZoneAt(L.latLng((view.s + view.n) / 2, (view.w + view.e) / 2)) : null), pid = zone && (it.fam === 'goes' ? `${zone}/goes/${it.t}` : `${zone}/${it.fam}/${it.key}/${it.key === 'dineof' ? 'latest' : it.day}`);
     const pe = pid && preEntry(pid);
     if (THUMBS.has(key)) it.g = THUMBS.get(key);
-    else if (pe && pe.none) { it.el.querySelector('em').textContent = pe.cloud ? 'all cloud' : 'no pass that day'; it.el.classList.add('none'); return; }
+    else if (pe && pe.none) { it.el.querySelector('em').textContent = pe.cloud ? 'all cloud' : it.s.gap ? 'not out yet' : 'no pass that day'; it.el.classList.add('none'); return; }
     else if (pe && it.fam === 'goes' && lowData()) { it.el.querySelector('em').textContent = 'Low data: tap to load'; return; }   // v168
     else if (pe) it.g = await preGrid(pe, conv);
     else if (it.fam === 'goes') { it.el.querySelector('em').textContent = zone && NO_HOURLY.has(zone) ? 'no hourly satellite here' : zone ? 'not saved yet' : 'outside the hourly areas'; it.el.classList.add('none'); return; }
@@ -5220,6 +5272,7 @@ async function loadThumb(it, vkey) {
       const span = Math.max(view.n - view.s, view.e - view.w);
       it.g = (zone && !S.date && await loadComposite(fam, it.s.comp, null, zone)) || await loadComposite(fam, it.s.comp, { ...view, stride: Math.max(1, Math.ceil(span / it.s.res / 70)) }, null);
     }
+    else if (it.s.gap && it.s.id && it.day > thumbNewest(it)) { it.el.querySelector('em').textContent = 'not out yet'; it.el.classList.add('none'); return; }   // v215: don't ask NOAA for it
     else if (it.s.cm) { const g = await loadCmems(CM[it.s.cm], view, it.day, 64); it.g = { ...g, v: g.v.map((x) => (x === x ? conv(x) : x)) }; }
     else {
       const span = Math.max(view.n - view.s, view.e - view.w), stride = Math.max(1, Math.ceil(span / it.s.res / 70));
@@ -5370,7 +5423,8 @@ function stepTime(dir) {
     if (dir < 0 && next < `${ARCH_START}T00:00:00Z`) { status(`Hourly temps are saved from ${ARCH_START} on. Switch to daily Temp to go further back.`, true); return; }
     S.hour = S.latestHour && next >= S.latestHour ? null : next;
   } else {
-    const cur = S.date || g?.date || isoDate(new Date()); if (!cur) return;
+    // showing an older day than the one asked for (not posted yet): step back from what's on screen
+    const cur = (dir < 0 && g?.asked && g.date) || S.date || g?.date || isoDate(new Date()); if (!cur) return;
     const next = addDays(cur, dir), today = isoDate(new Date());
     if (p.future) { if (next > addDays(today, p.future)) return; S.date = next === today ? null : next; }
     else { const nw = S.newest?.[S.prod]; S.date = next >= today || (dir > 0 && nw && next >= nw) ? null : next; }
@@ -5932,7 +5986,7 @@ function readings(lat, lon) {
   add('Salinity', D.sss, PRODUCTS.sss.fmt, (v) => INFO.sss(v));
   add('Oxygen', D.o2, PRODUCTS.o2.fmt, (v) => INFO.o2(v));
   add('Hot-spot score', D.fish, PRODUCTS.fish.fmt, (v) => INFO.score(v));
-  const z = depthAt(lat, lon); if (z === z) r.push(['Depth', z >= 0 ? 'land' : depthTxt(z)]);
+  const z = depthAt(lat, lon); if (z === z) r.push(['Depth', z >= 0 ? tx(shoreline(lat, lon, z) ? 'shoreline' : 'land') : depthTxt(z)]);
   const c = curAt(lat, lon, true);
   if (c) { const kt = Math.hypot(c[0], c[1]) * 1.94384; r.push(['Current', `${kt.toFixed(2)} kt toward ${Math.round((Math.atan2(c[0], c[1]) * 180 / Math.PI + 360) % 360)}° (${c[2]})`, INFO.cur(kt)]); }
   for (const [d, b, sp] of spotsNear(lat, lon)) {
@@ -6141,7 +6195,7 @@ function openReading(latlng, title, pick, spot) {
   if (window.innerWidth <= 700) {
     el.classList.add('pp-short');
     const now = document.createElement('div'), more = document.createElement('button');
-    now.className = 'ppNow'; now.innerHTML = ['Temp', 'Wind', 'Seas', 'Depth'].map((k) => `<div data-k="${k}"><small><span>${tx(k)}</span><i></i></small><b>…</b></div>`).join('');
+    now.className = 'ppNow'; now.innerHTML = ['Temp', 'Wind', 'Seas', 'Depth'].map((k) => `<div data-k="${k}"><small><span>${k === 'Temp' && tx(k) !== k ? 'Temp.' : tx(k)}</span><i></i></small><b>…</b></div>`).join('');
     tile = (k, v, sub = '') => { const d = now.querySelector(`[data-k="${k}"]`); d.querySelector('b').textContent = v || '–'; d.querySelector('i').textContent = sub; };
     more.type = 'button'; more.className = 'ppMore'; more.setAttribute('aria-expanded', 'false'); more.textContent = tx('See all readings');
     more.onclick = () => {
@@ -6160,7 +6214,7 @@ function openReading(latlng, title, pick, spot) {
   if (pick?.fit) po.maxHeight = Math.max(150, map.latLngToContainerPoint(latlng).y - po.autoPanPaddingTopLeft.y - 56);
   const pop = L.popup(po).setLatLng(latlng).setContent(el);
   const rowEls = ([k, v, info]) => {
-    const tr = document.createElement('tr'); tr.innerHTML = `<td>${k}</td><td>${v}</td>`;
+    const tr = document.createElement('tr'); tr.dataset.k = k; tr.innerHTML = `<td>${k}</td><td>${v}</td>`;
     if (!info) return [tr];
     const b = document.createElement('button'); b.className = 'ppi'; b.type = 'button'; b.textContent = 'i'; b.title = `What does ${k.toLowerCase()} mean?`;
     tr.firstChild.appendChild(b);
@@ -6171,6 +6225,19 @@ function openReading(latlng, title, pick, spot) {
   const rows = readings(lat, lng), val = (k) => (rows.find((x) => x[0] === k)?.[1] || '').replace(/<[^>]+>/g, '');
   el.querySelector('table').append(...rows.flatMap(rowEls));
   tile('Temp', val('Water temp') || val('Hourly temp')); tile('Depth', val('Depth'));
+  // v215: opening a spot far from the view reads the chart before that water has loaded, and Temp and Depth stayed blank.
+  // Fill them in (and the rest of the list) as the chart lands.
+  if (!val('Depth') || !(val('Water temp') || val('Hourly temp'))) {
+    const t0 = Date.now(), iv = setInterval(() => {
+      if (!el.isConnected || Date.now() - t0 > 20000) { if (Date.now() - t0 > 1500) clearInterval(iv); return; }
+      const now = readings(lat, lng), add = now.filter((x) => !rows.some((y) => y[0] === x[0])); if (!add.length) return;
+      rows.push(...add);
+      const from = [...el.querySelectorAll('table tr')].find((r) => /^(Loran|From )/.test(r.dataset.k || '')), els = add.flatMap(rowEls);
+      if (from) from.before(...els); else el.querySelector('table').append(...els);
+      tile('Temp', val('Water temp') || val('Hourly temp')); tile('Depth', val('Depth')); growPop(pop);
+      if (val('Depth') && (val('Water temp') || val('Hourly temp')) && Date.now() - t0 > 6000) clearInterval(iv);
+    }, 500);
+  }
   // tide predictions at the nearest NOAA station (within 20 nm), added when they arrive
   tstaReady.then(() => {
     const st = tideStationFor(lat, lng); if (!st) return null;
@@ -6555,7 +6622,7 @@ function drawWpts() {
 $('wClear').onclick = () => { if (S.wpts.length && confirm(`Delete all ${S.wpts.length} spots?`)) { S.wpts = []; saveWpts(); } };
 $('wGpx').onclick = () => {
   const esc = (s) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-  const body = S.wpts.map((w) => `  <wpt lat="${w.lat}" lon="${w.lon}"><name>${esc(w.name)}</name><desc>${esc([`TD ${fmtTd(w.lat, w.lon)}`, w.sst && `${w.sst}F`, w.fm && `${w.fm} fm`].filter(Boolean).join(', '))}</desc>${SPOT_ICON[iconOf(w)][1] ? `<sym>${SPOT_ICON[iconOf(w)][1]}</sym>` : ''}</wpt>`).join('\n');
+  const body = S.wpts.map((w) => `  <wpt lat="${w.lat}" lon="${w.lon}"><name>${esc(w.name)}</name><desc>${esc([`TD ${fmtTd(w.lat, w.lon)}`, w.sst && `${w.sst}F`, w.fm && `${w.fm} fm`].filter(Boolean).join(', '))}</desc>${w.note ? `<cmt>${esc(w.note)}</cmt>` : ''}${SPOT_ICON[iconOf(w)][1] ? `<sym>${SPOT_ICON[iconOf(w)][1]}</sym>` : ''}</wpt>`).join('\n');
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Breakline" xmlns="http://www.topografix.com/GPX/1/1">\n${body}\n</gpx>\n`;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
   a.download = `breakline-spots-${isoDate(new Date())}.gpx`; a.click();
@@ -7217,17 +7284,24 @@ syncXover(); syncPhoto(); syncRadar(); if (S.ov.flow) setTimeout(syncFlow, 3000)
 $('printChart').onclick = () => { $('layers').hidden = true; document.body.classList.add('printing'); setTimeout(() => { window.print(); document.body.classList.remove('printing'); }, 300); };
 
 // ---- GPX import (Garmin, Simrad/Lowrance, Raymarine, Furuno and Navionics all export GPX) ----
+// v215: Breakline's own export puts "TD 27161.9 / 40229.4, 60.2F, 12 fm" in <desc> and your note in <cmt>. Read the temp and
+// depth back into the spot and keep only the real note (it used to turn the TD line into the note).
+function gpxNote(w) {
+  const t = (k) => (w.querySelector(k)?.textContent || '').trim(), desc = t('desc'), cmt = t('cmt');
+  const m = desc.match(/^TD -?[\d.]+ \/ -?[\d.]+(?:, ([\d.]+)F)?(?:, ([\d.]+) fm)?$/);
+  return m ? { note: cmt === desc ? '' : cmt, sst: m[1] ? +m[1] : null, fm: m[2] ? +m[2] : null } : { note: desc || cmt };
+}
 $('wGpxIn').onchange = async () => {
   const f = $('wGpxIn').files[0]; if (!f) return;
   const doc = new DOMParser().parseFromString(await f.text(), 'application/xml');
-  const pts = [...doc.querySelectorAll('wpt')].map((w) => ({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: (w.querySelector('name')?.textContent || '').trim(), note: (w.querySelector('desc,cmt')?.textContent || '').trim(), sym: (w.querySelector('sym')?.textContent || '').trim() }))
+  const pts = [...doc.querySelectorAll('wpt')].map((w) => ({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: (w.querySelector('name')?.textContent || '').trim(), ...gpxNote(w), sym: (w.querySelector('sym')?.textContent || '').trim() }))
     .filter((p) => p.lat === p.lat && p.lon === p.lon && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
   const have = new Set(S.wpts.map((w) => `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`));
   let n = 0;
   for (const p of pts) {
     if (have.has(`${p.lat.toFixed(5)},${p.lon.toFixed(5)}`)) continue;
     const id = newId(), ik = p.sym && Object.keys(SPOT_ICON).find((k) => SPOT_ICON[k][1] === p.sym); if (ik) spotIcons[id] = ik;
-    S.wpts.push({ id, u: Date.now(), name: (p.name || `Spot ${S.wpts.length + 1}`).slice(0, 80), lat: p.lat, lon: p.lon, note: p.note ? p.note.slice(0, 500) : undefined }); n++;
+    S.wpts.push({ id, u: Date.now(), name: (p.name || `Spot ${S.wpts.length + 1}`).slice(0, 80), lat: p.lat, lon: p.lon, sst: p.sst ?? null, fm: p.fm ?? null, note: p.note ? p.note.slice(0, 500) : undefined }); n++;
   }
   $('wGpxIn').value = '';
   if (n) { store.set('spotIcons', spotIcons); saveWpts(); status(`Imported ${n} spot${n === 1 ? '' : 's'} from ${f.name}${pts.length > n ? ` (${pts.length - n} already here)` : ''}.`); }

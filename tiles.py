@@ -633,6 +633,8 @@ def build(key, day, src, out, box=None):
                 count += 1; size += len(b)
         meta["zooms"][str(z)] = dict(nx=nx, ny=ny, have=base64.b64encode(np.packbits(bits).tobytes()).decode(), count=int(bits.sum()))
         print(f"  {key} z{z}: {int(bits.sum())} tiles ({time.time() - t0:.0f} s)", flush=True)
+    if not count:
+        return dict(tiles=0, bytes=0)                      # nothing written: no meta.json for an empty day
     os.makedirs(root, exist_ok=True)
     json.dump(meta, open(os.path.join(root, "meta.json"), "w"), separators=(",", ":"))
     print(f"{key} {day}: {count} tiles, {size / 1e6:.1f} MB in {time.time() - t0:.0f} s", flush=True)
@@ -667,6 +669,11 @@ def main():
     built, failed = [], []
     for key in a.layers.split(","):
         lay = idx["layers"].setdefault(key, {"days": {}})
+        # Copernicus sometimes serves a day with nothing in it (altimetry, Dec 9 2026). Never publish that as a day: list it
+        # as blank (the app then shows the day before) and look again on every run.
+        blank = set(lay.get("blank", [])) | {d for d, r in lay["days"].items() if not r.get("tiles")}
+        lay["days"] = {d: r for d, r in lay["days"].items() if r.get("tiles")}
+        lay["blank"] = sorted(d for d in blank if d >= (today - dt.timedelta(days=10)).isoformat())
         if key in STATIC or key == "ftle":
             # depth: a fixed dataset, built once. Fronts: follows the newest published currents day (built above in
             # this same run, or earlier), so it is rebuilt only when that day (or one of the 5 before it) changes
@@ -684,6 +691,8 @@ def main():
                         print(f"{key} {day}: currents unchanged, skipped", flush=True)
                         continue
                 info = build(key, day, src, a.out, box)
+                if not info["tiles"]:
+                    raise RuntimeError(f"{day} came out empty")
             except Exception as ex:  # noqa: BLE001
                 failed.append(key); print(f"::warning::{key} build failed: {str(ex)[:200]}", flush=True)
                 continue
@@ -711,6 +720,11 @@ def main():
             except Exception as ex:  # noqa: BLE001
                 failed.append(key); print(f"::warning::{key} {day} build failed: {ex}", flush=True)
                 break
+            if not info["tiles"]:
+                print(f"{key} {day}: blank at the source, trying the day before", flush=True)
+                lay["blank"] = sorted(set(lay["blank"]) | {day})
+                continue
+            lay["blank"] = [d for d in lay["blank"] if d != day]
             lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
             built.append(f"{key}/{day}")
             break
@@ -725,6 +739,10 @@ def main():
                 try:
                     src = src_cmems(key, day)
                     info = build(key, day, src, a.out, box)
+                    if not info["tiles"]:
+                        lay["blank"] = sorted(set(lay["blank"]) | {day})
+                        continue
+                    lay["blank"] = [d for d in lay["blank"] if d != day]
                     lay["days"][day] = dict(time=src.time, stamp=src.stamp, **info)
                     built.append(f"{key}/{day}")
                 except Exception as ex:  # noqa: BLE001

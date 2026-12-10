@@ -11,11 +11,17 @@
  * Add a language: add a block to I18N below with the same keys; anything missing stays in English.
  */
 (function () {
+  const DAY = { es: { Sun: 'dom', Mon: 'lun', Tue: 'mar', Wed: 'mié', Thu: 'jue', Fri: 'vie', Sat: 'sáb' }, pt: { Sun: 'dom', Mon: 'seg', Tue: 'ter', Wed: 'qua', Thu: 'qui', Fri: 'sex', Sat: 'sáb' } };
+  const MON = {
+    es: { Jan: 'ene', Feb: 'feb', Mar: 'mar', Apr: 'abr', May: 'may', Jun: 'jun', Jul: 'jul', Aug: 'ago', Sep: 'sep', Oct: 'oct', Nov: 'nov', Dec: 'dic' },
+    pt: { Jan: 'jan', Feb: 'fev', Mar: 'mar', Apr: 'abr', May: 'mai', Jun: 'jun', Jul: 'jul', Aug: 'ago', Sep: 'set', Oct: 'out', Nov: 'nov', Dec: 'dez' },
+  };
   const I18N = {
     es: {
       name: 'Español',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'land': 'tierra', 'shoreline': 'orilla', 'not out yet': 'aún no sale', 'Wind now': 'Viento ahora', 'Seas now': 'Olas ahora', 'Front strength': 'Fuerza del frente', 'Current shear': 'Cizalla de corriente', 'Weed': 'Sargazo', 'Hot-spot score': 'Puntuación', 'Current': 'Corriente', 'Spot': 'Punto', 'Fish haven': 'Arrecife artificial', 'Obstruction': 'Obstrucción', 'From you': 'Desde ti', 'Tide': 'Marea', 'loading…': 'cargando…', 'Wind & seas': 'Viento y olas',
         'Change icon': 'Cambiar icono', 'Delete spot': 'Borrar punto', 'Tap again to delete': 'Toca otra vez para borrar', 'Rename': 'Renombrar', 'Diamond': 'Rombo', 'Fish': 'Pez', 'Wreck': 'Naufragio', 'Reef': 'Arrecife', 'Anchor': 'Ancla', 'Buoy': 'Boya', 'Star': 'Estrella', 'Flag': 'Bandera', 'Birds': 'Aves', 'Dock': 'Muelle', 'Hazard': 'Peligro',
         'Fish you go for': 'Peces que buscas', "Leave out fish I don't want": 'Quitar peces que no quiero', 'Left out': 'Excluidos', 'Choose fish': 'Elegir peces', 'Keep at least one fish.': 'Deja al menos un pez.', "Uncheck any fish you don't want. It won't show up in Where to fish, the suggestions, Ask Breakline or your emails.": 'Desmarca los peces que no quieras. No aparecerán en Dónde pescar, las sugerencias, Ask Breakline ni tus correos.',
         'All ports, A to Z': 'Todos los puertos, de la A a la Z', 'Seas': 'Olas', 'See all readings': 'Ver todas las lecturas', 'Hide readings': 'Ocultar lecturas',
@@ -203,6 +209,15 @@
         'weather': 'clima', '· fishing': '· pesca',
       },
       PAT: [
+        [/^From ([A-Z][^.]{2,40})$/, (m, a) => `Desde ${a}`],
+        [/^(?:(Rising|Falling) now(?: \((high|low) was (.+?)\))?\. )?Next: ((?:High|Low) .+)$/, (m, d, k, t, rest) => `${d ? `${d === 'Rising' ? 'Subiendo' : 'Bajando'} ahora${k ? ` (${k === 'high' ? 'pleamar' : 'bajamar'} fue a las ${t})` : ''}. ` : ''}Próxima: ${rest.replace(/High /g, 'Pleamar ').replace(/Low /g, 'Bajamar ').replace(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat) /g, (x, q) => `${DAY.es[q]} `)}`],
+        [/^Predicted at NOAA (.+), (\d+) nm away$/, (m, a, n) => `Predicción en NOAA ${a}, a ${n} mn`],
+        [/^([\d.]+ ft(?: @ \d+ s)?) from ([NSEW]{1,3})$/, (m, a, b) => `${a} del ${b}`],
+        // v215: the spot card's saved line and bite window, and days that aren't out yet
+        [/^Next bite window: (?:(now) until (.+?)|(tomorrow )?(.+?)-(.+?)) \((major|minor)(?:, (.+))?\)$/, (m, now, end, tom, a, b, k, tag) => `Próxima ventana de pique: ${now ? `ahora hasta ${end}` : `${tom ? 'mañana ' : ''}${a}-${b}`} (${k === 'major' ? 'mayor' : 'menor'}${tag ? `, ${({ sunrise: 'amanecer', sunset: 'atardecer' })[tag] || tag}` : ''})`],
+        [/^(?:Saved ([A-Z][a-z]{2}) (\d+), (\d{4}))?(?: · )?(?:(.+) when saved)?$/, (m, mo, d, y, was) => [mo ? `Guardado el ${d} ${MON.es[mo] || mo} ${y}` : '', was ? `${was} al guardar` : ''].filter(Boolean).join(' · ')],
+        [/^([A-Z][a-z]{2}) (\d+) isn't out yet for this layer, so this is ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `Esta capa aún no tiene el ${b} ${MON.es[a] || a}; esta es del ${d} ${MON.es[c] || c}.`],
+        [/^Daily water temp for ([A-Z][a-z]{2}) (\d+) isn't out yet, so this uses ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `La temperatura diaria del ${b} ${MON.es[a] || a} aún no sale; se usa la del ${d} ${MON.es[c] || c}.`],
         [/^You're offline · showing charts saved (.+)$/, (m, a) => `Sin conexión · mostrando cartas guardadas el ${a}`],
         [/^You're offline · nothing saved for offline yet$/, () => 'Sin conexión · nada guardado todavía'],
         [/^Some data didn't load \((.+)\)\. (Showing the last good chart\. )?Tap here to try again\.$/, (m, a, b) => `Algunos datos no cargaron (${a}). ${b ? 'Mostrando la última carta buena. ' : ''}Toca aquí para reintentar.`],
@@ -231,6 +246,7 @@
       name: 'Português',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'land': 'terra', 'shoreline': 'margem', 'not out yet': 'ainda não saiu', 'Wind now': 'Vento agora', 'Seas now': 'Ondas agora', 'Front strength': 'Força da frente', 'Current shear': 'Cisalhamento da corrente', 'Weed': 'Sargaço', 'Hot-spot score': 'Pontuação', 'Current': 'Corrente', 'Spot': 'Ponto', 'Fish haven': 'Recife artificial', 'Obstruction': 'Obstrução', 'From you': 'De você', 'Tide': 'Maré', 'loading…': 'carregando…', 'Wind & seas': 'Vento e ondas',
         'Change icon': 'Mudar ícone', 'Delete spot': 'Apagar ponto', 'Tap again to delete': 'Toque de novo para apagar', 'Rename': 'Renomear', 'Diamond': 'Losango', 'Fish': 'Peixe', 'Wreck': 'Naufrágio', 'Reef': 'Recife', 'Anchor': 'Âncora', 'Buoy': 'Boia', 'Star': 'Estrela', 'Flag': 'Bandeira', 'Birds': 'Aves', 'Dock': 'Píer', 'Hazard': 'Perigo',
         'Fish you go for': 'Peixes que você procura', "Leave out fish I don't want": 'Tirar peixes que não quero', 'Left out': 'Excluídos', 'Choose fish': 'Escolher peixes', 'Keep at least one fish.': 'Deixe pelo menos um peixe.', "Uncheck any fish you don't want. It won't show up in Where to fish, the suggestions, Ask Breakline or your emails.": 'Desmarque os peixes que não quiser. Eles não vão aparecer em Onde pescar, nas sugestões, no Ask Breakline nem nos seus e-mails.',
         'All ports, A to Z': 'Todos os portos, de A a Z', 'Seas': 'Ondas', 'See all readings': 'Ver todas as leituras', 'Hide readings': 'Ocultar leituras',
@@ -418,6 +434,15 @@
         'weather': 'tempo', '· fishing': '· pesca',
       },
       PAT: [
+        [/^From ([A-Z][^.]{2,40})$/, (m, a) => `De ${a}`],
+        [/^(?:(Rising|Falling) now(?: \((high|low) was (.+?)\))?\. )?Next: ((?:High|Low) .+)$/, (m, d, k, t, rest) => `${d ? `${d === 'Rising' ? 'Enchendo' : 'Vazando'} agora${k ? ` (${k === 'high' ? 'preamar' : 'baixa-mar'} foi às ${t})` : ''}. ` : ''}Próxima: ${rest.replace(/High /g, 'Preamar ').replace(/Low /g, 'Baixa-mar ').replace(/\b(Sun|Mon|Tue|Wed|Thu|Fri|Sat) /g, (x, q) => `${DAY.pt[q]} `)}`],
+        [/^Predicted at NOAA (.+), (\d+) nm away$/, (m, a, n) => `Previsão na NOAA ${a}, a ${n} mn`],
+        [/^([\d.]+ ft(?: @ \d+ s)?) from ([NSEW]{1,3})$/, (m, a, b) => `${a} de ${b}`],
+        // v215: the spot card's saved line and bite window, and days that aren't out yet
+        [/^Next bite window: (?:(now) until (.+?)|(tomorrow )?(.+?)-(.+?)) \((major|minor)(?:, (.+))?\)$/, (m, now, end, tom, a, b, k, tag) => `Próxima janela de fisgada: ${now ? `agora até ${end}` : `${tom ? 'amanhã ' : ''}${a}-${b}`} (${k === 'major' ? 'maior' : 'menor'}${tag ? `, ${({ sunrise: 'nascer do sol', sunset: 'pôr do sol' })[tag] || tag}` : ''})`],
+        [/^(?:Saved ([A-Z][a-z]{2}) (\d+), (\d{4}))?(?: · )?(?:(.+) when saved)?$/, (m, mo, d, y, was) => [mo ? `Salvo em ${d} ${MON.pt[mo] || mo} ${y}` : '', was ? `${was} ao salvar` : ''].filter(Boolean).join(' · ')],
+        [/^([A-Z][a-z]{2}) (\d+) isn't out yet for this layer, so this is ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `Esta camada ainda não tem ${b} ${MON.pt[a] || a}; esta é de ${d} ${MON.pt[c] || c}.`],
+        [/^Daily water temp for ([A-Z][a-z]{2}) (\d+) isn't out yet, so this uses ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `A temperatura diária de ${b} ${MON.pt[a] || a} ainda não saiu; usamos a de ${d} ${MON.pt[c] || c}.`],
         [/^Some data didn't load \((.+)\)\. (Showing the last good chart\. )?Tap here to try again\.$/, (m, a, b) => `Alguns dados não carregaram (${a}). ${b ? 'Mostrando a última carta boa. ' : ''}Toque aqui para tentar de novo.`],
         [/^Ranges and bearings are still from (.+)\. Tap here to measure from (.+) instead\.$/, (m, a, b) => `A distância e o rumo ainda são medidos de ${a}. Toque aqui para medir de ${b}.`],
         [/^Ranges and bearings are now from (.+)\.$/, (m, a) => `A distância e o rumo agora são medidos de ${a}.`],
