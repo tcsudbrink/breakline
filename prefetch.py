@@ -927,27 +927,33 @@ def seed(base):
     # so a replaced file vanished at the very next publish and the 3-hour grace never happened. Carry them too.
     files += [r["file"] for r in man.get("retired", []) if r.get("file") and r["file"] not in files]
 
+    why, t0 = {}, time.time()
+
     def dl(fn):
-        for i in range(3):                             # v219: a file that fails here drops out of the next publish, so try again
-            try:
-                req = urllib.request.Request(base.rstrip("/") + "/" + fn, headers={"User-Agent": "Breakline-prefetch/1.0"})
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    b = r.read()
-                open(os.path.join(OUT, fn), "wb").write(b)
-                return True
-            except urllib.error.HTTPError as ex:
-                if ex.code == 404:
-                    return False
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(2 * (i + 1))
-        return False
+        try:
+            req = urllib.request.Request(base.rstrip("/") + "/" + fn, headers={"User-Agent": "Breakline-prefetch/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                b = r.read()
+            open(os.path.join(OUT, fn), "wb").write(b)
+            return True
+        except urllib.error.HTTPError as ex:
+            why[ex.code] = why.get(ex.code, 0) + 1
+            return None if ex.code == 404 else False
+        except Exception as ex:  # noqa: BLE001
+            why[type(ex).__name__] = why.get(type(ex).__name__, 0) + 1
+            return False
     with cf.ThreadPoolExecutor(16) as ex:
         ok = dict(zip(files, ex.map(dl, files)))
+        # v219: a file that fails here drops out of the next publish. One more try for those (not the 404s), and never past
+        # 90 s in all: retrying each file on the spot ran a whole fetch step out of time on 2026-12-10.
+        again = [f for f in files if ok[f] is False]
+        if again and time.time() - t0 < 60:
+            time.sleep(10)                                     # mostly 429s: GitHub Pages asking us to slow down
+            ok.update(zip(again, ex.map(lambda f: dl(f) if time.time() - t0 < 90 else False, again)))
     man["items"] = {k: e for k, e in man["items"].items() if not e.get("file") or ok.get(e["file"])}
     json.dump(man, open(os.path.join(OUT, "manifest.json"), "w"), separators=(",", ":"))
     lost = [f for f in files if not ok.get(f)]
-    print(f"seeded {sum(ok.values())} files from {base}; lost {len(lost)}: {', '.join(lost[:12])}")
+    print(f"seeded {sum(1 for v in ok.values() if v)} files from {base} in {time.time() - t0:.0f} s; lost {len(lost)} {why}: {', '.join(lost[:12])}")
 
 
 # Replaced files are not deleted right away: browsers can hold a manifest up to ~20 minutes old (the app's 10-minute
