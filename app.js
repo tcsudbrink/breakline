@@ -454,6 +454,9 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
   hatch: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="32" height="12" fill="#7ddc3a"/><path d="M1 11 L11 1 M9 13 L21 1 M19 13 L31 1 M29 13 L33 9" stroke="rgba(20,45,15,.6)" stroke-width="1.3"/></svg>',
   bands: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#1fd1b0"/><rect x="12" y="1" width="11" height="12" fill="#7ddc3a"/><rect x="23" y="1" width="10" height="12" fill="#f2e030"/><path d="M12 1 V13 M23 1 V13" stroke="rgba(0,0,0,.5)"/></svg>',
   brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
+  cline: '<svg viewBox="0 0 34 14"><path d="M1 7 L33 7" stroke="#000" stroke-width="5"/><path d="M1 7 L33 7" stroke="#5dff9e" stroke-width="2.6" stroke-dasharray="9 5"/></svg>',
+  kt15: '<svg viewBox="0 0 34 14"><path d="M1 7 L33 7" stroke="#000" stroke-width="5"/><path d="M1 7 L33 7" stroke="#ff6ad5" stroke-width="2.6" stroke-dasharray="4 4"/></svg>',
+  fm: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="#fff" stroke-width="4.5" fill="none"/><path d="M2 8 Q17 3 32 8" stroke="#000" stroke-width="1.8" fill="none"/></svg>',
   iso: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 2 32 8" stroke="rgba(0,0,0,.7)" stroke-width="1.2" fill="none"/></svg>',
   warm: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4"/><path d="M2 7 L32 7" stroke="#7a0f1c" stroke-width="1.6"/></svg>',
   cold: '<svg viewBox="0 0 34 14"><path d="M2 7 L32 7" stroke="rgba(255,255,255,.5)" stroke-width="3.4" stroke-dasharray="7 5"/><path d="M2 7 L32 7" stroke="#0f2a7a" stroke-width="1.6" stroke-dasharray="7 5"/></svg>',
@@ -1298,17 +1301,23 @@ function fillRings(ctx, rings) {
 function haloText(ctx, txt, x, y, fg = '#111', bg = 'rgba(255,255,255,.9)') {
   ctx.lineWidth = 3.5; ctx.strokeStyle = bg; ctx.strokeText(txt, x, y); ctx.fillStyle = fg; ctx.fillText(txt, x, y);
 }
+const hitsBox = (b, boxes) => boxes.some((o) => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]));
+let LABELQ = null;      // v209: Analysis holds its labels and draws them last, so no line runs through a number
+function flushLabels(ctx) { ctx.textAlign = 'center'; for (const [font, txt, x, y, fg, bg] of LABELQ?.splice(0) || []) { ctx.font = font; haloText(ctx, txt, x, y, fg, bg); } }
 function placeLabels(ctx, spots, txt, boxes, size, every = 260, fg, bg) {
   const w = ctx.measureText(txt).width + 6, h = 14;
   for (const pts of spots) {
     for (let target = every / 2; target < pts[pts.length - 1][2]; target += every) {
-      const p = pts.find((q2) => q2[2] >= target);
-      if (!p || p[3]) continue;
-      const [x, y] = p;
-      if (x < 80 || y < 80 || x > size.x - 40 || y > size.y - 110) continue;
-      const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
-      if (boxes.some((o) => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]))) continue;
-      boxes.push(b); haloText(ctx, txt, x, y, fg, bg);
+      // v209: on Analysis a blocked label slides along its line to the next clear place instead of vanishing
+      for (let slide = 0; slide <= (S.prod === 'ana' ? 150 : 0); slide += 30) {
+        const p = pts.find((q2) => q2[2] >= target + slide);
+        if (!p || p[3]) continue;
+        const [x, y] = p;
+        if (x < 80 || y < 80 || x > size.x - 40 || y > size.y - 110) continue;
+        const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+        if (hitsBox(b, boxes)) continue;
+        boxes.push(b); if (LABELQ) LABELQ.push([ctx.font, txt, x, y, fg, bg]); else haloText(ctx, txt, x, y, fg, bg); break;
+      }
     }
   }
 }
@@ -1316,7 +1325,20 @@ function placeLabels(ctx, spots, txt, boxes, size, every = 260, fg, bg) {
 function drawChart(ctx, size) {
   const z = map.getZoom(), boxes = [];
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const sstProd = PRODUCTS[S.prod].sst;
+  const sstProd = PRODUCTS[S.prod].sst, ana = S.prod === 'ana';
+  // v209 (Tyler: "the readings aren't clear here"): Analysis draws six kinds of line. Save the picks' and the break tags'
+  // places first so no number lands under one, and thin out the lines that matter least.
+  if (ana) {
+    for (const s of S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); boxes.push([x - 13, y - 13, x + 13, y + 13]); }
+    LABELQ = []; ctx.font = '800 11px system-ui, sans-serif';
+    for (const b of ANA?.breaks || []) {                         // break tags: clear of the latitude labels, the picks and each other
+      const [x, y] = project(b.lat, b.lon); b.tagAt = null; if (x < 0 || y < 0 || x > size.x || y > size.y) continue;
+      const txt = `${b.id} ${b.tc === b.tc ? `${b.tc.toFixed(0)}→${b.tw.toFixed(0)}°` : ''}${b.age ? ` · ${ageTag(b)}` : ''}`, hw = ctx.measureText(txt).width / 2 + 6;
+      const tx0 = clamp(x, 60 + hw, size.x - hw - 4), at = (d) => [tx0 - hw, y + d - 10, tx0 + hw, y + d + 10], d = [-16, 18, -38, 40, -60].find((q) => !hitsBox(at(q), boxes));
+      if (d == null) continue;                                   // no room: it's still in the write-up, and zooming in brings it back
+      b.tagAt = [tx0, y + d, txt]; boxes.push(at(d));
+    }
+  }
 
   if (S.ov.iso && sstProd && S.prod !== 'ana') {
     for (const c of S.geo.iso) {
@@ -1330,17 +1352,17 @@ function drawChart(ctx, size) {
 
   // Altimetry rings: solid = high (warm eddy), dashed = low (cold eddy)
   if ((S.ov.rings || S.prod === 'ana') && S.geo.rings.length) {
-    const step = z >= 8 ? 5 : 10;
+    const step = z >= (ana ? 10 : 8) ? 5 : 10;
     for (const c of S.geo.rings) {
-      if (c.value % step !== 0) continue;
+      if (c.value % step !== 0 || (ana && c.value === 0)) continue;
       const strong = c.value % 20 === 0;
       ctx.setLineDash(c.value < 0 ? [7, 5] : []);
-      ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = strong ? 3.4 : 2.6; strokeRings(ctx, c.rings);
+      ctx.strokeStyle = ana ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.5)'; ctx.lineWidth = strong ? 3.4 : 2.6; strokeRings(ctx, c.rings);
       ctx.strokeStyle = c.value === 0 ? 'rgba(20,20,20,.8)' : c.value > 0 ? '#7a0f1c' : '#0f2a7a'; ctx.lineWidth = strong ? 1.6 : 1;
       const spots = strokeRings(ctx, c.rings, 160);
       ctx.setLineDash([]);
       ctx.font = '700 10.5px system-ui, sans-serif';
-      placeLabels(ctx, spots, `${c.value > 0 ? '+' : ''}${c.value}`, boxes, size, 340, c.value > 0 ? '#7a0f1c' : '#0f2a7a');
+      placeLabels(ctx, spots, `${c.value > 0 ? '+' : ''}${c.value} cm`, boxes, size, 340, c.value > 0 ? '#7a0f1c' : '#0f2a7a');
     }
   }
 
@@ -1365,6 +1387,7 @@ function drawChart(ctx, size) {
     // inshore lines once you're zoomed in on the sounds, bays and beaches (6 ft only when closer still)
     if (z >= 9) [2, 3, 5].forEach((f) => show.add(f));
     if (z >= 10) show.add(1);
+    if (ana && z < 9.5) { show.clear(); [20, 50, 100, 500, 1000].forEach((f) => show.add(f)); }
     for (const c of S.geo.depth) {
       if (!show.has(c.fm)) continue;
       const major = DEPTHS_MAJOR.includes(c.fm), inshore = DEPTHS_INSHORE.includes(c.fm);
@@ -1381,7 +1404,7 @@ function drawChart(ctx, size) {
       ctx.strokeStyle = 'rgba(10,10,10,.95)'; ctx.lineWidth = major ? 1.4 : 0.9;
       const spots = strokeRings(ctx, c.rings, 180);
       ctx.font = `${major ? 700 : 600} 11px system-ui, sans-serif`;
-      placeLabels(ctx, spots, DEPTH_UNIT === 'ft' ? `${(c.fm * 6).toLocaleString()}'` : DEPTH_UNIT === 'm' ? `${Math.round(c.fm * FATHOM).toLocaleString()}m` : `${c.fm}`, boxes, size, major ? 300 : 380);
+      placeLabels(ctx, spots, DEPTH_UNIT === 'ft' ? `${(c.fm * 6).toLocaleString()}'` : DEPTH_UNIT === 'm' ? `${Math.round(c.fm * FATHOM).toLocaleString()}m` : ana ? `${c.fm} fm` : `${c.fm}`, boxes, size, major ? 300 : 380);
     }
   }
 
@@ -1393,7 +1416,7 @@ function drawChart(ctx, size) {
 
   if ((S.ov.cur || S.prod === 'cur') && (S.data.curb || S.data.hf)) drawCurrents(ctx, size);
   if (S.ov.wrecks) drawWrecks(ctx, size, z);
-  if (S.prod === 'ana') drawAnalysis(ctx, size, boxes);
+  if (S.prod === 'ana') { drawAnalysis(ctx, size, boxes); flushLabels(ctx); LABELQ = null; }
   if (S.prod === 'fish' || S.prod === 'ana') drawHotspots(ctx);
   if (S.fwHits) drawFindWater(ctx);
   if (S.prod === 'wx') drawWx(ctx);
@@ -2049,6 +2072,9 @@ function drawLegend() {
   const wn = S.weedOnly ? weedNote() : null;
   $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
+  // v209: Analysis says what its lines are right under the color bar; tap for the full map key
+  const lk = $('lgKey'); lk.hidden = S.prod !== 'ana';
+  if (!lk.hidden) lk.innerHTML = [['brk', 'Temp break'], ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']].map(([k, t]) => `<span><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
   // v153 (round 4: after Fronts -> Temp the legend kept the Fronts numbers): the domain and the tick labels belonged to
   // the last layer. Recompute for this layer, and when it has no range yet, blank the numbers instead of leaving old ones.
@@ -2067,6 +2093,7 @@ function drawLegend() {
   $('lgMin').textContent = fmtTick(p, S.domain[0]); $('lgMax').textContent = fmtTick(p, S.domain[1]);
   $('lgAuto').classList.toggle('on', S.auto);
 }
+
 let rafPending = false;
 function dragThumb(which, ev) {
   ev.preventDefault();
@@ -2091,6 +2118,7 @@ for (const [id, k] of [['thLo', 0], ['thHi', 1]]) {
     if (rng[1] <= rng[0]) return; S.auto = false; S.range[S.prod] = rng; drawLegend(); renderRaster();
   });
 }
+$('lgKey').onclick = () => openKey();
 $('lgAuto').onclick = () => { S.auto = true; autoRange(true); renderRaster(); drawLegend(); };
 
 // ---------- Loading ----------
@@ -4157,7 +4185,7 @@ function drawAnaShading(ctx, size, boxes) {
     const k = Math.round((c.value - B.lo) / B.bw), lab = k % 2 === 0;
     ctx.strokeStyle = lab ? 'rgba(0,0,0,.55)' : 'rgba(0,0,0,.32)'; ctx.lineWidth = lab ? 1 : 0.7;
     const spots = strokeRings(ctx, c.rings, 160);
-    if (lab) placeLabels(ctx, spots, `${B.bw < 1 ? c.value.toFixed(1) : Math.round(c.value)}°`, boxes, size, 420, '#111', 'rgba(255,255,255,.85)');
+    if (lab) placeLabels(ctx, spots, `${B.bw < 1 ? c.value.toFixed(1) : Math.round(c.value)}°F`, boxes, size, 420, '#111', 'rgba(255,255,255,.85)');
   });
   ctx.restore(); (window.__perf ||= {}).shade = performance.now() - T0;
 }
@@ -4174,28 +4202,35 @@ function drawAnalysis(ctx, size, boxes) {
   };
   line(ANA.colorLines, '#5dff9e', [9, 6], 'color edge');
   line(ANA.curLines, '#ff6ad5', [3, 5], '1.5 kt current');
+  flushLabels(ctx);
   ctx.font = '800 11px system-ui, sans-serif';
-  const msz = map.getSize();
-  for (const e of ANA.eddies) {
+  const msz = map.getSize(), phone = msz.x <= 640, top = phone ? 112 : 70;
+  // tags step down until they're clear of the picks, the break tags and each other
+  const clear = (x0, x1, y) => [0, 22, -22, 44, -44].map((d) => y + d).find((q) => !hitsBox([x0, q - 9, x1, q + 9], boxes));
+  let chips = 0;
+  const ctr = map.getCenter(), far = (e) => rangeBearing([ctr.lat, ctr.lng], [e.lat, e.lon])[0];
+  for (const e of [...ANA.eddies].sort((a, b) => far(a) - far(b))) {
     const [x, y] = project(e.lat, e.lon), col = e.warm ? '#c0392b' : '#2457c5';
     if (x < 0 || y < 0 || x > msz.x || y > msz.y) {
       // off screen: a chip on the edge pointing at it, with the distance from the middle of the chart
-      if (e.warm) continue;
+      if (e.warm || (phone && chips)) continue;                  // a phone has room for one "there's an eddy that way"
       const c = map.getCenter(), [d, br] = rangeBearing([c.lat, c.lng], [e.lat, e.lon]);
       if (d > 150) continue;   // v129: only eddies you could reasonably run to from what you're looking at
       const ARW = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][Math.round(br / 45) % 8];
-      const ex = Math.min(msz.x - 150, Math.max(80, x)), ey = Math.min(msz.y - 120, Math.max(70, y));
+      const ex = Math.min(msz.x - 150, Math.max(80, x)), ey0 = Math.min(msz.y - 190, Math.max(top, y));
       const txt = `${ARW} ${eddyName(e).toUpperCase()} ${d.toFixed(0)} nm ${card(br)} · TAP TO SEE`;
       ctx.font = '800 11px system-ui, sans-serif';
-      const al = x < 0 ? 'left' : 'center', tw = ctx.measureText(txt).width + 10, bx = al === 'left' ? ex : ex - tw / 2;
+      const al = x < 0 ? 'left' : 'center', tw = ctx.measureText(txt).width + 10, bx = al === 'left' ? ex : ex - tw / 2, ey = clear(bx, bx + tw, ey0) ?? ey0; chips++;
       tag(ctx, txt, ex, ey, al, col, '#fff');
       ANA_HIT.push({ b: [bx - 4, ey - 13, bx + tw + 4, ey + 13], e }); boxes.push([bx, ey - 9, bx + tw, ey + 9]);
       continue;
     }
     ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
     ctx.font = '800 11px system-ui, sans-serif'; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(e.warm ? 'W' : 'C', x, y + 0.5);
-    const txt = eddyName(e).toUpperCase() + ' ' + eddyCm(e);
-    tag(ctx, txt, x + 13, y, 'left', col, '#fff'); boxes.push([x - 10, y - 10, x + 20 + ctx.measureText(txt).width, y + 10]);
+    const txt = eddyName(e).toUpperCase() + (phone ? '' : ' ' + eddyCm(e));   // the numbers are a tap away on a phone
+    const tw = ctx.measureText(txt).width + 10, tx0 = x + 13 + tw > msz.x - 4 ? Math.max(4, x - 13 - tw) : x + 13, ty = clear(tx0, tx0 + tw, y);   // near the right edge: tag on the left
+    boxes.push([x - 10, y - 10, x + 10, y + 10]);
+    if (ty != null) { tag(ctx, txt, tx0, ty, 'left', col, '#fff'); boxes.push([tx0, ty - 9, tx0 + tw, ty + 9]); }      // no room: the W or C marker still shows it
   }
   // v129: after "tap to see", ring the eddy and circle the picks on its edge for a few seconds
   if (ANA_HL && Date.now() < ANA_HL.until) {
@@ -4208,12 +4243,8 @@ function drawAnalysis(ctx, size, boxes) {
       ctx.beginPath(); ctx.arc(px, py, 18, 0, 7); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff15a'; ctx.stroke();
     }
   }
-  for (const b of ANA.breaks) {
-    const [x, y] = project(b.lat, b.lon);
-    const txt = `${b.id} ${b.tc === b.tc ? `${b.tc.toFixed(0)}→${b.tw.toFixed(0)}°` : ''}${b.age ? ` · ${ageTag(b)}` : ''}`;
-    ctx.font = '800 11px system-ui, sans-serif';
-    tag(ctx, txt, x, y - 16, 'center', '#fff', '#000'); const hw = ctx.measureText(txt).width / 2 + 6; boxes.push([x - hw, y - 26, x + hw, y - 6]);
-  }
+  ctx.font = '800 11px system-ui, sans-serif';
+  for (const b of ANA.breaks) if (b.tagAt) tag(ctx, b.tagAt[2], b.tagAt[0], b.tagAt[1], 'center', '#fff', '#000');
   ctx.restore(); ctx.textAlign = 'center';
   drawTomorrow(ctx);
 }
@@ -5903,10 +5934,10 @@ function keyHtml() {
   const wd = (a) => weedDay(a).replace(/^on /, '');
   if (S.weedOnly) { row('weed0', `<b>Weed seen ${wd(0)}</b> by satellite (floating sargassum), the newest pass.`); row('weed1', `<b>Seen ${wd(1)}</b>`); row('weed2', `<b>Seen ${wd(2)}</b>`); row('weed7', '<b>Seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
   if (!S.weedOnly && S.ov.weed && sst) { row('weed0', `Weed seen ${wd(0)}`); row('weed1', `Weed seen ${wd(1)}`); row('weed2', `Weed seen ${wd(2)}`); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
-  if (S.prod === 'ana') { row('bands', '<b>Temp bands.</b> Each color is one band of water temp; the thin labeled lines are the band edges (°F).'); row('hatch', '<b>Green water</b> (off-color, higher chlorophyll). Unhatched is the cleaner blue water.'); }
+  if (S.prod === 'ana') { row('bands', '<b>Temp bands.</b> Each color is one band of water temp; the thin labeled lines are the band edges (°F).'); row('hatch', '<b>Green water</b> (off-color, higher chlorophyll). Unhatched is the cleaner blue water.'); row('cline', '<b>Color edge.</b> Green water meets blue along it.'); row('kt15', '<b>1.5 kt current.</b> The edge of the strong current: fish along it, not in it.'); }
   if ((S.ov.breaks || S.prod === 'ana') && sst) row('brk', '<b>Temperature break.</b> Water temp changes fast across it. Thicker line = stronger break.');
   if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
-  if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> (sea height above normal). Fish its edges.'); row('cold', '<b>Cold eddy</b> (sea height below normal).'); }
+  if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> and high sea, solid. +10 cm = the water stands 10 cm above normal. Fish its edges.'); row('cold', '<b>Cold eddy</b> and low sea, dashed. -10 cm = 10 cm below normal.'); }
   if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
   if (S.ov.depth) row('depth', DEPTH_UNIT === 'ft' ? 'Depth line, in feet.' : DEPTH_UNIT === 'm' ? 'Depth line, in meters.' : DEPTH_UNIT === 'fm' ? 'Depth line, in fathoms (1 fm = 6 ft).' : 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore. Change it in Settings.');
   if (S.ov.drop) row('drop', 'Drop-off: steep bottom (zoom in to see).');
