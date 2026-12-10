@@ -9143,7 +9143,9 @@ function growPop(pop) {
   if (!pop?.isOpen?.()) return;
   const c = pop.getElement()?.querySelector('.leaflet-popup-content'); if (!c) { pop.update(); return; }
   const y = map.latLngToContainerPoint(pop.getLatLng()).y, room = y - (innerWidth <= 640 ? 132 : 100) - 40;
-  c.style.maxHeight = `${Math.max(220, room)}px`; c.style.overflow = 'auto';
+  // v214: on phones this must beat the stylesheet's own cap, or a long popup grew up behind the date bar and took its X with it
+  const cap = innerWidth <= 700 ? Math.max(210, Math.min(innerHeight * 0.46, innerHeight - 330)) : Infinity;
+  c.style.setProperty('max-height', `${Math.min(cap, Math.max(220, room))}px`, 'important'); c.style.overflow = 'auto';
   const ap = pop.options.autoPan; pop.options.autoPan = room < 220; pop.update(); pop.options.autoPan = ap;
 }
 // v141: the desktop rail never scrolls: tighten it a step at a time, only as far as this window needs

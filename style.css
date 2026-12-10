@@ -1013,3 +1013,9 @@ label.meat input { width: 20px; height: 20px; flex: none; margin: 0; accent-colo
 #wList li:has(.wRen) { grid-template-columns: 1fr auto auto; } #wList li:has(.wRen) b, #wList li:has(.wRen) input.wName { grid-row: 1; } #wList li:has(.wRen) small { grid-row: 2 / span 2; }
 #wList li:has(.wRen) button.wGo { grid-row: 1 / span 2; grid-column: 2; min-height: 30px; } #wList li:has(.wRen) button.share { grid-row: 1 / span 2; grid-column: 3; min-width: 32px; min-height: 30px; }
 #wList li:has(.wRen) button.wRen { grid-row: 3; grid-column: 2; min-height: 30px; } #wList li:has(.wRen) button.wDel { grid-row: 3; grid-column: 3; }
+
+/* v214 (Tyler): the X never scrolls away: title rows stay put, and the popup's X has its own solid background */
+.panel > h3:has(.x), .layer-info .li-hd { position: sticky; top: 8px; z-index: 4; background: #0d1a29; box-shadow: 0 0 0 16px #0d1a29; clip-path: inset(-16px -16px -4px); }
+#keyPanel .x { position: sticky; float: right; top: 0; right: 0; z-index: 4; width: 40px; height: 36px; margin: -6px -8px 0 0; padding: 0; background: #0d1a29; border-radius: 50%; line-height: 1; }
+.panel > h3:has(> .x) { display: flex; justify-content: space-between; align-items: center; min-height: 36px; margin-top: -6px !important; } .panel > h3 > .x { float: none; margin: 0 -8px 0 0; min-width: 40px; min-height: 36px; font-size: 22px; }
+.leaflet-container a.leaflet-popup-close-button { background: #0e1c2c; z-index: 2; } .leaflet-container a.leaflet-popup-close-button:hover { background: #22374f; }
