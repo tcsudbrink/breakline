@@ -184,7 +184,7 @@ async function build(u, kind, period, p, tz, n, ol, port) {
 const WATER = new Map();
 async function withFishing(u, ol, port, tz, res) {
   try {
-    const own = u.settings?.species || 'yellowfin', alt = O.standIn(own, port[1], port[2]), sp = alt.key, run = u.settings?.maxRun || 60;
+    const own = u.settings?.species || 'yellowfin', alt = O.standIn(own, port[1], port[2], null, u.settings?.skipFish), sp = alt.key, run = u.settings?.maxRun || 60;
     const cs = await sbAdmin(`catches?user_id=eq.${u.id}&deleted_at=is.null&species=eq.${encodeURIComponent(sp)}&select=species,n,lat,lon,caught_at,conditions,why&limit=500`).catch(() => []);
     const P = O.patterns(cs || [], { home: port, tz }).find((x) => x.species === sp && x.ready) || null;
     const lo = P?.T ? +P.T[0].toFixed(1) : null, hi = P?.T ? +P.T[2].toFixed(1) : null;

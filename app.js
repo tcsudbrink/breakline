@@ -596,7 +596,7 @@ const store = {
   set: (k, v) => { localStorage.setItem('breakline.' + k, JSON.stringify(v)); if (SYNC_KEYS.includes(k)) ACCT_HOOK.settings?.(); },
 };
 // Settings saved to the signed-in account (everything else stays on this device)
-const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall'];
+const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish'];
 const ACCT_HOOK = {};
 const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
@@ -607,7 +607,7 @@ const S = {
   range: {}, auto: true,
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
-  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
+  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
@@ -3181,8 +3181,11 @@ function oceanAt(lat, lon) {
   if (lat < 7.5) return 'pac';                      // south of the isthmus: Gulf of Panama and beyond
   return 'atl';
 }
-function speciesFor(ocean, la, lo) {
-  return Object.entries(SPECIES).filter(([, v]) => (v.ocean === ocean || v.ocean === 'both' || (Array.isArray(v.ocean) && v.ocean.includes(ocean))) && (!v.region || la == null || REGION_OK[v.region](la, lo)));
+// v212 (Tyler: "I don't want to fish for false albacore"): fish unchecked in Settings are left out of every list and suggestion
+function speciesFor(ocean, la, lo, all) {
+  const L0 = Object.entries(SPECIES).filter(([, v]) => (v.ocean === ocean || v.ocean === 'both' || (Array.isArray(v.ocean) && v.ocean.includes(ocean))) && (!v.region || la == null || REGION_OK[v.region](la, lo)));
+  const keep = all || !S.skip.length ? L0 : L0.filter(([k]) => !S.skip.includes(k));
+  return keep.length ? keep : L0;
 }
 function tempFit(t, [a, b, c, d]) { return t < a || t > d ? 0 : t < b ? (t - a) / (b - a) : t > c ? (d - t) / (d - c) : 1; }
 function pctNorm(arr, p = 0.95) { const v = Array.from(arr).filter((x) => x === x && x > 0).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length * p)] || 1 : 1; }
@@ -3505,7 +3508,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, S.species, FISH_IN.key, S.home, S.maxRun, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
+const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -5589,6 +5592,7 @@ const hp = $('homePort');
 PORTS_AZ.forEach(([n]) => { const o = document.createElement('option'); o.value = o.textContent = n; hp.appendChild(o); });
 hp.value = S.home;
 const homeChanged = () => {
+  setTimeout(paintSkip, 0);
   ACCT_HOOK.olHome?.();
   if (S.prod === 'fish') showFishTimes();
   if (fillSpecies() && S.prod === 'fish') { buildFish(); autoRange(true); renderRaster(); drawLegend(); }
@@ -5638,6 +5642,35 @@ function setHome(name, { remember = true, fly = false } = {}) {
   if (fly && !map.getBounds().contains([p[1], p[2]])) map.setView([p[1], p[2]], Math.max(map.getZoom(), 8));
 }
 hp.onchange = () => setHome(hp.value);
+
+// ---------- v212: Settings > Fish you go for. Unchecked fish never show up in Where to fish, the suggestions, Ask or the emails ----------
+const skipNames = () => [...new Set(S.skip.filter((k) => SPECIES[k]).map((k) => SPECIES[k].label))];
+function paintSkip() {
+  const p = portRow(S.home), c = map.getCenter(), L0 = speciesFor(fishOcean(), p ? p[1] : c.lat, p ? p[2] : c.lng, true), seen = new Set(), names = skipNames();
+  const grp = (v) => (v.inshore ? 2 : v.bottom ? 1 : 0), here = L0.filter(([, v]) => !seen.has(v.label) && seen.add(v.label));
+  $('skipSum').textContent = names.length ? `${tx('Left out')}: ${names.map((n) => tx(n)).join(', ')}` : tx('Choose fish');
+  $('skipList').innerHTML = ['Offshore', 'Bottom', 'Inshore'].map((t, i) => {
+    const l = here.filter(([, v]) => grp(v) === i).sort((a, b) => a[1].label.localeCompare(b[1].label, 'en'));
+    return l.length ? `<h4>${tx(t)}</h4>${l.map(([, v]) => `<label><input type="checkbox" data-l="${hesc(v.label)}"${names.includes(v.label) ? '' : ' checked'}><span>${hesc(tx(v.label))}</span></label>`).join('')}` : '';
+  }).join('');
+}
+function setSkip(keys) {
+  S.skip = keys; store.set('skipFish', keys);
+  const was = S.species; homeChanged(); paintSkip();
+  if (S.species === was) return;
+  // the fish they were on is the one they took out: the next one on the list is now their fish
+  store.set('species', S.species); store.set(`species_${spOcean}`, S.species); queueHiDem();
+  if ((S.prod === 'fish' || S.prod === 'ana') && fxNeeded().length) refresh();
+}
+$('skipList').onchange = (e) => {
+  const l = e.target.dataset?.l; if (!l) return;
+  const ks = Object.keys(SPECIES).filter((k) => SPECIES[k].label === l);      // the same fish can be listed once per ocean
+  if (!e.target.checked && document.querySelectorAll('#skipList input:checked').length < 1) { e.target.checked = true; status('Keep at least one fish.', true); return; }
+  const y = $('skipList').scrollTop; setSkip(e.target.checked ? S.skip.filter((k) => !ks.includes(k)) : [...new Set([...S.skip, ...ks])]); $('skipList').scrollTop = y;
+  [...$('skipList').querySelectorAll('input')].find((x) => x.dataset.l === l)?.focus({ preventScroll: true });
+};
+$('fishSkip').onclick = () => { if ($('settings').hidden) $('btnSettings').click(); $('skipBox').open = true; setTimeout(() => $('skipHdr').scrollIntoView({ block: 'start' }), 60); };
+setTimeout(paintSkip, 0);      // after the rest of this file has loaded
 
 // The picker: search every port by name or area; with no search, your home ports and the ones near the chart
 const hpBox = $('homePick'), hpQ = $('hpSearch'), hpL = $('hpList');
@@ -6575,6 +6608,7 @@ function applySettings(st) {
     if (st.fw && typeof st.fw === 'object') { store.set('fw', st.fw); fwLoad(); fwToUi(); }
     if (st.zoneHome && typeof st.zoneHome === 'object') { Object.assign(zoneHome, st.zoneHome); store.set('zoneHome', zoneHome); }
     if (Array.isArray(st.routes)) { ROUTES.splice(0, ROUTES.length, ...st.routes); store.set('routes', ROUTES); drawRoutes(); }
+    if (Array.isArray(st.skipFish) && st.skipFish.join() !== S.skip.join()) setSkip(st.skipFish.filter((k) => SPECIES[k]));
     if (typeof st.inletCall === 'boolean') { store.set('inletCall', st.inletCall); if ($('inletCall')) $('inletCall').checked = st.inletCall; paintOlChip?.(); }
     if (st.boat && typeof st.boat === 'object') { Object.assign(BOAT, st.boat); store.set('boat', BOAT); $('rtKts').value = BOAT.kts; $('rtGph').value = BOAT.gph || ''; }
   } finally { ACCT.applying = false; }
@@ -8545,7 +8579,10 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       if (S.prod !== 'fish') { setLayer('fish'); await settle(); }      // the species list depends on the ocean in view
       if (species) {
         const w = species.toLowerCase(), opts = [...spSel.options];
-        const o = opts.find((x) => x.text.toLowerCase() === w) || opts.find((x) => x.text.toLowerCase().includes(w)) || opts.find((x) => w.includes(x.text.toLowerCase()));
+        const near = opts.find((x) => x.text.toLowerCase() === w) || opts.find((x) => x.text.toLowerCase().includes(w));
+        const out = !near && skipNames().find((n) => n.toLowerCase().includes(w) || w.includes(n.toLowerCase().replace(/ \(.*/, '')));
+        if (out) return { error: `They left ${out} out of their fish in Settings (Fish you go for), so it isn't scored. Say so, and that they can check it there to bring it back.` };
+        const o = near || opts.find((x) => w.includes(x.text.toLowerCase()));
         if (!o) return { error: `"${species}" isn't scored in this area. Available here: ${opts.map((x) => x.text).join(', ')}` };
         if (o.value !== spSel.value) { spSel.value = o.value; spSel.dispatchEvent(new Event('change')); }
       }
@@ -8722,7 +8759,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     const c = map.getCenter(), sp = SPECIES[S.species], tz = { timeZone: 'America/New_York' };
     const day = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', ...tz });
     const tm = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...tz });
-    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? fishName() : 'none'}. Max run setting: ${S.maxRun} nm. Offshore fish usually around that port now: ${aroundNow()}. Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // GPS only goes out through where_am_i / scan_around, when they ask about where they are (privacy policy)
+    return `[App] ${day}, ${tm} ET. Home port: ${S.home || 'not set'}. Species selected: ${sp ? fishName() : 'none'}. Max run setting: ${S.maxRun} nm. Offshore fish usually around that port now: ${aroundNow()}.${S.skip.length ? ` Fish they never want suggested: ${skipNames().join(', ')}.` : ''} Showing: ${PRODUCTS[S.prod]?.name || S.prod}. Map center ${c.lat.toFixed(3)}, ${c.lng.toFixed(3)}, zoom ${map.getZoom()}.`;   // GPS only goes out through where_am_i / scan_around, when they ask about where they are (privacy policy)
   }
   async function post() {
     const { data } = await ACCT.sb.auth.getSession();
@@ -8797,13 +8834,13 @@ function olPattern() {
   try { return BLOutlook.patterns(S.catches || [], { home: portRow(S.home), tz: olTz() }).find((x) => x.species === S.species && x.ready) || null; } catch (e) { return null; }
 }
 function olWater(p, P) {
-  const q = new URLSearchParams({ job: 'water', port: p[0], sp: BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2]).key, run: String(Math.round((S.maxRun || 60) / 10) * 10) });
+  const q = new URLSearchParams({ job: 'water', port: p[0], sp: BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2], null, S.skip).key, run: String(Math.round((S.maxRun || 60) / 10) * 10) });
   if (P?.T) { q.set('lo', P.T[0].toFixed(1)); q.set('hi', P.T[2].toFixed(1)); }
   return fetch(`/api/trial-followup?${q}`).then((r) => (r.ok ? r.json() : null)).then((w) => (w && !w.none ? w : null)).catch(() => null);
 }
 function olLoad(force) {
   const p = portRow(S.home); if (!p || !window.BLOutlook) return Promise.resolve(null);
-  const alt = BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2]), P = alt.note ? null : olPattern();   // v208: their fish is out of season: read the water for one that isn't
+  const alt = BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2], null, S.skip), P = alt.note ? null : olPattern();   // v208: their fish is out of season: read the water for one that isn't
   const k = `${p[0]}|${JSON.stringify(olLimits())}|${S.species}|${S.maxRun}|${P?.T || ''}|${Math.floor(Date.now() / (30 * 60e3))}`;
   if (!force && OL.key === k) return OL.busy || Promise.resolve(OL.data);
   OL.key = k;

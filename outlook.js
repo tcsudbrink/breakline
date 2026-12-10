@@ -432,9 +432,11 @@
     const w = RULES[c][k]; return !!w && !during(w, ymd || today());
   }
   // the fishing score and the emails follow the fish picked in the app. When it's out of season, they read the water for one that isn't.
-  function standIn(k, la, lo, ymd) {
-    const off = offSeason(k, la, lo, ymd); if (!off) return { key: k, note: '' };
-    const key = (la < 30 ? ['mahi', 'yellowfin', 'bluefin'] : ['yellowfin', 'bluefin', 'mahi']).find((x) => !offSeason(x, la, lo, ymd)) || 'yellowfin';
+  function standIn(k, la, lo, ymd, skip) {
+    const gone = (skip || []).includes(k), off = offSeason(k, la, lo, ymd); if (!off && !gone) return { key: k, note: '' };
+    const L0 = la < 30 ? ['mahi', 'yellowfin', 'bluefin', 'wahoo', 'blackfin'] : ['yellowfin', 'bluefin', 'mahi', 'bigeye', 'wahoo'], ok = L0.filter((x) => !(skip || []).includes(x));   // v212: never a fish they left out
+    const key = ok.find((x) => !offSeason(x, la, lo, ymd)) || ok[0] || 'yellowfin';
+    if (!off || gone) return { key, note: '' };
     return { key, off, note: (names) => `${names[0]} aren't usually around here now (${off.when} is typical), so this looks at ${names[1].toLowerCase()} instead. ` };
   }
 
