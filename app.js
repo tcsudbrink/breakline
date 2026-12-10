@@ -6091,13 +6091,21 @@ function openReading(latlng, title, pick) {
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(pick ? pick.name : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${pick ? 'Save as spot' : 'Save'}</button></div>
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
-  // v151: on a phone the full readout (12+ rows, 6 buttons) covered most of the chart. Show the first few readings and
-  // the main buttons; "More readings" opens the rest.
+  // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
+  // Now the four you check first sit in one row at the top, and a real button under them opens the full list in place.
+  let tile = () => {};
   if (window.innerWidth <= 700) {
     el.classList.add('pp-short');
-    const more = document.createElement('button'); more.type = 'button'; more.className = 'ppMore'; more.textContent = 'More readings';
-    more.onclick = () => { el.classList.add('pp-full'); more.remove(); pop.update(); };
-    el.querySelector('table').after(more);
+    const now = document.createElement('div'), more = document.createElement('button');
+    now.className = 'ppNow'; now.innerHTML = ['Temp', 'Wind', 'Seas', 'Depth'].map((k) => `<div data-k="${k}"><small><span>${tx(k)}</span><i></i></small><b>…</b></div>`).join('');
+    tile = (k, v, sub = '') => { const d = now.querySelector(`[data-k="${k}"]`); d.querySelector('b').textContent = v || '–'; d.querySelector('i').textContent = sub; };
+    more.type = 'button'; more.className = 'ppMore'; more.setAttribute('aria-expanded', 'false'); more.textContent = tx('See all readings');
+    more.onclick = () => {
+      const on = el.classList.toggle('pp-full'); more.setAttribute('aria-expanded', on); more.textContent = tx(on ? 'Hide readings' : 'See all readings');
+      growPop(pop);
+      const c = el.closest('.leaflet-popup-content'); if (c) c.scrollTop = 0;
+    };
+    el.querySelector('.coord').after(now, more, el.querySelector('table'));
     el.querySelector('.ppbt').textContent = 'Best times'; el.querySelector('.ppwx').textContent = 'Weather';
   }
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
@@ -6116,7 +6124,9 @@ function openReading(latlng, title, pick) {
     b.onclick = (e) => { e.stopPropagation(); note.hidden = !note.hidden; b.classList.toggle('on', !note.hidden); growPop(pop); };
     return [tr, note];
   };
-  el.querySelector('table').append(...readings(lat, lng).flatMap(rowEls));
+  const rows = readings(lat, lng), val = (k) => (rows.find((x) => x[0] === k)?.[1] || '').replace(/<[^>]+>/g, '');
+  el.querySelector('table').append(...rows.flatMap(rowEls));
+  tile('Temp', val('Water temp') || val('Hourly temp')); tile('Depth', val('Depth'));
   // tide predictions at the nearest NOAA station (within 20 nm), added when they arrive
   tstaReady.then(() => {
     const st = tideStationFor(lat, lng); if (!st) return null;
@@ -6142,6 +6152,8 @@ function openReading(latlng, title, pick) {
     const tb = el.querySelector('table'), ld = document.createElement('tr');
     ld.innerHTML = '<td>Wind &amp; seas</td><td class="dim">loading…</td>'; tb.prepend(ld);
     nowConditions(lat, lng).then((r) => {
+      const w = /^(\S+) (\d+ kt)/.exec(r.find((x) => x[0] === 'Wind now')?.[1] || ''), q = /^([\d.]+ ft)(?: @ (\d+ s))?/.exec(r.find((x) => x[0] === 'Seas now')?.[1] || '');
+      tile('Wind', w?.[2], w?.[1]); tile('Seas', q?.[1], q?.[2]);
       if (!r.length) { ld.lastChild.textContent = 'unavailable right now'; return; }
       ld.replaceWith(...r.flatMap(rowEls));
       growPop(pop);

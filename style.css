@@ -812,12 +812,17 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 
 /* v151: shorter tap readout on phones (app.js openReading) */
 @media (max-width: 700px) {
-  .pp-short:not(.pp-full) table { display: block; max-height: 7.4em; overflow: hidden; }
+  .pp-short:not(.pp-full) table { display: none; }
   .pp-short:not(.pp-full) .ppMatch, .pp-short:not(.pp-full) .pp-why li:nth-child(n+4) { display: none; }
   .pp-short .save { margin-top: 6px; }
   .pp-short .pp-btns { margin-top: 6px; }
   .pp-short .pp-btns button { white-space: nowrap; padding: 6px 4px; font-size: 12px; }
-  .pp .ppMore { display: block; width: 100%; margin-top: 4px; background: none !important; color: var(--accent) !important; border: 0 !important; padding: 2px 0; font-weight: 600; text-align: left; }
+  .ppNow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.2fr); gap: 4px; margin: 2px -16px 0 0; }
+  .ppNow > div { background: #13243a; border-radius: 6px; padding: 5px 2px 6px; text-align: center; white-space: nowrap; overflow: hidden; }
+  .ppNow small { display: block; font-size: 10px; color: var(--muted); } .ppNow i { font-style: normal; } .ppNow i:not(:empty)::before { content: " "; } .ppNow b { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .pp .ppMore { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% + 16px); min-height: 38px; margin: 6px 0 8px; background: none !important; color: var(--accent) !important; border: 1px solid var(--accent) !important; border-radius: 6px; font-size: 13px; font-weight: 600; }
+  .pp .ppMore::after { content: ""; width: 7px; height: 7px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); } .pp .ppMore[aria-expanded=true]::after { margin-top: 4px; transform: rotate(225deg); }
+  .pp-full table { margin-bottom: 10px; } .pp-full table td { padding-top: 4px; padding-bottom: 4px; vertical-align: top; } .pp-full table tr + tr:not(.ppnote) td { border-top: 1px solid var(--line); }
   /* v156 (round 5: at ~430 px on a short screen this came out under 100 px, so only the coordinates showed and
      "More readings" was cut off): never shorter than the short readout itself, and it scrolls */
   .leaflet-popup-content { max-height: max(210px, min(46vh, calc(100dvh - 330px))) !important; overflow-y: auto; }
