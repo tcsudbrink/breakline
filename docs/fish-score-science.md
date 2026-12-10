@@ -79,7 +79,7 @@ Atlantic blue marlin, Pacific sailfish, tropical Pacific yellowfin, black marlin
 | Salinity | No study ties catch to salinity edges | Left at its small 6% share |
 | Clarity | No offshore study found. Overlaps with chlorophyll | Left as is |
 | Strong current | No study supports marking fish down for it. Ours is there because it is hard to fish | Left as is; see below |
-| Sargassum | 73% of recreational mahi came from it (Farrell 2014) | Not in the mahi score yet |
+| Sargassum | 73% of recreational mahi came from it (Farrell 2014) | Counts for mahi since v219. It can only add points: the satellite misses thin lines and what clouds hide, and the larger fish (over 82 cm) were more often away from the mats. Newer sightings count for more. Atlantic, Gulf and Caribbean only. How much it adds is our judgment, not a published number |
 
 ## Picks before and after (same morning, December 10)
 
@@ -103,9 +103,10 @@ Top pick's score. Small moves are partly the hourly temperature updating between
 
 These show the scores now agree better with the published ranges. They do not show that more fish get caught.
 
+**Weedlines (v219).** Checked by scoring the same water with and without weed on December 10. Off Montego Bay, Isla Mujeres, Fajardo and Palm Beach, weed added up to 14-22 points to the water closest to it and took nothing off anywhere. Full credit is within 2 nm of a sighting and none from 6 nm. Little weed was floating near Oregon Inlet or Grand Isle that week, so their picks did not change because of it.
+
 ## Open questions
 
 - **Shallow dead zone.** Oxygen for bottom fish is read at about 100 ft, so low-oxygen water shallower than that is not marked down yet.
 - **Florida sailfish.** The studies say they hug coasts and reefs more than other billfish. No study gives a depth for the winter reef edge.
-- **Weedlines for mahi.** The strongest single finding we do not use.
 - **How good can this get?** Published models leave about 65-85% of the variation in catch unexplained. Scoring our picks against logged trips, including blank days, would teach us more than further reading.

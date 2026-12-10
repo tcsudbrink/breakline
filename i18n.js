@@ -26,6 +26,11 @@
         'This browser can\'t make videos. Update it, or use Chrome, Edge or Safari.': 'Este navegador no puede crear videos. Actualízalo o usa Chrome, Edge o Safari.', 'Why fish here for {f}?': '¿Por qué pescar {f} aquí?', 'Spot #{n}: {s}/100': 'Punto #{n}: {s}/100',
         'Here\'s what the water says.': 'Esto es lo que dice el agua.', 'Altimetry (eddies)': 'Altimetría (remolinos)', '{n} ft deep: shallow, so bait and fish stay near the surface.': '{n} ft de profundidad: poca, así que la carnada y los peces se quedan cerca de la superficie.',
         '{n} ft deep: fish can spread out and go deep, so points come off.': '{n} ft de profundidad: los peces pueden dispersarse y bajar, así que resta puntos.', '{n} ft deep: about average, so it changes nothing here.': '{n} ft de profundidad: normal, así que aquí no cambia nada.',
+        // v219: weedlines count for mahi
+        'No weed seen close by this week, so it adds nothing. Satellites miss thin lines.': 'No se vio sargazo cerca esta semana, así que no suma nada. El satélite no ve las líneas finas.',
+        'Floating weed seen {n} nm away earlier this week. It drifts, so look around.': 'Sargazo flotante visto a {n} nm a principios de la semana. Se mueve con la corriente, así que busca alrededor.',
+        'Floating weed seen right here on {d}. A good place to look for {f}.': 'Sargazo flotante visto justo aquí el {d}. Buen lugar para buscar {f}.',
+        'Floating weed seen {n} nm away on {d}. A good place to look for {f}.': 'Sargazo flotante visto a {n} nm el {d}. Buen lugar para buscar {f}.',
         // v216: Why here, played on the chart
         'Play why': 'Ver por qué', 'Pause': 'Pausa', 'Replay': 'Repetir',
         'Play': 'Ver', 'Previous layer': 'Capa anterior', 'Next layer': 'Capa siguiente',
@@ -274,6 +279,11 @@
         'This browser can\'t make videos. Update it, or use Chrome, Edge or Safari.': 'Este navegador não consegue criar vídeos. Atualize-o ou use Chrome, Edge ou Safari.', 'Why fish here for {f}?': 'Por que pescar {f} aqui?', 'Spot #{n}: {s}/100': 'Ponto #{n}: {s}/100',
         'Here\'s what the water says.': 'Isto é o que a água diz.', 'Altimetry (eddies)': 'Altimetria (redemoinhos)', '{n} ft deep: shallow, so bait and fish stay near the surface.': '{n} ft de profundidade: rasa, então a isca e os peixes ficam perto da superfície.',
         '{n} ft deep: fish can spread out and go deep, so points come off.': '{n} ft de profundidade: os peixes podem se espalhar e descer, então tira pontos.', '{n} ft deep: about average, so it changes nothing here.': '{n} ft de profundidade: normal, então aqui não muda nada.',
+        // v219: weedlines count for mahi
+        'No weed seen close by this week, so it adds nothing. Satellites miss thin lines.': 'Nenhum sargaço visto por perto esta semana, então não soma nada. O satélite não vê as linhas finas.',
+        'Floating weed seen {n} nm away earlier this week. It drifts, so look around.': 'Sargaço flutuante visto a {n} nm no começo da semana. Ele se move com a corrente, então procure ao redor.',
+        'Floating weed seen right here on {d}. A good place to look for {f}.': 'Sargaço flutuante visto bem aqui em {d}. Bom lugar para procurar {f}.',
+        'Floating weed seen {n} nm away on {d}. A good place to look for {f}.': 'Sargaço flutuante visto a {n} nm em {d}. Bom lugar para procurar {f}.',
         // v216: Why here, played on the chart
         'Play why': 'Ver por quê', 'Pause': 'Pausar', 'Replay': 'Repetir',
         'Play': 'Ver', 'Previous layer': 'Camada anterior', 'Next layer': 'Próxima camada',
