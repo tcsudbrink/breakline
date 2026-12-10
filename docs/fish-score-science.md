@@ -105,8 +105,10 @@ These show the scores now agree better with the published ranges. They do not sh
 
 **Weedlines (v219).** Checked by scoring the same water with and without weed on December 10. Off Montego Bay, Isla Mujeres, Fajardo and Palm Beach, weed added up to 14-22 points to the water closest to it and took nothing off anywhere. Full credit is within 2 nm of a sighting and none from 6 nm. Little weed was floating near Oregon Inlet or Grand Isle that week, so their picks did not change because of it.
 
+**Florida reef edge for sailfish (v220).** A bonus, not a limit: full in about 85-210 ft, fading out by 50 and 300 ft, and bigger on charted reefs or wrecks. It only adds points, so good water off the reef keeps its score. Ocean-side ports from Sebastian to Key West. Depths come from search summaries of these articles, not a full read: 100-200 ft off South Florida ([Sport Fishing](https://www.sportfishingmag.com/story/howto/winter-sailfish-tips-from-top-captains/)), and 80 to 250 or 300 ft off Stuart ([Marlin](https://www.marlinmag.com/winter-sailfish-in-stuart-florida)). On December 10 it put reef-edge spots among the top picks from Palm Beach, Stuart, Islamorada and Key West next to the deeper ones, and changed nothing at Port Canaveral.
+
 ## Open questions
 
 - **Shallow dead zone.** Oxygen for bottom fish is read at about 100 ft, so low-oxygen water shallower than that is not marked down yet.
-- **Florida sailfish.** The studies say they hug coasts and reefs more than other billfish. No study gives a depth for the winter reef edge.
+- **Florida sailfish depth.** No study gives a depth for the winter reef edge, so the bonus below rests on captains and magazines, not research.
 - **How good can this get?** Published models leave about 65-85% of the variation in catch unexplained. Scoring our picks against logged trips, including blank days, would teach us more than further reading.
