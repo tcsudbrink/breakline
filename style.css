@@ -944,3 +944,19 @@ body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel,
   #pbInfo b { font-size: 13.5px; }
 }
 @media (min-width: 641px) and (max-width: 1100px) { body.pp-open #olChip { visibility: hidden; } }
+
+/* v206: Where to fish asks for the fish and the port first; the color key shrinks to one line */
+.pb-set { display: none; }
+#pickBar.setup .pb-set { display: flex; flex-direction: column; gap: 8px; } #pickBar.setup .pb-main, #pickBar.setup .pb-btns { display: none; }
+.pb-sethd { display: flex; justify-content: space-between; align-items: center; font-size: 15px; } #pickBar .pb-sethd .x { width: 40px; height: 36px; font-size: 22px; line-height: 1; color: var(--muted); }
+.pb-set label, .pb-from { display: flex; align-items: center; gap: 8px; } .pb-set label > span, .pb-from > span { flex: 0 0 92px; font-size: 13px; color: var(--muted); }
+#pickBar .pb-set select, #pickBar .port-btn { flex: 1 1 0; min-width: 0; height: 42px; padding: 0 12px; text-align: left; font-size: 15px; color: var(--text); background: #13243a; border: 1px solid var(--line); border-radius: 9px; }
+.port-btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #fishPanel .port-btn { flex: 1 1 0; min-width: 0; text-align: left; padding: 7px 8px; border-radius: 8px; font: inherit; }
+.port-btn::after { content: ' \25BE'; color: var(--muted); }
+#fishPanel #species { flex: 1 1 0; min-width: 0; width: auto; }
+#pickBar #pbShow { height: 44px; border-radius: 10px; background: #fbe36a; color: #14202c; font-size: 15px; font-weight: 700; }
+#legend { position: relative; } #lgTitle { padding-right: 24px; }
+#lgMini { position: absolute; top: 0; right: 0; width: 34px; height: 28px; padding: 0; background: none; border: 0; cursor: pointer; z-index: 2; }
+#lgMini::before { content: ''; position: absolute; left: 12px; top: 8px; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#legend.mini #lgMini::before { top: 12px; transform: rotate(225deg); } #lgMini:hover::before { border-color: var(--accent); }
+#legend.mini #lgTrack, #legend.mini #lgFoot { display: none; } #legend.mini #lgTitle { margin-bottom: 2px; }

@@ -3364,6 +3364,7 @@ function buildFish() {
 // v205: the pick stepper (bottom of this file) hangs its functions here: paint(), at(lat, lon), go(i), askOn()
 const PN_HOOK = {};
 if (S.prod === 'fish') S.fishCollapsed = innerWidth <= 1024;   // reopened on Where to fish
+if (S.prod === 'ana') S.anaCollapsed = innerWidth <= 1024;     // v206: the write-up covered half a phone's chart on every reload; tap Analysis to read it
 function drawHotspots(ctx) {
   if (PN_HOOK.askOn?.() && S.prod === 'fish') return;   // the assistant's own numbered spots are up: one set of numbers at a time
   ctx.save(); ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3670,7 +3671,7 @@ function buildAnalysis() {
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const jj = j + a, ii = i + b; if (jj >= 0 && jj < SEA.ny && ii >= 0 && ii < SEA.nx) m = Math.min(m, SEA.v[jj * SEA.nx + ii]); }
     return m;
   };
-  const run = (la, lo) => { if (!home) return null; const rb = rangeBearing([home[1], home[2]], [la, lo]); return seaNm(la, lo) === Infinity ? [Infinity, rb[1]] : rb; };
+  const run = (la, lo) => { if (!home) return null; const rb = rangeBearing([home[1], home[2]], [la, lo]); return seaNm(la, lo) === Infinity ? [Infinity, rb[1], rb[0]] : rb; };
   const A = { home, sp, run };
   // water temp across what's on screen
   const tv = []; let warm = null;
@@ -4062,6 +4063,12 @@ function drawAnalysis(ctx, size, boxes) {
   ctx.restore(); ctx.textAlign = 'center';
   drawTomorrow(ctx);
 }
+// v206: "Infinity nm @ 340°T": the run grid stops at the max run, so water past it (or with no way there by boat) has no distance
+function runFrom(r, port) {
+  if (!r) return '';
+  if (r[0] < Infinity) return `${r[0].toFixed(0)} nm @ ${Math.round(r[1])}°T from ${port}`;
+  return r[2] > S.maxRun ? `${r[2].toFixed(0)} nm @ ${Math.round(r[1])}°T from ${port}, past your ${S.maxRun} nm run` : `outside your ${S.maxRun} nm run by boat from ${port}`;
+}
 function renderAnalysis() {
   const el = $('anaBody'); if (!el) return;
   const A = ANA;
@@ -4069,7 +4076,7 @@ function renderAnalysis() {
   const port = A.home ? A.home[0] : 'port';
   const where = (la, lo) => {
     const r = A.run(la, lo), nm = nameNear(la, lo);
-    return `${r ? `${r[0].toFixed(0)} nm @ ${Math.round(r[1])}°T from ${port}` : ''}${nm ? `, ${nm}` : ''}`;
+    return `${runFrom(r, port)}${nm ? `, ${nm}` : ''}`;
   };
   const pos = (la, lo) => `<span class="ll" data-ll="${la},${lo}">${fmtLL(la, lo)}${inLoran(la, lo) ? ` · TD ${fmtTd(la, lo)}` : ''}</span>`;
   const f1 = (x) => (x === x ? x.toFixed(1) : '?');
@@ -4196,7 +4203,7 @@ async function tomWeather(lat, lon) {
 function renderTomorrow() {
   const el = $('anaTom'), T = TOM, A = ANA; if (!el || !T || !A) return;
   const port = A.home ? A.home[0] : 'port';
-  const run = (p) => { const r = A.run(p.lat, p.lon); return r ? `${r[0].toFixed(0)} nm @ ${Math.round(r[1])}°T from ${port}` : ''; };
+  const run = (p) => { return runFrom(A.run(p.lat, p.lon), port); };
   const mvTxt = (to) => (!to ? 'no current data there' : to.d < 1 ? 'stays about where it is' : `moves ${to.d.toFixed(0)} nm ${card(to.b)}`);
   const h = [];
   h.push(`<p class="hint">Prediction for ${niceHour(T.when)}: today's water pushed 24 h by the Copernicus current forecast. Temps don't change in this, only where the water goes. Purple dashed lines on the chart are tomorrow's breaks; arrows show where the top spots' water drifts.</p>`);
@@ -5269,7 +5276,7 @@ document.querySelectorAll('.prod').forEach((b) => {
     if (b.dataset.prod === 'fish' && S.prod === 'fish' && PN_HOOK.back?.()) return;   // the stepper was closed: bring it back first
     if (b.dataset.prod === 'fish' && S.prod === 'fish') { setFishCollapsed(!S.fishCollapsed); return; }
     // v205: on a phone the list covered the very spots it was listing. The stepper shows first; List & filters opens this
-    if (b.dataset.prod === 'fish') { S.fishCollapsed = innerWidth <= 1024; PN_HOOK.fresh?.(); }
+    if (b.dataset.prod === 'fish') { S.fishCollapsed = innerWidth <= 1024; PN_HOOK.fresh?.(); PN_HOOK.setup?.(); }
     if (b.dataset.prod === 'ana' && S.prod === 'ana') { setAnaCollapsed(!S.anaCollapsed); return; }
     if (b.dataset.prod === 'ana') S.anaCollapsed = false;
     S.prod = b.dataset.prod; store.set('prod', S.prod); S.auto = true; PN_HOOK.paint?.();
@@ -5396,6 +5403,7 @@ const ht = $('homeTop');
 function paintHome() {
   ht.innerHTML = `<svg class="hp-ico" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6.7V21M7.5 10h9M4.5 14a7.5 7.5 0 0 0 15 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="hp-name">${hesc(S.home)}</span><span class="hp-car">&#9662;</span>`;
   ht.setAttribute('aria-label', `Home port: ${S.home}. Tap to change.`);
+  if (typeof PN_HOOK !== 'undefined') PN_HOOK.ports?.();
 }
 paintHome();
 // Each area (the Jump-to zones) remembers the home port you last picked inside it
@@ -8944,6 +8952,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     const list = items(), fishy = !PN.ask && S.prod === 'fish', on = !PN.off && (!!PN.ask || fishy);
     // the picks were re-scored (new water, new zoom): stay on the same piece of water, not the same number
     if (fishy && PN.at && list.length) { const k = near(list, PN.at[0], PN.at[1], 4); PN.i = k >= 0 ? k : 0; if (k < 0) PN.at = [list[0].lat, list[0].lon]; }
+    if (PN.ask) bar.classList.remove('setup');
     const was = bar.hidden;
     bar.hidden = !on; document.body.classList.toggle('picking', on);
     const p = on ? list[PN.i] : null; ring(p);
@@ -8994,7 +9003,29 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     $('pbList').onclick = () => { map.closePopup(); if (PN.ask) PN_HOOK.chat?.(); else setFishCollapsed(!S.fishCollapsed); };
     $('pbX').onclick = () => { map.closePopup(); if (PN.ask) { clearAsk(); PN.off = S.prod === 'fish'; } else PN.off = true; paint(); };
   }
+  // v206: Where to fish opens by asking what you're after and where you're leaving from (the list panel shows both on a
+  // computer). Once per visit; List & filters changes them later. The picks load behind it, so nothing waits on the answer.
+  let asked = false;
+  const setupOff = () => bar.classList.remove('setup');
+  const ports = () => document.querySelectorAll('.port-btn').forEach((b) => { b.textContent = S.home; });
+  const fishSel = () => { $('pbFish').innerHTML = $('species').innerHTML; $('pbFish').value = S.species; };
+  if (bar) {
+    PN_HOOK.setup = () => { if (asked || innerWidth > 1024) return; asked = true; bar.classList.add('setup'); fishSel(); ports(); };
+    PN_HOOK.ports = () => { ports(); if (bar.classList.contains('setup')) fishSel(); };
+    $('pbFish').onchange = () => { $('species').value = $('pbFish').value; $('species').onchange(); };
+    $('pbShow').onclick = () => { setupOff(); PN.fit = true; paint(); if (bar.classList.contains('away')) $('pbAll').onclick(); };   // the chart is off in other water: go to the port's
+    $('pbSetX').onclick = () => { setupOff(); $('pbX').onclick(); };
+    document.querySelectorAll('.port-btn').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (innerWidth <= 1024) setFishCollapsed(true); hpOpen(true); }; });
+    ports();
+  }
   paint();
+}
+// ---------- v206: tap the color key's arrow to shrink it to one line ----------
+{
+  const lg = $('legend'), b = $('lgMini');
+  const set = (m) => { lg.classList.toggle('mini', m); b.setAttribute('aria-expanded', String(!m)); b.title = m ? 'Show the color key' : 'Shrink the color key'; b.setAttribute('aria-label', b.title); };
+  set(store.get('lgMini', false) === true);
+  b.onclick = () => { const m = !lg.classList.contains('mini'); set(m); store.set('lgMini', m); };
 }
 // ---------- v205: on a phone the key, ruler and radar buttons sit behind one "more" button; Jump to moves into the home port box ----------
 {

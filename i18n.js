@@ -16,6 +16,7 @@
       name: 'Español',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'What are you after?': '¿Qué buscas?', 'Fishing for': 'Pescar', 'Leaving from': 'Salida desde', 'Show me spots': 'Ver puntos', 'Shrink the color key': 'Reducir la leyenda', 'Show the color key': 'Mostrar la leyenda',
         'Go to': 'Ir al punto', 'Go to my area': 'Ir a mi zona', 'You\'re looking outside your run': 'Estás fuera de tu alcance', 'Spots are scored out of {p}': 'Los puntos se miden desde {p}', 'Ask it as a question': 'Hacerla como pregunta', 'Thinking': 'Pensando', 'Working': 'Trabajando', 'Looking at the chart': 'Mirando la carta', 'Reading that spot': 'Leyendo ese punto', 'Scoring the water': 'Evaluando el agua', 'Checking tomorrow\'s water': 'Revisando el agua de mañana', 'Pulling the forecast': 'Consultando el pronóstico', 'Marking it on the map': 'Marcándolo en el mapa', 'Checking the water where you are': 'Revisando el agua donde estás', 'Scanning the water around you': 'Explorando el agua a tu alrededor',
         'What are you fishing for?': '¿Qué quieres pescar?',
         'Or ask about the water': 'O pregunta sobre el agua',
@@ -224,6 +225,7 @@
       name: 'Português',
       STR: {
         // v205: guided chat, spot stepper, tour
+        'What are you after?': 'O que você procura?', 'Fishing for': 'Pescar', 'Leaving from': 'Saindo de', 'Show me spots': 'Ver pontos', 'Shrink the color key': 'Reduzir a legenda', 'Show the color key': 'Mostrar a legenda',
         'Go to': 'Ir ao ponto', 'Go to my area': 'Ir à minha área', 'You\'re looking outside your run': 'Você está fora do seu alcance', 'Spots are scored out of {p}': 'Os pontos são medidos a partir de {p}', 'Ask it as a question': 'Enviar como pergunta', 'Thinking': 'Pensando', 'Working': 'Trabalhando', 'Looking at the chart': 'Olhando a carta', 'Reading that spot': 'Lendo esse ponto', 'Scoring the water': 'Avaliando a água', 'Checking tomorrow\'s water': 'Verificando a água de amanhã', 'Pulling the forecast': 'Buscando a previsão', 'Marking it on the map': 'Marcando no mapa', 'Checking the water where you are': 'Verificando a água onde você está', 'Scanning the water around you': 'Explorando a água ao seu redor',
         'What are you fishing for?': 'O que você quer pescar?',
         'Or ask about the water': 'Ou pergunte sobre a água',
