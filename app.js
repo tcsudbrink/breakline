@@ -5583,8 +5583,10 @@ $('tdGo').onclick = () => {
   openReading(L.latLng(pos[0], pos[1]), `TD ${a} / ${b}`);
 };
 
+// v211 (Tyler): every list of ports reads A to Z. PORTS itself keeps its coast order, which lookups and chart labels rely on.
+const PORTS_AZ = PORTS.filter((p, i) => PORTS.findIndex((q) => q[0] === p[0]) === i).sort((a, b) => a[0].localeCompare(b[0], 'en'));
 const hp = $('homePort');
-PORTS.forEach(([n]) => { const o = document.createElement('option'); o.value = o.textContent = n; hp.appendChild(o); });
+PORTS_AZ.forEach(([n]) => { const o = document.createElement('option'); o.value = o.textContent = n; hp.appendChild(o); });
 hp.value = S.home;
 const homeChanged = () => {
   ACCT_HOOK.olHome?.();
@@ -5647,15 +5649,16 @@ function hpRender() {
   const nm = (p) => { const d = dist(p); return d < 1 ? 'mid-chart' : `${Math.round(d).toLocaleString()} nm from mid-chart`; };
   const row = (p, sub) => `<button type="button" class="hp-row${p[0] === S.home ? ' on' : ''}" data-p="${hesc(p[0])}"><b>${hesc(p[0])}</b><small>${sub}</small></button>`;
   if (q) {
-    const hits = PORTS.filter((p) => fold(p[0]).includes(q) || fold(portZone(p)).includes(q))
-      .sort((a, b) => (fold(b[0]).startsWith(q) - fold(a[0]).startsWith(q)) || dist(a) - dist(b)).slice(0, 40);
+    const hits = PORTS_AZ.filter((p) => fold(p[0]).includes(q) || fold(portZone(p)).includes(q))
+      .sort((a, b) => fold(b[0]).startsWith(q) - fold(a[0]).startsWith(q)).slice(0, 60);
     hpL.innerHTML = hits.length ? hits.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('') : '<p class="hint">No port by that name. Try the town, the inlet or the area.</p>';
     return;
   }
-  const seen = new Set(), mine = Object.entries(zoneHome).filter(([k, n]) => ZONES[k] && portRow(n) && !seen.has(n) && seen.add(n));
-  const near = PORTS.slice().sort((a, b) => dist(a) - dist(b)).slice(0, 8);
+  const seen = new Set(), mine = Object.entries(zoneHome).filter(([k, n]) => ZONES[k] && portRow(n) && !seen.has(n) && seen.add(n)).sort((a, b) => a[1].localeCompare(b[1], 'en'));
+  const close = new Set(PORTS.slice().sort((a, b) => dist(a) - dist(b)).slice(0, 8)), near = PORTS_AZ.filter((p) => close.has(p));
   hpL.innerHTML = (mine.length ? `<h4>Your home ports</h4>${mine.map(([k, n]) => row(portRow(n), `Home for ${hesc(zoneName(k))}`)).join('')}` : '')
-    + `<h4>Near the chart</h4>${near.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('')}`;
+    + `<h4>Near the chart</h4>${near.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('')}`
+    + `<h4>All ports, A to Z</h4>${PORTS_AZ.map((p) => row(p, hesc(portZone(p)))).join('')}`;
 }
 // v129: today's tides for the home port, right in the home port box
 let hpTideTok = 0;
@@ -5723,7 +5726,7 @@ const ZONE_GROUPS = [['US East Coast', ['ng', 'ne', 'ma', 'obx', 'hat', 'crc', '
   ['Hawaii & U.S. West Coast', ['haw', 'cal', 'ncal', 'pnw']], ['Africa & Indian Ocean', ['zaf', 'moz', 'ken', 'sey', 'mus']], ['Australia & New Zealand', ['qld', 'nsw', 'vic', 'wa', 'nz']], ['South Pacific islands', ['fiji', 'ton', 'sam']]];
 for (const [label, keys] of ZONE_GROUPS) {
   const og = document.createElement('optgroup'); og.label = label;
-  for (const k of keys) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }
+  for (const k of keys.slice().sort((a, b) => ZONES[a].label.localeCompare(ZONES[b].label, 'en'))) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }
   zs.appendChild(og);
 }
 zs.onchange = () => {
@@ -6691,15 +6694,15 @@ function gateMode(m) {
   $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gLegal').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked
-    $('gPort').innerHTML = '<option value="">Home port…</option>' + ZONE_GROUPS.map(([label, keys]) => {
-      const ports = PORTS.filter((p) => keys.some((k) => { const v = ZONES[k].view, nb = !NO_JUMPVIEW_GROUP.has(k) && PRE_BOX[ZONES[k].box]; if (nb) return p[1] >= nb.s && p[1] <= nb.n && p[2] >= nb.w && p[2] <= nb.e; const lo = p[2] + Math.round(((v[0][1] + v[1][1]) / 2 - p[2]) / 360) * 360; return p[1] >= v[0][0] - 1.5 && p[1] <= v[1][0] + 1.5 && lo >= v[0][1] - 1.5 && lo <= v[1][1] + 1.5; }));
-      return `<optgroup label="${label}">${ports.map((p) => `<option>${p[0]}</option>`).join('')}</optgroup>`;
-    }).join('');
-    // a port can sit in two neighbouring areas: keep its first listing only
-    const seen = new Set(); [...$('gPort').querySelectorAll('option')].forEach((o) => { if (o.value && seen.has(o.value)) o.remove(); else seen.add(o.value); });
-    // ports outside every area (Bar Harbor...) still need to be pickable
-    const rest = PORTS.filter((p) => !seen.has(p[0]));
-    if (rest.length) $('gPort').insertAdjacentHTML('beforeend', `<optgroup label="Other ports">${rest.map((p) => `<option>${p[0]}</option>`).join('')}</optgroup>`);
+    // v211: each port goes under the one area it's in or closest to (the Gulf ports used to land under US East Coast)
+    const zKeys = ZONE_GROUPS.flatMap(([, keys]) => keys), off = (v, lo, hi) => Math.max(lo - v, 0, v - hi);
+    const areaOf = (p) => zKeys.map((k) => {
+      const [[so, w], [n, e]] = ZONES[k].view, lon = p[2] + Math.round(((w + e) / 2 - p[2]) / 360) * 360;   // same side of the dateline
+      return [k, Math.hypot(off(p[1], so, n), off(lon, w, e)), Math.hypot((so + n) / 2 - p[1], (w + e) / 2 - lon)];
+    }).sort((x, y) => x[1] - y[1] || x[2] - y[2])[0][0];
+    const by = {}; for (const p of PORTS_AZ) { let k = areaOf(p); if (k === 'sefl' && p[2] > -79.6) k = 'bah'; (by[k] ||= []).push(p[0]); }   // Bimini, Cat Cay, West End: across the Stream
+    $('gPort').innerHTML = '<option value="">Home port…</option>' + ZONE_GROUPS.map(([label, keys]) =>
+      `<optgroup label="${label}">${PORTS_AZ.filter((p) => keys.some((k) => by[k]?.includes(p[0]))).map((p) => `<option>${p[0]}</option>`).join('')}</optgroup>`).join('');
   }
   $('gEmail').hidden = m === 'recovery' || m === 'paywall'; $('gPass').hidden = m === 'forgot' || m === 'paywall';
   $('gPayLinks').hidden = m !== 'paywall';
@@ -8353,7 +8356,7 @@ function drawFindWater(ctx) {
   ctx.restore();
 }
 // panel wiring
-$('fwPort').innerHTML = PORTS.map((p) => `<option>${p[0]}</option>`).join('');
+$('fwPort').innerHTML = PORTS_AZ.map((p) => `<option>${p[0]}</option>`).join('');
 fwToUi();
 $('fwPanel').addEventListener('change', () => fwFromUi());
 document.querySelectorAll('#fwTempSrc button').forEach((b) => { b.onclick = () => { S.fw.tempSrc = b.dataset.v; store.set('fw', S.fw); fwToUi(); }; });
