@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=240">
+<link rel="stylesheet" href="style.css?v=241">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -293,6 +293,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl depU">fm</span></div>
   <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, fronts, salinity edges, eddy edges and steep bottom. Murky water and strong current take points off, oxygen counts where it runs low, and a shallow mixed layer adds points. For mahi, floating weed the satellite saw this week adds points too, and so does the reef edge for sailfish from Sebastian to Key West. Tap a spot, then Play why, to watch how it adds up or save it as a video. A starting point, not a promise.</p>
   <p id="fishBasis" class="hint"></p>
+  <p class="dp-tip" id="weakNote" hidden></p>
   <div class="row"><button type="button" class="ghost day-open">Plan my day</button></div>
   <button id="fishAlt" type="button" hidden></button>
   <ol id="spotList"></ol>
@@ -478,12 +479,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=240"></script>
+<script src="i18n.js?v=241"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=240"></script>
+<script src="outlook.js?v=241"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=240"></script>
+<script src="app.js?v=241"></script>
 </body>
 </html>

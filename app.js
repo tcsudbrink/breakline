@@ -4285,7 +4285,8 @@ function renderSpots() {
   const home = PORTS.find((x) => x[0] === S.home);
   // v240: 25 out of 100 is not a tip. When even the best spot is weak, say so first (50 is the same line the planner uses)
   const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => s.score)) < 50;
-  el.innerHTML = (weak ? `<li class="off"><small>${tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
+  { const n = $('weakNote'); n.hidden = !weak; if (weak) n.textContent = tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.'); }
+  el.innerHTML = ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
     return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>');
@@ -5392,7 +5393,7 @@ function updateDate() {
     const dy = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
     // v235: an hour from another day says which day
     const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
-    $('dLabel').textContent = innerWidth <= 640 ? (th ? (dy(th) === dy(Date.now()) ? `As of ${t(th)}` : new Date(th).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', timeZone: 'America/New_York' }).replace(',', '')) : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
+    $('dLabel').textContent = innerWidth <= 640 ? (th ? `Temps: ${Date.now() - Date.parse(th) < 20 * 3600e3 ? new Date(th).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' }) : dy(th)}` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
     $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; paintPlayBtn(); return;   // v146: the play button says Next 12 h here
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
@@ -6750,8 +6751,8 @@ function openReading(latlng, title, pick, spot) {
   // sight, so bring them up to the top of it and flash them once. They grow as tides arrive; stop following once you scroll.
   const showOut = (out) => {
     out.classList.remove('pp-new'); void out.offsetWidth; out.classList.add('pp-new');
-    let at = null, mine = true; const c = () => el.closest('.leaflet-popup-content');
-    const go = (smooth) => { const b = c(); if (!b || !mine || !out.isConnected) return; el.style.setProperty('--ppfill', `${b.clientHeight - 6}px`); if (at != null && Math.abs(b.scrollTop - at) > 12) { mine = false; return; } at = Math.max(0, Math.min(b.scrollTop + out.getBoundingClientRect().top - b.getBoundingClientRect().top - 6, b.scrollHeight - b.clientHeight)); b.scrollTo({ top: at, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }); };
+    let mine = true; const box = el.closest('.leaflet-popup-content'); for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) box?.addEventListener(ev, () => { mine = false; }, { once: true, passive: true }); const c = () => el.closest('.leaflet-popup-content');
+    const go = (smooth) => { const b = c(); if (!b || !mine || !out.isConnected) return; el.style.setProperty('--ppfill', `${b.clientHeight - 6}px`); const at = Math.max(0, Math.min(b.scrollTop + out.getBoundingClientRect().top - b.getBoundingClientRect().top - 6, b.scrollHeight - b.clientHeight)); b.scrollTo({ top: at, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }); };
     el.querySelectorAll('.pp-fill').forEach((x) => x.classList.remove('pp-fill')); out.classList.add('pp-fill');
     growPop(pop); go(true); for (const ms of [700, 2600]) setTimeout(() => { growPop(pop); go(false); }, ms);
   };
