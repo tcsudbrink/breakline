@@ -431,7 +431,7 @@
     if (k === 'mako' || k === 'snapper') return true;
     const w = RULES[c][k]; return !!w && !during(w, ymd || today());
   }
-  // v222: red snapper seasons the states have closed for the year. [name, south, north, west, east, closed from, recheck on]: after
+  // v222: red snapper seasons the states have closed for the year. [name, south, north, west, east, closed from, recheck on, opens (only when the date is set)]: after
   // the recheck date nothing is called closed until someone looks again. Checked 2026-12-10: Louisiana's private season ended Sep 7 (final
   // landings are over its share), Mississippi closed Sep 28 to May 22, Alabama closed Nov 16. Left alone on purpose: Florida is open
   // all December (Gulf, and Atlantic with the state's permit), Georgia and South Carolina too with a permit, Texas state waters all year.
@@ -440,10 +440,14 @@
     ['Alabama', 30.1, 30.8, -88.4, -87.52, '2026-11-16', '2027-05-01'],
     ['Louisiana', 28.5, 30.4, -93.8, -88.8, '2026-09-08', '2027-05-01'],
     ['North Carolina', 33.86, 36.55, -78.6, -74.5, '2026-10-12', '2027-05-01'],   // v224: the federal season was Oct 9 to 12, and NOAA's December permit season is Florida, Georgia and South Carolina only
+  ], golden: [   // v226: South Atlantic recreational season closed Mar 27 2026 (limit caught), no keeping any until it opens Jan 1 (NOAA FB26-011). The Gulf is open.
+    ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-03-27', '2027-01-01', 'January 1'],
+    ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-03-27', '2027-01-01', 'January 1'],
+    ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-03-27', '2027-01-01', 'January 1'],
   ] };
   function closedNow(k, la, lo, ymd) {
     const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);
-    return x ? { shut: x[0], asOf: SHUT_ASOF } : null;
+    return x ? { shut: x[0], asOf: SHUT_ASOF, opens: x[7] || null } : null;
   }
   // the fishing score and the emails follow the fish picked in the app. When it's out of season, they read the water for one that isn't.
   function standIn(k, la, lo, ymd, skip) {

@@ -3223,7 +3223,9 @@ const SPECIES = {
   trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 35], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 70, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.85, drop: true, bot: [48, 56, 68, 74], w: { brk: 0.05, chl: 0.05, bot: 0.9, eddy: 0 } },
-  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.85, bot: [46, 49, 57, 60], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
+  // v226: goldens burrow in soft mud, so depth and bottom temp carry the score and a wall only adds; off Florida they're fished in the Stream
+  // (115-200 fm, 50-58 F, 2-3 kt on electric reels). Before this Port Canaveral had no picks at all.
+  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.4, curOk: 3, bot: [46, 49, 57, 60], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [46, 58, 80, 90], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
@@ -3722,7 +3724,7 @@ const anyKey = () => `${S.species}|${S.home}`;
 // v222 (round 14: "Grand Isle red snapper gets picks though the season is closed"): a closed season counts the same way
 const shutNow = (k) => window.BLOutlook?.closedNow?.(k, ...homeLL(), S.date || undefined) || null;
 function offNow() { return !S.mix && S.anyway !== anyKey() ? seasonOff(S.species) || shutNow(S.species) : null; }
-const offTxt = () => (S.fishOff.shut ? tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f: tx(SPECIES[S.species].label), p: S.fishOff.shut }) : offTxt0());
+const offTxt = () => (S.fishOff.opens ? tx('{f}: keeping them is closed in {p} until {d}.', { f: tx(SPECIES[S.species].label), p: tx(S.fishOff.shut), d: tx(S.fishOff.opens) }) : S.fishOff.shut ? tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f: tx(SPECIES[S.species].label), p: S.fishOff.shut }) : offTxt0());
 const offTxt0 = () => tx("{f} aren't usually around {p} now. Typical season: {w}.", { f: tx(SPECIES[S.species].label), p: S.home || '', w: S.fishOff.when });
 function scoreAnyway() { S.anyway = anyKey(); ALT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw(); }
 // ---------- v208: billfish with meat fish close by ----------
@@ -9000,7 +9002,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       if (max_run_nm) { $('maxRun').value = Math.max(20, Math.min(200, max_run_nm)); $('maxRun').dispatchEvent(new Event('input')); $('maxRun').dispatchEvent(new Event('change')); }
       if (min_depth_fm != null || max_depth_fm != null) { $('depMin').value = min_depth_fm ?? ''; $('depMax').value = max_depth_fm ?? ''; $('depMin').dispatchEvent(new Event('change')); $('depMax').dispatchEvent(new Event('change')); }
       await settle(); await refresh(); await settle();
-      if (S.fishOff) return { species: fishName(), home_port: S.home, out_of_season: S.fishOff.shut ? `Keeping ${SPECIES[S.species].label.toLowerCase()} is closed in ${S.fishOff.shut} as of the last check (${S.fishOff.asOf}); the state can reopen it. No picks given.` : `${SPECIES[S.species].label} aren't usually around ${S.home} now. Typical season: ${S.fishOff.when}. No picks given.`, usually_around_now: aroundNow() };
+      if (S.fishOff) return { species: fishName(), home_port: S.home, out_of_season: S.fishOff.shut ? `Keeping ${SPECIES[S.species].label.toLowerCase()} is closed in ${S.fishOff.shut} as of the last check (${S.fishOff.asOf}); ${S.fishOff.opens ? `it opens ${S.fishOff.opens}` : 'the state can reopen it'}. No picks given.` : `${SPECIES[S.species].label} aren't usually around ${S.home} now. Typical season: ${S.fishOff.when}. No picks given.`, usually_around_now: aroundNow() };
       for (let t = 0; (!S.fishSpots || (meatable() && MEAT.run)) && t < 60; t++) await sleep(250);
       const spots = (S.fishSpots || []).slice(0, 8).map((s, i) => ({
         n: i + 1, ...(s.fish ? { fish: SPECIES[s.fish].label } : {}), score: s.score, ...(s.near ? { meat_fish_within_5nm: s.near.map(([l, x]) => `${l} ${x}/100`).join(', ') || 'none scoring 50 or better' } : {}), position: fmtLL(s.lat, s.lon), loran: inLoran(s.lat, s.lon) ? fmtTd(s.lat, s.lon) : null,
@@ -9654,7 +9656,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     const hp0 = homeOf(), c0 = map.getCenter(), away = fishy && !busy && !p && hp0 && rangeBearing([c0.lat, c0.lng], [hp0[1], hp0[2]])[0] > (S.maxRun || 60) && !map.getBounds().contains([hp0[1], hp0[2]]);
     bar.classList.toggle('away', !!away); const off = fishy && !busy && !p && !away && S.fishOff; bar.classList.toggle('off', !!off);
     $('pbAll').textContent = away ? tx('Go to my area') : off ? tx('Score it anyway') : tx('Show all');
-    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : off ? tx(off.shut ? '{f}: season closed' : '{f}: not the season', { f: tx(nm) }) : tx('Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : off ? (off.shut ? tx('Closed in {p}. Check the state rules.', { p: off.shut }) : tx('Usually around {w}', { w: S.fishOff.when })) : tx('Try another fish or a longer run'); }
+    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : off ? tx(off.shut ? '{f}: season closed' : '{f}: not the season', { f: tx(nm) }) : tx('Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : off ? (off.opens ? tx('Closed in {p} until {d}', { p: tx(off.shut), d: tx(off.opens) }) : off.shut ? tx('Closed in {p}. Check the state rules.', { p: off.shut }) : tx('Usually around {w}', { w: S.fishOff.when })) : tx('Try another fish or a longer run'); }
     else {
       const h = homeOf(), [d, b] = h ? rangeBearing([h[1], h[2]], [p.lat, p.lon]) : [NaN, NaN];
       $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
