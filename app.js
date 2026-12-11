@@ -7126,34 +7126,35 @@ function openReading(latlng, title, pick, spot) {
 const DRIFT = { layer: L.layerGroup().addTo(map), LEEWAY: 0.05, STEP: 5 };   // 5% of the wind: about 1 kt of drift in 20 kt, no drift sock
 function llMove(la, lo, nmE, nmN) { return [la + nmN / 60, lo + nmE / 60 / Math.cos(la * Math.PI / 180)]; }
 function clearDrift(quiet) { DRIFT.layer.clearLayers(); if (!quiet && /drift|troll/i.test($('status').textContent)) status(''); }
-async function driftWind(lat, lon) {
+async function driftWind(lat, lon, at) {
   try {
     const W = await Promise.race([nwPoint(lat, lon), new Promise((_, r) => setTimeout(() => r(new Error('slow')), 5000))]);   // never wait long on wind
-    const t = Date.now() + S.fc * 3600e3; let k = 0;
+    const t = at ?? Date.now() + S.fc * 3600e3; let k = 0;
     W.hours.forEach((h, i) => { if (Math.abs(h - t) < Math.abs(W.hours[k] - t)) k = i; });
     const ws = W.ws[k], wd = W.wd[k]; if (ws == null || wd == null) return null;
     const to = (wd + 180) * Math.PI / 180;
     return { kt: ws, from: wd, u: ws * Math.sin(to), v: ws * Math.cos(to) };
   } catch (e) { return null; }
 }
-async function planDrift(lat, lon) {
+// o: t = when (for the wind), up = minutes up-current to start, max = longest drift in minutes, grid = fish scores to stop on (null: time only)
+async function planDrift(lat, lon, o = {}) {
   if (!S.fc && !S.data.curb && !S.data.hf) { try { S.data.curb = await preCurrents(preZoneAt(L.latLng(lat, lon))); } catch (e) { /* none saved here */ } }
   const c0 = curAt(lat, lon); if (!c0) return { err: tx('No current reading here, so I can\'t work out the drift. Try a spot farther offshore.') };
-  const wind = await driftWind(lat, lon);
+  const wind = await driftWind(lat, lon, o.t), UP = o.up ?? 20, MAX = o.max ?? 120;
   const vel = (la, lo) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; if (wind) { u += DRIFT.LEEWAY * wind.u; v += DRIFT.LEEWAY * wind.v; } return [u, v]; };
   const dry = (la, lo) => { const z = sample(S.data.bathy, la, lo); return z === z && z > -2; };
   const step = (p, sgn) => { const w = vel(p[0], p[1]); if (!w) return null; const h = DRIFT.STEP / 60 * sgn; const q = llMove(p[0], p[1], w[0] * h, w[1] * h); return dry(q[0], q[1]) ? null : q; };
   const v0 = vel(lat, lon), kt = Math.hypot(...v0);
-  // walk back up-current 20 min for the start
-  let st = [lat, lon]; for (let m = 0; m < 20; m += DRIFT.STEP) { const q = step(st, -1); if (!q) break; st = q; }
-  const fish = S.data.fish && ['fish', 'ana'].includes(S.prod) ? S.data.fish : null, s0 = fish ? sample(fish, lat, lon) : NaN;
+  // walk back up-current (20 min) for the start
+  let st = [lat, lon]; for (let m = 0; m < UP; m += DRIFT.STEP) { const q = step(st, -1); if (!q) break; st = q; }
+  const fish = o.grid !== undefined ? o.grid : S.data.fish && ['fish', 'ana'].includes(S.prod) ? S.data.fish : null, s0 = fish ? sample(fish, lat, lon) : NaN;
   const pts = [st]; let p = st, why = 'time';
-  for (let m = DRIFT.STEP; m <= 120; m += DRIFT.STEP) {
+  for (let m = DRIFT.STEP; m <= MAX; m += DRIFT.STEP) {
     const q = step(p, 1); if (!q) { why = 'edge'; break; }
     pts.push(q); p = q;
-    if (m >= 30) {
+    if (m >= UP + 10) {
       if (s0 === s0) { const s = sample(fish, q[0], q[1]); if (!(s === s) || s < Math.max(40, s0 - 15)) { why = 'water'; break; } }
-      else if (m >= 60) break;
+      else if (m >= Math.min(60, MAX)) break;
     }
   }
   const mins = (pts.length - 1) * DRIFT.STEP;
@@ -8162,7 +8163,7 @@ new RadarCtl().addTo(map);
 // ---------- v232: Plan my day (dayplan.js, loaded the first time it's opened, or at start when today's plan is saved) ----------
 let dayJs = null;
 function openDay(show = true) {
-  dayJs ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/dayplan.js${v ? `?${v}` : ''}`; e.onload = () => { try { ok(window.BLDayInit({ ocean: () => spOcean, map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox, rangeBearing, FATHOM, sample, BOAT, FISH_IN, olLoad, chart, openPick, hotWhy, status, fmtLL, watersTxt, fmTxt, open3D, startNav, newId, ROUTES, saveRoutes, clamp })); } catch (x) { no(x); } }; e.onerror = () => { dayJs = null; e.remove(); no(new Error('day plan')); }; document.head.append(e); });
+  dayJs ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/dayplan.js${v ? `?${v}` : ''}`; e.onload = () => { try { ok(window.BLDayInit({ ocean: () => spOcean, planDrift, dir8, map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox, rangeBearing, FATHOM, sample, BOAT, FISH_IN, olLoad, chart, openPick, hotWhy, status, fmtLL, watersTxt, fmTxt, open3D, startNav, newId, ROUTES, saveRoutes, clamp })); } catch (x) { no(x); } }; e.onerror = () => { dayJs = null; e.remove(); no(new Error('day plan')); }; document.head.append(e); });
   return dayJs.then((m) => { if (show) m.open(); }).catch((e) => { console.warn(e); if (show) { status(tx("Couldn't load the day planner. Check your signal and try again.")); setTimeout(() => status(''), 5000); } });
 }
 document.querySelectorAll('.day-open').forEach((b) => { b.onclick = () => openDay(); });

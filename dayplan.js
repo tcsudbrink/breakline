@@ -11,11 +11,13 @@
 // app.js hands over the pieces it uses (its own variables aren't visible from another file)
 window.BLDayInit = (APP) => {
 'use strict';
-const { map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox = (b, fn) => fn(), rangeBearing, FATHOM, sample, BOAT, olLoad, chart, openPick, hotWhy, status, fmtLL, fmTxt, watersTxt = () => '', open3D, startNav, newId, ROUTES, saveRoutes, clamp } = APP;
+const { map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox = (b, fn) => fn(), rangeBearing, FATHOM, sample, BOAT, olLoad, chart, openPick, planDrift, dir8, hotWhy, status, fmtLL, fmTxt, watersTxt = () => '', open3D, startNav, newId, ROUTES, saveRoutes, clamp } = APP;
 const H = 3600e3, MIN = 60e3;
 const $id = (i) => document.getElementById(i);
 const DP = { day: 0, plan: null, list: null, key: '', no: { bot: [], top: [], deep: [] }, tok: 0, skip: {}, layer: L.layerGroup().addTo(map) };
-const OPT = { out: true, troll: true, home: true, bot: 'best', top: 'best', leave: '', back: '16:00', drop: 1, deep: false, dp: 'best', deepH: 2, ...store.get('dayOpt', {}) };
+const OPT = { out: true, troll: true, home: true, bot: 'best', top: 'best', leave: '', back: '16:00', drop: 1, deep: false, dp: 'best', deepH: 2, how: 'troll', ...store.get('dayOpt', {}) };
+const kite = () => OPT.how === 'kite';     // v260: the surface stops are fished by trolling or kite fishing (Steve: "plan the drifts")
+const topWord = (s) => (s.drifts ? 'Kite fish' : 'Troll');
 const saveOpt = () => store.set('dayOpt', OPT);
 
 // ---------- when each fish feeds ----------
@@ -268,11 +270,43 @@ async function build(keep) {
     DP.plan = { tip, skip: { ...DP.skip }, home: [p[0], p[1], p[2]], off: off(), ymd: ymdOf(d), leave, end: r.end, nm: r.nm, legs: r.legs, kts: BOAT.kts, gph: BOAT.gph, sun,
       wx: w ? { label: w.label, cls: w.cls, seas: BLOutlook.seasTxt(w), wind: BLOutlook.windTxt(w), warn: w.warn || '', rank: w.warnRank || 0, at: ol.at, next: nd ?? null } : null,
       stops: r.stops.map((x, i) => ({ lat: +x.lat.toFixed(5), lon: +x.lon.toFixed(5), k: x.k, c: x.c, grp: x.grp, slot: x.slot, s: Math.round(x.s), fm: x.fm, a: r.plan[i][0], b: r.plan[i][1] })) };
+    if (kite() && DP.plan.stops.some((s) => s.grp === 'top')) { say(tx('Planning the drifts…')); await kiteDrifts(DP.plan, live); if (!live()) return; }
     store.set('dayPlan', DP.plan); msg.textContent = ''; show(true); status('');
   } catch (e) { console.warn('day plan', e); bad(e.message || tx('Something went wrong. Try again.')); }
   finally { if (live()) $id('dayGo').disabled = false; }
 }
 
+
+// ---------- kite fishing: the drifts at each surface stop ----------
+// Each drift starts 15 min up-current of the spot, so the current and wind carry the baits over it, and lasts up to 45 min
+// (or until it leaves the current readings or runs shallow). Then reel in, run back up and set the kites again: the run plus 10 min.
+// Drifts use the current as it is now (tomorrow's Stream is close to today's) and the wind forecast for each drift's hour.
+async function kiteDrifts(P, live) {
+  for (const s of P.stops) {
+    if (s.grp !== 'top') continue;
+    const out = []; let t = s.a + 10 * MIN;                         // 10 min to put the kites up
+    while (t < s.b - 20 * MIN && out.length < 12) {
+      const max = Math.min(45, Math.floor((s.b - t) / MIN / 5) * 5);
+      const r = await planDrift(s.lat, s.lon, { t, up: 15, max, grid: null }); if (!live()) return;
+      if (r.err) { s.driftErr = r.err; break; }
+      const st = r.pts[0], en = r.pts[r.pts.length - 1], back = rangeBearing(st, en)[0];
+      const slow = r.kt < 0.3;
+      out.push({ a: t, b: slow ? s.b : t + r.mins * MIN, st: st.map((x) => +x.toFixed(5)), en: en.map((x) => +x.toFixed(5)), kt: +r.kt.toFixed(1), dir: Math.round(r.dir), slow,
+        pts: r.pts.filter((_, i) => i % 3 === 0 || i === r.pts.length - 1).map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
+      if (slow) break;                                              // the boat barely moves: one long drift, bump the motor
+      t += r.mins * MIN + back / BOAT.kts * H + 10 * MIN;
+    }
+    if (out.length) { s.drifts = out; s.back = +rangeBearing(out[0].st, out[0].en)[0].toFixed(1); }
+  }
+}
+function driftList(s) {
+  if (s.grp !== 'top') return '';
+  if (!s.drifts) return s.driftErr ? `<small class="dp-why">${esc(s.driftErr)}</small>` : '';
+  const d0 = s.drifts[0];
+  const head = d0.slow ? tx('The boat barely drifts here ({k} kt), so plan one long drift and bump the motor to work the spot.', { k: d0.kt })
+    : tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.', { n: s.drifts.length, m: Math.round((d0.b - d0.a) / MIN), k: d0.kt, d: dir8(d0.dir), x: s.back });
+  return `<small class="dp-why">${head}</small><ol class="dp-drifts">${s.drifts.map((d, j) => `<li><b>${hm(d.a)}-${hm(d.b)}</b> ${tx('start')} ${fmtLL(d.st[0], d.st[1])} · ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}</li>`).join('')}</ol>`;
+}
 // ---------- showing it ----------
 const legs = (P) => { const pts = [[P.home[1], P.home[2]], ...P.stops.map((s) => [s.lat, s.lon]), [P.home[1], P.home[2]]]; return pts.slice(1).map((b, i) => { const [nm, brg] = rangeBearing(pts[i], b); return { nm: P.legs[i], brg, round: P.legs[i] > nm * 1.12 + 1 }; }); };
 function clearMap() { DP.layer.clearLayers(); document.body.classList.remove('dayplan'); $id('dayChip').hidden = true; if (PN_HOOK.paint) PN_HOOK.paint(); chart.draw(); }
@@ -285,6 +319,11 @@ function drawMap(fit) {
     const m = L.marker([s.lat, s.lon], { title: `${i + 1}. ${tx(label(s.k))}`, zIndexOffset: 900, icon: L.divIcon({ className: '', html: `<div class="dp-pin ${s.grp} p${P.stops.length > 3 ? { out: 0, top: 1, deep: 2, home: 0 }[s.slot] : i}"><b>${nn.join('·')}</b><span>${esc(tx(label(s.k)))}<br>${nn.map((j) => hm(P.stops[j - 1].a)).join(', ')}</span></div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(DP.layer);
     m.on('click', () => openStop(i));
   });
+  P.stops.forEach((s) => (s.drifts || []).forEach((d, j) => {      // kite drifts: the first one bold, later ones thin (the wind shifts them)
+    L.polyline(d.pts, { color: '#000', weight: j ? 4 : 6, opacity: 0.6, interactive: false }).addTo(DP.layer);
+    L.polyline(d.pts, { color: '#ffd23f', weight: j ? 1.5 : 3, dashArray: '6 5', interactive: false }).addTo(DP.layer);
+    if (!j) for (const [p, c] of [[d.st, '#3ce07a'], [d.en, '#ff5a5a']]) L.circleMarker(p, { radius: 5, color: '#000', weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(DP.layer);
+  }));
   document.body.classList.add('dayplan'); if (PN_HOOK.paint) PN_HOOK.paint(); chart.draw();
   if (fit) map.fitBounds(L.latLngBounds(ll), innerWidth <= 1024 ? { paddingTopLeft: [30, 90], paddingBottomRight: [60, innerWidth <= 640 ? 190 : 230], maxZoom: 11 } : { paddingTopLeft: [60, 70], paddingBottomRight: [510, 70], maxZoom: 11 });
 }
@@ -299,7 +338,7 @@ const zone = (P) => (P.off === -new Date(P.leave).getTimezoneOffset() * MIN ? ne
 const gal = (P) => (P.gph ? Math.round(P.nm / P.kts * P.gph) : 0);
 function text(P) {
   const L0 = legs(P), out = [`${tx('Day plan')}: ${P.home[0]}, ${new Date(P.ymd + 'T12:00:00Z').toLocaleDateString(lang(), { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })}`, `${hm(P.leave)} ${tx('Leave {p}', { p: P.home[0] })}`];
-  P.stops.forEach((s, i) => out.push(`${hm(s.a)}-${hm(s.b)} ${tx(s.grp === 'top' ? 'Troll' : s.grp === 'deep' ? 'Deep drop' : 'Bottom')}: ${tx(label(s.k))} (${s.s}/100), ${fmtLL(s.lat, s.lon)}, ${fmTxt(s.fm)}, ${L0[i].nm.toFixed(1)} nm @ ${Math.round(L0[i].brg)}°T`));
+  P.stops.forEach((s, i) => { out.push(`${hm(s.a)}-${hm(s.b)} ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom')}: ${tx(label(s.k))} (${s.s}/100), ${fmtLL(s.lat, s.lon)}, ${fmTxt(s.fm)}, ${L0[i].nm.toFixed(1)} nm @ ${Math.round(L0[i].brg)}°T`); (s.drifts || []).forEach((d, j) => out.push(`   ${tx('Drift {n}', { n: j + 1 })} ${hm(d.a)}-${hm(d.b)}: ${tx('start')} ${fmtLL(d.st[0], d.st[1])}, ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}`)); });
   out.push(`${hm(P.end)} ${tx('Back at the dock')}. ${P.nm.toFixed(0)} nm, ${dur(P.nm / P.kts * H)} ${tx('of running')}`); return out.join('\n');
 }
 function show(fit) {
@@ -310,9 +349,9 @@ function show(fit) {
   const wx = P.wx ? `<p class="dp-wx ol-${P.wx.cls}">${P.wx.warn ? `<b>NOAA ${esc(P.wx.warn)}.</b> ` : ''}<b>${esc(tx(P.wx.label))}</b>: ${esc(P.wx.seas)} · ${esc(P.wx.wind)}</p>${stay ? `<p class="dp-tip dp-stay"><b>${tx("We'd stay in.")}</b> ${tx('The plan below is only for a day with better weather.')}${P.wx.next != null ? `<button data-a="day" data-d="${P.wx.next}">${tx('Plan {d} instead', { d: esc(dayName(P.wx.next, true)) })}</button>` : ` ${tx('Nothing better in the 7-day forecast yet.')}`}</p>` : ''}` : `<p class="hint">${tx("Couldn't get the seas and wind for that day. Check the marine forecast before you go.")}</p>`;
   const when = new Date(`${P.ymd}T12:00:00Z`).toLocaleDateString(lang(), { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
   $id('dayPanel').classList.add('done'); $id('dayPanel').scrollTop = 0;
-  el.innerHTML = `<p class="dp-head"><b>${esc(when)}</b><button data-a="change">${tx('Change')}</button></p>${wx}${stay ? `<details class="dp-any"${DP.any === P.ymd ? ' open' : ''}><summary>${tx('Show the plan anyway')}</summary>` : ''}<ol class="dp-list">${row(hm(P.leave), `<b>${tx('Leave {p}', { p: esc(P.home[0]) })}</b>`)}${P.stops.map((s, i) => (L0[i].nm < 0.5 ? '' : run(L0[i], i ? P.stops[i - 1].b : P.leave, s.a)) + row(`${hm(s.a)}`, `<b>${i + 1}. ${tx(s.grp === 'top' ? 'Troll' : s.grp === 'deep' ? 'Deep drop' : 'Bottom fish')}: ${esc(tx(label(s.k)))}</b> <span class="dp-s">${s.s}/100</span>
+  el.innerHTML = `<p class="dp-head"><b>${esc(when)}</b><button data-a="change">${tx('Change')}</button></p>${wx}${stay ? `<details class="dp-any"${DP.any === P.ymd ? ' open' : ''}><summary>${tx('Show the plan anyway')}</summary>` : ''}<ol class="dp-list">${row(hm(P.leave), `<b>${tx('Leave {p}', { p: esc(P.home[0]) })}</b>`)}${P.stops.map((s, i) => (L0[i].nm < 0.5 ? '' : run(L0[i], i ? P.stops[i - 1].b : P.leave, s.a)) + row(`${hm(s.a)}`, `<b>${i + 1}. ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom fish')}: ${esc(tx(label(s.k)))}</b> <span class="dp-s">${s.s}/100</span>
       <small>${tx('Until {t}', { t: hm(s.b) })} (${dur(r5(s.b) - r5(s.a))}) · ${fmtLL(s.lat, s.lon)} · ${fmTxt(s.fm)}</small>${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}
-      <small class="dp-why">${s.s < 50 ? `<b>${tx('Slow: this is the best we could find for them.')}</b> ` : ''}${esc(timing(s, P.sun))}</small>
+      ${driftList(s)}<small class="dp-why">${s.s < 50 ? `<b>${tx('Slow: this is the best we could find for them.')}</b> ` : ''}${esc(timing(s, P.sun))}</small>
       <span class="dp-btns"><button data-i="${i}" data-a="why">${tx('Why here')}</button>${s.grp !== 'top' ? `<button data-i="${i}" data-a="3d">${tx('3-D bottom')}</button>` : ''}<button data-i="${i}" data-a="next">${tx('Another spot')}</button></span>`, s.grp)).join('')}${run(L0[L0.length - 1], P.stops[P.stops.length - 1].b, P.end)}${row(hm(P.end), `<b>${tx('Back at the dock')}</b>`)}</ol>${P.skip?.far ? `<p class="dp-tip">${tx('The trolling water is too far for this day: about {h} of running. So this is a bottom day. Get back later or speed up to add it.', { h: dur(P.skip.far * H) })}</p>` : P.skip?.top ? `<p class="dp-tip">${tx('Nothing to troll for scores well inside your run, so this is a bottom day.')}</p>` : P.skip?.bot ? `<p class="dp-tip">${tx('No bottom spot scores well close enough, so this is a trolling day.')}</p>` : ''}${P.tip ? `<p class="dp-tip">${tx('<b>{f} water scoring {s}/100</b> is close by, about {n} nm more running. Drop for them at midday?', { f: esc(tx(label(P.tip.k))), s: P.tip.s, n: P.tip.nm })} <button data-a="deep">${tx('Add a midday drop')}</button></p>` : ''}
     <p class="hint">${tx('{n} nm in all, {h} of it running', { n: P.nm.toFixed(0), h: dur(P.nm / P.kts * H) })}${gal(P) ? tx(', about {g} gal for the runs. Trolling and idling burn more.', { g: gal(P) }) : '.'} ${P.nm / P.kts * H > (P.end - P.leave) / 2 ? `<b>${tx('More than half this day is running. Leave earlier or get back later for more fishing.')}</b> ` : ''}${L0.some((l) => l.round) ? tx('The lines on the chart are straight. Go around land and shoals.') + ' ' : ''}${P.end > P.sun.set ? `<b>${tx('You get back after dark: sunset is {t}.', { t: hm(P.sun.set) })}</b> ` : ''}${today ? '' : tx('Spots are from the newest charts, and the water moves. Plan it again the night before.') + ' '}${zone(P) ? tx('Times are {z}, your clock.', { z: zone(P) }) : tx("Times are the port's, by its longitude.")} ${tx('Check seasons, limits and the marine forecast before you go.')}</p>
     <div class="row"><button data-a="go">${tx('Go')}</button><button data-a="save" class="ghost">${tx('Save route')}</button><button data-a="copy" class="ghost">${tx('Copy')}</button><button data-a="clear" class="ghost">${tx('Clear plan')}</button></div>${stay ? '</details>' : ''}`;
@@ -354,7 +393,8 @@ function form() {
     <div class="dp-two"><label>${tx('Leave')}<input type="time" id="dayLeave" step="900" value="${OPT.leave || autoLeave(d)}"></label><label>${tx('Back by')}<input type="time" id="dayBack" step="900" value="${OPT.back}"></label></div>
     <div class="dp-two"><label>${tx('Cruise, kt')}<input type="number" id="dayKts" min="3" max="80" value="${BOAT.kts}"></label><label>${tx('Max run, nm')}<input type="number" id="dayRun" min="20" max="200" step="5" value="${S.maxRun}"></label></div>
     <label><input type="checkbox" id="dayA"${wantOut() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way out')}</label>
-    <label><input type="checkbox" id="dayT"${OPT.troll ? ' checked' : ''}> ${tx('Troll')}</label>
+    <label><input type="checkbox" id="dayT"${OPT.troll ? ' checked' : ''}> ${tx('Fish the surface')}</label>
+    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('How')}</span><select id="dayHow"><option value="troll"${kite() ? '' : ' selected'}>${tx('Troll')}</option><option value="kite"${kite() ? ' selected' : ''}>${tx('Kite fish (plan the drifts)')}</option></select></div>
     ${noDeep() ? '' : `<label><input type="checkbox" id="dayX"${OPT.deep ? ' checked' : ''}> ${tx('Midday deep drop: sword or golden tile')}</label>`}
     <label><input type="checkbox" id="dayB"${wantHome() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way home')}</label>
     ${noBot() ? `<p class="hint">${tx("We don't score reef and bottom fish on this coast yet.")}</p>` : ''}
@@ -362,7 +402,7 @@ function form() {
     <div class="row2"${(wantOut() || wantHome()) && (OPT.troll || OPT.deep) ? '' : ' hidden'}><span class="lbl">${tx('Each drop')}</span><select id="dayDrop">${[0.5, 0.75, 1, 1.5, 2, 3].map((h) => `<option value="${h}"${OPT.drop === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>
     ${OPT.deep && !noDeep() ? `<div class="row2"><span class="lbl">${tx('Deep drop for')}</span><select id="dayDp">${opt('deep')}</select></div>
     <div class="row2"><span class="lbl">${tx('Deep drop time')}</span><select id="dayDH">${[1, 1.5, 2, 3, 4].map((h) => `<option value="${h}"${OPT.deepH === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>` : ''}
-    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('Troll for')}</span><select id="dayTop">${opt('top')}</select></div>`;
+    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx(kite() ? 'Kite fish for' : 'Troll for')}</span><select id="dayTop">${opt('top')}</select></div>`;
   const q = (id, f) => { $id(id).onchange = () => { f($id(id)); saveOpt(); }; };
   $id('dayForm').querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => { DP.day = +b.dataset.d; form(); }; });
   $id('dayPort').onclick = (e) => { e.stopPropagation(); $id('dayPanel').hidden = true; $id('homeTop').click(); };
@@ -372,7 +412,7 @@ function form() {
   q('dayA', (x) => { OPT.out = x.checked; form(); }); q('dayT', (x) => { OPT.troll = x.checked; form(); }); q('dayB', (x) => { OPT.home = x.checked; form(); });
   if ($id('dayX')) q('dayX', (x) => { OPT.deep = x.checked; form(); });
   if ($id('dayDp')) { q('dayDp', (x) => { OPT.dp = x.value; }); q('dayDH', (x) => { OPT.deepH = +x.value; }); }
-  q('dayBot', (x) => { OPT.bot = x.value; }); q('dayDrop', (x) => { OPT.drop = +x.value; }); q('dayTop', (x) => { OPT.top = x.value; });
+  q('dayHow', (x) => { OPT.how = x.value; form(); }); q('dayBot', (x) => { OPT.bot = x.value; }); q('dayDrop', (x) => { OPT.drop = +x.value; }); q('dayTop', (x) => { OPT.top = x.value; });
 }
 function open() { map.closePopup(); form(); $id('dayTitle').textContent = tx('Plan my day'); $id('dayGo').textContent = tx('Plan it'); $id('dayPanel').hidden = false; $id('dayPanel').scrollTop = 0; $id('dayChip').hidden = true; }
 $id('dayClose').onclick = () => { $id('dayPanel').hidden = true; };
