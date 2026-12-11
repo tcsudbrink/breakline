@@ -1092,3 +1092,5 @@ body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none 
 
 /* v236: the narrowest phones: the whole date label, without its little arrow */
 @media (max-width: 400px) { #dLabel { padding: 0 2px; } #dLabel::after { content: ""; } }
+/* v251: a long status line was cut off on a phone, often right before what to do about it */
+@media (max-width: 900px) { #status { white-space: normal; width: max-content; max-width: min(520px, calc(100vw - 40px)); text-align: center; line-height: 1.35; border-radius: 14px; } }

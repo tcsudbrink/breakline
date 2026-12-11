@@ -616,7 +616,7 @@ const S = {
   range: {}, auto: true,
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
-  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
+  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
@@ -660,6 +660,7 @@ const status = (msg, err, retry) => {
   clearTimeout(ST.t);
   el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
   el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); delete ST.quiet[msg]; retry(); } : null;
+  if (msg && /Use daily Temp\.$/.test(msg)) { el.classList.add('retry'); el.onclick = () => document.querySelector('.prod[data-prod="sst"]')?.click(); }   // v251: it says where to go, so a tap goes there
   const fade = (ms, m) => { ST.t = setTimeout(() => { if (el.textContent === m) { ST.quiet[m] = Date.now() + 90e3; el.hidden = true; el.textContent = ''; el.onclick = null; el.classList.remove('retry', 'err'); } }, ms); };
   if (retry && msg) fade(12000, msg);
   else if (/^Trying .* again/.test(msg || '')) fade(20000, msg);
@@ -3647,7 +3648,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || winterSal(sp) ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -3799,10 +3800,12 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const B0 = window.BLOutlook, noGo = B0?.GROUNDFISH?.has(spk) ? B0.shutAreas(S.date || undefined) : null, usBoat = !!home && home[2] < -66.9, noCod = spk === 'cod' && !!home && !(home[1] < 41.72 && home[2] < -70.3);
   const barred = (k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; return noGo.some((a) => B0.inPoly(a[4], la, lo)) || (usBoat && B0.canada(la, lo)) || (noCod && B0.inPoly(B0.NOCOD, la, lo)); };
   // v248: no picks in Cuba's water for a boat from a US port (only the Keys and the southern Gulf ports can reach it)
+  const usOnly = S.usOnly && !!home && !!B0?.waters && nearLine();
   const noCuba = !!home && home[1] < 27.5 && home[2] > -87 && home[2] < -79.9 && !!B0?.waters;
   const cell = (k, rec) => {
     if (noGo && barred(k)) return NaN;
     if (sp.latMax && g.lat0 + Math.floor(k / g.nx) * g.dlat > sp.latMax) return NaN;
+    if (usOnly && B0.waters(home, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) return NaN;
     if (noCuba) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat; if (la < 25.3 && B0.waters(home, la, g.lon0 + (k % g.nx) * g.dlon) === 'cu') return NaN; }
     if (!(dep[k] < 0) || (T[k] !== T[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
     const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && T[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
@@ -4020,7 +4023,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
+const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -4326,6 +4329,12 @@ async function fillTides(el) {
 }
 // v248: a pick across the line says so (San Diego to Mexico, Florida to the Bahamas)
 const watersOf = (la, lo) => { const B = window.BLOutlook, w = B?.waters?.(PORTS.find((x) => x[0] === S.home), la, lo); return w && B.WATERS[w] ? w : ''; };
+// v251: can a boat from here reach another country's water inside its run? Then offer to leave those spots out
+function nearLine() {
+  const p = PORTS.find((x) => x[0] === S.home), B = window.BLOutlook; if (!p || !B?.waters) return false;
+  for (const f of [0.33, 0.66, 1]) for (let a = 0; a < 360; a += 15) { const r = f * S.maxRun / 60; if (B.waters(p, p[1] + r * Math.cos(a * Math.PI / 180), p[2] + r * Math.sin(a * Math.PI / 180) / Math.cos(p[1] * Math.PI / 180))) return true; }
+  return false;
+}
 const watersTxt = (la, lo) => { const w = watersOf(la, lo); return w ? tx(window.BLOutlook.WATERS[w]) : ''; };
 function renderSpots() {
   PN_HOOK.hold?.();   // v205: while someone is stepping through the spots, a pan must not renumber them
@@ -4342,6 +4351,7 @@ function renderSpots() {
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>');
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
+  { const e = $('usRow'), c = e.querySelector('input'); e.hidden = !nearLine(); c.checked = !!S.usOnly; c.onchange = () => { S.usOnly = c.checked; store.set('usOnly', S.usOnly); MIX.key = ALT.key = MEAT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); chart.draw(); }; }
   { const n = $('meatNote'), on = meatable() && S.meat && !!S.fishSpots?.length; n.hidden = !on;
     if (on) n.textContent = S.fishSpots[0].near?.length ? tx('Ranked on both: the billfish first, then what scores 50 or better within 5 nm.') : tx('No mahi, tuna or wahoo water near the billfish spots right now, so these are the best billfish spots.'); }
   const fi = S.fishInfo;
@@ -8110,7 +8120,7 @@ function hotWhy(s, i) {
   const pts = [], tips = [], say = (t, v) => pts.push(tx(t, { f: nm, ...v })), tip = (t, v) => tips.push(tx(t, { f: nm, ...v }));
   if (s.d) {
     const d = s.d, [ok0, ok1] = d.ok;
-    if (spc?.surfW !== 0) say(d.tf >= 1 ? '<b>{t}</b> is right in the sweet spot for {f} ({a}-{b}°F).' : '<b>{t}</b> is fishable for {f}, just off their best range ({a}-{b}°F).', { t: `${d.T.toFixed(1)}°F`, a: ok0, b: ok1 });
+    if (spc?.surfW !== 0) say(d.tf >= 1 ? '<b>{t}</b> is right in the sweet spot for {f} ({a}-{b}°F).' : '<b>{t}</b> is fishable for {f}, just off their best range ({a}-{b}°F).', { t: `${Math.round(d.T)}°F`, a: ok0, b: ok1 });
     if (!d.hourly && spc?.surfW !== 0) say('Clouds hid the hourly satellite here, so that temp is from the daily blend: check it when you get there.');
     if (d.pb > 0.6) { say('<b>On a temperature break:</b> the water changes fast within a couple of miles. Bait piles up on breaks and predators patrol them.'); tip('Troll along the break, warm side first, and watch for birds, bait and weed.'); }
     else if (d.pb > 0.3) say('A weaker temp break runs close by.');

@@ -227,7 +227,7 @@ async function build(keep) {
   $id('dayGo').disabled = true;
   try {
     // scored within the last half hour with the same choices: keep it ("Another spot", new times), whatever the chart shows now
-    const key = [S.home, S.maxRun, d, OPT.bot, OPT.top, OPT.dp, OPT.deep, doTroll(), doOut() || doHome(), String(S.fishDepth), S.skip.join()].join('|');
+    const key = [S.home, S.maxRun, d, OPT.bot, OPT.top, OPT.dp, OPT.deep, doTroll(), doOut() || doHome(), String(S.fishDepth), S.skip.join(), !!S.usOnly].join('|');
     if (DP.key !== key || !DP.list || Date.now() - DP.at > 30 * MIN) {
       if (!await ready(say, live)) return;
       const bk = doOut() || doHome() ? poolOf('bot', d) : [], tk = doTroll() ? poolOf('top', d) : [];
