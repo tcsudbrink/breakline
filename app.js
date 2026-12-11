@@ -3279,7 +3279,7 @@ const SPECIES = {
   kingmack: { label: 'King mackerel', ocean: 'atl', t: [65, 69, 82, 88], fm: 5, w: { brk: 0.35, chl: 0.25, bot: 0.35, eddy: 0.05 } },
   spanish: { label: 'Spanish mackerel', ocean: 'atl', t: [62, 70, 82, 92], fm: 2, w: { brk: 0.35, chl: 0.35, bot: 0.25, eddy: 0.05 } },
   cobia: { label: 'Cobia', ocean: 'atl', t: [63, 68, 84, 89], fm: 3, w: { brk: 0.25, chl: 0.2, bot: 0.5, eddy: 0.05 } },
-  amberjack: { label: 'Greater amberjack', ocean: 'atl', t: [58, 64, 86, 90], fm: 10, surfW: 0.15, w: { brk: 0.1, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.5 } },   // v228: a reef and wreck fish; 82 F surface water used to score zero, in a Gulf summer (caught and tagged there Aug-Sep: Jackson 2018, Boyle 2022)
+  amberjack: { label: 'Greater amberjack', ocean: 'atl', t: [58, 64, 86, 90], fm: 10, surfW: 0.15, coldS: true, w: { brk: 0.1, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.5 } },   // coldS (v237): hot surface water barely counts, but cold surface water counts in full, our call to stay careful: it was picking 52-57 F water off New England. v228: a reef and wreck fish; 82 F surface water used to score zero, in a Gulf summer (caught and tagged there Aug-Sep: Jackson 2018, Boyle 2022)
   falsealb: { label: 'False albacore (little tunny)', ocean: 'atl', t: [60, 67, 84, 89], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
   bonito: { label: 'Atlantic bonito', ocean: 'atl', t: [60, 65, 75, 79], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
   mako: { label: 'Mako shark', ocean: ['atl', 'cal'], t: [58, 64, 80, 86], fm: 20, w: { brk: 0.5, chl: 0.25, bot: 0.15, eddy: 0.1 } },
@@ -3305,7 +3305,7 @@ const SPECIES = {
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
   snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
   gag: { label: 'Gag grouper', ocean: 'atl', region: 'se', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 60, 75, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
-  redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 3, fmBest: [5, 50], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 63, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },
+  redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 63, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },   // v237: was picking 31 ft off the beach. 95% of the commercial catch came from 90-240 ft (SEDAR12-DW-03) and the average trapped fish reaches 20 in near 107 ft (from SEDAR42-DW-15)
   trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 45], surfW: 0.15, botW: 0.5, structW: 0.85, bot: [57, 68, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], winSal: [30.5, 33], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   // v233: New England groundfish. Bottom temp and depth carry the score, because a 35-year survey of 24 fish found they matter more than bottom
@@ -3459,6 +3459,16 @@ function weedClear(fx, la, lo) {
   const j = Math.round((la - g.lat0) / g.dlat), i = Math.round((lo - g.lon0) / g.dlon);
   for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const y = j + a, x = i + b; if (y >= 0 && x >= 0 && y < g.ny && x < g.nx && g.v[y * g.nx + x] === g.v[y * g.nx + x]) return true; }
   return false;
+}
+// v237: black sea bass spend the winter on the outer shelf north of Hatteras. [lat, too shallow below, full credit from] in fathoms.
+// Tags, spring trawls and December party boats agree (Moser & Shepherd 2009, Fabrizio 2013, NOAA's habitat document): about 175-300 ft
+// off New York and 130-280 ft off New Jersey to Maryland in December, deeper after New Year. The exact cutoffs are our call.
+// South of Hatteras they stay put, so the rule fades out by 35 N.
+const BASS_DEC = [[35, 3, 5], [36.5, 10, 20], [39, 13, 22], [41, 17, 29]], BASS_JAN = [[35, 3, 5], [36.5, 10, 20], [39, 22, 40], [41, 25, 43]];
+function bassDepth(la) {
+  const m = +(S.date || new Date().toISOString()).slice(5, 7), L = m === 12 ? BASS_DEC : BASS_JAN, i = L.findIndex((x) => la <= x[0]);
+  if (i === 0) return L[0].slice(1); if (i < 0) return L[L.length - 1].slice(1);
+  const a = L[i - 1], b = L[i], f = (la - a[0]) / (b[0] - a[0]); return [a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])];
 }
 const winterSal = (sp) => { const m = +(S.date || new Date().toISOString()).slice(5, 7); return !!sp.winSal && (m === 12 || m <= 4); };   // the shelf's winter: Dec to Apr
 const oxKey = (sp) => (sp.ox === 'up' ? 'ox' : sp.ox === 'dn' ? 'oxb' : null);
@@ -3710,7 +3720,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const cell = (k, rec) => {
     if (noGo && barred(k)) return NaN;
     if (!(dep[k] < 0) || (T[k] !== T[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
-    const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
+    const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && T[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
     // the water the fish actually swims in: temp at their feeding depth, or on the bottom for bottom fish
     const sf = Tsub[k] === Tsub[k] ? tempFit(Tsub[k], subWin) : NaN, bf = Tbot[k] === Tbot[k] ? tempFit(Tbot[k], sp.bot) : NaN;
     const sfU = sf === sf ? sf : fS ? fS.fit(k) : NaN, bfU = bf === bf ? bf : fB ? fB.fit(k) : NaN;
@@ -3748,9 +3758,10 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
     // v221: surface fish fade out over the shallower half of their minimum depth (it was a straight 75% off one foot inside it)
-    if (fm < sp.fm) { if (sp.fmHard) return NaN; s *= sp.bottom ? 0.25 : Math.max(0.25, 1 - 1.5 * (1 - fm / sp.fm)); }   // fmHard: too shallow to drop for them at all
+    const bass = sp.winSal && winterSal(sp) ? bassDepth(g.lat0 + Math.floor(k / g.nx) * g.dlat) : null, fm0 = bass ? bass[0] : sp.fm;
+    if (fm < fm0) { if (sp.fmHard) return NaN; s *= sp.bottom ? 0.25 : Math.max(0.25, 1 - 1.5 * (1 - fm / fm0)); }   // fmHard: too shallow to drop for them at all
     if (sp.fmMax && fm > sp.fmMax) { if (probe) return NaN; s *= 0.25; }
-    if (sp.fmBest) { const [a, b] = sp.fmBest; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - sp.fm) / Math.max(1, a - sp.fm)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
+    if (sp.fmBest) { const a = bass ? bass[1] : sp.fmBest[0], b = bass ? 75 : sp.fmBest[1]; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - fm0) / Math.max(1, a - fm0)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
     if (sp.deepOff) s *= 1 - sp.deepOff * clamp((fm - 50) / 50, 0, 1);
     if (s < s1 * 0.99) on2('depth');
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
@@ -3833,7 +3844,7 @@ const anyKey = () => `${S.species}|${S.home}`;
 // v222 (round 14: "Grand Isle red snapper gets picks though the season is closed"): a closed season counts the same way
 const shutNow = (k) => window.BLOutlook?.closedNow?.(k, ...homeLL(), S.date || undefined) || null;
 function offNow() { return !S.mix && S.anyway !== anyKey() ? seasonOff(S.species) || shutNow(S.species) : null; }
-const offTxt = () => (S.fishOff.opens ? tx('{f}: keeping them is closed in {p} until {d}.', { f: tx(SPECIES[S.species].label), p: tx(S.fishOff.shut), d: tx(S.fishOff.opens) }) : S.fishOff.shut ? tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f: tx(SPECIES[S.species].label), p: S.fishOff.shut }) : offTxt0());
+const offTxt = () => (S.fishOff.opens ? tx('{f}: keeping them is closed in {p} until {d}.', { f: tx(SPECIES[S.species].label), p: tx(S.fishOff.shut), d: tx(S.fishOff.opens) }) : /all year/.test(S.fishOff.shut || '') ? tx('{f}: keeping them is closed in {p}.', { f: tx(SPECIES[S.species].label), p: tx(S.fishOff.shut) }) : S.fishOff.shut ? tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f: tx(SPECIES[S.species].label), p: S.fishOff.shut }) : offTxt0());
 const offTxt0 = () => tx("{f} aren't usually around {p} now. Typical season: {w}.", { f: tx(SPECIES[S.species].label), p: S.home || '', w: S.fishOff.when });
 function scoreAnyway() { S.anyway = anyKey(); ALT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw(); }
 // ---------- v208: billfish with meat fish close by ----------

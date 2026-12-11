@@ -128,7 +128,8 @@ async function scoreAll(keys, say, live) {
   return out;
 }
 // the cells worth a stop: best fish per cell, inside the run by water, in your depth range
-function cells(list, gap, min, cap) {
+// close = also keep this many of the best spots for their distance, so a good spot near the inlet is always in the running
+function cells(list, gap, min, cap, close = 0) {
   if (!list.length) return [];
   let deep = 0; const g = list[0].o.fishGrid, n = g.nx * g.ny, all = [], p = home(), [dMin, dMax] = S.fishDepth;
   for (let c = 0; c < n; c++) {
@@ -145,8 +146,8 @@ function cells(list, gap, min, cap) {
     if (fm === fm) deep++;
     all.push({ c, k: who, lat, lon, s: best, fm, home: Math.max(line, sea) });
   }
-  all.sort((a, b) => b.s - a.s); const out = [];
-  for (const x of all) { if ((deep && x.fm !== x.fm) || out.some((y) => rangeBearing([x.lat, x.lon], [y.lat, y.lon])[0] < gap)) continue; out.push(x); if (out.length >= cap) break; }
+  const out = [], take = (rank, max) => { all.sort((a, b) => rank(b) - rank(a)); for (const x of all) { if (out.length >= max) break; if ((deep && x.fm !== x.fm) || out.some((y) => rangeBearing([x.lat, x.lon], [y.lat, y.lon])[0] < gap)) continue; out.push(x); } };
+  take((x) => x.s, cap); if (close) take((x) => x.s - x.home / 2, out.length + close);
   return out;
 }
 const PAIR = new Map();
@@ -177,7 +178,8 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
     if (!(nm < 1e5)) return;
     const left = hrs - nm / kt, free = left - lens.reduce((q, x) => q + (x.f ? 0 : x), 0), len = lens.map((x) => (x.f ? x.f * free : x));
     if (free < (doTroll() ? 1 : 0.5) || Math.min(...len) < 0.5) { if (!close || nm / kt < close) close = nm / kt; return; }
-    let t = leave, v = -nm * 0.0015, at = null; const plan = [];
+    // v237: 100 nm costs as much as an hour on perfect water. Hillsboro used to run 32 nm for 87 with 74 to 77 right outside the inlet
+    let t = leave, v = -nm * 0.01, at = null; const plan = [];
     stops.forEach((x, i) => {
       t += (at ? between(at, x) : x.home) / kt * H; const a = t, b = t + len[i] * H;
       v += worth(x, a, b, sun); plan.push([a, b]); t = b; at = x;
@@ -233,7 +235,7 @@ async function build(keep) {
         const was = [S.data.sst, S.data.bathy, S.data.fx_bot];
         const bots = await scoreAll(bk, say, live), tops = await scoreAll(tk, say, live), deeps = await scoreAll(poolOf('deep', d), say, live); if (!live()) return;
         PAIR.clear(); DP.bathy = S.data.bathy; DP.no = { bot: [], top: [], deep: [] };
-        DP.list = { bots: cells(bots, 2.5, 35, 160), tops: cells(tops, 6, 35, 10), deeps: cells(deeps, 3, 35, 60) };
+        DP.list = { bots: cells(bots, 2.5, 35, 160), tops: cells(tops, 6, 35, 10, 6), deeps: cells(deeps, 3, 35, 60) };
         if (n < 2 && [S.data.sst, S.data.bathy, S.data.fx_bot].some((x, i) => x !== was[i])) continue;      // a chart landed halfway through: score them all on the same one
         if (n || ((!tk.length || DP.list.tops.length) && (!bk.length || DP.list.bots.length))) break;
         say(tx('Reading the water inside your run…')); await wait(3000);      // nothing at all: give late charts one more chance

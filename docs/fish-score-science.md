@@ -48,7 +48,7 @@ Temperature at depth was also widened for yellowfin, bigeye, Atlantic bluefin an
 | Fish | Was | Now | Why | Checked |
 |---|---|---|---|---|
 | Red snapper | 58, 64, 78, 84; 15-45 fathoms | 57, 64, 82, 88; 11-55 fathoms | Found at 57-86°F (Gulf Council 2016); shallower in the eastern Gulf, deeper in the western Gulf | Opened / reported |
-| Red grouper | 58, 62, 76, 80; 12-50 fathoms | 58, 64, 78, 86; 8-40 fathoms | Mostly 66-77°F, range 59-86°F, mainly under 200 ft | Reported |
+| Red grouper | 58, 62, 76, 80; 12-50 fathoms | 58, 64, 78, 86; 15-40 fathoms (v237) | Mostly 66-77°F, range 59-86°F, mainly under 200 ft | Reported |
 | Gray triggerfish | 60, 66, 80, 84 | 58, 70, 84, 88 | Rare below 68°F, peak 81°F ([SEDAR41-DW11](https://sedarweb.org/documents/s41dw11-habitat-models-for-gray-triggerfish-collected-in-fishery-independent-trap-surveys-off-the-southeastern-united-states)) | Opened |
 | Black sea bass | 44, 50, 64, 70; 5-40 fathoms | 45, 49, 76, 82; 5-55 fathoms | Fall fish mostly 61-81°F; body works best at 76°F ([Slesinger 2019](https://doi.org/10.1371/journal.pone.0218390)); deeper in winter | Opened / reported |
 | Blueline tilefish | 48, 52, 60, 64 | 48, 56, 68, 74 | Adults 57-64°F (Gulf Council 2016); Florida says 59-73°F | Opened / reported |
@@ -182,3 +182,13 @@ Bottom temperature and depth carry the score. A 35-year survey of 24 fish found 
 **Midday deep drop.** The planner can split the trolling with a daytime swordfish or golden tilefish drop, centered between 10:30 AM and 3 PM when the day allows it. The evidence for those hours is in the v232 table above.
 
 **Our judgment, not published numbers:** how much each part counts, and the points for each bottom type.
+
+## v237: depth fixes (December 10, 2026)
+
+| Fish | Change | Evidence | Support |
+|---|---|---|---|
+| Red grouper | Full credit 90-240 ft, marked down hard under 48 ft. It was picking 31 ft, right off the beach | 95% of the commercial catch came from 90-240 ft ([SEDAR12-DW-03](https://sedarweb.org/documents/s12dw03-temporal-and-spatial-trends-in-red-grouper-epinephelus-morio-age-and-growth-from-the-northeastern-gulf-of-mexico-1979-2005)). The average trapped fish reaches 20 in at about 107 ft (our math from [SEDAR42-DW-15](https://sedarweb.org/documents/sedar-42-dw-15-red-grouper-epinephelus-morio-findings-from-the-nmfs-panama-city-laboratory-trap-camera-fishery-independent-survey-2004-2014), R2 0.28) | Strong for the range, weak for the 48 ft cutoff |
+| Black sea bass, December to April, north of Hatteras | Full credit from about 175 ft off New York and 130 ft off New Jersey to Maryland in December, and from 260 and 240 ft after New Year | Tags ([Moser & Shepherd 2009](https://journal.nafo.int/Portals/0/2008-2009-Vol40/2-moser.pdf), only five depth tags; [Fabrizio 2013](https://www.int-res.com/articles/meps_oa/m482p241.pdf)), spring trawls ([NOAA habitat document](https://www.govinfo.gov/content/pkg/GOVPUB-C55-PURL-LPS121069/pdf/GOVPUB-C55-PURL-LPS121069.pdf)) and December party boat reports | Moderate in December, strong after. The exact cutoffs are our judgment |
+| Greater amberjack | Cold surface water counts in full again. Hot surface water still barely counts | It was picking 52-57 F water off New England. The shelf bottom can be warmer than the surface in winter, so this is the careful choice, not a measured limit | Our judgment |
+
+The planner also weighs the run more: 100 nm costs as much as an hour on perfect water (our judgment), and good spots near the inlet are always considered.

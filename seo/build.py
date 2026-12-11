@@ -359,7 +359,7 @@ PAGES['bottom-fishing-charts'] = dict(
         f"<tr><td>{html.escape(s['label'])}</td><td><b>{s['bot'][1]}-{s['bot'][2]}°F</b></td><td>{d}</td></tr>" for s, d in zip(bot, [
             'Hard bottom and wrecks, best 11-55 fathoms (65-330 ft); Hatteras south and the Gulf',
             'Ledges and reefs, best 8-40 fathoms (50-240 ft); Hatteras south and the Gulf',
-            'Hard bottom, best 8-40 fathoms (50-240 ft); Hatteras south and the Gulf',
+            'Hard bottom, best 15-40 fathoms (90-240 ft); Hatteras south and the Gulf',
             'Reefs and wrecks, best 10-35 fathoms (60-210 ft); Hatteras south and the Gulf',
             'Wrecks, reefs and rock, best 5-55 fathoms (30-330 ft); the Carolinas north, deeper in winter',
             'Ledges, gravel and rock, best 16-80 fathoms (95-480 ft); New Jersey to Maine. Check the season: federal water is open only part of the year, and none may be kept south and west of Cape Cod',
