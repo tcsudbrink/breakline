@@ -850,7 +850,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 
 /* v151: shorter tap readout on phones (app.js openReading) */
 @media (max-width: 700px) {
-  .pp-short:not(.pp-full) table { display: none; }
+  .pp-short:not(.pp-full) table:not(.wxt) { display: none; }
   .pp-short:not(.pp-full) .ppMatch, .pp-short:not(.pp-full) .pp-why li:nth-child(n+4) { display: none; }
   .pp-short .save { margin-top: 6px; }
   .pp-short .pp-btns { margin-top: 6px; }

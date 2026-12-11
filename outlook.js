@@ -32,7 +32,7 @@
   const hmTxt = (t, tz, lon) => { const p = localParts(t, tz, lon); const h = p.h % 12 || 12; return `${h}${p.m ? `:${String(p.m).padStart(2, '0')}` : ''} ${p.h < 12 ? 'AM' : 'PM'}`; };
   const dayTxt = (ymd) => new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-  // ---------- weather: NOAA GFS wind + rain, WaveWatch III seas/swell, read through Breakline's /erddap proxy ----------
+  // ---------- weather: NOAA GFS wind + rain, WaveWatch III seas/swell: our own copy first (wxCell), else Breakline's /erddap proxy ----------
   // base = '' in the app, 'https://www.breaklinefishing.com' on the server
   async function getJson(url, tries = 2) {
     let last;
@@ -41,18 +41,66 @@
     }
     throw last;
   }
+  // v239: our own copy (wx.py): NOAA GFS wind, gusts, rain and pressure with ECMWF seas, rebuilt after every GFS run, in small
+  // files from the tile Worker. One spot is one file, so the forecast no longer waits on a NOAA data server or goes down with
+  // it, and it carries gusts. When our copy is missing, unreadable or over 30 hours old, callers ask NOAA as before.
+  const WXT = { url: 'https://breakline-tiles.tcsudbrink.workers.dev/wx/', idx: null, at: 0, tiles: new Map() };
+  const wxGet = async (u, ms) => { const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms); try { const r = await fetch(u, { signal: ac.signal }); if (!r.ok) throw new Error(r.status); return await r.arrayBuffer(); } finally { clearTimeout(to); } };
+  async function wxIndex() {
+    if (typeof DecompressionStream === 'undefined') return null;
+    if (!WXT.idx || Date.now() - WXT.at > 15 * 60e3) {
+      WXT.at = Date.now();
+      WXT.idx = wxGet(`${WXT.url}index.json?t=${Math.floor(Date.now() / 600e3)}`, 6000).then((b) => {
+        const ix = JSON.parse(new TextDecoder().decode(b)), key = Object.keys(ix.layers.wx.days).sort().pop(), d = ix.layers.wx.days[key];
+        return { ...ix, key, t0: d.t0 * 1000, n: d.n, vars: d.vars, run: Date.parse(`${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T${key.slice(8)}:00Z`) };
+      }).catch(() => { WXT.at = Date.now() - 14 * 60e3; return null; });      // try again in a minute
+    }
+    const ix = await WXT.idx;
+    return ix && Date.now() - ix.run < 30 * 3600e3 ? ix : null;
+  }
+  function wxTile(ix, z, x, y) {
+    const id = `${ix.key}/${z}/${x}/${y}`;
+    if (!WXT.tiles.has(id)) {
+      if (WXT.tiles.size > 40) WXT.tiles.delete(WXT.tiles.keys().next().value);
+      WXT.tiles.set(id, wxGet(`${WXT.url}${id}.gz`, 12000).then((b) => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()).then((b) => {
+        const q = new Uint8Array(b), N = q.length / 2, v = new Int16Array(N), n = ix.n;
+        if (N !== ix.vars.length * ix.side * ix.side * n) throw new Error('weather tile size');
+        for (let k = 0, a = 0; k < N; k++) { if (k % n === 0) a = 0; a = (a + (q[k] | (q[N + k] << 8))) << 16 >> 16; v[k] = a; }
+        return v;
+      }).catch((e) => { WXT.tiles.delete(id); if (e.message === '404') return null; throw e; }));      // 404 = no sea in it
+    }
+    return WXT.tiles.get(id);
+  }
+  // the model at the grid point nearest lat, lon: { T, u, v, gust (kt), rain (mm/h), pres (hPa), hs (m), tp (s), dir (from) },
+  // one value per 3 h. Seas come from the nearest sea cell within one step when this one is land. null = we have nothing here
+  async function wxCell(lat, lon, z = 0) {
+    const ix = await wxIndex(); if (!ix) return null;
+    const d = 0.5 * 2 ** z, per = 20, gy = Math.round((lat + 90) / d), nx = Math.round(360 / d), lo = ((lon + 180) % 360 + 360) % 360, gx = Math.round(lo / d) % nx;
+    const tx = Math.floor(gx / per), ty = Math.floor(gy / per), t = await wxTile(ix, z, tx, ty); if (!t) return null;
+    const S = ix.side, n = ix.n, row = gy - ty * per + 1, col = gx - tx * per + 1, get = (vi, j, i) => Array.from(t.subarray((((vi * S + j) * S) + i) * n, (((vi * S + j) * S) + i + 1) * n), (x) => (x === -32768 ? null : x / ix.vars[vi][1]));
+    const at = Object.fromEntries(ix.vars.map(([name], i) => [name, i])), o = { T: Array.from({ length: n }, (_, k) => ix.t0 + k * ix.step * 1000) };
+    for (const k of ['u', 'v', 'gust', 'rain', 'pres']) o[k] = get(at[k], row, col);
+    let bj = row, bi = col, bd = 9; const c = Math.cos(lat * Math.PI / 180);
+    for (const dj of [0, -1, 1]) for (const di of [0, -1, 1]) {
+      if (!get(at.hs, row + dj, col + di).some((x) => x != null)) continue;
+      const q = Math.hypot((gy + dj) * d - 90 - lat, ((gx + di) * d - lo) * c); if (q < bd) { bd = q; bj = row + dj; bi = col + di; }
+    }
+    for (const k of ['hs', 'tp', 'dir']) o[k] = get(at[k], bj, bi);
+    return o;
+  }
   const day0 = () => `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
   async function fetchWx(base, lat, lon) {
     const la = SNAP(lat), lo = L360(SNAP(lon)), d0 = day0();
     const g = (v) => `${v}[(${d0}):1:(last)][(${la})][(${lo})]`;
     const w = (v) => `${v}[(${d0}):1:(last)][(0.0)][(${la - 0.5}):1:(${la + 0.5})][(${L360(SNAP(lon) - 0.5)}):1:(${L360(SNAP(lon) + 0.5)})]`;
     const enc = (q) => encodeURIComponent(q).replace(/%2C/g, ',');
-    const [G, W] = await Promise.all([
+    const own = await wxCell(lat, lon).catch(() => null);
+    const [G, W] = own ? [null, null] : await Promise.all([
       getJson(`${base}/erddap/pacioos/griddap/ncep_global.json?${enc(['ugrd10m', 'vgrd10m', 'pratesfc', 'prmslmsl'].map(g).join(','))}`),
       getJson(`${base}/erddap/pacioos/griddap/ww3_global.json?${enc(['Thgt', 'Tper', 'Tdir', 'shgt', 'sper', 'sdir'].map(w).join(','))}`).catch(() => null),
     ]);
-    const gc = G.table.columnNames, gr = G.table.rows, gi = (n) => gc.indexOf(n);
-    const gT = gr.map((r) => Date.parse(r[0]));
+    const gc = G ? G.table.columnNames : [], gr = G ? G.table.rows : [], gi = (n) => gc.indexOf(n);
+    const gT = own ? own.T : gr.map((r) => Date.parse(r[0]));
     // seas: the nearest wave-model cell that is sea
     let wT = [], wv = null;
     if (W) {
@@ -75,7 +123,8 @@
         wv = Object.fromEntries(['Thgt', 'Tper', 'Tdir', 'shgt', 'sper', 'sdir'].map((n) => [n, best.map((r) => r[ci(n)])]));
       }
     }
-    const t0 = gT[0], t1 = Math.max(gT[gT.length - 1], wT.length ? wT[wT.length - 1] : 0), hours = [];
+    if (own && own.hs.some((x) => x != null)) { wT = own.T; wv = { Thgt: own.hs, Tper: own.tp, Tdir: own.dir }; }
+    const t0 = own ? Math.max(gT[0], Date.parse(d0)) : gT[0], t1 = Math.max(gT[gT.length - 1], wT.length ? wT[wT.length - 1] : 0), hours = [];
     for (let t = t0; t <= t1; t += 3600e3) hours.push(t);
     const lerp = (T, V, t) => {
       if (!T.length || !V || t < T[0] || t > T[T.length - 1]) return null;
@@ -84,7 +133,7 @@
       return a != null && b != null ? a + (b - a) * f : f < 0.5 ? a : b;
     };
     const near = (T, V, t) => { if (!T.length || !V || t < T[0] || t > T[T.length - 1]) return null; let k = 0, bd2 = Infinity; T.forEach((x, i) => { const d = Math.abs(x - t); if (d < bd2) { bd2 = d; k = i; } }); return V[k]; };
-    const U = gr.map((r) => r[gi('ugrd10m')]), V = gr.map((r) => r[gi('vgrd10m')]), P = gr.map((r) => r[gi('pratesfc')]), PR = gi('prmslmsl') >= 0 ? gr.map((r) => r[gi('prmslmsl')]) : null;
+    const U = own ? own.u.map((x) => x / KT) : gr.map((r) => r[gi('ugrd10m')]), V = own ? own.v.map((x) => x / KT) : gr.map((r) => r[gi('vgrd10m')]), P = own ? own.rain.map((x) => x / 3600) : gr.map((r) => r[gi('pratesfc')]), PR = own ? own.pres.map((x) => x * 100) : gi('prmslmsl') >= 0 ? gr.map((r) => r[gi('prmslmsl')]) : null;
     const o = { hours, lat, lon, ws: [], wd: [], rain: [], pres: [], wh: [], wp: [], wdir: [], sh: [], sp: [], sdir: [] };
     for (const t of hours) {
       const u = lerp(gT, U, t), v = lerp(gT, V, t), p = lerp(gT, P, t);
@@ -557,7 +606,7 @@
   globalThis.BLOutlook = {
     offSeason, mostlyClosed, closedNow, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
-    fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
+    wxIndex, wxCell, fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
     patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,
   };
 })();

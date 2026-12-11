@@ -1175,7 +1175,7 @@ map.on('dragstart', () => { if (map._popup) map._popup.options.autoPan = false; 
   }, 0));
 }
 addEventListener('resize', () => { const m = innerWidth > 1800 ? 6 : 5; if (map.getMinZoom() !== m) map.setMinZoom(m); });
-const CREDITS = ('NASA JPL MUR, NOAA BlueTopo (National Bathymetric Source), GMRT (Ryan et al. 2009, CC BY), NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS + WaveWatch III (via PacIOOS), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
+const CREDITS = ('NASA JPL MUR, NOAA BlueTopo (National Bathymetric Source), GMRT (Ryan et al. 2009, CC BY), NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS wind, seas © <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener">ECMWF</a> (CC BY 4.0, modified), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
 map.createPane('data').style.zIndex = 300;
 const reliefPane = map.createPane('relief'); reliefPane.style.zIndex = 320; reliefPane.style.mixBlendMode = 'multiply'; reliefPane.style.pointerEvents = 'none';
 const chartPane = map.createPane('chart'); chartPane.style.zIndex = 450; chartPane.style.pointerEvents = 'none';
@@ -4090,6 +4090,7 @@ function solunarHtml(lat, lon, pts, tideWins) {
   return `<br><b>Solunar:</b> ${items.join(' · ')} <span class="dim">(${p.phase}, ${'★'.repeat(p.stars)}${'☆'.repeat(4 - p.stars)})</span>`;
 }
 // ---------- Wind, rain and seas from NOAA (Tyler 2026-12-04: off Open-Meteo, whose free API is non-commercial only) ----------
+// v239: nwOwn (our own copy, wx.py) comes first; what follows is the fallback when it can't be read.
 // Wind + rain: NOAA GFS (0.5°, every 3 h, ~7 days). Seas: NOAA WaveWatch III (0.5°, hourly, ~6 days). Both public domain,
 // read through PacIOOS' ERDDAP and Breakline's /erddap/ proxy. Every request is snapped to the model's 0.5° grid and starts
 // at 00Z today, so the CDN keeps one shared copy per area per day: the first look at an area waits ~2-5 s on NOAA, every
@@ -4098,7 +4099,28 @@ function solunarHtml(lat, lon, pts, tideWins) {
 const NW_DAY0 = () => `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
 const NW_SNAP = (x) => Math.round(x * 2) / 2;
 const NW_L360 = (lo) => ((lo % 360) + 360) % 360;
+// v239: our own copy of the same models first (outlook.js wxCell): quicker, works when NOAA's server doesn't, and has gusts.
+// null when we have none; then nwGrid asks NOAA as before
+async function nwOwn(s, n, w, e, st) {
+  const z = Math.min(3, Math.log2(st)); if (!Number.isInteger(z) || !(await BLOutlook.wxIndex())) return null;
+  const d = 0.5 * st, lats = [], lons = []; s = Math.round((s + 90) / d) * d - 90;      // onto the files' own rows
+  for (let a = s; a <= n + 1e-6; a += d) lats.push(a); for (let a = w; a <= e + 1e-6; a += d) lons.push(wrapLon(a));
+  const C = await Promise.all(lats.flatMap((a) => lons.map((o) => BLOutlook.wxCell(clamp(a, -89, 89), o, z))));
+  const T = C.find(Boolean)?.T; if (!T) return null;
+  const hours = []; for (let t = T[0]; t <= T[T.length - 1]; t += 3600e3) hours.push(t);
+  const hr = (V) => hours.map((t) => { const x = (t - T[0]) / (T[1] - T[0]), k = Math.min(T.length - 2, Math.floor(x)), f = x - k, a = V[k], b = V[k + 1]; return a != null && b != null ? a + (b - a) * f : f < 0.5 ? a : b; });
+  const none = hours.map(() => null);
+  const pts = C.map((c, k) => {
+    const lat = lats[Math.floor(k / lons.length)], lon = lons[k % lons.length];
+    if (!c) return { lat, lon, ws: none, wd: none, wg: none, rain: none, wh: null, wp: null, wdir: null };
+    const u = hr(c.u), v = hr(c.v), sea = c.hs.some((x) => x != null);
+    return { lat, lon, ws: u.map((x, i) => (x == null ? null : Math.hypot(x, v[i]))), wd: u.map((x, i) => (x == null ? null : (Math.atan2(-x, -v[i]) * 180 / Math.PI + 360) % 360)), wg: hr(c.gust), rain: hr(c.rain),
+      wh: sea ? hr(c.hs) : null, wp: sea ? hr(c.tp) : null, wdir: sea ? hours.map((t) => c.dir[Math.min(T.length - 1, Math.round((t - T[0]) / (T[1] - T[0])))]) : null };
+  });
+  return { hours, lats, lons, nx: lons.length, ny: lats.length, pts };
+}
 async function nwGrid(s, n, w, e, st) {
+  const own = await nwOwn(s, n, w, e, st).catch((err) => { console.warn('own weather', err); return null; }); if (own) return own;
   const d0 = NW_DAY0(), w3 = NW_L360(w), e3 = Math.max(w3, NW_L360(e));
   const box = (lev) => `[(${d0}):${lev}:(last)]${lev === 3 ? '[(0.0)]' : ''}[(${s}):${st}:(${n})][(${w3}):${st}:(${e3})]`;
   const gq = ['ugrd10m', 'vgrd10m', 'pratesfc'].map((v) => `${v}${box(1)}`).join(',');
@@ -4170,11 +4192,11 @@ function nwShape(P, tz) {
   const off = tz === 'gmt' ? 0 : tz === 'spot' ? nwTzOff(P.lon) : -new Date().getTimezoneOffset() * 60e3;
   // start at local midnight today, like the old feed (00Z is the evening before on this side of the Atlantic)
   const today = new Date(Date.now() + off).toISOString().slice(0, 10), i0 = Math.max(0, P.hours.findIndex((t) => new Date(t + off).toISOString().slice(0, 10) >= today));
-  if (i0) P = { ...P, hours: P.hours.slice(i0), ws: P.ws.slice(i0), wd: P.wd.slice(i0), rain: P.rain.slice(i0), wh: P.wh?.slice(i0) || null, wp: P.wp?.slice(i0) || null, wdir: P.wdir?.slice(i0) || null };
+  if (i0) P = { ...P, hours: P.hours.slice(i0), wg: P.wg?.slice(i0), ws: P.ws.slice(i0), wd: P.wd.slice(i0), rain: P.rain.slice(i0), wh: P.wh?.slice(i0) || null, wp: P.wp?.slice(i0) || null, wdir: P.wdir?.slice(i0) || null };
   const time = P.hours.map((t) => new Date(t + off).toISOString().slice(0, 16));
   const rain3 = P.rain.map((_, i) => { let s = 0, n = 0; for (let k = i; k < i + 3 && k < P.rain.length; k++) if (P.rain[k] != null) { s += P.rain[k]; n++; } return n ? s / 25.4 : null; });   // inches over the next 3 h
   return {
-    w: { utc_offset_seconds: off / 1000, hourly: { time, wind_speed_10m: P.ws, wind_direction_10m: P.wd, wind_gusts_10m: P.ws.map(() => null), rain_in: rain3 } },
+    w: { utc_offset_seconds: off / 1000, hourly: { time, wind_speed_10m: P.ws, wind_direction_10m: P.wd, wind_gusts_10m: P.ws.map((x, i) => (P.wg?.[i] != null ? Math.max(P.wg[i], x) : null)), rain_in: rain3 } },
     m: P.wh ? { hourly: { time, wave_height: P.wh, wave_period: P.wp, wave_direction: P.wdir } } : null,
   };
 }
@@ -5027,14 +5049,14 @@ async function loadWx() {
   const b = map.getBounds().pad(0.15);
   let s = Math.floor(b.getSouth() * 2) / 2, n = Math.ceil(b.getNorth() * 2) / 2, w = Math.floor(b.getWest() * 2) / 2, e = Math.ceil(b.getEast() * 2) / 2;
   // about 6-13 arrows across: stride the 0.5° model grid, and snap the box to it so the CDN copy repeats
-  const st = Math.max(1, Math.ceil((e - w) / 0.5 / 12));
+  const st = 2 ** Math.max(0, Math.ceil(Math.log2((e - w) / 0.5 / 13)));   // v239: 1, 2, 4... steps, the spacings our own files come in
   s = Math.floor(s / (0.5 * st)) * 0.5 * st; w = Math.floor(w / (0.5 * st)) * 0.5 * st;
   const key = `${s},${n},${w},${e},${st},${NW_DAY0()}`;
   if (WX.key === key && WX.grid) return;
   const g = await nwGrid(s, n, w, e, st);
   const W = g.pts.map((p) => nwShape({ ...p, hours: g.hours }, 'gmt').w), M = g.pts.map((p) => nwShape({ ...p, hours: g.hours }, 'gmt').m);
   WX.grid = { cols: g.nx, rows: g.ny, lat0: g.lats[0], lon0: g.lons[0], dlat: g.ny > 1 ? g.lats[1] - g.lats[0] : 0.5, dlon: g.nx > 1 ? g.lons[1] - g.lons[0] : 0.5,
-    t0: new Date(g.hours[0]).toISOString(), n: g.hours.length, W, M };
+    t0: `${W[0].hourly.time[0]}:00.000Z`, n: W[0].hourly.time.length, W, M };
   WX.key = key;
 }
 // hours from the model's first time step to "now"
@@ -5091,7 +5113,7 @@ async function spotForecast(lat, lon) {
     const day = t[i].slice(0, 10), dayLbl = day !== lastDay ? new Date(t[i]).toLocaleDateString('en-US', { weekday: 'short' }) : ''; lastDay = day;
     rows += `<tr class="${cls}"><td>${dayLbl}</td><td>${new Date(t[i]).toLocaleTimeString('en-US', { hour: 'numeric' })}</td><td>${dirTxt(wd)} ${Math.round(ws)}${gs != null ? `<small> g${Math.round(gs)}</small>` : ''}</td><td>${ft != null ? `${ft.toFixed(1)}'${wp != null ? `<small> ${Math.round(wp)}s</small>` : ''}` : '–'}</td><td>${rain >= 0.01 ? `${rain.toFixed(2)}"` : ''}</td></tr>`;
   }
-  return `${wxGraph(t, w.hourly, m?.hourly)}<table class="wxt"><tr><th></th><th>ET</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. Rain = inches over the next 3 h. NOAA GFS wind (every 3 h, smoothed to hourly) and WaveWatch III seas.</div>`;
+  return `${wxGraph(t, w.hourly, m?.hourly)}<table class="wxt"><tr><th></th><th>Time</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. Rain = inches over the next 3 h. ${w.hourly.wind_gusts_10m.some((x) => x != null) ? 'NOAA GFS wind, gusts (g) and rain, ECMWF seas, every 3 h.' : 'NOAA GFS wind (every 3 h, smoothed to hourly) and WaveWatch III seas.'}</div>`;
 }
 // 7-day graph for one spot: wind line, gusts dotted, seas as bars, green bands where it's fishable (under 15 kt and 4 ft)
 function wxGraph(t, wh, mh) {
@@ -5108,7 +5130,7 @@ function wxGraph(t, wh, mh) {
     if (wh.wind_speed_10m[i] != null && wh.wind_speed_10m[i] < 15 && (f == null || f < 4)) go += `<rect x="${x0.toFixed(1)}" y="${T}" width="${(x1 - x0 + 0.3).toFixed(1)}" height="${H - T - B}" fill="rgba(70,200,120,.16)"/>`;
     if (f != null && n % 3 === 0) bars += `<rect x="${x0.toFixed(1)}" y="${Yf(f).toFixed(1)}" width="${Math.max(1.5, (x1 - x0) * 2.4).toFixed(1)}" height="${(H - B - Yf(f)).toFixed(1)}" fill="rgba(80,160,255,.55)"/>`;
     const d = new Date(tt);
-    if (d.getHours() === 0 || n === 0) days += `<line x1="${x0.toFixed(1)}" y1="${T}" x2="${x0.toFixed(1)}" y2="${H - B}" stroke="rgba(255,255,255,.15)"/><text x="${(x0 + 3).toFixed(1)}" y="${H - 5}" fill="#9fb3c8" font-size="9">${d.toLocaleDateString('en-US', { weekday: 'short' })}</text>`;
+    if (d.getHours() === 0 || n === 0) days += `<line x1="${x0.toFixed(1)}" y1="${T}" x2="${x0.toFixed(1)}" y2="${H - B}" stroke="rgba(255,255,255,.15)"/><text x="${(x0 + 3).toFixed(1)}" y="${H - 5}" fill="#9fb3c8" font-size="9">${n === 0 && d.getHours() > 12 ? '' : d.toLocaleDateString('en-US', { weekday: 'short' })}</text>`;
   }
   const hasG = wh.wind_gusts_10m?.some((x) => x != null), okI = idx.filter(([i]) => wh.wind_speed_10m[i] != null);
   const line = (key) => okI.map(([i, tt], n) => `${n ? 'L' : 'M'}${X(tt).toFixed(1)},${Yk(wh[key][i] || 0).toFixed(1)}`).join('');
@@ -6584,7 +6606,7 @@ function nowConditions(lat, lon) {
   if (NOWC.has(key)) return NOWC.get(key);
   const p = nwPoint(lat, lon).catch(() => null).then((P) => {
     const i = P ? P.hours.findIndex((t) => t >= Date.now() - 1800e3) : -1;
-    const w = i >= 0 && P.ws[i] != null ? { current: { wind_speed_10m: P.ws[i], wind_direction_10m: P.wd[i], wind_gusts_10m: null } } : null;
+    const w = i >= 0 && P.ws[i] != null ? { current: { wind_speed_10m: P.ws[i], wind_direction_10m: P.wd[i], wind_gusts_10m: P.wg?.[i] != null ? Math.max(P.wg[i], P.ws[i]) : null } } : null;
     const m = i >= 0 && P.wh?.[i] != null ? { current: { wave_height: P.wh[i], wave_period: P.wp[i], wave_direction: P.wdir[i] } } : null;
     return [w, m];
   }).then(([w, m]) => {

@@ -196,3 +196,18 @@ The planner also weighs the run more: 100 nm costs as much as an hour on perfect
 ## v238: the score holds still (December 10, 2026)
 
 What counts as a strong break, edge or steep bottom is now judged on the water inside your run, and for bottom fish only on the depths they live in. It used to be judged on whatever was on screen, so one haddock spot went from 83 to 100 just by zooming in. Near ties go to the shorter run: 20 nm of running is worth one point (our judgment).
+
+## v239: our own wind and seas forecast (December 11, 2026)
+
+Wind, gusts, rain and pressure: NOAA GFS. Seas, peak period and direction: ECMWF's open wave forecast (CC BY 4.0). Built by wx.py after every GFS run.
+
+Checked against NOAA's NDBC buoys, November 30 to December 10, 2026, 6 to 12 hours ahead:
+
+| Seas from | Buoys | Off by | Lean |
+|---|---|---|---|
+| ECMWF | 51 | 0.67 ft | 0.17 ft high |
+| NOAA GFS-Wave | 51 | 0.91 ft | 0.60 ft low (1.4 ft low on the Pacific coast) |
+| ECMWF | 17 | 0.55 ft | 0.08 ft high |
+| The feed used before (PacIOOS WaveWatch III) | 17 | 0.75 ft | 0.02 ft low |
+
+Peak wave period at those 17 buoys: off by 0.9 s (ECMWF) against 1.5 s before. Ten days in one season; worth repeating in summer.
