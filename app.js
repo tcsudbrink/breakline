@@ -6999,7 +6999,12 @@ function onFix(p) {
   } else if (ME.vec) { ME.layer.removeLayer(ME.vec); ME.vec = null; }
   navUpdate();
   if (ME.follow) map.setView(ME.pos, first ? Math.max(map.getZoom(), 9) : map.getZoom(), { animate: !first });
-  if (first) status('');
+  if (first) { // v264 (round 18): inland, the map jumped to blank land with no word why
+    status('');
+    let np = null, nd = 1e9; for (const x of PORTS) { const d = rangeBearing(ME.pos, [x[1], x[2]])[0]; if (d < nd) { nd = d; np = x; } }
+    // only when the fix is on land (the depth for the new view lands a moment later): far offshore is not "inland"
+    if (np && nd > 15) setTimeout(() => { const z = ME.pos && depthAt(ME.pos[0], ME.pos[1]); if (z > 0) status(tx(`You're about {n} nm inland from the nearest port ({p}). The charts cover the water, so scroll out to the coast.`, { n: Math.round(nd), p: np[0] }), true); }, 4000);
+  }
   paintLocate();
 }
 map.on('dragstart', () => { if (ME.follow) { ME.follow = false; paintLocate(); } });
@@ -7129,6 +7134,13 @@ function openReading(latlng, title, pick, spot) {
       const w = /^(\S+) (\d+ kt)/.exec(r.find((x) => x[0] === 'Wind now')?.[1] || ''), q = /^([\d.]+ ft)(?: @ (\d+ s))?/.exec(r.find((x) => x[0] === 'Seas now')?.[1] || '');
       tile('Wind', w?.[2], w?.[1]); tile('Seas', q?.[1], q?.[2]);
       if (!r.length) { ld.lastChild.textContent = 'unavailable right now'; return; }
+      // v264 (round 18): 26 kt and 9 ft seas were printed as plain text with no warning
+      const kt = +(w?.[2] || '0').replace(/\D/g, ''), g = +(/gusts (\d+)/.exec(r.find((x) => x[0] === 'Wind now')?.[1] || '')?.[1] || 0), ft = parseFloat(q?.[1] || '0');
+      if (kt >= 20 || g >= 25 || ft >= 6) {
+        const wn = document.createElement('p'); wn.className = 'pp-rough';
+        wn.textContent = tx(`Rough here right now (${[kt >= 20 || g >= 25 ? `${kt} kt${g > kt ? `, gusts ${g}` : ''}` : '', ft >= 6 ? `${ft} ft seas` : ''].filter(Boolean).join(', ')}). Read the NOAA marine forecast before you go.`);
+        tb.before(wn); el.querySelector('.ppNow [data-k="Wind"]')?.classList.toggle('rough', kt >= 20 || g >= 25); el.querySelector('.ppNow [data-k="Seas"]')?.classList.toggle('rough', ft >= 6);
+      }
       ld.replaceWith(...r.flatMap(rowEls));
       growPop(pop);
     });
@@ -9364,7 +9376,7 @@ $('offGo').onclick = offlinePack;
 offShow();
 { const p = offPacks().find((x) => Date.now() - x.at > OFF_KEEP_DAYS * 864e5); if (p) offDelete(p.id, `Your saved charts for ${p.name} from ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} expired after ${OFF_KEEP_DAYS} days.`); }
 // with no signal, say so once, so nobody waits on a chart that can't load
-addEventListener('offline', () => status('No signal: showing your saved charts. Weather, tides and HF radar need a connection.', true));
+addEventListener('offline', () => status(offPacks().length ? 'No signal: showing your saved charts. Weather, tides and HF radar need a connection.' : 'No signal: showing only charts you already opened. Weather, tides and HF radar need a connection.', true));
 // v166: a standing "You're offline" banner while there's no connection (the toast above goes away; this stays)
 // v197: navigator.onLine only knows whether there's a network interface, not whether anything answers (a phone on a
 // boat's dead Wi-Fi, a blocked connection), so the UAT pass cut the network and saw no banner. A tiny HEAD request
@@ -9395,7 +9407,7 @@ function offBanner() {
   let b = $('offBanner');
   if (!b) { b = document.createElement('div'); b.id = 'offBanner'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
   const packs = offPacks(), p = packs[packs.length - 1];
-  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${packs.length > 1 ? ` (${packs.length} areas)` : ''} · dashed line = saved area` : ' · nothing saved for offline yet'}`;
+  b.textContent = `You're offline${p ? ` · showing charts saved ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${packs.length > 1 ? ` (${packs.length} areas)` : ''} · dashed line = saved area` : ' · only charts you already opened · save an area for offline in Settings'}`;
   b.hidden = !netOff(); offOutline(!b.hidden);
 }
 addEventListener('offline', () => { NET.down = true; offBanner(); netCheck(); }); addEventListener('online', netCheck);

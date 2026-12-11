@@ -510,7 +510,7 @@
   // and blueline May 1-Sep 1, golden closed Mar 27; Gulf gag Sep, amberjack Sep 1-Oct 13; Mid-Atlantic sea bass May 1-Dec 31.
   const SEASON = {
     north: { yellowfin: [5, 12], bigeye: [6, 12], mahi: [6, 10], white: [6, 10.22], blue: [6, 10.22], sailA: [7, 9], blackfin: [6, 11], wahoo: [7, 11], kingmack: [6, 10], spanish: [6, 9], cobia: [5, 9], amberjack: [6, 10], falsealb: [6, 11], bonito: [5, 11] },
-    obx: { bluefin: [11, 4], mahi: [5, 10], white: [5, 10], blue: [5, 10], sailA: [6, 9], kingmack: [4, 11], spanish: [4, 10], cobia: [5, 9], falsealb: [4, 12], bonito: [4, 11] },
+    obx: { bluefin: [11, 4], mahi: [5, 10], white: [5, 10], blue: [5, 10], sailA: [6, 9], spanish: [4, 10], cobia: [5, 9], falsealb: [4, 12], bonito: [4, 11] },
     south: { bluefin: [12, 4] }, gulf: {},
   };
   const RULES = {
