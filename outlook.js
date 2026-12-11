@@ -444,6 +444,14 @@
     ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-03-27', '2027-01-01', 'January 1'],
     ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-03-27', '2027-01-01', 'January 1'],
     ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-03-27', '2027-01-01', 'January 1'],
+  ], gag: [   // v228: South Atlantic recreational season ended Aug 2 2026 (limit caught, 91 FR Apr 22 2026), then the Jan-Apr spawning closure runs to May 1. The Gulf is separate.
+    ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-08-02', '2027-05-01', 'May 1'],
+    ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-08-02', '2027-05-01', 'May 1'],
+    ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-08-02', '2027-05-01', 'May 1'],
+  ], blueline: [   // v228: South Atlantic closed Sep 1 2026, opens May 1 2027 (NOAA bulletin, May 18 2026). North of the NC/VA line has its own season.
+    ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-09-01', '2027-05-01', 'May 1'],
+    ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-09-01', '2027-05-01', 'May 1'],
+    ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-09-01', '2027-05-01', 'May 1'],
   ] };
   function closedNow(k, la, lo, ymd) {
     const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);

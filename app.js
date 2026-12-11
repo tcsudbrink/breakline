@@ -1272,6 +1272,24 @@ function seabedAt(lat, lon) {
   }
   return best ? { ...best, hard: best.k < 7 ? hard : null } : any ? { none: true } : null;
 }
+// v228: what the samples mean for a golden tilefish, which lives in a burrow it digs: mud full credit, sand or gravel less, rock least.
+// Mixed or no samples within ~3 nm: in between, so a blank never beats known mud.
+const MUDFIT = [0, 1, 1, 0.8, 0.45, 0.3, 0.3, 0, 0];
+function mudGrid(g) {
+  const n = g.nx * g.ny, sum = new Float32Array(n), wt = new Float32Array(n), cy = Math.abs(g.dlat) * 60, ry = Math.ceil(3 / cy);
+  const la0 = Math.min(g.lat0, g.lat0 + (g.ny - 1) * g.dlat) - 0.05, la1 = Math.max(g.lat0, g.lat0 + (g.ny - 1) * g.dlat) + 0.05;
+  for (let q = 0; q < SB.n; q++) {
+    const la = SB.la[q] / 100; if (la < la0) continue; if (la > la1) break;
+    const raw = SB.lo[q] / 100 - 180, lo = raw + Math.round((g.lon0 + (g.nx - 1) * g.dlon / 2 - raw) / 360) * 360;
+    const j = (la - g.lat0) / g.dlat, i = (lo - g.lon0) / g.dlon, cx = Math.abs(g.dlon) * 60 * Math.cos(la * Math.PI / 180), rx = Math.ceil(3 / cx); if (i < -rx || i > g.nx + rx) continue;
+    const f = MUDFIT[SB.c[q] & 15];
+    for (let y = Math.max(0, Math.round(j) - ry); y <= Math.min(g.ny - 1, Math.round(j) + ry); y++) for (let x = Math.max(0, Math.round(i) - rx); x <= Math.min(g.nx - 1, Math.round(i) + rx); x++) {
+      const d = Math.hypot((y - j) * cy, (x - i) * cx); if (d > 3) continue;
+      const w = 1 / (0.5 + d) ** 2, k = y * g.nx + x; sum[k] += w * f; wt[k] += w;
+    }
+  }
+  return sum.map((v, k) => (wt[k] ? v / wt[k] : NaN));
+}
 const seabedOff = (d) => (d < 0.6 ? tx('right here') : tx('{d} nm away', { d: d.toFixed(1) }));
 function seabedRow(lat, lon) {
   const b = seabedAt(lat, lon); if (!b) return null;
@@ -3215,12 +3233,12 @@ function buildCurGrid() {
 // v218 (Tyler: "deep dive into scientific research ... double check the scores"): windows checked against tagging, catch and
 // survey studies; sources and what is still thin are in docs/fish-score-science.md. Change a number there and here together.
 const SPECIES = {
-  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [65, 71, 84, 89], tp: [72, 76, 86, 90], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.2 } },
-  bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [60, 66, 79, 84], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.2 } },
-  bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [50, 57, 72, 80], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
+  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [65, 71, 84, 89], tp: [72, 76, 86, 90], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.1 } },   // v228: tunas' eddy edges count half as much: studies find the warm or cold side matters, and it differs by region
+  bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [60, 66, 79, 84], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.1 } },
+  bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [50, 57, 72, 80], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.08 } },
   mahi: { label: 'Mahi', ocean: ['atl', 'eatl', 'haw', 'aus', 'ind'], t: [66, 73, 84, 90], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
   white: { label: 'White marlin', ocean: ['atl', 'eatl'], t: [68, 73, 84, 88], fm: 40, w: { brk: 0.35, chl: 0.25, bot: 0.25, eddy: 0.15 } },
-  blue: { label: 'Blue marlin', ocean: ['atl', 'eatl'], t: [72, 75, 84, 88], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
+  blue: { label: 'Blue marlin', ocean: ['atl', 'eatl'], t: [72, 76, 87, 91], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },   // v228: tagged fish spent most of their time at 82-84 F (Goodyear 2008); 84 used to be where points started coming off
   sailA: { label: 'Sailfish', ocean: ['atl', 'eatl'], t: [71, 76, 84, 90], fm: 15, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
   blackfin: { label: 'Blackfin tuna', ocean: 'atl', t: [66, 72, 83, 89], fm: 20, w: { brk: 0.35, chl: 0.2, bot: 0.35, eddy: 0.1 } },
   wahoo: { label: 'Wahoo', ocean: 'both', t: [66, 71, 82, 87], tp: [68, 73, 84, 89], fm: 30, w: { brk: 0.35, chl: 0.15, bot: 0.35, eddy: 0.15 } },
@@ -3228,10 +3246,10 @@ const SPECIES = {
   kingmack: { label: 'King mackerel', ocean: 'atl', t: [65, 69, 82, 88], fm: 5, w: { brk: 0.35, chl: 0.25, bot: 0.35, eddy: 0.05 } },
   spanish: { label: 'Spanish mackerel', ocean: 'atl', t: [62, 70, 82, 92], fm: 2, w: { brk: 0.35, chl: 0.35, bot: 0.25, eddy: 0.05 } },
   cobia: { label: 'Cobia', ocean: 'atl', t: [63, 68, 84, 89], fm: 3, w: { brk: 0.25, chl: 0.2, bot: 0.5, eddy: 0.05 } },
-  amberjack: { label: 'Greater amberjack', ocean: 'atl', t: [62, 65, 75, 82], fm: 15, w: { brk: 0.15, chl: 0.1, bot: 0.7, eddy: 0.05 } },
+  amberjack: { label: 'Greater amberjack', ocean: 'atl', t: [58, 64, 86, 90], fm: 10, surfW: 0.15, w: { brk: 0.1, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.5 } },   // v228: a reef and wreck fish; 82 F surface water used to score zero, in a Gulf summer (caught and tagged there Aug-Sep: Jackson 2018, Boyle 2022)
   falsealb: { label: 'False albacore (little tunny)', ocean: 'atl', t: [60, 67, 84, 89], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
   bonito: { label: 'Atlantic bonito', ocean: 'atl', t: [60, 65, 75, 79], fm: 3, w: { brk: 0.4, chl: 0.3, bot: 0.25, eddy: 0.05 } },
-  mako: { label: 'Mako shark', ocean: ['atl', 'cal'], t: [58, 64, 74, 81], fm: 20, w: { brk: 0.5, chl: 0.25, bot: 0.15, eddy: 0.1 } },
+  mako: { label: 'Mako shark', ocean: ['atl', 'cal'], t: [58, 64, 80, 86], fm: 20, w: { brk: 0.5, chl: 0.25, bot: 0.15, eddy: 0.1 } },
   // Eastern Pacific (Cabo, Mexico Pacific, Central America)
   dorado: { label: 'Dorado', ocean: ['pac', 'cal'], t: [66, 75, 84, 90], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
   striped: { label: 'Striped marlin', ocean: ['pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 69, 81, 87], fm: 50, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
@@ -3249,7 +3267,7 @@ const SPECIES = {
   // fmBest = the depth they're fished in (scores taper outside it); surfW/botW = how much surface vs bottom temp counts;
   // structW = how much of the score structure carries (0.7 for everything else).
   swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 200, fmBest: [250, 400], fmHard: true, surfW: 0, botW: 0.85, structW: 0.9, drop: true, curOk: 4, w: { brk: 0, chl: 0, bot: 1, eddy: 0 } },   // v131: surface doesn't matter at all; bottom temp + the wall + the depth
-  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [57, 64, 84, 90], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.4, chl: 0.15, bot: 0.3, eddy: 0.15 } },
+  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [57, 64, 84, 90], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.55, chl: 0.15, bot: 0.3, eddy: 0 } },   // v228: 62,000 longline sets caught them mostly outside eddies (Hsu 2015) and best near temp fronts (Podesta 1993)
   // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
   snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
@@ -3257,10 +3275,11 @@ const SPECIES = {
   redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 5, fmBest: [8, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 64, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },
   trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 35], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 70, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
-  blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.85, drop: true, bot: [48, 56, 68, 74], w: { brk: 0.05, chl: 0.05, bot: 0.9, eddy: 0 } },
+  blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.85, drop: true, bot: [46, 52, 64, 72], w: { brk: 0.05, chl: 0.05, bot: 0.9, eddy: 0 } },
   // v226: goldens burrow in soft mud, so depth and bottom temp carry the score and a wall only adds; off Florida they're fished in the Stream
-  // (115-200 fm, 50-58 F, 2-3 kt on electric reels). Before this Port Canaveral had no picks at all.
-  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.4, curOk: 3, bot: [46, 49, 57, 60], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
+  // (115-200 fm, 50-58 F, 2-3 kt on electric reels). Before this Port Canaveral had no picks at all. v228: mud = real bottom samples count;
+  // off SC/GA steep soft mud fished best and 2 kt was the limit (Low 1983), so slope came back up a little and points come off past 2 kt.
+  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.5, curOk: 2, mud: true, bot: [46, 49, 59, 63], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [46, 58, 80, 90], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
@@ -3290,7 +3309,7 @@ const DEEP = {
   wahoo: { sub: [2, [66, 70, 80, 84]], clr: 45 }, dorado: { clr: 45 }, striped: { sub: [2, [62, 66, 76, 80]], clr: 45 },
   blueP: { sub: [3, [70, 74, 84, 88]], clr: 55 }, black: { sub: [2, [70, 74, 84, 88]], clr: 40 }, sailP: { clr: 40 },
   spear: { sub: [3, [66, 70, 80, 84]], clr: 55 }, bluefinP: { sub: [3, [52, 56, 66, 70]], clr: 25 },
-  swordD: { bot: [40, 44, 56, 62] }, swordN: { sub: [4, [52, 56, 79, 84]] },
+  swordD: { bot: [40, 44, 61, 65] }, swordN: { sub: [4, [52, 56, 79, 84]] },
   yellowtail: { bot: [54, 58, 68, 72], clr: 20 }, albacore: { sub: [3, [54, 57, 64, 68]], clr: 40 }, sbt: { sub: [3, [50, 54, 70, 74]], clr: 25 },
 };
 for (const [k, v] of Object.entries(SPECIES)) Object.assign(v, DEEP[k] || (v.inshore ? { bot: v.t } : {}));
@@ -3506,7 +3525,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : ''].join('|');
+  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -3618,9 +3637,12 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const put = (la, lo) => { const j = Math.round((la - g.lat0) / g.dlat), i = Math.round((lo - g.lon0) / g.dlon); if (j >= 0 && j < g.ny && i >= 0 && i < g.nx) cnt[j * g.nx + i]++; };
     for (const r of WRECKS || []) put(r[0], r[1]);
     for (const r of SPOTS || []) if (HARD.test(r[3] || '')) put(r[0], r[1]);
+    // v228: rock and coral from real bottom samples count too
+    if (SB && sp.w.hard) for (let q = 0; q < SB.n; q++) if ((SB.c[q] & 15) >= 7) put(SB.la[q] / 100, SB.lo[q] / 100 - 180);
     const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
     hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
   }
+  const mud = sp.mud && SB ? mudGrid(g) : null;
   const score = new Float32Array(n).fill(NaN);
   const home = PORTS.find((x) => x[0] === S.home), W = sp.w, wAll = W.brk + W.chl + W.bot + W.eddy + (W.hard || 0) + (W.frt || 0) + (W.sal || 0);
   // v216: one formula for the chart, the picks and the Why here playback. With `rec`, it also writes down each part and the
@@ -3668,10 +3690,11 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const on2 = (key) => { if (st) st.push([key, s]); };
     const cf = sp.clr && clr[k] === clr[k] ? Math.min(1, clr[k] / sp.clr) : fC ? fC.fit(k) : NaN;
     if (cf === cf) { s *= 0.75 + 0.25 * cf; on2('clr'); }     // murky water costs pelagics up to a quarter of the score
+    const md = mud ? mud[k] : NaN; if (mud) { s *= 0.7 + 0.3 * (md === md ? md : 0.5); on2('mud'); }
     const ox = oxy[k];
     if (ox === ox) { s = Math.min(100, s * (sp.ox === 'up' ? 1 + 0.1 * clamp((OX_UP - ox) / 2, 0, 1) : 1 - 0.5 * clamp((OX_DN - ox) / 1.5, 0, 1))); on2('ox'); }
     const ml = mix[k]; if (ml === ml) { s = Math.min(100, s * mldFit(ml)); on2('mld'); }
-    if (rec) Object.assign(rec, { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, sal: sal[k], frt: frt[k] });
+    if (rec) Object.assign(rec, { md, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
@@ -3714,7 +3737,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
-    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml } = rec;
+    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, md } = rec;
     let weed = null;                                             // the sighting that counted
     if (pw > 0.12) { const cl = Math.cos(la * Math.PI / 180); let best = 0; for (const p of weedSeen(fxW)) { const nm = Math.hypot((p[0] - la) * 60, (p[1] - lo) * 60 * cl), v = weedWorth(nm, p[2]); if (v > best) { best = v; weed = { nm, age: p[2], day: fxW.days[p[2]] || null }; } } }
     const why = sp.surfW === 0 ? [] : [`${T[k].toFixed(1)}°F${hourly[k] ? '' : ' (daily)'}`];
@@ -3722,13 +3745,14 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (bf === bf) why.push(`${Tbot[k].toFixed(0)}°F on the bottom`);
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
     if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pr > 0.5) why.push('on the reef edge'); if (weed) why.push(weed.nm < 1.5 ? 'on floating weed' : 'floating weed close by'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ml < MLD_LO - 25) why.push('shallow mixed layer'); if (ph > 0.6) why.push('on charted reefs / wrecks');
+    if (md > 0.75) why.push('mud bottom');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(fmTxt(-dep[k] / FATHOM));
     if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
     if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
-      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, ox, ml, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
+      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, ox, ml, md, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
     if (spots.length >= 8) break;
   }
@@ -5143,6 +5167,7 @@ async function refresh() {
     // v165: the 1 km NOAA detail (ucsdHfrE1) is gone; the saved 6 km map covers every zoom
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
+      if (!SB) soft(loadSeabed());                            // v228: bottom samples count for the bottom fish
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
@@ -7811,6 +7836,7 @@ function hotWhy(s, i) {
     else if (d.pb > 0.3) say('A weaker temp break runs close by.');
     if (d.pc > 0.6 && !d.plkOnly) { say('<b>On a color edge:</b> blue water meets greener, food-rich water here.'); tip('Work the line where blue meets green.'); }
     if (d.po > 0.6) { say('<b>Steep bottom:</b> a canyon wall, ledge or the shelf edge pushes current and bait up.'); tip('Start on the up-current side of the drop.'); }
+    if (d.md > 0.75) { say('<b>Mud bottom:</b> real samples from here came up mud, which {f} dig their burrows in.'); tip('Look for soft, flat returns on the sounder, and drop where the mud starts to slope.'); }
     if (d.w.hard && d.ph > 0.6) { say('<b>Hard bottom:</b> charted reefs, wrecks or rock right here. Bottom fish hold tight to structure.'); tip('Mark the structure on the sounder, then anchor or drift up-current of it so baits fall onto it.'); }
     else if (d.w.hard && d.ph > 0.3) say('Charted reefs or wrecks are a mile or two away: worth checking on the way.');
     if (d.pe > 0.6) { say('<b>On an eddy edge:</b> current runs here and warm and cool water meet.'); tip('Fish the edge of the eddy, not the middle.'); }
@@ -9859,8 +9885,8 @@ const WHYP = { on: false };
     <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
     <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
   $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
-  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
-  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', clr: 'zsd', ox: 'o2', depth: 'bottom', cur: 'cur', end: 'fish' };
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', clr: 'zsd', ox: 'o2', mud: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
   const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy', weed: 'weed' };
   const dF = (t) => `${t.toFixed(1)}°F`;
   const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
@@ -9888,6 +9914,7 @@ const WHYP = { on: false };
     if (key === 'clr') return tx(d.vis >= d.visOk ? 'You can see about {n} ft down: clean enough for {f}.' : 'You can see about {n} ft down: murkier than {f} like, so points come off.', { ...v, n: Math.round(d.vis) });
     if (key === 'ox') { const a = { ...v, o: d.ox.toFixed(1), z: d.oxAt }; return d.oxAs === 'up' ? tx(d.ox < OX_UP ? '{o} mg/L at {z}: low, which keeps {f} up near the surface.' : '{o} mg/L at {z}: plenty, so it changes nothing here.', a) : tx(d.ox < OX_DN ? '{o} mg/L at {z}: low, and bottom fish move out of it.' : '{o} mg/L at {z}: plenty, so it changes nothing here.', a); }
     if (key === 'mld') return tx(d.ml < MLD_LO ? '{n} ft deep: shallow, so bait and fish stay near the surface.' : d.ml > MLD_HI ? '{n} ft deep: fish can spread out and go deep, so points come off.' : '{n} ft deep: about average, so it changes nothing here.', { n: Math.round(d.ml) });
+    if (key === 'mud') return tx(d.md !== d.md ? 'Nobody has logged a bottom sample close by, so it counts as in between.' : d.md > 0.75 ? 'Real samples here came up mud, which is what {f} dig into.' : d.md > 0.4 ? 'Samples here are a mix of mud and sand, so a few points come off.' : 'Samples here are sand, gravel or rock, not the mud {f} dig into, so points come off.', v);
     if (key === 'depth') return tx('{n} fm: not the depth or distance from land {f} like best, so points come off.', { ...v, n: Math.round(d.fm).toLocaleString() });
     if (key === 'cur') return tx(d.steps.cut ? '{k} kt: strong and hard to fish, so points come off.' : '{k} kt: easy to fish.', { k: d.kt.toFixed(1) });
     return '';
@@ -9901,7 +9928,7 @@ const WHYP = { on: false };
   }
   function gridFor(key) {
     const D = S.data, d = WHYP.s.d;
-    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
+    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, mud: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
   }
   // only the part on screen (plus a margin), so a frame draws quickly on a phone
   function crop(g, box) {
