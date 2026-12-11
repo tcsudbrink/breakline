@@ -44,7 +44,7 @@ const ZONES = {
   gulf: { label: 'Northern Gulf: Venice, Orange Beach, Destin', view: [[26.5, -92.5], [30.6, -85.2]], home: 'Orange Beach (Perdido Pass)', box: 'east' },
   tx: { label: 'Texas: Galveston to South Padre', view: [[25.8, -97.6], [29.6, -93.2]], home: 'Port Aransas', box: 'east' },
   bda: { label: 'Bermuda', view: [[31.4, -65.6], [33.2, -63.8]], home: "St. George's", box: 'east' },
-  tci: { label: 'Turks & Caicos', view: [[20.9, -72.9], [22.3, -71.0]], home: 'Providenciales', box: 'fl' },
+  tci: { label: 'Turks & Caicos', view: [[20.9, -72.9], [22.3, -71.0]], home: 'Providenciales', box: 'puntacana' },
   pr: { label: 'Puerto Rico & Virgin Islands', view: [[17.4, -67.6], [19.2, -64.2]], home: 'Fajardo', box: 'pr' },
   cr: { label: 'Costa Rica (Pacific)', view: [[7.6, -87.6], [11.2, -83.4]], home: 'Los Sueños', box: 'cr' },
   crs: { label: 'Costa Rica offshore / Cocos', view: [[3.0, -90.5], [10.5, -82.5]], home: 'Quepos (Pez Vela)', box: 'cr' },
@@ -106,7 +106,7 @@ const ZONES = {
 const PRE_BOX = {
   east: { s: 23.0, n: 46.0, w: -98.0, e: -60.0 }, fl: { s: 20.0, n: 28.5, w: -85.0, e: -72.0 }, cr: { s: -1.0, n: 13.0, w: -96.0, e: -78.0 },
   cabo: { s: 21.0, n: 27.5, w: -117.0, e: -106.5 }, chiapas: { s: 11.5, n: 17.5, w: -98.0, e: -90.0 }, cancun: { s: 18.5, n: 23.5, w: -89.0, e: -84.0 },
-  puntacana: { s: 16.5, n: 21.0, w: -71.5, e: -66.0 }, stlucia: { s: 11.5, n: 16.0, w: -63.0, e: -59.0 },
+  puntacana: { s: 16.5, n: 23.5, w: -73.5, e: -66.0 }, stlucia: { s: 11.5, n: 16.0, w: -63.0, e: -59.0 },
   cv: { s: 13.5, n: 18.0, w: -26.5, e: -21.5 },
   azo: { s: 35.5, n: 41.0, w: -32.5, e: -24.0 },
   can: { s: 26.5, n: 30.5, w: -19.0, e: -12.5 },

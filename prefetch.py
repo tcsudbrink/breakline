@@ -37,7 +37,7 @@ ZONES = {
     "cabo": dict(s=21.0, n=27.5, w=-117.0, e=-106.5), # Cabo San Lucas, East Cape, Mag Bay
     "chiapas": dict(s=11.5, n=17.5, w=-98.0, e=-90.0),
     "cancun": dict(s=18.5, n=23.5, w=-89.0, e=-84.0),
-    "puntacana": dict(s=16.5, n=21.0, w=-71.5, e=-66.0),
+    "puntacana": dict(s=16.5, n=23.5, w=-73.5, e=-66.0),   # v243: up to Turks & Caicos, which no hourly box covered
     "stlucia": dict(s=11.5, n=16.0, w=-63.0, e=-59.0),
     "cv": dict(s=13.5, n=18.0, w=-26.5, e=-21.5),     # Cape Verde (GOES-19 still sees it, low on the horizon)
     "azo": dict(s=35.5, n=41.0, w=-32.5, e=-24.0),
@@ -204,6 +204,11 @@ def age_h(e):
         return 99.0
 
 
+def _fits(e, box):
+    """False when this saved hour was cut to an older, different box for the zone."""
+    return not e.get("file") or (abs(e["lat0"] - box["n"]) < 0.1 and abs(e["lon0"] - box["w"]) < 0.1)
+
+
 def run_goes(items, now, deadline, per_run=30):
     """Cut each missing hour of the last GOES_HOURS into every zone that satellite sees. GOES-19 (East) first, then
     GOES-18 (West: Hawaii, California). Newest hours first; a slow run picks up the rest."""
@@ -219,7 +224,7 @@ def run_goes(items, now, deadline, per_run=30):
             hs = hour.strftime("%Y-%m-%dT%H:00:00Z")
             ents = [items.get(f"{z}/goes/{hs}") for z in zs]
             # done when every zone has it; an hour NOAA hadn't posted yet is asked again after 20 minutes
-            if all(e and (not e.get("none") or e.get("cloud") or age_h(e) < 0.33 or h > 8) for e in ents):
+            if all(e and _fits(e, zs[z]) and (not e.get("none") or e.get("cloud") or age_h(e) < 0.33 or h > 8) for z, e in zip(zs, ents)):
                 continue
             if n >= per_run or time.time() > deadline:
                 print(f"GOES-{sat}: more hours left for the next run", flush=True); break
@@ -236,7 +241,13 @@ def run_goes(items, now, deadline, per_run=30):
                     lat, lon, v = sc.cut(box)
                     if not np.isfinite(v).any():
                         items[f"{z}/goes/{hs}"] = {"none": True, "cloud": True, "got": now_iso()}; continue
-                    fn = f"{z}_goes_{hs.replace(':', '').replace('-', '')}.png"
+                    old = items.get(f"{z}/goes/{hs}") or {}
+                    if old.get("file") and _fits(old, box):
+                        continue
+                    # a box that was resized gets a new file name, so no phone reads the old picture with the new corners
+                    fn = f"{z}_goes_{hs.replace(':', '').replace('-', '')}{'b' if old.get('file') else ''}.png"
+                    if old.get("file"):
+                        retire(old["file"])
                     Image.fromarray(encode("sst", v), "L").save(os.path.join(OUT, fn), optimize=True)
                     items[f"{z}/goes/{hs}"] = {"file": fn, "enc": "sst", "time": sc.hour.strftime("%Y-%m-%dT%H:%M:%SZ"),
                                                "lat0": round(float(lat[0]), 5), "dlat": round(float(lat[1] - lat[0]), 6),
