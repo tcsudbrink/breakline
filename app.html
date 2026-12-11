@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=224">
+<link rel="stylesheet" href="style.css?v=225">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -31,6 +31,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
       <input id="gPass" type="password" autocomplete="current-password" placeholder="Password">
       <input id="gPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="Phone" hidden>
       <select id="gPort" aria-label="Home port" hidden><option value="">Home port…</option></select>
+      <textarea id="gAbout" rows="3" maxlength="500" aria-label="Anything you want us to know?" placeholder="Anything you want us to know? (optional) Your boat, what you fish for, what you'd like to see" hidden></textarea>
       <button id="gGo" type="submit">Sign in</button>
       <button id="gGoAi" type="button" class="gate-ai" hidden>Pro + AI · $200 a year</button>
     </form>
@@ -465,12 +466,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=224"></script>
+<script src="i18n.js?v=225"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=224"></script>
+<script src="outlook.js?v=225"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=224"></script>
+<script src="app.js?v=225"></script>
 </body>
 </html>

@@ -7110,7 +7110,7 @@ function gateMode(m) {
     $('gGo').hidden = m === 'paywall';
   }
   $('gGoAi').hidden = NATIVE || m !== 'paywall';
-  $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gLegal').hidden = m !== 'signup';
+  $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gAbout').hidden = $('gLegal').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked
     // v211: each port goes under the one area it's in or closest to (the Gulf ports used to land under US East Coast)
@@ -7151,6 +7151,7 @@ async function gateSubmit(ev) {
   if (G.mode !== 'recovery' && !/^\S+@\S+\.\S+$/.test(email)) { gMsg('Enter your email address.', true); return; }
   const clean = (x) => x.trim().replace(/\s+/g, ' ');
   const first = clean($('gFirst').value), last = clean($('gLast').value), fullName = `${first} ${last}`.trim(), phone = $('gPhone').value.trim(), port = $('gPort').value;
+  const about = $('gAbout').value.trim().slice(0, 500);   // v225: optional, in their own words; saved with the sign-up source and shown in the new sign-up email
   if (G.mode === 'signup' && (!first || !last)) { gMsg('Enter your first and last name.', true); return; }
   if (G.mode === 'signup' && phone.replace(/\D/g, '').length < 10) { gMsg(phone ? 'Check the phone number (10 digits, with area code).' : 'Enter your phone number.', true); return; }
   if (G.mode === 'signup' && !port) { gMsg('Pick your home port (the closest inlet if yours isn\'t listed).', true); return; }
@@ -7161,7 +7162,7 @@ async function gateSubmit(ev) {
     if (G.mode === 'signin') {
       const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; gMsg('');
     } else if (G.mode === 'signup') {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: back, data: { full_name: fullName, first_name: first, last_name: last, phone, home_port: port, src: adSource() } } }); if (error) throw error;
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: back, data: { full_name: fullName, first_name: first, last_name: last, phone, home_port: port, src: about ? { ...(adSource() || {}), about } : adSource() } } }); if (error) throw error;
       // start them at their home port (this also syncs to the account once they're in)
       if (PORTS.some((x) => x[0] === port)) { hp.value = port; hp.dispatchEvent(new Event('change')); }
       adConversion('sign_up');

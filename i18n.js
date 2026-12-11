@@ -195,7 +195,7 @@
         'Settings': 'Ajustes', 'Jump to…': 'Ir a…', 'Feedback': 'Comentarios', 'Question': 'Pregunta', 'Analysis': 'Análisis',
         'Overlays': 'Capas extra', 'Password': 'Contraseña', 'Charts ▾': 'Cartas ▾', 'Max seas': 'Olas máx.', 'Tomorrow': 'Mañana',
         'Offset 1': 'Ajuste 1', 'Offset 2': 'Ajuste 2', 'Currents': 'Corrientes', 'Salinity': 'Salinidad', 'Sign out': 'Cerrar sesión',
-        'Weedlines': 'Líneas de sargazo', 'Last name': 'Apellido', 'Clear all': 'Borrar todo', 'Temp from': 'Temperatura de',
+        'Weedlines': 'Líneas de sargazo', 'Last name': 'Apellido', 'Anything you want us to know? (optional) Your boat, what you fish for, what you\'d like to see': '¿Algo que quiera contarnos? (opcional) Su barco, qué pesca, qué le gustaría ver', 'Anything you want us to know?': '¿Algo que quiera contarnos?', 'Clear all': 'Borrar todo', 'Temp from': 'Temperatura de',
         'Satellite': 'Satélite', 'Past days': 'Días anteriores', 'Temp deep': 'Temp. en profundidad', 'From home': 'Desde el puerto',
         'Altimetry': 'Altimetría', 'Try again': 'Reintentar', 'Loran TDs': 'TD Loran', 'Home port': 'Puerto base',
         'Right now': 'Ahora mismo', 'Run up to': 'Recorrer hasta', 'Best times': 'Mejores horas', 'Home inlet': 'Bocana base',
@@ -525,7 +525,7 @@
         'Settings': 'Ajustes', 'Jump to…': 'Ir para…', 'Feedback': 'Comentários', 'Question': 'Pergunta', 'Analysis': 'Análise',
         'Overlays': 'Camadas extras', 'Password': 'Senha', 'Charts ▾': 'Cartas ▾', 'Max seas': 'Mar máx.', 'Tomorrow': 'Amanhã',
         'Offset 1': 'Ajuste 1', 'Offset 2': 'Ajuste 2', 'Currents': 'Correntes', 'Salinity': 'Salinidade', 'Sign out': 'Sair da conta',
-        'Weedlines': 'Linhas de sargaço', 'Last name': 'Sobrenome', 'Clear all': 'Apagar tudo', 'Temp from': 'Temperatura de',
+        'Weedlines': 'Linhas de sargaço', 'Last name': 'Sobrenome', 'Anything you want us to know? (optional) Your boat, what you fish for, what you\'d like to see': 'Quer nos contar algo? (opcional) Seu barco, o que você pesca, o que gostaria de ver', 'Anything you want us to know?': 'Quer nos contar algo?', 'Clear all': 'Apagar tudo', 'Temp from': 'Temperatura de',
         'Satellite': 'Satélite', 'Past days': 'Dias anteriores', 'Temp deep': 'Temp. em profundidade', 'From home': 'Desde a marina',
         'Altimetry': 'Altimetria', 'Try again': 'Tentar de novo', 'Loran TDs': 'TD Loran', 'Home port': 'Marina base',
         'Right now': 'Agora', 'Run up to': 'Navegar até', 'Best times': 'Melhores horários', 'Home inlet': 'Barra base',
@@ -708,7 +708,7 @@
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = tw.nextNode(); n; n = tw.nextNode()) {
       if (n.nodeType === 1) {
-        if (n.matches(SKIP)) continue;
+        if (n.matches(SKIP) && n.tagName !== 'TEXTAREA') continue;   // a text box: its prompt is translated, never what's typed in it
         for (const a of ATTR) { const v = n.getAttribute(a); if (v) { const t = tr(v); if (t !== v) n.setAttribute(a, t); } }
       } else { const p = n.parentElement; if (p && !p.closest(SKIP)) { const t = tr(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; } }
     }

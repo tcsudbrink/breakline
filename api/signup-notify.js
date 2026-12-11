@@ -12,6 +12,12 @@ import { env, json, sbAdmin, sendEmail } from './_lib.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Founding month: trials run through Dec 31 (midnight ET) or 5 days, whichever is later. Same rule as public.trial_ends_at().
+function trialLine(created) {
+  const end = Math.max(Date.parse(created) + 5 * 864e5, Date.parse('2027-01-01T05:00:00Z'));
+  return `Free through ${new Date(end - 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric' })}.`;
+}
+
 export async function POST(request) {
   if (request.headers.get('svix-id')) return resendEvent(request);
   if (!env.SUPABASE_SECRET_KEY) return json({ error: 'not_configured' }, 503);
@@ -28,10 +34,11 @@ export async function POST(request) {
   const src = p.signup_source || {};
   const from = [src.utm_source, src.utm_campaign, src.utm_term].filter(Boolean).join(' / ') || (src.gclid ? 'Google Ads' : src.ref || 'direct');
   const rows = [['Name', name], ['Email', p.email], ['Phone', p.phone], ['Home port', p.home_port], ['Came from', from], ['Landing page', src.landing],
+    ['In their words', typeof src.about === 'string' ? src.about.slice(0, 500) : ''],
     ['Signed up', new Date(p.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }) + ' ET']];
   const html = `<h2 style="font-family:Arial,sans-serif">New Breakline sign-up</h2><table style="font-family:Arial,sans-serif;font-size:15px;border-collapse:collapse">${
     rows.filter(([, v]) => v).map(([k, v]) => `<tr><td style="padding:4px 14px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('')
-  }</table><p style="font-family:Arial,sans-serif;font-size:13px;color:#666">Their 5-day trial started now. Everyone who lapses or cancels shows up in Supabase &gt; Table Editor &gt; follow_up.</p>`;
+  }</table><p style="font-family:Arial,sans-serif;font-size:13px;color:#666">${trialLine(p.created_at)} Everyone who lapses or cancels shows up in Supabase &gt; Table Editor &gt; follow_up.</p>`;
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },

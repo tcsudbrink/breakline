@@ -382,8 +382,11 @@ body.gated #rail, body.gated #topLeft, body.gated #datebar { visibility: hidden;
 #gate h2 { margin: 18px 0 4px; font-size: 22px; }
 .gate-sub { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.45; }
 #gForm { display: grid; gap: 10px; }
+#gForm input, #gForm select, #gForm textarea { font-family: inherit; }
 #gForm input { width: 100%; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 16px; }
-#gForm input:focus, #gForm select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#gForm textarea { width: 100%; box-sizing: border-box; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 16px; line-height: 1.35; resize: vertical; min-height: 84px; }
+#gForm textarea[hidden] { display: none; }
+#gForm input:focus, #gForm select:focus, #gForm textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #gForm select { width: 100%; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font-size: 16px; }
 #gForm .gate-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #gForm .gate-row[hidden] { display: none; }
