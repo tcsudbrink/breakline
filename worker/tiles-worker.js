@@ -2,7 +2,7 @@
 // Deployed by .github/workflows/tiles.yml (wrangler deploy --config worker/wrangler.toml) to
 // https://breakline-tiles.<account subdomain>.workers.dev. Only tile paths are served; anything else is a 404.
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS' };
-const KEY = /^(index\.json|[a-z]+\/\d{8}\/(meta\.json|\d{1,2}\/\d{1,5}\/\d{1,5}\.gz))$/;
+const KEY = /^((wx\/)?index\.json|[a-z]+\/\d{8}(\d\d)?\/(meta\.json|\d{1,2}\/\d{1,5}\/\d{1,5}\.gz))$/;
 
 export default {
   async fetch(req, env) {
@@ -15,7 +15,7 @@ export default {
     const h = new Headers(CORS);
     obj.writeHttpMetadata(h);
     h.set('ETag', obj.httpEtag);
-    if (!h.has('Cache-Control')) h.set('Cache-Control', key === 'index.json' ? 'public, max-age=300' : 'public, max-age=31536000, immutable');
+    if (!h.has('Cache-Control')) h.set('Cache-Control', key.endsWith('index.json') ? 'public, max-age=300' : 'public, max-age=31536000, immutable');
     return new Response(req.method === 'HEAD' ? null : obj.body, { headers: h });
   },
 };

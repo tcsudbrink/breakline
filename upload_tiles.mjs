@@ -13,6 +13,7 @@ const OUT = process.argv[2] || 'site_gt';
 const ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID;
 const BUCKET = process.env.R2_BUCKET || 'breakline-tiles';
 const CONC = 48;
+const INDEX = process.env.INDEX_KEY || 'index.json';   // v239: the weather tiles (wx.py) keep their own index, wx/index.json
 
 // R2's S3 keys can be derived from an API token: key id = the token's id, secret = SHA-256 of the token value
 async function creds() {
@@ -79,5 +80,5 @@ for (const [layer, lay] of Object.entries(idx.layers)) {
   }
   delete lay.expired;
 }
-await put('index.json', JSON.stringify(idx), 'public, max-age=300');
-console.log('index.json published');
+await put(INDEX, JSON.stringify(idx), 'public, max-age=300');
+console.log(`${INDEX} published`);
