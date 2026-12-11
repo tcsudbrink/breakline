@@ -1,8 +1,13 @@
 # Our own copy of NOAA's wind and seas forecast (v239), for the whole ocean, four runs a day.
 #   python wx.py OUT [--force]
-# Source: NOAA's public cloud copy of the models (s3://noaa-gfs-bdp-pds, made for bulk reading, not an ERDDAP server):
-#   GFS 0.5 deg: wind, gusts, rain rate, sea-level pressure. GFS-Wave 0.25 deg: seas, period, direction, and the main swell.
-# Only the fields we use are read, by byte range. Public domain data.
+# Wind, gusts, rain rate, sea-level pressure: NOAA GFS 0.5 deg, from NOAA's public cloud copy (s3://noaa-gfs-bdp-pds, made for
+#   bulk reading, not an ERDDAP server). Public domain.
+# Seas, peak period, direction: ECMWF's open wave forecast, 0.25 deg (s3://ecmwf-forecasts). (c) ECMWF, CC BY 4.0: credit it.
+#   Why not NOAA's waves: against 51 NDBC buoys for Nov 30 - Dec 10, 2026, 6-12 h ahead, GFS-Wave read 0.60 ft low on
+#   average (1.4 ft low on the Pacific coast) and was off by 0.91 ft; ECMWF was off by 0.67 ft with no low bias (+0.17).
+#   Against the feed the app used before (PacIOOS WaveWatch III), at 17 of those buoys: off 0.55 ft instead of 0.75,
+#   and the period off 0.9 s instead of 1.5.
+# Only the fields we use are read, by byte range.
 # Written: OUT/wx/<YYYYMMDDHH>/<z>/<x>/<y>.gz and OUT/index.json (uploaded as wx/index.json by upload_tiles.mjs).
 # A tile at zoom z has cells every 0.5 * 2^z deg and covers 10 * 2^z deg from lon -180 / lat -90, plus one cell on every
 # side (23 x 23), so one spot's forecast is always one file. int16, value * scale, -32768 = none, ordered variable, cell,
@@ -14,13 +19,13 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 S3 = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
+EC = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com'
 PUBLIC = os.environ.get('GT_PUBLIC', 'https://breakline-tiles.tcsudbrink.workers.dev')
 BACK, AHEAD, STEP, KEEP, MAXZ, SIDE = 24, 168, 3, 4, 3, 23
 VARS = [  # name, file, field as it reads in the .idx, scale, unit
     ('u', 'atm', ':UGRD:10 m above ground:', 2, 'kt'), ('v', 'atm', ':VGRD:10 m above ground:', 2, 'kt'),
     ('gust', 'atm', ':GUST:surface:', 1, 'kt'), ('rain', 'atm', ':PRATE:surface:', 10, 'mm/h'), ('pres', 'atm', ':PRMSL:mean sea level:', 5, 'hPa'),
-    ('hs', 'wave', ':HTSGW:surface:', 20, 'm'), ('tp', 'wave', ':PERPW:surface:', 2, 's'), ('dir', 'wave', ':DIRPW:surface:', 0.1, 'deg'),
-    ('sh', 'wave', ':SWELL:1 in sequence:', 20, 'm'), ('sp', 'wave', ':SWPER:1 in sequence:', 2, 's'), ('sdir', 'wave', ':SWDIR:1 in sequence:', 0.1, 'deg')]
+    ('hs', 'wave', 'swh', 20, 'm'), ('tp', 'wave', 'pp1d', 2, 's'), ('dir', 'wave', 'mwd', 0.1, 'deg')]
 MISS = -32768
 
 def get(url, rng=None, tries=5):
@@ -32,19 +37,32 @@ def get(url, rng=None, tries=5):
             if getattr(e, 'code', 0) == 404 or k == tries - 1: raise
             time.sleep(2 ** k)
 
-def url(kind, run, fh):
+def url(run, fh):
     d, h = run.strftime('%Y%m%d'), run.strftime('%H')
-    return f'{S3}/gfs.{d}/{h}/atmos/gfs.t{h}z.pgrb2.0p50.f{fh:03d}' if kind == 'atm' else f'{S3}/gfs.{d}/{h}/wave/gridded/gfswave.t{h}z.global.0p25.f{fh:03d}.grib2'
+    return f'{S3}/gfs.{d}/{h}/atmos/gfs.t{h}z.pgrb2.0p50.f{fh:03d}'
+def ecurl(run, fh):
+    d, h = run.strftime('%Y%m%d'), run.strftime('%H')
+    return f'{EC}/{d}/{h}z/ifs/0p25/wave/{d}{h}0000-{fh}h-wave-fc'
 
-def there(kind, run, fh):
-    try: return get(url(kind, run, fh) + '.idx', tries=2) is not None
+def there(u):
+    try: return get(u, tries=2) is not None
     except Exception: return False
 
 def newest():
     now = datetime.now(timezone.utc); r = now.replace(hour=now.hour // 6 * 6, minute=0, second=0, microsecond=0)
     for _ in range(6):
-        if there('atm', r, AHEAD) and there('wave', r, AHEAD): return r
+        if there(url(r, AHEAD) + '.idx'):           # NOAA can post the last hour before some of the others
+            with ThreadPoolExecutor(12) as ex:
+                if all(ex.map(lambda f: there(url(r, f) + '.idx'), range(STEP, AHEAD, STEP))): return r
         r -= timedelta(hours=6)
+    return None
+
+def ecnewest(run):
+    """The newest ECMWF run (00Z or 12Z, the two that go 10 days) that reaches the end of our forecast."""
+    r = run.replace(hour=run.hour // 12 * 12) + timedelta(hours=12)
+    for _ in range(6):
+        if there(ecurl(r, math.ceil(((run - r).total_seconds() / 3600 + AHEAD) / 6) * 6) + '.index'): return r
+        r -= timedelta(hours=12)
     return None
 
 LOCK = threading.Lock()                 # eccodes reads its tables once and is not safe to enter from two threads
@@ -56,11 +74,13 @@ def _decode(b):
     try:
         ni, nj = ec.codes_get(h, 'Ni'), ec.codes_get(h, 'Nj')
         assert ec.codes_get(h, 'jScansPositively') == 0 and ec.codes_get(h, 'iScansNegatively') == 0
-        assert ec.codes_get(h, 'latitudeOfFirstGridPointInDegrees') == 90 and ec.codes_get(h, 'longitudeOfFirstGridPointInDegrees') == 0
+        assert ec.codes_get(h, 'latitudeOfFirstGridPointInDegrees') == 90
         ec.codes_set(h, 'missingValue', 1e20)
         v = np.asarray(ec.codes_get_values(h), dtype=np.float32).reshape(nj, ni)
         v[v > 1e19] = np.nan
-        return v[::-1]            # rows south to north, lon 0..360
+        v = v[::-1]                                                     # rows south to north
+        lo = ec.codes_get(h, 'longitudeOfFirstGridPointInDegrees') % 360; assert lo in (0, 180)
+        return np.roll(v, ni // 2, axis=1) if lo == 0 else v            # lon from -180
     finally: ec.codes_release(h)
 
 def half(v, circ=False):
@@ -80,28 +100,36 @@ def half(v, circ=False):
     return r
 
 CONV = {'u': 1.943844, 'v': 1.943844, 'gust': 1.943844, 'rain': 3600, 'pres': 0.01}
-def step(run, t):
-    """Every variable at time t, as {name: int16 (361, 720)}. Up to the run's start, from the run before (3 or 6 h ahead)."""
-    r = run
+def pack(v, name, scale):
+    assert v.shape == (361, 720), (name, v.shape)
+    return np.where(np.isfinite(v), np.round(np.nan_to_num(v * CONV.get(name, 1)) * scale), MISS).astype(np.int16)
+def step(run, er, t):
+    """Every variable at time t, as {name: int16 (361, 720)}. Up to a run's start, from the run before it."""
+    r = run; out = {}
     if t <= run:
         r = t.replace(hour=t.hour // 6 * 6)
         if r == t: r -= timedelta(hours=6)
-    fh = int((t - r).total_seconds() // 3600); out = {}
-    for kind in ('atm', 'wave'):
-        u = url(kind, r, fh); lines = get(u + '.idx').decode().splitlines()
-        at = [int(x.split(':')[1]) for x in lines]
-        for name, k, field, scale, _ in VARS:
-            if k != kind: continue
-            hit = [i for i, x in enumerate(lines) if field in x and ' ave ' not in x and ' acc ' not in x]
-            if not hit: raise RuntimeError(f'{field} is not in {u}')
-            i = hit[0]; end = next((a for a in at[i + 1:] if a > at[i]), '')
-            v = decode(get(u, (at[i], end - 1 if end else '')))
-            if kind == 'wave': v = half(v, name in ('dir', 'sdir'))
-            assert v.shape == (361, 720), (name, v.shape)
-            v = np.roll(v, 360, axis=1) * CONV.get(name, 1)          # lon -180..179.5
-            q = np.where(np.isfinite(v), np.round(np.nan_to_num(v) * scale), MISS).astype(np.int16)
-            out[name] = q
+    u = url(r, int((t - r).total_seconds() // 3600)); lines = get(u + '.idx').decode().splitlines(); at = [int(x.split(':')[1]) for x in lines]
+    for name, k, field, scale, _ in VARS:
+        if k != 'atm': continue
+        hit = [i for i, x in enumerate(lines) if field in x and ' ave ' not in x and ' acc ' not in x]
+        if not hit: raise RuntimeError(f'{field} is not in {u}')
+        i = hit[0]; end = next((a for a in at[i + 1:] if a > at[i]), '')
+        out[name] = pack(decode(get(u, (at[i], end - 1 if end else ''))), name, scale)
+    r = er
+    if t <= er:
+        r = t.replace(hour=t.hour // 12 * 12)
+        if r == t: r -= timedelta(hours=12)
+    fh = int((t - r).total_seconds() // 3600); fhs = [fh] if fh <= 144 or fh % 6 == 0 else [fh - 3, fh + 3]      # every 6 h past day 6
+    got = [waves(r, f) for f in fhs]
+    for name, k, field, scale, _ in VARS:
+        if k == 'wave': out[name] = pack(got[0][name] if len(got) == 1 or name == 'dir' else (got[0][name] + got[1][name]) / 2, name, scale)
     return out
+def waves(r, fh):
+    u = ecurl(r, fh); ix = {}
+    for l in get(u + '.index').decode().splitlines():
+        j = json.loads(l); ix.setdefault(j['param'], (j['_offset'], j['_offset'] + j['_length'] - 1))
+    return {name: half(decode(get(u + '.grib2', ix[field])), name == 'dir') for name, k, field, *_ in VARS if k == 'wave'}
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--force', action='store_true'); a = ap.parse_args()
@@ -115,11 +143,13 @@ def main():
     run = newest()
     if run is None:
         print('::error::no complete NOAA run in the last 36 hours'); done(False); sys.exit(1)
-    key = run.strftime('%Y%m%d%H'); print('newest complete run', key, '| have', sorted(have))
+    er = ecnewest(run)
+    if er is None: print('::error::no ECMWF wave run reaches far enough'); done(False); sys.exit(1)
+    key = run.strftime('%Y%m%d%H'); print('newest complete run', key, '| waves from', er.strftime('%Y%m%d%H'), '| have', sorted(have))
     if key in have and not a.force: done(False); return
     import eccodes                                                       # noqa: fail here, not in the threads
     ts = [run + timedelta(hours=h) for h in range(-BACK, AHEAD + 1, STEP)]
-    with ThreadPoolExecutor(8) as ex: got = list(ex.map(lambda t: step(run, t), ts))
+    with ThreadPoolExecutor(8) as ex: got = list(ex.map(lambda t: step(run, er, t), ts))
     cube = np.stack([np.stack([g[n] for g in got]) for n, *_ in VARS])    # var, time, lat, lon
     # a bad read must not go out: the sea must have wind and seas at every time
     land = cube[5, len(ts) // 2] == MISS
@@ -142,10 +172,10 @@ def main():
                 p = os.path.join(a.out, 'wx', key, str(z), str(tx)); os.makedirs(p, exist_ok=True)
                 zb = gzip.compress(b, 9, mtime=0); open(os.path.join(p, f'{ty}.gz'), 'wb').write(zb); nfiles += 1; nbytes += len(zb)
     print(f'{nfiles} tiles, {nbytes / 1e6:.1f} MB, {nbytes / nfiles / 1e3:.0f} kB each')
-    have[key] = {'t0': int(ts[0].timestamp()), 'n': len(ts)}
+    have[key] = {'t0': int(ts[0].timestamp()), 'n': len(ts), 'vars': [[n, s] for n, _, _, s, _ in VARS], 'waves': er.strftime('%Y%m%d%H')}
     old = sorted(have)[:-KEEP]
     for x in old: have.pop(x)
-    idx['v'] = 1; idx['step'] = STEP * 3600; idx['side'] = SIDE; idx['maxz'] = MAXZ; idx['vars'] = [[n, s] for n, _, _, s, _ in VARS]
+    idx['v'] = 1; idx['step'] = STEP * 3600; idx['side'] = SIDE; idx['maxz'] = MAXZ; idx.pop('vars', None)
     idx['layers']['wx']['expired'] = old
     json.dump(idx, open(os.path.join(a.out, 'index.json'), 'w')); done(True)
 
