@@ -1269,7 +1269,11 @@ function drawDrops(ctx) {
   const [s, n, w, e] = D.bb, [x0, y0] = project(n, w), [x1, y1] = project(s, e);
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 0.9; ctx.drawImage(D.img, x0, y0, x1 - x0, y1 - y0); ctx.restore();
 }
-function depthAt(lat, lon) { const h = sample(S.data.hidem, lat, lon); return h === h ? h : sample(S.data.bathy, lat, lon); }
+function depthAt(lat, lon) {
+  const h = sample(S.data.hidem, lat, lon); if (h === h) return h;
+  const b = S.data.bathy, x = b && b.dlat > 0.006 ? runDepth(lat, lon) : NaN;      // v247: zoomed out, the chart's own depth is a ~2 nm average
+  return x === x ? x : sample(b, lat, lon);
+}
 // ---------- v227: what the bottom is made of (Tyler 2026-12-10): real samples, not a model ----------
 // data/seabed.bin (build_seabed.py): 94,000 spots around the US from USGS usSEABED grabs, cores and cameras and the bottom
 // notes on NOAA charts. Loaded on the first tap. The closest one within 3 nm is shown with how far off it is; one from much
@@ -2764,22 +2768,45 @@ let bathyBg = null;
 // v149: zoomed-in depth from our own 15-arc-second tiles (East Coast, Gulf, Florida, Bahamas). 1 x 1 degree each,
 // 240 x 240 int16 meters, rows south -> north, each row delta-coded, gzipped. A view the tiles don't cover goes to NOAA.
 const D15 = { idx: null, tiles: new Map() };
+const d15Index = () => (D15.idx ||= fetch('data/depth15/index.json').then((r) => r.json()).then((j) => ({ ...j, have: new Set(j.tiles) })).catch(() => null));
+function d15Tile(ix, k) {
+  if (!D15.tiles.has(k)) D15.tiles.set(k, !ix.have.has(k) ? Promise.resolve(null) : fetch(`data/depth15/${k}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+    .then((b) => { const d = new Int16Array(b), n = ix.n, z = new Int16Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc += d[j * n + i]; z[j * n + i] = acc; } } return z; })
+    .catch((e) => { D15.tiles.delete(k); throw e; }));
+  return D15.tiles.get(k);
+}
+// v247: the picks read the sharp depth (15 arc-seconds, ~450 m) everywhere inside your run, whatever the zoom. Zoomed out, the chart
+// is on 2-minute depth, an average over ~2 nm: on a wall it was far off (a golden tile spot listed at 144 fm is 68), and 27% of
+// the bottom-fish picks were more than 20% out. Loads beside the other pick layers; until it lands the chart's depth stands in.
+const RUND = { key: '', z: new Map(), n: 240 };
+const runTiles = () => {
+  const p = PORTS.find((x) => x[0] === S.home); if (!p) return null;
+  const dl = (S.maxRun || 60) / 60 + 0.05, dlo = dl / Math.cos(p[1] * Math.PI / 180), L = [];
+  for (let a = Math.floor(p[1] - dl); a < p[1] + dl; a++) for (let c = Math.floor(p[2] - dlo); c < p[2] + dlo; c++) L.push([Math.hypot(a + 0.5 - p[1], c + 0.5 - p[2]), `${a}_${((c + 540) % 360) - 180}`]);
+  return L.sort((x, y) => x[0] - y[0]).slice(0, 48).map((x) => x[1]);       // nearest first; 48 covers a 150 nm run
+};
+async function loadRunDepth() {
+  const L = runTiles(), key = L ? L.join() : ''; if (!L || RUND.key === key || typeof DecompressionStream === 'undefined') return;
+  const ix = await d15Index(); if (!ix) return;
+  const z = new Map(); await Promise.all(L.map((k) => d15Tile(ix, k).then((t) => { if (t) z.set(k, t); }, () => {})));
+  const now = runTiles(); if (!now || now.join() !== key) return;             // you changed ports meanwhile
+  RUND.z = z; RUND.n = ix.n; RUND.key = L.every((k) => !ix.have.has(k) || z.has(k)) ? key : key + '?';   // '?' = some failed: try again next time
+}
+function runDepth(la, lo) {
+  if (!RUND.z.size) return NaN;
+  const w = lo - 360 * Math.floor((lo + 180) / 360), a = Math.floor(la), c = Math.floor(w), t = RUND.z.get(`${a}_${c}`), n = RUND.n;
+  return t ? t[Math.min(n - 1, Math.floor((la - a) * n)) * n + Math.min(n - 1, Math.floor((w - c) * n))] : NaN;
+}
 async function depth15For(win) {
   try {
-    D15.idx ||= fetch('data/depth15/index.json').then((r) => r.json()).then((j) => ({ ...j, have: new Set(j.tiles) })).catch(() => null);
-    const ix = await D15.idx; if (!ix || typeof DecompressionStream === 'undefined') return null;
+    const ix = await d15Index(); if (!ix || typeof DecompressionStream === 'undefined') return null;
     // v151: every saved-chart zone now, and a view only has to touch the covered area (tiles that aren't there, land
     // or water past 2,000 fm, fill from the built-in 2-minute depth), so zoomed-in depth never has to ask NOAA
     if (!ix.boxes.some((b) => win.s < b.n && win.n > b.s && win.w < b.e && win.e > b.w)) return null;
     const keys = [];
     for (let a = Math.floor(win.s); a < win.n; a++) for (let c = Math.floor(win.w); c < win.e; c++) keys.push(`${a}_${c}`);
     if (keys.length > 90 || !keys.some((k) => ix.have.has(k))) return null;
-    const one = (k) => {
-      if (!D15.tiles.has(k)) D15.tiles.set(k, !ix.have.has(k) ? Promise.resolve(null) : fetch(`data/depth15/${k}.gz`).then((r) => { if (!r.ok) throw new Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
-        .then((b) => { const d = new Int16Array(b), n = ix.n, z = new Int16Array(n * n); for (let j = 0; j < n; j++) { let acc = 0; for (let i = 0; i < n; i++) { acc += d[j * n + i]; z[j * n + i] = acc; } } return z; })
-        .catch((e) => { D15.tiles.delete(k); throw e; }));
-      return D15.tiles.get(k);
-    };
+    const one = (k) => d15Tile(ix, k);
     const got = new Map(); await Promise.all(keys.map((k) => one(k).then((z) => got.set(k, z))));
     await bathy2For(win); const coarse = bathyFromStatic(win);
     const n = ix.n, d = win.stride / 240, ny = Math.max(2, Math.round((win.n - win.s) / d) + 1), nx = Math.max(2, Math.round((win.e - win.w) / d) + 1), v = new Float32Array(nx * ny);
@@ -3618,18 +3645,19 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const fxS = sp.sub ? subAt(sp.sub[0]) : null, fxB = sp.bot ? S.data.fx_bot : null;
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || winterSal(sp) ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
-  const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
+  const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
   const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
   if (FISH_IN.key !== inKey) {
     const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
-    const dep = new Float32Array(n).fill(NaN), lchl = new Float32Array(n).fill(NaN), cur = new Float32Array(n).fill(NaN);
+    const dep = new Float32Array(n).fill(NaN), depV = new Float32Array(n).fill(NaN), lchl = new Float32Array(n).fill(NaN), cur = new Float32Array(n).fill(NaN);
     let nh = 0, nw = 0;
     for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
       const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
-      Td[k] = sample(sst, la, lo); dep[k] = sample(S.data.bathy, la, lo);
+      Td[k] = sample(sst, la, lo); depV[k] = dep[k] = sample(S.data.bathy, la, lo);
+      if (!(dep[k] >= 0)) { const x = runDepth(la, lo); if (x === x) dep[k] = x; }      // land on the chart stays land
       const h = S.date ? NaN : sample(S.data.goes, la, lo);
       if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k];
       if (dep[k] < 0) nw++;
@@ -3643,9 +3671,9 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
       const far = distNm(g, (k) => !hourly[k] && Td[k] === Td[k]);
       for (let k = 0; k < n; k++) if (hourly[k] && Td[k] === Td[k]) { const w = clamp(far[k] / 10, 0, 1); T[k] = Td[k] + w * (T[k] - Td[k]); }
     }
-    Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, lchl, cur, nh, nw, st: {} });
+    Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, depV, lchl, cur, nh, nw, st: {} });
   }
-  const { T, Td, hourly, dep, lchl, cur, nh, nw } = FISH_IN;
+  const { T, Td, hourly, dep, depV, lchl, cur, nh, nw } = FISH_IN;
   const Tsub = new Float32Array(n).fill(NaN), Tbot = new Float32Array(n).fill(NaN), lplk = new Float32Array(n).fill(NaN), clr = new Float32Array(n).fill(NaN);
   const frt = new Float32Array(n).fill(NaN), sal = new Float32Array(n).fill(NaN), oxy = new Float32Array(n).fill(NaN), mix = new Float32Array(n).fill(NaN);
   if (fxS || fxB || fxP || fxC || fxF || fxL || fxO || fxM) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
@@ -3830,7 +3858,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   let sea = null;
   if (home) {
     const coarse = bathyFromStatic({ s: g.lat0, n: g.lat0 + (g.ny - 1) * g.dlat, w: g.lon0, e: g.lon0 + (g.nx - 1) * g.dlon });
-    sea = seaDist(g, (k) => dep[k] >= 0 || (dep[k] !== dep[k] && !!coarse && sample(coarse, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) >= 0), home, S.maxRun);
+    sea = seaDist(g, (k) => depV[k] >= 0 || (depV[k] !== depV[k] && !!coarse && sample(coarse, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) >= 0), home, S.maxRun);
   }
   const runNm = (k, la, lo) => (sea ? sea[k] : rangeBearing([home[1], home[2]], [la, lo])[0]);
   // top spots: best cells at least 8 nm apart, within the run limit from the home inlet
@@ -3962,7 +3990,7 @@ function subAt(lev) {
 }
 const depthsIn = (k) => (!SPECIES[k].sub || !!subAt(SPECIES[k].sub[0])) && (!SPECIES[k].bot || covers(S.data.fx_bot, FX.bot.res, FX.bot.cells));
 async function loadDepths(keys) {
-  const jobs = [], day = S.date;
+  const jobs = [loadRunDepth()], day = S.date;
   for (const lev of new Set(keys.filter((k) => SPECIES[k].sub).map((k) => SPECIES[k].sub[0]))) if (!subAt(lev)) jobs.push(loadFx('sub', lev).then((g) => SUBS.set(lev, { g, day })));
   for (const x of new Set(keys.map((k) => oxKey(SPECIES[k])).filter(Boolean))) if (!covers(S.data[`fx_${x}`], FX[x].res, FX[x].cells)) jobs.push(loadFx(x, FX[x].lev).then((g) => { if (S.date === day) S.data[`fx_${x}`] = g; }));
   for (const x of ['frt', 'sal']) if (keys.some((k) => SPECIES[k].w[x]) && !covers(S.data[`fx_${x}`], FX[x].res, FX[x].cells)) jobs.push(loadFx(x, 0).then((g) => { if (S.date === day) S.data[`fx_${x}`] = g; }));
@@ -5309,6 +5337,7 @@ async function refresh() {
     // v165: the 1 km NOAA detail (ucsdHfrE1) is gone; the saved 6 km map covers every zoom
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
+      soft(loadRunDepth());
       if (!SB) soft(loadSeabed());                            // v228: bottom samples count for the bottom fish
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
@@ -5331,7 +5360,7 @@ async function refresh() {
     if (S.prod === 'fish') showFishTimes();
     if (needSsh && S.data.ssh && S.prod !== 'fish') buildRings(S.data.ssh); else S.geo.rings = [];
     if (S.prod === 'ana') renderAnalysis();
-    built = true; firstDrawDone(); drawnAt = performance.now();
+    built = true; setTimeout(() => { if (my === loading) loadRunDepth().catch(() => {}); }, 2500); firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod], ask = gg?.asked ? gg : fishy && S.data.sst?.asked ? S.data.sst : null, md = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     if (fail) {

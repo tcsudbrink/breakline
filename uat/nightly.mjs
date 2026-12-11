@@ -122,6 +122,8 @@ const PICKS = (k) => `(() => { const k = ${JSON.stringify(k)}, sp = SPECIES[k], 
   const bad = [], L = o.fishSpots || []; if (sp.inshore) return { n: L.length, inshore: 1, bad };
   for (const s of L) { const z = depthAt(s.lat, s.lon), fm = s.d?.fm, d = rangeBearing([home[1], home[2]], [s.lat, s.lon])[0], t = s.lat.toFixed(2) + ',' + s.lon.toFixed(2);
     if (!(z < 0)) bad.push('on land or no depth ' + t); if (d > S.maxRun * 1.02) bad.push('past the run: ' + d.toFixed(0) + ' nm ' + t);
+    const deep = typeof runDepth === 'function' ? -runDepth(s.lat, s.lon) / 1.8288 : NaN;       // v247: listed depth against the sharp depth chart
+    if (deep > 5 && Math.abs(s.d.fm - deep) > Math.max(3, 0.2 * deep)) bad.push('listed ' + s.d.fm.toFixed(0) + ' fm, chart says ' + deep.toFixed(0) + ' ' + t);
     if (!(s.score >= 25 && s.score <= 100)) bad.push('score ' + s.score + ' ' + t);
     if (fm < sp.fm * 0.5) bad.push('far too shallow: ' + Math.round(fm) + ' fm, needs ' + sp.fm + ' ' + t);
     if (sp.surfW !== 0 && !sp.bottom && (s.d.T < sp.t[0] || s.d.T > sp.t[3])) bad.push('water ' + s.d.T.toFixed(0) + 'F outside its range ' + t);

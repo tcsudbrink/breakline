@@ -224,3 +224,11 @@ Peak wave period at those 17 buoys: off by 0.9 s (ECMWF) against 1.5 s before. T
 - **A stay-in day** keeps its route off the chart until it is asked for.
 - **Forecast copy:** ECMWF's first storage site answers "slow down" under load, so the build spaces its requests and uses Google's copy of the
   same files. GitHub skips most scheduled runs, so the prefetch chain starts the hourly forecast build and the nightly tests.
+
+## v247: the picks read the sharp depth (Dec 11, 2026)
+
+Zoomed out, the chart runs on 2-minute depth (an average over about 2 nm), and the picks were scored and listed on it. Checked against our
+15 arc-second tiles (NOAA ETOPO 2022) for 10 bottom fish from Gloucester, Ocean City, Oregon Inlet and Hillsboro: 27% of the spots listed a
+depth more than 20% off, up to 144 fm listed where the chart says 68. The picks now always read the sharp tiles inside your run, so the depth
+score, the slope and the listed depth are the same at any zoom: 0% off by more than 20%, and 96% of spots stay put between zoom 7 and 9 (72%
+before). Land, and the run around it, still come from the chart on screen. ETOPO is still a compiled model: where no sonar has been, a depth can be wrong.
