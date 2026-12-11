@@ -212,7 +212,7 @@ const CSS = `#b3d{position:fixed;inset:0;z-index:3000;background:radial-gradient
 #b3d h2{margin:0;font-size:17px;color:#fff}#b3d .src{margin:2px 0 0;font-size:13px;color:#c3d2e2;max-width:46em}
 #b3d button{font:600 14px system-ui,sans-serif;min-height:40px;padding:8px 12px;border-radius:9px;border:1px solid #35506e;background:#13243aee;color:#eaf3fb;cursor:pointer;white-space:nowrap}
 #b3d button:focus-visible,#b3d input:focus-visible{outline:3px solid #6cc7ff;outline-offset:2px}#b3d canvas:focus-visible{outline:3px solid #6cc7ff;outline-offset:-4px}
-#b3d button.on{background:#38bdf8;border-color:#38bdf8;color:#04121f}#b3d .x{font-size:22px;line-height:1;min-width:44px;min-height:44px;padding:0}
+#b3d button.on{background:#38bdf8;border-color:#38bdf8;color:#04121f}#b3d button.x{display:flex;align-items:center;gap:7px;min-height:46px;padding:0 15px 0 12px;background:#fff;border-color:#fff;color:#07111d;font-size:15px;box-shadow:0 2px 12px #000a}#b3d .x b{font-size:26px;line-height:1;font-weight:700}
 #b3d .stage{position:absolute;inset:0}#b3d footer{position:relative;z-index:2;margin-top:auto;padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px;pointer-events:none}#b3d footer button,#b3d footer input{pointer-events:auto}
 #b3d .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;text-shadow:0 1px 4px #000}#b3d .row>span{color:#c3d2e2;font-size:13px}
 #b3d .tip{align-self:center;background:#0b1727f2;border:1px solid #35506e;border-radius:10px;padding:8px 12px;display:flex;gap:10px;align-items:center;max-width:min(34em,94vw)}#b3d .tip[hidden]{display:none}#b3d .tip b{font-size:15px;color:#fff}
@@ -234,7 +234,7 @@ function open(o) {
   if (!document.getElementById('b3dCss')) { const s = document.createElement('style'); s.id = 'b3dCss'; s.textContent = CSS; document.head.append(s); }
   const SIZES = [1, 3, 6, 12, 25], nm0 = SIZES.includes(o.nm) ? o.nm : 6;
   el.innerHTML = `<div class="stage"><canvas class="gl" tabindex="0"></canvas><canvas class="ov"></canvas></div><div class="msg" role="status"></div>
-   <header><div><h2></h2><p class="src" aria-live="polite"></p></div><button type="button" class="x" aria-label="${tx('Close')}">&times;</button></header>
+   <header><div><h2></h2><p class="src" aria-live="polite"></p></div><button type="button" class="x"><b aria-hidden="true">&times;</b>${tx('Close')}</button></header>
    <footer><div class="tip" hidden><div><b></b><br><span></span></div><button type="button" class="tgo">${tx('Show on chart')}</button></div>
     <div class="row sizes"><span>${tx('Width')}</span>${SIZES.map((n) => `<button type="button" data-nm="${n}">${n} nm</button>`).join('')}</div>
     <div class="row"><button type="button" class="bs">${tx('Steep spots')}</button><button type="button" class="bv">${tx('What was surveyed')}</button><button type="button" class="bt">${tx('Top view')}</button></div>
