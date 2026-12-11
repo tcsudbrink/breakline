@@ -260,3 +260,8 @@ because you need that country's permit there. Boats from US ports get no spots i
 At wide zooms the chart used one built-in depth file when it covered 40% of the view, and drew whatever lay past its edge as land. Over 213 views
 (71 regions, zooms 6 to 8) 1,088 of 30,786 water spots had no depth, in 30 views, the Keys, South Florida and the Bahamas among them. The rest
 of the view now fills from the global depth tiles a moment after the first draw: 0 left. The overnight test checks for it.
+
+## v253: a false depth on the edge of a depth file (Dec 11, 2026)
+
+Reading the last row or column of a built-in depth file could run one cell too far and return the depth from the file's far side, so a tap in the
+desert behind Iquique said 1,024 fm. 33 of the 41 files could do it, on their east or north edge only. Found by the overnight test.

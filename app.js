@@ -2757,8 +2757,8 @@ function bathyFromStatic(win) {
     win = { ...win, s: Math.max(win.s, B.lat0), n: Math.min(win.n, top(B)), w: Math.max(win.w, B.lon0), e: Math.min(win.e, right(B)) };
   }
   const st = Math.max(1, Math.round((win.n - win.s) / B.dlat / 620) || 1);
-  const j0 = Math.floor((win.s - B.lat0) / B.dlat), j1 = Math.ceil((win.n - B.lat0) / B.dlat);
-  const i0 = Math.floor((win.w - B.lon0) / B.dlon), i1 = Math.ceil((win.e - B.lon0) / B.dlon);
+  const j0 = Math.floor((win.s - B.lat0) / B.dlat), j1 = Math.min(B.ny - 1, Math.ceil((win.n - B.lat0) / B.dlat - 1e-6));   // v253: rounding put this one past the last row or column, which read the far side of the file (2,001 m deep in the desert behind Iquique)
+  const i0 = Math.floor((win.w - B.lon0) / B.dlon), i1 = Math.min(B.nx - 1, Math.ceil((win.e - B.lon0) / B.dlon - 1e-6));
   const ny = Math.floor((j1 - j0) / st) + 1, nx = Math.floor((i1 - i0) / st) + 1, v = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = B.z[(j0 + j * st) * B.nx + i0 + i * st];
   return { nx, ny, v, lat0: B.lat0 + j0 * B.dlat, lon0: B.lon0 + i0 * B.dlon, dlat: B.dlat * st, dlon: B.dlon * st, times: [], date: null, win: { ...win, stride: Math.round((B.dlat * st) * 240), static: true } };
