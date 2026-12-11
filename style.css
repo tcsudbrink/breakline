@@ -1014,7 +1014,7 @@ body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel,
 /* v208: billfish near meat fish, and fish that aren't in season */
 label.meat { display: flex; align-items: center; gap: 9px; cursor: pointer; } label.meat[hidden], #meatNote[hidden] { display: none !important; }
 label.meat input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent, #35c2ff); } #pickBar .pb-set label.meat span { width: auto; flex: 1; color: var(--text); }
-#spotList small.near { color: #fbe36a; } #spotList li.off button { margin-top: 8px; }
+#spotList small.near, .dp-list small.near, #pbInfo #pbWater, .wtr { color: #fbe36a; } #pbWater[hidden] { display: none !important; } #spotList li.off button { margin-top: 8px; }
 #pickBar.none.off #pbAll { display: block; }
 
 /* v209: what the Analysis lines are, under its color bar */

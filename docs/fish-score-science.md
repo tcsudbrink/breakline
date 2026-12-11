@@ -232,3 +232,9 @@ Zoomed out, the chart runs on 2-minute depth (an average over about 2 nm), and t
 depth more than 20% off, up to 144 fm listed where the chart says 68. The picks now always read the sharp tiles inside your run, so the depth
 score, the slope and the listed depth are the same at any zoom: 0% off by more than 20%, and 96% of spots stay put between zoom 7 and 9 (72%
 before). Land, and the run around it, still come from the chart on screen. ETOPO is still a compiled model: where no sonar has been, a depth can be wrong.
+
+## v248: whose water a spot is in (Dec 11, 2026)
+
+From a US port, a spot past the line in Mexico's or the Bahamas' water now says so on the spot card, in the list, in Why here and in Plan my day,
+because you need that country's permit there. Boats from US ports get no spots in Cuba's water. The lines are NOAA's US maritime boundaries
+(maritimeboundaries.noaa.gov). The US and the Bahamas have never agreed a line, so that one is the US version. `waters()` in outlook.js.

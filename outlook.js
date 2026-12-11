@@ -589,6 +589,24 @@
   // the US/Canada line in the Gulf of Maine and on Georges Bank (International Court of Justice, 1984)
   const HAGUE = [[40.45, -65.70], [42.519, -67.468], [42.887, -67.743], [44.187, -67.280], [44.8, -66.9]];
   const canada = (la, lo) => { if (la < 40.45 || la > 44.8 || lo > -60) return false; const i = HAGUE.findIndex((p, j) => j && la <= p[0]), a = HAGUE[i - 1], b = HAGUE[i]; return lo > a[1] + (b[1] - a[1]) * (la - a[0]) / (b[0] - a[0]); };
+  // v248: whose water a spot is in, for a boat from a US port. NOAA's US maritime boundary lines (maritimeboundaries.noaa.gov, Dec 11 2026).
+  // The Bahamas line is the one the US uses; the two countries have never settled it. South of Cay Sal the split with Cuba is ours, roughly halfway.
+  const L_MXP = [[32.534,-117.125],[32.531,-117.184],[32.528,-117.239],[32.553,-117.263],[32.59,-117.465],[32.616,-117.719],[32.627,-117.826],[31.88,-118.219],[31.133,-118.606],[30.848,-120.24],[30.542,-121.867]];
+  const L_MXG = [[25.957,-97.146],[25.971,-96.979],[25.976,-96.924],[26.009,-96.808],[26.009,-96.705],[26.008,-94.769],[25.997,-93.455]];
+  const L_CU = [[25.207,-86.553],[24.738,-85.72],[24.278,-84.769],[24.16,-84.491],[23.977,-84.0],[23.901,-83.693],[23.874,-83.55],[23.831,-83.25],[23.823,-83.0],[23.825,-82.853],[23.828,-82.815],[23.854,-82.666],[23.854,-82.416],[23.828,-82.166],[23.818,-82.003],[23.818,-81.833],[23.848,-81.5],[23.898,-81.329],[23.925,-81.215]];
+  const L_BS = [[23.925,-81.215],[24.0,-81.188],[24.039,-81.151],[24.14,-81.033],[24.325,-80.756],[24.376,-80.649],[24.392,-80.603],[24.442,-80.492],[24.504,-80.323],[24.551,-80.222],[24.607,-80.064],[24.642,-79.999],[24.718,-79.827],[24.984,-79.747],[25.065,-79.708],[25.164,-79.693],[25.281,-79.69],[25.373,-79.705],[25.518,-79.703],[25.677,-79.707],[25.728,-79.716],[25.89,-79.696],[25.992,-79.667],[26.136,-79.598],[26.316,-79.532],[26.389,-79.498],[26.485,-79.498],[26.589,-79.514],[26.637,-79.526],[26.742,-79.54],[26.921,-79.577],[27.008,-79.588],[27.1,-79.588],[27.198,-79.582],[27.27,-79.571],[27.434,-79.527],[27.882,-79.476],[28.286,-79.19]];
+  const southOf = (L, la, lo) => { for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i]; if ((a[1] <= lo) !== (b[1] <= lo)) return la < a[0] + (b[0] - a[0]) * (lo - a[1]) / (b[1] - a[1]); } return false; };
+  const usPort = (la, lo) => (la > 32.53 && la < 49.5 && lo > -125 && lo < -117) || (la > 24.4 && la < 45.5 && lo > -97.9 && lo < -66.9 && !(la < 28.5 && lo > -79.9) && !(la < 25.97 && lo < -90));
+  function waters(home, la, lo) {
+    if (!home || la > 32.63 || !usPort(home[1], home[2])) return null;
+    if (lo < -110) return (lo > -117.125 && la < 32.53) || southOf(L_MXP, la, lo) ? 'mx' : null;
+    if (southOf(L_MXG, la, lo)) return 'mx';
+    if (southOf(L_CU, la, lo)) return 'cu';
+    if (la < 23.925 && lo > -81.215 && lo < -70) return la < 23.3 ? 'cu' : 'bs';
+    if (la >= 23.925 && la < 28.286 && lo > -81.215 && lo < -70) { const i = L_BS.findIndex((p, j) => j && la <= p[0]), a = L_BS[i - 1], b = L_BS[i]; return lo > a[1] + (b[1] - a[1]) * (la - a[0]) / ((b[0] - a[0]) || 1) ? 'bs' : null; }
+    return null;
+  }
+  const WATERS = { mx: "In Mexico's water: you need their fishing permit, and their rules apply.", bs: "In the Bahamas' water: you need their fishing permit, and their rules apply." };
   const areaAt = (la, lo, ymd) => shutAreas(ymd).find((a) => inPoly(a[4], la, lo)) || null;
   function closedNow(k, la, lo, ymd) {
     const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);
@@ -604,7 +622,7 @@
   }
 
   globalThis.BLOutlook = {
-    offSeason, mostlyClosed, closedNow, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, NOCOD,
+    offSeason, mostlyClosed, closedNow, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, waters, WATERS, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     wxIndex, wxCell, fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
     patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,
