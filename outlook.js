@@ -448,10 +448,12 @@
     ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-08-02', '2027-05-01', 'May 1'],
     ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-08-02', '2027-05-01', 'May 1'],
     ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-08-02', '2027-05-01', 'May 1'],
-  ], blueline: [   // v228: South Atlantic closed Sep 1 2026, opens May 1 2027 (NOAA bulletin, May 18 2026). North of the NC/VA line has its own season.
+    ['the Gulf', 25.3, 30.8, -98, -81.6, '2026-10-01', '2027-09-01'],   // v229: federal and Florida Gulf season was Sep 1 to 30 2026 (NOAA bulletin); the 2027 dates aren't out
+  ], blueline: [   // v228: South Atlantic closed Sep 1 2026, opens May 1 2027 (NOAA bulletin, May 18 2026). North of the NC/VA line: below.
     ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-09-01', '2027-05-01', 'May 1'],
     ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-09-01', '2027-05-01', 'May 1'],
     ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-09-01', '2027-05-01', 'May 1'],
+    ['the Mid-Atlantic', 36.55, 45, -77.5, -66, '2026-11-15', '2027-05-15', 'May 15'],   // v229: federal season north of the NC/VA line is May 15 to Nov 14 (NOAA 2024 rule, unchanged for 2026)
   ] };
   function closedNow(k, la, lo, ymd) {
     const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);

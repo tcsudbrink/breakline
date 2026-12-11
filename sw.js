@@ -4,13 +4,13 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v228', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v229', DATA = 'breakline-data-v2';
 // v199: the shell's versioned files follow APP. They were hard-coded at ?v=165, so since v166 the precache never held
 // the app.js/style.css the page asks for; an offline reload only worked if a normal load had happened to cache them
 const V = APP.split('-v').pop();
-const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', `style.css?v=${V}`, `app.js?v=${V}`, `i18n.js?v=${V}`, 'loran.js', 'solunar.js', `outlook.js?v=${V}`, 'manifest.webmanifest', 'icon.svg',
+const SHELL = ['app', 'app.html', 'track.js', 'vendor/supabase.js', `style.css?v=${V}`, `app.js?v=${V}`, `i18n.js?v=${V}`, `bottom3d.js?v=${V}`, 'loran.js', 'solunar.js', `outlook.js?v=${V}`, 'manifest.webmanifest', 'icon.svg',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/d3-array.min.js', 'vendor/d3-contour.min.js',
-  'data/wrecks.json', 'data/spots.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
+  'data/wrecks.json', 'data/spots.json', 'data/bluetopo.json', 'data/tide_stations.json', 'data/places.json', 'data/overlays.json', 'data/bathy_2m.json', 'data/bathy_2m.bin', 'data/bathy_fl.json', 'data/bathy_fl.bin', 'data/bathy_cr.json', 'data/bathy_cr.bin'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));   // v194: never precache from the HTTP cache

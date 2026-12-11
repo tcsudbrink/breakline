@@ -184,7 +184,7 @@ button.ghost { background: transparent !important; }
 #fishTimes .bt-tabs { margin-top: 2px; }
 
 /* Measure */
-.measure-btn { color: var(--text); }
+.measure-btn, .b3d-btn { color: var(--text); }
 .measure-btn.on { background: #ffd23f !important; color: #000; }
 #measureBar { position: absolute; top: 54px; left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 1001; display: flex; gap: 6px; align-items: center;
   background: var(--panel); border: 1px solid #ffd23f; border-radius: 18px; padding: 4px 6px 4px 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -334,7 +334,7 @@ button.ghost { background: transparent !important; }
 .fw-alerts li { border-top: 1px solid var(--line); padding: 7px 0; display: flex; flex-direction: column; gap: 3px; }
 .fw-alerts small { color: var(--muted); } .fw-alerts .ok { color: #5fe0a0; }
 .fw-alerts .row { margin: 2px 0 0; } .fw-alerts .row button { padding: 3px 9px; font-size: 12px; }
-.ppMatch { width: 100%; margin-top: 6px; background: #13243a !important; color: var(--accent) !important; border: 1px solid var(--line) !important; font-weight: 700; }
+.pp3d { min-height: 40px; } .pp3d, .ppMatch { width: 100%; margin-top: 6px; background: #13243a !important; color: var(--accent) !important; border: 1px solid var(--line) !important; font-weight: 700; }
 #anaBody h4 { margin: 12px 0 4px; font-size: 12.5px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
 #anaBody p { margin: 4px 0; font-size: 13px; line-height: 1.45; }
 #anaBody ul { list-style: none; padding: 0; margin: 4px 0; }
@@ -908,7 +908,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   #lgFoot:has(#lgAuto.on) { display: none; }
   #lgFoot { padding-bottom: 4px; }
   .more-btn { display: grid; }
-  .leaflet-right:not(.more-open) .key-btn, .leaflet-right:not(.more-open) .measure-btn:not(.on), .leaflet-right:not(.more-open) .radar-btn:not(.on) { display: none; }
+  .leaflet-right:not(.more-open) .key-btn, .leaflet-right:not(.more-open) .b3d-btn, .leaflet-right:not(.more-open) .measure-btn:not(.on), .leaflet-right:not(.more-open) .radar-btn:not(.on) { display: none; }
   .locate-btn { width: 40px; height: 40px; border-radius: 10px; }
   #homePick > #zone { width: 100%; max-width: none; border-radius: 8px; margin-bottom: 6px; }
   #topLeft > #homeTop { max-width: none; }
@@ -947,7 +947,7 @@ body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel,
 }
 @media (max-width: 640px) {
   .leaflet-top.leaflet-right { display: flex; flex-direction: column; align-items: flex-end; }
-  .leaflet-top.leaflet-right > .key-btn { order: 5; } .leaflet-top.leaflet-right > .measure-btn { order: 6; } .leaflet-top.leaflet-right > .radar-btn { order: 7; }
+  .leaflet-top.leaflet-right > .key-btn { order: 5; } .leaflet-top.leaflet-right > .measure-btn { order: 6; } .leaflet-top.leaflet-right > .radar-btn { order: 7; } .leaflet-top.leaflet-right > .b3d-btn { order: 8; }
   .ask-form textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pbInfo b { font-size: 13.5px; }
 }
