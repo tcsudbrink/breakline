@@ -7648,7 +7648,12 @@ $('wGpx').onclick = () => {
 
 if (matchMedia('(hover: none)').matches) $('readout').textContent = 'Tap the chart for a reading';
 // after the first chart: its install pre-caches ~2 MB of app files, which on a first visit would compete with the chart
-if ('serviceWorker' in navigator && location.protocol === 'https:') firstDraw.then(() => setTimeout(() => navigator.serviceWorker.register('sw.js'), 1500));
+if ('serviceWorker' in navigator && location.protocol === 'https:') firstDraw.then(() => setTimeout(() => {
+  // v262: a bad signal or a deploy in progress can fail the fetch of sw.js ("An unknown error occurred when fetching the script",
+  // 5 sessions on Dec 11). The app works without it, so try once more a minute later instead of logging a script error.
+  const reg = (again) => navigator.serviceWorker.register('sw.js').catch(() => { if (again) setTimeout(() => reg(false), 60e3); });
+  reg(true);
+}, 1500));
 
 // Optional timing (localStorage breakline.perf = 1): logs how long each heavy step takes to window.__perf
 if (store.get('perf', 0)) {
