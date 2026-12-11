@@ -16,6 +16,7 @@ build_overlays.py
 build_bathy.py
 mobile/
 build_labels.py
+build_seabed.py
 marketing/
 build_inlets.py
 docs/

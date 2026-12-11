@@ -1244,6 +1244,41 @@ function drawDrops(ctx) {
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 0.9; ctx.drawImage(D.img, x0, y0, x1 - x0, y1 - y0); ctx.restore();
 }
 function depthAt(lat, lon) { const h = sample(S.data.hidem, lat, lon); return h === h ? h : sample(S.data.bathy, lat, lon); }
+// ---------- v227: what the bottom is made of (Tyler 2026-12-10): real samples, not a model ----------
+// data/seabed.bin (build_seabed.py): 94,000 spots around the US from USGS usSEABED grabs, cores and cameras and the bottom
+// notes on NOAA charts. Loaded on the first tap. The closest one within 3 nm is shown with how far off it is; one from much
+// deeper or shallower water (over the edge of a wall) doesn't count. Rock or coral close by is called out on its own.
+const SEABED = ['', 'mud', 'sandy mud', 'muddy sand', 'sand', 'gravel', 'shell', 'coral', 'rock'], SBSRC = ['', 'USGS', 'USGS', 'NOAA chart'];
+let SB = null, sbWait = null;
+const loadSeabed = () => sbWait ||= fetch('data/seabed.bin').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))).then((b) => {
+  const n = new DataView(b).getUint32(0, true), c = (T, at, w) => new T(b.slice(at, at + n * w));
+  SB = { n, la: c(Int16Array, 4, 2), lo: c(Uint16Array, 4 + 2 * n, 2), c: c(Uint8Array, 4 + 4 * n, 1) };
+}).catch(() => { sbWait = null; });
+function seabedAt(lat, lon) {
+  if (!SB) return null;
+  const z = depthAt(lat, lon); if (z >= 0) return null;
+  lon = ((lon + 540) % 360 + 360) % 360 - 180;
+  const { n, la, lo, c } = SB, cl = Math.cos(lat * Math.PI / 180), find = (v) => { let a = 0, b = n; while (a < b) { const m = (a + b) >> 1; if (la[m] < v) a = m + 1; else b = m; } return a; };
+  let best = null, hard = null, any = false;
+  for (let i = find(Math.floor((lat - 0.5) * 100)), end = find(Math.ceil((lat + 0.5) * 100)); i < end; i++) {
+    const y = la[i] / 100, x = lo[i] / 100 - 180, d = Math.hypot((y - lat) * 60, (x - lon) * 60 * cl); if (d > 30) continue;
+    any = true; if (d > 3) continue;
+    const k = c[i] & 15, s = { d, k, src: c[i] >> 4 };
+    if (k >= 7 && d <= 2 && !(hard?.d <= d)) hard = s;
+    if (best?.d <= d) continue;
+    const zs = z < 0 && d > 0.5 ? depthAt(y, x) : NaN;
+    if (zs < 0 && Math.abs(zs - z) > Math.max(18, 0.4 * -z)) continue;      // 10 fm or 40%: a different bottom
+    best = s;
+  }
+  return best ? { ...best, hard: best.k < 7 ? hard : null } : any ? { none: true } : null;
+}
+const seabedOff = (d) => (d < 0.6 ? tx('right here') : tx('{d} nm away', { d: d.toFixed(1) }));
+function seabedRow(lat, lon) {
+  const b = seabedAt(lat, lon); if (!b) return null;
+  if (b.none) return ['Bottom type', `<small>${tx('no sample within 3 nm')}</small>`, INFO.seabed(b)];
+  const t = tx(SEABED[b.k]);
+  return ['Bottom type', `${t[0].toUpperCase()}${t.slice(1)} <small>${tx('sampled')} ${seabedOff(b.d)} (${tx(SBSRC[b.src])})</small>${b.hard ? `<br><small>${tx(SEABED[b.hard.k])} ${seabedOff(b.hard.d)}</small>` : ''}`, INFO.seabed(b), tx('Depth') === 'Depth' ? { 2: 'mud', 3: 'sand' }[b.k] || t : ''];   // the phone's Depth tile only has room for one short word
+}
 
 // ---------- Inshore species: rank the structure on screen ----------
 const INSHORE_WHY = {
@@ -6230,6 +6265,12 @@ const INFO = {
   wreck(kind) {
     return P3(`A charted ${kind.toLowerCase()} from NOAA.`, 'Hard structure on the bottom attracts bait and bottom fish.', 'Bottom fish, amberjack and cobia often hold here. Keep trolling gear clear of it.');
   },
+  seabed(b) {
+    const soft = 'Soft bottom. Golden tilefish dig their burrows in mud and clay, and flounder and tilefish feed over it. Most reef fish pass it by.';
+    return P3('What the bottom is made of, from the closest real sample: a grab, core or camera view logged by USGS, or the bottom note on the NOAA chart.',
+      b.none ? 'Nobody has logged a sample within 3 nm of here.' : b.k <= 2 ? soft : b.k <= 4 ? 'Sandy bottom. Good for flounder and for anchoring. Reef fish hold where rock, a wreck or a ledge breaks it up.' : b.k <= 6 ? 'Coarse bottom: gravel or shell. It often sits next to harder bottom, so look around on your sounder.' : 'Hard bottom. Snapper, grouper, sea bass and triggerfish live on it.',
+      'It is one sample, and the bottom can change in a few hundred feet. Some samples are decades old. Use your sounder to confirm it.');
+  },
   loran: P3('Loran-C time differences (TDs), the old navigation numbers many fishing spots are still written in.', 'Use them to match spots from old logbooks and spot lists.', 'The conversion is good to within a few hundred feet; double check on your sounder.'),
 };
 
@@ -6249,6 +6290,7 @@ function readings(lat, lon) {
   add('Oxygen', D.o2, PRODUCTS.o2.fmt, (v) => INFO.o2(v));
   add('Hot-spot score', D.fish, PRODUCTS.fish.fmt, (v) => INFO.score(v));
   const z = depthAt(lat, lon); if (z === z) r.push(['Depth', z >= 0 ? tx(shoreline(lat, lon, z) ? 'shoreline' : 'land') : depthTxt(z)]);
+  const sb = seabedRow(lat, lon); if (sb) r.push(sb);
   const c = curAt(lat, lon, true);
   if (c) { const kt = Math.hypot(c[0], c[1]) * 1.94384; r.push(['Current', `${kt.toFixed(2)} kt toward ${Math.round((Math.atan2(c[0], c[1]) * 180 / Math.PI + 360) % 360)}° (${c[2]})`, INFO.cur(kt)]); }
   for (const [d, b, sp] of spotsNear(lat, lon)) {
@@ -6487,7 +6529,13 @@ function openReading(latlng, title, pick, spot) {
   };
   const rows = readings(lat, lng), val = (k) => (rows.find((x) => x[0] === k)?.[1] || '').replace(/<[^>]+>/g, '');
   el.querySelector('table').append(...rows.flatMap(rowEls));
-  tile('Temp', val('Water temp') || val('Hourly temp')); tile('Depth', val('Depth'));
+  const dTile = () => tile('Depth', val('Depth'), rows.find((x) => x[0] === 'Bottom type')?.[3] || '');
+  tile('Temp', val('Water temp') || val('Hourly temp')); dTile();
+  if (!SB) loadSeabed().then(() => {                        // first tap: the bottom samples land a moment later
+    const b = !rows.some((x) => x[0] === 'Bottom type') && seabedRow(lat, lng); if (!b || !el.isConnected) return;
+    rows.push(b); const dr = [...el.querySelectorAll('table tr')].find((r) => r.dataset.k === 'Depth'); if (dr) dr.after(...rowEls(b)); else el.querySelector('table').append(...rowEls(b));
+    dTile(); growPop(pop);
+  });
   // v215: opening a spot far from the view reads the chart before that water has loaded, and Temp and Depth stayed blank.
   // Fill them in (and the rest of the list) as the chart lands.
   if (!val('Depth') || !(val('Water temp') || val('Hourly temp'))) {
@@ -6497,7 +6545,7 @@ function openReading(latlng, title, pick, spot) {
       rows.push(...add);
       const from = [...el.querySelectorAll('table tr')].find((r) => /^(Loran|From )/.test(r.dataset.k || '')), els = add.flatMap(rowEls);
       if (from) from.before(...els); else el.querySelector('table').append(...els);
-      tile('Temp', val('Water temp') || val('Hourly temp')); tile('Depth', val('Depth')); growPop(pop);
+      tile('Temp', val('Water temp') || val('Hourly temp')); dTile(); growPop(pop);
       if (val('Depth') && (val('Water temp') || val('Hourly temp')) && Date.now() - t0 > 6000) clearInterval(iv);
     }, 500);
   }
@@ -8373,7 +8421,7 @@ async function offlinePack() {
     await c.put(`${LIVE_BASE}manifest.json`, new Response(JSON.stringify(PRE), { headers: { 'content-type': 'application/json' } }));
     // app files and the shipped depth/wreck/spot data (also cached by the service worker on install)
     const statics = ['app', 'app.html', 'app.js', 'style.css', 'track.js', 'loran.js', 'solunar.js', 'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css',
-      'vendor/d3-array.min.js', 'vendor/d3-contour.min.js', 'data/wrecks.json', 'data/spots.json', 'data/places.json', 'data/tide_stations.json',
+      'vendor/d3-array.min.js', 'vendor/d3-contour.min.js', 'data/wrecks.json', 'data/spots.json', 'data/places.json', 'data/tide_stations.json', 'data/seabed.bin',
       // v166: every built-in depth grid (6 MB in all), not 8 of them: wide-zoom contours dropped out offline outside those
       'data/depth15/index.json', ...B2_NAMES.flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`]),
       // v199: and the exact files this page loaded (app.js?v=199, style.css?v=199, ...), so a reload with no signal finds them
