@@ -146,6 +146,17 @@ async function shot(name) { const r = await send('Page.captureScreenshot', { for
 // ---------- Run ----------
 await launch(); await open();
 let zones = await app(`ZONE_GROUPS.flatMap(([,k])=>k)`); if (ONLY) zones = ONLY.split(',');
+// Every home port needs a sea direction (data/inlets.json, build_inlets.py): without one the outlook judged the day 20 nm due
+// east, which from Denarau was a mountain. And picking a port by the dateline must bring the map to it.
+if (MODE === 'picks') {
+  const gone = await app(`(async () => { const I = await (await fetch('data/inlets.json')).json(); return PORTS.filter((p) => I[p[0]]?.sea == null).map((p) => p[0]); })()`).catch((e) => [String(e.message)]);
+  if (gone.length) bad('ports', 'no sea direction (run build_inlets.py)', gone.slice(0, 12).join(', '));
+  for (const n of await app(`PORTS.filter((p) => Math.abs(p[2]) > 165).map((p) => p[0])`).catch(() => [])) {
+    const q = JSON.stringify(n); await app(`setHome(${q}, { fly: true })`).catch(() => {}); await sleep(1500);
+    const d = await app(`(() => { const b = map.getBounds(), p = portRow(${q}); return b.contains([p[1], p[2]]) || b.contains([p[1], p[2] + 360]); })()`).catch(() => false);
+    if (!d) bad('ports', 'map did not go to the port', n);
+  }
+}
 console.log(`v${rep.version} ${MODE}: ${zones.length} regions`);
 for (const [n, z] of zones.entries()) {
   const t0 = Date.now(), o = rep.zones[z] = { layers: {} };

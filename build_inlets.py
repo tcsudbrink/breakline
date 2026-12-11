@@ -43,6 +43,17 @@ def near_station(la, lo):
         if d < bd: bd, best = d, s
     return (best[0], best[3], round(bd, 1)) if best and bd <= 25 else None
 
+# set by hand from the chart: harbours whose way out isn't toward the most deep water (the west side of Cat Island, Eleuthera and
+# Acklins, where the sum above points across the island), and ports with no local depth grid. Without a direction, outlook.js
+# looks due east, which from Denarau or Grand Cayman is land or the wrong side of the island.
+HAND = {'New Bight (Cat Island)': 225, 'Rock Sound (Eleuthera)': 220, "Governor's Harbour (Eleuthera)": 230, 'Spring Point (Acklins)': 250,
+        'Clarence Town (Long Island)': 60, 'Maputo': 60, 'Ponta do Ouro': 90, 'George Town (Grand Cayman)': 270, 'Buenaventura': 240,
+        'Port Denarau': 250, 'Lautoka': 275, 'Pacific Harbour (Beqa)': 180, 'Suva (Royal Suva Yacht Club)': 180, 'Savusavu': 210,
+        'Taveuni (Matei)': 45, "Nuku'alofa (Faua)": 0, "Pangai (Ha'apai)": 270, "Neiafu (Vava'u)": 250, 'Apia': 0, 'Pago Pago': 170}
+for name, la, lo in ports:
+    if name in HAND and old.get(name, {}).get('sea') != HAND[name]:
+        st = near_station(la, lo)
+        old[name] = {**old.get(name, {}), 'sea': HAND[name], **({'tide': st[0], 'tideName': st[1], 'tideNm': st[2]} if st else {})}
 res = dict(old)
 for name, la, lo in ports:
     if name in res: continue

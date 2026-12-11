@@ -58,7 +58,8 @@ function timing(s, sun) {
 }
 
 // ---------- the port's clock ----------
-const home = () => portRow(S.home);
+// v245: on the side of the dateline the chart is drawn on (Taveuni, Tonga, Samoa), or the route line crossed the whole world
+const home = () => { const p = portRow(S.home); return p && p[2] < -165 ? [p[0], p[1], p[2] + 360] : p; };
 const off = () => nwTzOff(home()[2]);
 const dayStart = (d) => { const n = new Date(Date.now() + off()); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + d) - off(); };
 const ymdOf = (d) => new Date(dayStart(d) + off() + 12 * H).toISOString().slice(0, 10);

@@ -21,6 +21,7 @@ const WORLD = { s: -50, n: 60, w: -180, e: 200 };   // the whole fishing world (
 // v188: the map pans 20 degrees past the dateline (Fiji's east side, the Lau group, Tonga, Samoa) instead of stopping at
 // 180. Views east of 180 use longitudes 180-200; data in -180..180 is matched to them by wrapLon/frame shifts.
 const wrapLon = (lo) => ((((lo + 180) % 360) + 360) % 360) - 180;
+const chartLon = (lo) => (lo < -165 ? lo + 360 : lo);   // v245: where the map should go for a port there (Taveuni opened on empty water)
 // Fishing zones: quick-jump views, a default home port, and the boxes the hourly prefetch covers (keep in sync with prefetch.py)
 const ZONES = {
   ne: { label: 'Northeast canyons', view: [[39.0, -74.5], [41.6, -68.5]], home: 'Montauk', box: 'east' },
@@ -1119,7 +1120,7 @@ const map = L.map('map', {
   zoomSnap: 0.5,   // v223: this setting had been swallowed by the comment above since v153, so every pinch and swipe jumped a whole level
   inertiaMaxSpeed: 850,   // v223: a flick coasts at most ~530 px; with no limit it could throw the chart past everything loaded
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
-}).setView(HOME_AT ? [HOME_AT[1], HOME_AT[2]] : store.get('view', [38.1, -74.3]), HOME_AT ? 8 : store.get('zoom', 7.5));
+}).setView(HOME_AT ? [HOME_AT[1], chartLon(HOME_AT[2])] : store.get('view', [38.1, -74.3]), HOME_AT ? 8 : store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
 // v223: once you move the chart yourself, an open reading never moves it again
 map.on('dragstart', () => { if (map._popup) map._popup.options.autoPan = false; });
@@ -6157,7 +6158,7 @@ function setHome(name, { remember = true, fly = false } = {}) {
   S.home = name; hp.value = name; store.set('home', name); paintHome();
   if (remember) rememberHome();
   if (changed) { homeChanged(); try { const zk = zonesAt(p[1], p[2], 0.15)[0] || zonesAt(p[1], p[2], 1)[0]; USE_HOOK.region?.('home', zk, name); } catch (e) { /* logging only */ } }
-  if (fly && !map.getBounds().contains([p[1], p[2]])) map.setView([p[1], p[2]], Math.max(map.getZoom(), 8));
+  const at = [p[1], chartLon(p[2])]; if (fly && !map.getBounds().contains(at)) map.setView(at, Math.max(map.getZoom(), 8));
 }
 hp.onchange = (e) => setHome(hp.value, { fly: !!e?.isTrusted });   // v236: picked by hand in Settings: the chart goes there (a sync or Ask only sets it)
 
@@ -8226,7 +8227,7 @@ function alertsUi() {
   }).join('');
 }
 async function alertShow(a) {
-  if (a.criteria?.kind === 'clear') { map.setView([a.criteria.portLat, a.criteria.portLon], 7); S.hour = null; document.querySelector('[data-prod="goes"]')?.click(); return; }
+  if (a.criteria?.kind === 'clear') { map.setView([a.criteria.portLat, chartLon(a.criteria.portLon)], 7); S.hour = null; document.querySelector('[data-prod="goes"]')?.click(); return; }
   S.fw = { ...FW_DEF, ...JSON.parse(JSON.stringify(a.criteria)) };
   for (const k of FW_KEYS) S.fw[k] = { ...FW_DEF[k], ...(a.criteria[k] || {}) };
   store.set('fw', S.fw); fwToUi();
@@ -9902,7 +9903,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   const bar = $('pickBar');
   const fishItems = () => (S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: i + 1, score: s.score, fish: s.fish ? SPECIES[s.fish].label : '', near: s.near?.[0], why: s.why?.[2] || s.why?.[0] || '', open: () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }) }));
   const items = () => PN.ask || (S.prod === 'fish' ? fishItems() : []);
-  const homeOf = () => PORTS.find((x) => x[0] === S.home);
+  const homeOf = () => { const p = PORTS.find((x) => x[0] === S.home); return p && [p[0], p[1], chartLon(p[2])]; };
   const near = (list, lat, lon, nm = 1.5) => { let best = -1, bd = nm; list.forEach((p, i) => { const d = rangeBearing([lat, lon], [p.lat, p.lon])[0]; if (d <= bd) { bd = d; best = i; } }); return best; };
   function ring(p) {
     if (PN.ring) { map.removeLayer(PN.ring); PN.ring = null; }
