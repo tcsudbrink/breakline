@@ -1085,3 +1085,6 @@ body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none 
 /* v230: short screens (200% zoom, a phone held sideways): the open readout gets the room the spot bar would take */
 @media (max-height: 520px) { body.popup-on #pickBar { display: none; } }
 #olPanel { overflow-x: hidden; }
+
+/* v236: the narrowest phones: the whole date label, without its little arrow */
+@media (max-width: 400px) { #dLabel { padding: 0 2px; } #dLabel::after { content: ""; } }

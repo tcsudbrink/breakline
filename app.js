@@ -1101,6 +1101,8 @@ function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEac
 // v230 (round 16): Tab walked through every saved spot and buoy before any button, and each one dragged the chart to itself.
 // Spots are in the Spots list; the chart's markers stay out of the Tab order.
 L.Marker.mergeOptions({ keyboard: false, autoPanOnFocus: false });
+// v236: nobody has moved the chart on this device yet: open it at the home port, not the mid-Atlantic
+const FRESH_VIEW = !store.get('view', null), HOME_AT = FRESH_VIEW && store.get('home', null) && PORTS.find((p) => p[0] === store.get('home', null));
 const map = L.map('map', {
   // v166: zoom 4 showed only a grey data box on an empty grid (the charts load a screen-sized window, not the globe);
   // the floor is now the widest view that still fills: 5, or 6 on very wide screens (see minZoomFor)
@@ -1108,7 +1110,7 @@ const map = L.map('map', {
   zoomSnap: 0.5,   // v223: this setting had been swallowed by the comment above since v153, so every pinch and swipe jumped a whole level
   inertiaMaxSpeed: 850,   // v223: a flick coasts at most ~530 px; with no limit it could throw the chart past everything loaded
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
-}).setView(store.get('view', [38.1, -74.3]), store.get('zoom', 7.5));
+}).setView(HOME_AT ? [HOME_AT[1], HOME_AT[2]] : store.get('view', [38.1, -74.3]), HOME_AT ? 8 : store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
 // v223: once you move the chart yourself, an open reading never moves it again
 map.on('dragstart', () => { if (map._popup) map._popup.options.autoPan = false; });
@@ -5314,7 +5316,7 @@ function updateDate() {
     const dy = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
     // v235: an hour from another day says which day
     const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
-    $('dLabel').textContent = `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
+    $('dLabel').textContent = innerWidth <= 640 ? (th ? `${t(th)} temps` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
     $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; paintPlayBtn(); return;   // v146: the play button says Next 12 h here
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
@@ -5342,6 +5344,8 @@ function updateDate() {
       // v151: water temp's "(newest daily)" label used to swallow the badge, so it never showed how old it was
       if (age >= 1 && /\(newest daily\)$/.test($('dLabel').textContent)) { $('dLabel').textContent = `${nice(shown)} · ${age === 1 ? '1 day' : `${age} days`} old (newest daily)`; if (age >= 2) $('dLabel').classList.add('stale'); }
       else if (age >= 2) { $('dLabel').classList.add('stale'); if (!/\(/.test($('dLabel').textContent)) { $('dLabel').textContent += ` · ${age} days old`; $('dLabel').title = `The newest ${p.name.toLowerCase()} NOAA has posted is from ${nice(shown)}. Each layer posts on its own schedule.`; } }
+      // v236: a phone has room for the day and the age, not the rest (it read "Wed, Dec 9 · 2 days ...")
+      if (age >= 1 && innerWidth <= 640) $('dLabel').textContent = `${new Date(shown + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} · ${age === 1 ? '1 day' : `${age} days`} old`;
     }      // v149: remember the newest day posted
     $('dNext').disabled = PRODUCTS[S.prod].future ? (S.date || isoDate(new Date())) >= addDays(isoDate(new Date()), PRODUCTS[S.prod].future) : !canFc && !S.date;
     if (PRODUCTS[S.prod].future && S.date > isoDate(new Date())) $('dLabel').textContent = `${nice(S.date)} (forecast)`;
@@ -6071,7 +6075,7 @@ function setHome(name, { remember = true, fly = false } = {}) {
   if (changed) { homeChanged(); try { const zk = zonesAt(p[1], p[2], 0.15)[0] || zonesAt(p[1], p[2], 1)[0]; USE_HOOK.region?.('home', zk, name); } catch (e) { /* logging only */ } }
   if (fly && !map.getBounds().contains([p[1], p[2]])) map.setView([p[1], p[2]], Math.max(map.getZoom(), 8));
 }
-hp.onchange = () => setHome(hp.value);
+hp.onchange = (e) => setHome(hp.value, { fly: !!e?.isTrusted });   // v236: picked by hand in Settings: the chart goes there (a sync or Ask only sets it)
 
 // ---------- v212: Settings > Fish you go for. Unchecked fish never show up in Where to fish, the suggestions, Ask or the emails ----------
 const skipNames = () => [...new Set(S.skip.filter((k) => SPECIES[k]).map((k) => SPECIES[k].label))];
@@ -7062,7 +7066,8 @@ chart = new Chart().addTo(map);
 // The URL and publishable (anon) key are public by design; row-level security on every table keeps each
 // user to their own rows (see supabase/schema.sql). Empty = accounts switched off, app works as before.
 const SB_URL = 'https://uydsbqqjuxhbhhujhsgd.supabase.co', SB_KEY = 'sb_publishable_qQLZTM_1THgVTToQZAhiYA_IY5IEdL9';
-const ACCT = { sb: null, user: null, plan: 'free', busy: false, pushT: 0 };
+const ACCT = { sb: null, user: null, plan: 'free', busy: false, pushT: 0, place: false, atLink: false };
+map.on('dragstart', () => { ACCT.place = false; });   // they're already looking around: leave the chart where they put it
 function sbInit() {
   if (ACCT.sb || !window.supabase) return ACCT.sb;
   ACCT.sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'breakline.auth' } });
@@ -7080,6 +7085,8 @@ const sbLoad = () => Promise.resolve(sbInit());
 // Spots on this device belong to whoever last signed in here; a different account starts clean
 function claimDevice(uid) {
   const last = store.get('lastUid', null);
+  // v236: a first sign-in on this device opens the chart at that account's home port (Tyler picked Isla Mujeres, got Oregon Inlet)
+  ACCT.place = !ACCT.atLink && !sessionStorage.getItem('bl-at') && (last ? last !== uid : FRESH_VIEW);
   if (last && last !== uid) { S.wpts = []; for (const k of ['wptsIds', 'wptsGone', 'settingsU']) localStorage.removeItem('breakline.' + k); saveWpts(true); }
   store.set('lastUid', uid);
 }
@@ -7149,13 +7156,18 @@ function applySettings(st) {
     if (st.boat && typeof st.boat === 'object') { Object.assign(BOAT, st.boat); store.set('boat', BOAT); $('rtKts').value = BOAT.kts; $('rtGph').value = BOAT.gph || ''; }
   } finally { ACCT.applying = false; }
 }
+function placeHome(name) {
+  if (!ACCT.place) return; ACCT.place = false;
+  if (portRow(name || S.home)) setHome(name || S.home, { fly: true });
+}
 const localSettings = () => Object.fromEntries(SYNC_KEYS.map((k) => [k, store.get(k, null)]).filter(([, v]) => v != null));
 async function syncSettings(first) {
   const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid) return;
-  const { data: p, error } = await sb.from('profiles').select('settings,updated_at').eq('id', uid).maybeSingle();
+  const { data: p, error } = await sb.from('profiles').select('settings,updated_at,home_port').eq('id', uid).maybeSingle();
   if (error) throw error;
   const lu = store.get('settingsU', 0), ru = p ? Date.parse(p.updated_at) : 0, has = p && Object.keys(p.settings || {}).length;
-  if (has && (first ? ru > lu || !lu : ru > lu)) { applySettings(p.settings); store.set('settingsU', ru); return; }
+  if (has && (first ? ru > lu || !lu : ru > lu)) { applySettings(p.settings); store.set('settingsU', ru); placeHome(); return; }
+  placeHome(has ? null : p?.home_port);   // nothing synced yet: the port they signed up with, even if they confirmed on another device
   if (!has || lu > ru) {
     const { error: e2 } = await sb.from('profiles').upsert({ id: uid, settings: localSettings(), updated_at: new Date(lu || Date.now()).toISOString() });
     if (e2) throw e2;
@@ -7315,7 +7327,7 @@ async function gateSubmit(ev) {
     } else if (G.mode === 'signup') {
       const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: back, data: { full_name: fullName, first_name: first, last_name: last, phone, home_port: port, src: about ? { ...(adSource() || {}), about } : adSource() } } }); if (error) throw error;
       // start them at their home port (this also syncs to the account once they're in)
-      if (PORTS.some((x) => x[0] === port)) { hp.value = port; hp.dispatchEvent(new Event('change')); }
+      if (PORTS.some((x) => x[0] === port)) { hp.value = port; hp.dispatchEvent(new Event('change')); setHome(port, { fly: true }); }
       adConversion('sign_up');
       if (data.session) gMsg('');
       else if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) {
@@ -8160,7 +8172,7 @@ ACCT_HOOK.alerts = () => { alertsLoad(); alertFromLink(); };
 }
 function goAt() {
   const v = sessionStorage.getItem('bl-at'); if (!v || !$('gate').hidden) return;   // still behind sign-in: wait
-  sessionStorage.removeItem('bl-at');
+  sessionStorage.removeItem('bl-at'); ACCT.atLink = true; ACCT.place = false;
   const ll = v.split(',').map(Number);
   setTimeout(() => {
     map.invalidateSize({ pan: false });                     // the map was behind the sign-in screen: measure it again first
