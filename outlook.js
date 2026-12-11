@@ -439,6 +439,7 @@
     ['Mississippi', 30.15, 30.8, -89.55, -88.4, '2026-09-28', '2027-05-01'],
     ['Alabama', 30.1, 30.8, -88.4, -87.52, '2026-11-16', '2027-05-01'],
     ['Louisiana', 28.5, 30.4, -93.8, -88.8, '2026-09-08', '2027-05-01'],
+    ['North Carolina', 33.86, 36.55, -78.6, -74.5, '2026-10-12', '2027-05-01'],   // v224: the federal season was Oct 9 to 12, and NOAA's December permit season is Florida, Georgia and South Carolina only
   ] };
   function closedNow(k, la, lo, ymd) {
     const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);
