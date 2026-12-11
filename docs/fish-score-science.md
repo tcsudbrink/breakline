@@ -211,3 +211,15 @@ Checked against NOAA's NDBC buoys, November 30 to December 10, 2026, 6 to 12 hou
 | The feed used before (PacIOOS WaveWatch III) | 17 | 0.75 ft | 0.02 ft low |
 
 Peak wave period at those 17 buoys: off by 0.9 s (ECMWF) against 1.5 s before. Ten days in one season; worth repeating in summer.
+
+## v241 to v245 (Dec 11, 2026): found by the overnight tests
+
+- **Sea direction for every port.** 35 ports (19 Bahamas out-island ports, Grand Cayman, Buenaventura, Maputo, Ponta do Ouro, Fiji, Tonga,
+  Samoa) had no entry in `data/inlets.json`, so the outlook judged the day 20 nm due east. From Denarau that point is a 599 m mountain;
+  from Matthew Town and Sandy Point it is land or the wrong side of the island. `build_inlets.py` now fills them, with a hand-set list where
+  the way out is not toward the deepest water. Every point that has a depth chart was checked to be sea. The nightly test fails if a port has none.
+- **Hourly temps for Turks & Caicos.** The saved hourly boxes stopped at 72 W (Florida) and 21 N (Punta Cana). The second now reaches 23.5 N, 73.5 W.
+- **Ports by the dateline** (Taveuni, Tonga, Samoa) open and plan on the side the chart is drawn on.
+- **A stay-in day** keeps its route off the chart until it is asked for.
+- **Forecast copy:** ECMWF's first storage site answers "slow down" under load, so the build spaces its requests and uses Google's copy of the
+  same files. GitHub skips most scheduled runs, so the prefetch chain starts the hourly forecast build and the nightly tests.
