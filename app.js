@@ -1471,6 +1471,8 @@ function drawChart(ctx, size) {
   const sstProd = PRODUCTS[S.prod].sst, ana = S.prod === 'ana';
   // v209 (Tyler: "the readings aren't clear here"): Analysis draws six kinds of line. Save the picks' and the break tags'
   // places first so no number lands under one, and thin out the lines that matter least.
+  // v244: Where to fish too: ground names were written under the numbered pins (a ChatGPT reviewer spotted "Jeffreys Ledge" half hidden)
+  if (S.prod === 'fish') for (const s of PN_HOOK.dayOn?.() || PN_HOOK.askOn?.() ? [] : S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); const q = [x - 12, y - 12, x + 12, y + 12]; q.pin = true; boxes.push(q); }
   if (ana) {
     for (const s of S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); boxes.push([x - 13, y - 13, x + 13, y + 13]); }
     LABELQ = []; ctx.font = '800 11px system-ui, sans-serif';
@@ -1974,12 +1976,15 @@ function drawPlaces(ctx, size, z, boxes) {
       if (la < b.getSouth() || la > b.getNorth() || lo < b.getWest() || lo > b.getEast()) continue;
       if (seen.has(name) || (k === 'sea' && SPOT_SAID.has(name))) continue;                      // big features have several chart labels; show one
       const [x, y] = project(la, lo), w = ctx.measureText(name).width;
-      const dx = kind === 'town' ? 6 : -w / 2, bx = [x + dx - 3, y - 8, x + dx + w + 3, y + 8];
-      if (bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100) continue;
-      if (boxes.some((o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]))) continue;
+      const dx = kind === 'town' ? 6 : -w / 2, at = (d) => [x + dx - 3, y + d - 8, x + dx + w + 3, y + d + 8];
+      const hit = (bx, o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]);
+      const off = (bx) => bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100 || boxes.some((o) => hit(bx, o));
+      // v244: a pick's pin on a ground's name: slide the name just clear of it, above or below
+      const tries = kind === 'sea' && boxes.some((o) => o.pin && hit(at(0), o)) ? [0, -10, 10, -16, 16, -22, 22] : [0], dy = tries.find((d) => !off(at(d))); if (dy == null) continue;
+      const bx = at(dy), y2 = y + dy;
       boxes.push(bx); seen.add(name); drawn++;
       if (kind === 'town') { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fillStyle = st.fg; ctx.fill(); }
-      ctx.textAlign = 'left'; ctx.lineWidth = 3; ctx.strokeStyle = st.bg; ctx.strokeText(name, x + dx, y); ctx.fillStyle = st.fg; ctx.fillText(name, x + dx, y);
+      ctx.textAlign = 'left'; ctx.lineWidth = 3; ctx.strokeStyle = st.bg; ctx.strokeText(name, x + dx, y2); ctx.fillStyle = st.fg; ctx.fillText(name, x + dx, y2);
     }
   }
   ctx.restore(); ctx.textAlign = 'center';

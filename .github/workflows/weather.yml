@@ -1,5 +1,6 @@
 # Our own copy of NOAA's 7-day wind and seas forecast (wx.py -> upload_tiles.mjs -> Cloudflare R2, served by the tile Worker).
-# NOAA runs the models every 6 hours and finishes about 5 hours later. This looks every hour and only builds a new run.
+# NOAA runs the models every 6 hours and finishes about 5 hours later. This looks every hour and only builds a new run
+# (prefetch.yml starts it each hour, because GitHub skips most of its own schedule).
 # It reads NOAA's public cloud copy, so it puts no load on NOAA's data servers. If it ever stops, the app goes back to
 # asking NOAA itself once our copy is more than 30 hours old.
 name: weather
@@ -40,7 +41,7 @@ jobs:
       - if: steps.build.outputs.built == 'true'
         run: npm install --no-save @aws-sdk/client-s3 wrangler@4
       - name: Worker
-        if: steps.build.outputs.built == 'true' && github.event_name != 'schedule'
+        if: steps.build.outputs.built == 'true' && github.event_name == 'push'
         run: npx wrangler deploy --config worker/wrangler.toml 2>&1 | tail -6
       - name: Upload to R2
         if: steps.build.outputs.built == 'true'

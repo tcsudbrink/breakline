@@ -119,6 +119,24 @@ jobs:
         if: always()
         continue-on-error: true
         run: curl -s -m 70 https://www.breaklinefishing.com/api/warm || true
+      # GitHub runs only a few of its own scheduled jobs a day here (a 30-minute one ran about twice a day), and this chain
+      # never stops, so it starts the hourly forecast build and the three nightly test rounds. It only asks when the last one is old.
+      - name: Start the hourly and nightly jobs
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: https://api.github.com/repos/${{ github.repository }}/actions
+        run: |
+          mins() { t=$(curl -s -m 20 -H "Authorization: Bearer $GH_TOKEN" "$API/workflows/$1/runs?per_page=1" | jq -r '.workflow_runs[0].created_at // empty'); [ -n "$t" ] && echo $(( ($(date +%s) - $(date -d "$t" +%s)) / 60 )) || echo -1; }
+          go() { curl -s -m 20 -o /dev/null -w "$1 %{http_code}\n" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/workflows/$1/dispatches" -d "$2"; }
+          w=$(mins weather.yml); echo "weather last started $w min ago"
+          if [ "$w" -ge 55 ]; then go weather.yml '{"ref":"main"}'; fi
+          h=$(date -u +%H)
+          if [ "$h" = 03 ] || [ "$h" = 06 ] || [ "$h" = 09 ]; then
+            u=$(mins uat.yml); echo "test round last started $u min ago"
+            if [ "$u" -ge 150 ]; then cap=0; [ "$h" = 03 ] && cap=400; go uat.yml "{\"ref\":\"main\",\"inputs\":{\"cap\":\"$cap\"}}"; fi
+          fi
       # Keep a steady 10-minute rhythm: always queue the next run 10 minutes after this one started. The
       # concurrency group above keeps at most one run waiting (a newer one replaces it), so this can't double up.
       # (It used to skip queueing when GitHub said a run was already waiting; on Dec 1 2026 GitHub reported one that

@@ -7,11 +7,9 @@
 name: uat
 
 on:
-  schedule:
-    - cron: "10 3 * * *"
-    - cron: "10 6 * * *"
-    - cron: "10 9 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:          # how the rounds really start: GitHub skips most of its own schedule, so prefetch.yml starts them at about 10 PM, 1 AM and 4 AM ET
+    inputs:
+      cap: { description: "NOAA requests allowed in the full round (0 = block NOAA)", default: "400" }
   push:
     branches: [main]
     paths: ["uat/**", ".github/workflows/uat.yml"]
@@ -35,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node uat/nightly.mjs --mode=${{ matrix.mode }} --cap=${{ (matrix.mode == 'full' && github.event.schedule != '10 6 * * *' && github.event.schedule != '10 9 * * *') && 400 || 0 }} --shots --out=out
+      - run: node uat/nightly.mjs --mode=${{ matrix.mode }} --cap=${{ (matrix.mode == 'full' && inputs.cap != '0') && 400 || 0 }} --shots --out=out
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "uat-${{ matrix.mode }}", path: out, retention-days: 14 }
