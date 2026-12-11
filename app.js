@@ -3687,6 +3687,42 @@ function speciesFor(ocean, la, lo, all) {
   return keep.length ? keep : L0;
 }
 function tempFit(t, [a, b, c, d]) { return t < a || t > d ? 0 : t < b ? (t - a) / (b - a) : t > c ? (d - t) / (d - c) : 1; }
+// ---------- v262: a normal day for the date (NOAA OISST 1991-2020 monthly means, data/sstclim/MM.bin, 0.25 deg, 60S-66N) ----------
+// Tyler: "if it's a normal sailfish day here but it scores x/100, say so". Rank the fish scores each surface fish a second
+// time on today's water set to its usual warmth for the date: today's breaks, color and current stay, only the temp level moves.
+const CLIM = {};
+const climGet = (m) => CLIM[m] || (CLIM[m] = fetch(`data/sstclim/${String(m).padStart(2, '0')}.bin?v=1`).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b && b.byteLength === 504 * 1440 ? new Uint8Array(b) : null)).catch(() => null));
+function climMonths(d = new Date()) {                          // the two monthly means around today, and how far toward the second
+  const y = d.getFullYear(), a = d.getDate() >= 15 ? d.getMonth() : d.getMonth() - 1;
+  const t0 = new Date(y, a, 15).getTime(), t1 = new Date(y, a + 1, 15).getTime(), mo = (m) => (((m % 12) + 12) % 12) + 1;
+  return [mo(a), mo(a + 1), (d.getTime() - t0) / (t1 - t0)];
+}
+async function climReady() { const [a, b, w] = climMonths(); const [A, B] = await Promise.all([climGet(a), climGet(b)]); return A && B ? { A, B, w } : null; }
+function climAt(c, la, lo) {                                     // °F, NaN on land
+  const y = (la + 59.875) / 0.25, x = ((((lo % 360) + 360) % 360) - 0.125) / 0.25;
+  if (!(y >= 0 && y <= 503)) return NaN;
+  const j = Math.floor(y), i = Math.floor(x), fy = y - j, fx = x - i; let s = 0, wt = 0;
+  for (const [dj, di, ww] of [[0, 0, (1 - fy) * (1 - fx)], [0, 1, (1 - fy) * fx], [1, 0, fy * (1 - fx)], [1, 1, fy * fx]]) {
+    const k = Math.min(503, j + dj) * 1440 + (((i + di) % 1440) + 1440) % 1440, a = c.A[k], b = c.B[k];
+    if (a === 255 || b === 255 || !(ww > 0)) continue;
+    s += ww * ((a + (b - a) * c.w) * 0.15 - 2); wt += ww;
+  }
+  return wt ? (s / wt) * 1.8 + 32 : NaN;
+}
+function boxSum(v, nx, ny, r) {
+  const t = new Float32Array(v.length), o = new Float32Array(v.length);
+  for (let j = 0; j < ny; j++) { let s = 0; const b = j * nx; for (let i = -r; i < nx; i++) { if (i + r < nx) s += v[b + i + r]; if (i - r - 1 >= 0) s -= v[b + i - r - 1]; if (i >= 0) t[b + i] = s; } }
+  for (let i = 0; i < nx; i++) { let s = 0; for (let j = -r; j < ny; j++) { if (j + r < ny) s += t[(j + r) * nx + i]; if (j - r - 1 >= 0) s -= t[(j - r - 1) * nx + i]; if (j >= 0) o[j * nx + i] = s; } }
+  return o;
+}
+// today's temps minus today's departure from normal, smoothed over ~25 nm, so the breaks and eddies stay where they are
+function normTemps(g, T, c) {
+  const n = g.nx * g.ny, d = new Float32Array(n), w = new Float32Array(n), out = new Float32Array(n);
+  for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) { const k = j * g.nx + i; if (T[k] !== T[k]) continue; const v = climAt(c, g.lat0 + j * g.dlat, g.lon0 + i * g.dlon); if (v === v) { d[k] = T[k] - v; w[k] = 1; } }
+  const r = Math.max(1, Math.round(0.4 / Math.abs(g.dlat))), S1 = boxSum(d, g.nx, g.ny, r), S0 = boxSum(w, g.nx, g.ny, r);
+  for (let k = 0; k < n; k++) out[k] = T[k] - (S0[k] > 0.5 ? S1[k] / S0[k] : 0);
+  return out;
+}
 function pctNorm(arr, p = 0.95) { const v = Array.from(arr).filter((x) => x === x && x > 0).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length * p)] || 1 : 1; }
 function maxFilter(g, vals, r) {
   const out = new Float32Array(vals.length).fill(NaN);
@@ -3718,7 +3754,7 @@ function buildFish() {
   if (mixOn()) mixFish(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
 }
-function scoreFish(spk, probe = false, rank = null) {            // rank(cell, score): pick and order the spots by this instead
+function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: score it on a normal day's temps (v262)            // rank(cell, score): pick and order the spots by this instead
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[spk] || SPECIES.yellowfin, spk);   // nudged by your logged catches
   if (!sst) return null;
   // work on a ~2-3 km grid over the SST window
@@ -3745,7 +3781,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
   const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
-  if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
+  if (hit && !rank && !clim) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
   if (FISH_IN.key !== inKey) {
     const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
@@ -3908,13 +3944,14 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   // v248: no picks in Cuba's water for a boat from a US port (only the Keys and the southern Gulf ports can reach it)
   const usOnly = S.usOnly && !!home && !!B0?.waters && nearLine();
   const noCuba = !!home && home[1] < 27.5 && home[2] > -87 && home[2] < -79.9 && !!B0?.waters;
+  const TT = clim ? normTemps(g, T, clim) : T;
   const cell = (k, rec) => {
     if (noGo && barred(k)) return NaN;
     if (sp.latMax && g.lat0 + Math.floor(k / g.nx) * g.dlat > sp.latMax) return NaN;
     if (usOnly && B0.waters(home, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) return NaN;
     if (noCuba) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat; if (la < 25.3 && B0.waters(home, la, g.lon0 + (k % g.nx) * g.dlon) === 'cu') return NaN; }
-    if (!(dep[k] < 0) || (T[k] !== T[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
-    const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && T[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
+    if (!(dep[k] < 0) || (TT[k] !== TT[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
+    const fm = -dep[k] / FATHOM, tfS = tempFit(TT[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && TT[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
     // the water the fish actually swims in: temp at their feeding depth, or on the bottom for bottom fish
     const sf = Tsub[k] === Tsub[k] ? tempFit(Tsub[k], subWin) : NaN, bf = Tbot[k] === Tbot[k] ? tempFit(Tbot[k], sp.bot) : NaN;
     const sfU = sf === sf ? sf : fS ? fS.fit(k) : NaN, bfU = bf === bf ? bf : fB ? fB.fit(k) : NaN;
@@ -4177,7 +4214,7 @@ function rankRow({ k, o }) {
   if (!edges.length) bad.push([0.35, tx('no strong edge close by')]);
   bad.sort((a, b) => b[0] - a[0]);
   const why = s.score >= 65 ? good.slice(0, 3) : s.score >= 50 ? [...good.slice(0, 2), ...bad.slice(0, 1).map((x) => x[1])] : bad.length ? bad.slice(0, 2).map((x) => x[1]) : good.slice(0, 2);
-  return { k, s: s.score, nm: hp ? rangeBearing([hp[1], hp[2]], [s.lat, s.lon])[0] : NaN, why: why.join(', ') };
+  return { k, s: s.score, nm: hp ? rangeBearing([hp[1], hp[2]], [s.lat, s.lon])[0] : NaN, why: why.join(', '), lat: s.lat, lon: s.lon, T: d.T };
 }
 // nothing in the run scores over 25: say which thing rules it out, if one does
 function rankNone(o, sp, deg) {
@@ -4200,8 +4237,26 @@ function rankFish() {
   RANK.away = !!h && !(h[1] > g.lat0 - 0.5 && h[1] < g.lat0 + g.ny * g.dlat + 0.5 && lo > g.lon0 - 0.5 && lo < g.lon0 + g.nx * g.dlon + 0.5);
   const key = poolKey('rank'); if (RANK.away || RANK.key === key || RANK.run === key) { paintRank(); return; }
   RANK.n = 0; RANK.of = fishPool('rank').length; if (RANK.home !== S.home) { RANK.list = null; RANK.home = S.home; }
-  sweep(RANK, 'rank', 60, (list) => { RANK.list = list; RANK.miss = fishPool('rank').filter((k) => !list.some((x) => x.k === k)); paintRank(); });
+  sweep(RANK, 'rank', 60, (list) => { RANK.list = list; RANK.miss = fishPool('rank').filter((k) => !list.some((x) => x.k === k)); paintRank(); rankNormal(list); });
   paintRank();
+}
+// v262: the same surface fish on a normal day for the date, one at a time after the ranking shows
+async function rankNormal(list) {
+  const my = RANK.tok, box = fishBox, c = await climReady(); if (!c) return;
+  for (const x of list) {
+    if (onBottom(x.k) || !x.s || x.norm != null || !depthsIn(x.k)) continue;
+    await new Promise((z) => setTimeout(z, 0)); if (my !== RANK.tok || RANK.list !== list) return;
+    const o = inBox(box, () => scoreFish(x.k, true, null, c)); x.norm = o?.fishSpots?.[0]?.score || 0;
+    const v = x.lat === x.lat ? climAt(c, x.lat, x.lon) : NaN; x.anom = x.T === x.T && v === v ? x.T - v : NaN;
+    if (RANK.on) paintRank();
+  }
+}
+function rankVs(x) {
+  if (x.norm == null || !x.s) return '';
+  const d = x.s - x.norm, a = x.anom, n = x.norm || tx('under 25');
+  const t = d >= 5 ? tx('Better than usual. A normal day here this time of year: {n}', { n }) : d <= -5 ? tx('Worse than usual. A normal day here this time of year: {n}', { n }) : tx('About usual. A normal day here this time of year: {n}', { n });
+  const w = Math.abs(a) >= 1.5 ? tx(a > 0 ? 'water {t}°F warmer than usual' : 'water {t}°F cooler than usual', { t: Math.round(Math.abs(a)) }) : '';
+  return `<small class="rk-v ${d >= 5 ? 'g' : d <= -5 ? 's' : ''}">${esc(t)}${w ? `, ${esc(w)}` : ''}</small>`;
 }
 function paintRank() {
   const b = $('rankBtn'), el = $('rankBox'); if (!b) return;
@@ -4210,12 +4265,12 @@ function paintRank() {
   const L0 = RANK.list, busy = RANK.run && RANK.run !== RANK.key;
   if (RANK.away) { el.innerHTML = `<p class="hint">${tx("You're looking outside your run")}. ${tx('Spots are scored out of {p}', { p: esc(S.home) })}.</p>`; return; }
   if (!L0) { el.innerHTML = `<p class="hint">${tx('Scoring each fish… {a} of {b}', { a: RANK.n, b: RANK.of })}</p>`; return; }
-  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small></span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
+  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small>${rankVs(x)}</span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
   const part = (bot) => { const r = L0.filter((x) => onBottom(x.k) === bot).sort((a, c) => c.s - a.s || (a.nm || 999) - (c.nm || 999)); return r.length ? `<h4>${tx(bot ? 'Bottom fish' : 'Surface fish')}</h4><ol>${r.map(row).join('')}</ol>` : ''; };
   const bot = S.mix ? S.mix === 'bot' : onBottom(S.species), [la, lo] = homeLL();
   const off = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => !SPECIES[k].inshore && !inSeason(k)).map((k) => tx(SPECIES[k].label)), sword = speciesFor(spOcean, la, lo).some(([k]) => k === 'swordD' || k === 'swordN');
   el.innerHTML = `<p class="hint">${busy ? tx('Updating with the newest charts…') : tx('Each fish by its best water in your run. It rates the water, not the bite. Tap one to see its spots.')}</p>${part(bot)}${part(!bot)}`
-    + `${off.length ? `<p class="hint">${tx('Not the season, or mostly closed: {l}.', { l: esc(off.join(', ')) })}</p>` : ''}${RANK.miss?.length ? `<p class="hint">${tx('Could not be scored right now: {l}.', { l: esc(RANK.miss.map((k) => tx(SPECIES[k].label)).join(', ')) })}</p>` : ''}${sword ? `<p class="hint">${tx('Swordfish are their own trip, so they are not ranked here.')}</p>` : ''}<p class="hint">${tx('Check the season and limits first')}.</p>`;
+    + `${off.length ? `<p class="hint">${tx('Not the season, or mostly closed: {l}.', { l: esc(off.join(', ')) })}</p>` : ''}${RANK.miss?.length ? `<p class="hint">${tx('Could not be scored right now: {l}.', { l: esc(RANK.miss.map((k) => tx(SPECIES[k].label)).join(', ')) })}</p>` : ''}${sword ? `<p class="hint">${tx('Swordfish are their own trip, so they are not ranked here.')}</p>` : ''}<p class="hint">${tx('A normal day is the same water at its usual warmth for the date (NOAA 1991-2020 average). Bottom fish are not compared.')}</p><p class="hint">${tx('Check the season and limits first')}.</p>`;
   el.querySelectorAll('button[data-k]').forEach((e) => { e.onclick = () => {
     RANK.on = false; map.closePopup(); $('species').value = e.dataset.k; $('species').onchange();
     if (innerWidth <= 1024) setFishCollapsed(true); else $('fishPanel').scrollTop = 0;
@@ -7138,31 +7193,58 @@ function openReading(latlng, title, pick, spot) {
 const DRIFT = { layer: L.layerGroup().addTo(map), LEEWAY: 0.05, STEP: 5 };   // 5% of the wind: about 1 kt of drift in 20 kt, no drift sock
 function llMove(la, lo, nmE, nmN) { return [la + nmN / 60, lo + nmE / 60 / Math.cos(la * Math.PI / 180)]; }
 function clearDrift(quiet) { DRIFT.layer.clearLayers(); if (!quiet && /drift|troll/i.test($('status').textContent)) status(''); }
-async function driftWind(lat, lon, at) {
-  try {
-    const W = await Promise.race([nwPoint(lat, lon), new Promise((_, r) => setTimeout(() => r(new Error('slow')), 5000))]);   // never wait long on wind
-    const t = at ?? Date.now() + S.fc * 3600e3; let k = 0;
-    W.hours.forEach((h, i) => { if (Math.abs(h - t) < Math.abs(W.hours[k] - t)) k = i; });
-    const ws = W.ws[k], wd = W.wd[k]; if (ws == null || wd == null) return null;
-    const to = (wd + 180) * Math.PI / 180;
-    return { kt: ws, from: wd, u: ws * Math.sin(to), v: ws * Math.cos(to) };
-  } catch (e) { return null; }
+const driftWinds = (lat, lon) => Promise.race([nwPoint(lat, lon), new Promise((_, r) => setTimeout(() => r(new Error('slow')), 5000))]).catch(() => null);   // never wait long on wind
+function driftWindAt(W, t) {
+  if (!W?.hours?.length) return null; let k = 0;
+  W.hours.forEach((h, i) => { if (Math.abs(h - t) < Math.abs(W.hours[k] - t)) k = i; });
+  const ws = W.ws[k], wd = W.wd[k]; if (ws == null || wd == null || Math.abs(W.hours[k] - t) > 3 * 3600e3) return null;
+  const to = (wd + 180) * Math.PI / 180;
+  return { kt: ws, from: wd, u: ws * Math.sin(to), v: ws * Math.cos(to) };
+}
+async function driftWind(lat, lon, at) { return driftWindAt(await driftWinds(lat, lon), at ?? Date.now() + S.fc * 3600e3); }
+// v262 (Tyler: "account for wind and tide in your drifts"): our current charts are the ocean model, which has no tide in it.
+// Meteo-France SMOC (Open-Meteo marine API, hourly, 1/12 deg) is the total current, tide included. Its tidal part is each
+// hour's current minus its own 25-hour average; that goes on top of our current, hour by hour. Off Nantucket it swings
+// ~2 kt each way every 6 hours; in the Gulf Stream it is almost nothing.
+const TIDE = new Map();
+function tideAt(lat, lon) {
+  const key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  if (!TIDE.has(key)) TIDE.set(key, Promise.race([
+    fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&hourly=ocean_current_velocity,ocean_current_direction&past_days=1&forecast_days=7&timezone=GMT&cell_selection=sea`)
+      .then((r) => (r.ok ? r.json() : null)).then((d) => {
+        const h = d?.hourly; if (!h?.time?.length) return null;
+        const n = h.time.length, t = h.time.map((x) => Date.parse(x + 'Z')), u = new Float32Array(n).fill(NaN), v = new Float32Array(n).fill(NaN);
+        for (let i = 0; i < n; i++) { const s = h.ocean_current_velocity[i], a = h.ocean_current_direction[i]; if (s == null || a == null) continue; const kt = s / 1.852, r = a * Math.PI / 180; u[i] = kt * Math.sin(r); v[i] = kt * Math.cos(r); }
+        const tu = new Float32Array(n).fill(NaN), tv = new Float32Array(n).fill(NaN);
+        for (let i = 0; i < n; i++) { let su = 0, sv = 0, c = 0; for (let j = Math.max(0, i - 12); j <= Math.min(n - 1, i + 12); j++) if (u[j] === u[j]) { su += u[j]; sv += v[j]; c++; } if (c >= 19 && u[i] === u[i]) { tu[i] = u[i] - su / c; tv[i] = v[i] - sv / c; } }
+        return { t, u: tu, v: tv };
+      }),
+    new Promise((z) => setTimeout(() => z(null), 5000))]).catch(() => null).then((x) => { if (!x) TIDE.delete(key); return x; }));
+  return TIDE.get(key);
+}
+function tideVec(T, ms) {                                        // the tidal current at that time, kt east and north
+  if (!T) return null; const f = (ms - T.t[0]) / 3600e3, i = Math.floor(f); if (!(i >= 0 && i < T.t.length - 1)) return null;
+  const w = f - i, a = [T.u[i], T.v[i]], b = [T.u[i + 1], T.v[i + 1]]; if (!(a[0] === a[0] && b[0] === b[0])) return null;
+  return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w];
 }
 // o: t = when (for the wind), up = minutes up-current to start, max = longest drift in minutes, grid = fish scores to stop on (null: time only)
 async function planDrift(lat, lon, o = {}) {
   if (!S.fc && !S.data.curb && !S.data.hf) { try { S.data.curb = await preCurrents(preZoneAt(L.latLng(lat, lon))); } catch (e) { /* none saved here */ } }
   const c0 = curAt(lat, lon); if (!c0) return { err: tx('No current reading here, so I can\'t work out the drift. Try a spot farther offshore.') };
-  const wind = await driftWind(lat, lon, o.t), UP = o.up ?? 20, MAX = o.max ?? 120;
-  const vel = (la, lo) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; if (wind) { u += DRIFT.LEEWAY * wind.u; v += DRIFT.LEEWAY * wind.v; } return [u, v]; };
+  const t0 = o.t ?? Date.now() + S.fc * 3600e3, UP = o.up ?? 20, MAX = o.max ?? 120;
+  const [W, TD] = await Promise.all([driftWinds(lat, lon), tideAt(lat, lon)]);    // both cached, both capped at 5 s
+  // the drift starts at t0 at the start point and reaches the spot UP minutes later; wind and tide are read for each step's time
+  const vel = (la, lo, ms) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; const w = driftWindAt(W, ms), td = tideVec(TD, ms);
+    if (w) { u += DRIFT.LEEWAY * w.u; v += DRIFT.LEEWAY * w.v; } if (td) { u += td[0]; v += td[1]; } return [u, v]; };
   const dry = (la, lo) => { const z = sample(S.data.bathy, la, lo); return z === z && z > -2; };
-  const step = (p, sgn) => { const w = vel(p[0], p[1]); if (!w) return null; const h = DRIFT.STEP / 60 * sgn; const q = llMove(p[0], p[1], w[0] * h, w[1] * h); return dry(q[0], q[1]) ? null : q; };
-  const v0 = vel(lat, lon), kt = Math.hypot(...v0);
-  // walk back up-current (20 min) for the start
-  let st = [lat, lon]; for (let m = 0; m < UP; m += DRIFT.STEP) { const q = step(st, -1); if (!q) break; st = q; }
+  const step = (p, sgn, ms) => { const w = vel(p[0], p[1], ms); if (!w) return null; const h = DRIFT.STEP / 60 * sgn; const q = llMove(p[0], p[1], w[0] * h, w[1] * h); return dry(q[0], q[1]) ? null : q; };
+  const tAt = t0 + UP * 60e3, v0 = vel(lat, lon, tAt), kt = Math.hypot(...v0), wind = driftWindAt(W, tAt), tide = tideVec(TD, tAt);
+  // walk back up-current for the start
+  let st = [lat, lon]; for (let m = 0; m < UP; m += DRIFT.STEP) { const q = step(st, -1, tAt - m * 60e3); if (!q) break; st = q; }
   const fish = o.grid !== undefined ? o.grid : S.data.fish && ['fish', 'ana'].includes(S.prod) ? S.data.fish : null, s0 = fish ? sample(fish, lat, lon) : NaN;
   const pts = [st]; let p = st, why = 'time';
   for (let m = DRIFT.STEP; m <= MAX; m += DRIFT.STEP) {
-    const q = step(p, 1); if (!q) { why = 'edge'; break; }
+    const q = step(p, 1, t0 + (m - DRIFT.STEP / 2) * 60e3); if (!q) { why = 'edge'; break; }
     pts.push(q); p = q;
     if (m >= UP + 10) {
       if (s0 === s0) { const s = sample(fish, q[0], q[1]); if (!(s === s) || s < Math.max(40, s0 - 15)) { why = 'water'; break; } }
@@ -7170,7 +7252,7 @@ async function planDrift(lat, lon, o = {}) {
     }
   }
   const mins = (pts.length - 1) * DRIFT.STEP;
-  return { kind: 'drift', pts, mins, kt, dir: (Math.atan2(v0[0], v0[1]) * 180 / Math.PI + 360) % 360, cur: Math.hypot(c0[0], c0[1]) * 1.94384, curTo: (Math.atan2(c0[0], c0[1]) * 180 / Math.PI + 360) % 360, wind, why, scored: s0 === s0 };
+  return { kind: 'drift', pts, mins, kt, dir: (Math.atan2(v0[0], v0[1]) * 180 / Math.PI + 360) % 360, cur: Math.hypot(c0[0], c0[1]) * 1.94384, curTo: (Math.atan2(c0[0], c0[1]) * 180 / Math.PI + 360) % 360, wind, tide: tide ? { kt: Math.hypot(...tide), to: (Math.atan2(tide[0], tide[1]) * 180 / Math.PI + 360) % 360 } : null, tideIn: !!TD, why, scored: s0 === s0 };
 }
 function planTroll(lat, lon) {
   const g = lineGrid('tl') || S.fishT || S.data.sst; if (!g) return { err: tx('No water temp here to find the break on.') };
@@ -7216,7 +7298,7 @@ function driftHtml(r) {
   return `<p>${tx('You drift about {k} kt toward {d} ({b}°T).', { k: r.kt.toFixed(1), d: dir8(r.dir), b: Math.round(r.dir) })} ${r.kt < 0.3 ? tx('That is very little drift, so bump the motor or let the kites pull you across the spot.') : ''}</p>`
     + `<p>${tx('Start at the green dot, up-current, so the drift carries you over this spot. The drift takes about {m} min.', { m: r.mins })} ${why}</p>`
     + `<p class="drf-ll">${tx('Start')}: ${fmtLL(a[0], a[1])}<br>${tx('Pick up')}: ${fmtLL(b[0], b[1])}</p>`
-    + `<small>${tx('Current {c} kt toward {cd}', { c: r.cur.toFixed(1), cd: dir8(r.curTo) })}${r.wind ? ` · ${tx('wind {w} kt from {wd}', { w: Math.round(r.wind.kt), wd: dir8(r.wind.from) })}` : ` · ${tx('no wind forecast, current only')}`}. ${tx('Assumes a boat that drifts about 1 kt in 20 kt of wind. A drift sock slows it.')}</small>`;
+    + `<small>${tx('Current {c} kt toward {cd}', { c: r.cur.toFixed(1), cd: dir8(r.curTo) })}${r.wind ? ` · ${tx('wind {w} kt from {wd}', { w: Math.round(r.wind.kt), wd: dir8(r.wind.from) })}` : ` · ${tx('no wind forecast, current only')}`}${r.tide ? ` · ${r.tide.kt < 0.15 ? tx('little tide') : tx('tide {t} kt toward {td}', { t: r.tide.kt.toFixed(1), td: dir8(r.tide.to) })}` : r.tideIn ? '' : ` · ${tx('no tide reading')}`}. ${tx('Assumes a boat that drifts about 1 kt in 20 kt of wind. A drift sock slows it.')}</small>`;
 }
 function mountDrift(el, lat, lng, pop, showOut) {
   const out = el.querySelector('.ppDrOut'), btn = el.querySelector('.ppDrift');

@@ -1,4 +1,5 @@
-// GET|POST /api/daily-recap: the 6 PM Eastern "Breakline daily" email to the owner.
+// GET|POST /api/daily-recap: the 6 PM Eastern "Breakline daily" email to the owner, and (v262) an 8 AM "Breakline overnight"
+// edition covering 6 PM to 8 AM plus the night's test rounds. ?test=1&am=1 sends a test of the morning one.
 // The prefetch Action calls this every ~10 minutes; it sends once per Eastern day, the first call at or after 6 PM
 // (report_log, schema v44, keeps it to one). ?test=1 sends one right now (at most one test per 15 minutes).
 // Recipients: Vercel env RECAP_TO (comma-separated), else NOTIFY_TO. Addresses in those lists, and plus-addressed
@@ -10,7 +11,7 @@
 // and anything that needs attention (data freshness, prefetch failures, slow chart loads, errors users saw, bug reports).
 import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
 
-const SEND_HOUR_ET = 18;
+const SEND_HOUR_ET = 18, AM_HOUR_ET = 8;
 const REPO = 'tcsudbrink/breakline';
 const LIVE = 'https://tcsudbrink.github.io/breakline/live/manifest.json';
 const PROD = { sst: 'Water temp', goes: 'Hourly temp', chl: 'Color', sss: 'Salinity', o2: 'Oxygen', tdep: 'Temp at depth', tbot: 'Bottom temp', phyc: 'Plankton',
@@ -43,19 +44,20 @@ async function run(request) {
   const now = new Date(), et = etParts(now), day = `${et.year}-${et.month}-${et.day}`;
   const sp = new URL(request.url).searchParams;
   if (sp.get('watch') === '1') return sp.get('kick') === '1' ? kick(now) : watch(now, to);
-  const test = sp.get('test') === '1';
+  const test = sp.get('test') === '1', am = test ? sp.get('am') === '1' : +et.hour >= AM_HOUR_ET && +et.hour < SEND_HOUR_ET;
   if (test) {
     const last = (await sbAdmin('report_log?day=eq.test&select=sent_at'))?.[0];
     if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ skipped: 'test sent in the last 15 minutes' });
     await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: 'test', sent_at: now.toISOString() }) });
   } else {
-    if (+et.hour < SEND_HOUR_ET) return json({ skipped: `before ${SEND_HOUR_ET}:00 ET` });
-    const claimed = await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ day }) });
-    if (!claimed?.length) return json({ skipped: `already sent for ${day}` });
+    if (+et.hour < AM_HOUR_ET) return json({ skipped: `before ${AM_HOUR_ET}:00 ET` });
+    const claimed = await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ day: am ? `${day}-am` : day }) });
+    if (!claimed?.length) return json({ skipped: `already sent for ${day}${am ? ' (morning)' : ''}` });
   }
   try {
-    const r = await build(now, request);
+    const r = await build(now, request, am);
     await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + r.subject, html: r.html, text: r.text });
+    if (am) return json({ ok: true, subject: r.subject });
     // roll the last 3 days into usage_daily (kept for Breakline Wrapped), then keep 90 days of raw usage events
     await sbAdmin('rpc/usage_rollup', { method: 'POST', body: JSON.stringify({ since: new Date(now - 3 * 864e5).toISOString() }) }).catch((e) => console.error('usage_rollup', String(e).slice(0, 200)));
     await sbAdmin(`usage_events?at=lt.${new Date(now - 90 * 864e5).toISOString()}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }).catch(() => {});
@@ -63,13 +65,13 @@ async function run(request) {
     return json({ ok: true, subject: r.subject });
   } catch (e) {
     console.error('daily-recap', e);
-    if (!test) await sbAdmin(`report_log?day=eq.${day}`, { method: 'DELETE' }).catch(() => {});   // let the next call retry
+    if (!test) await sbAdmin(`report_log?day=eq.${am ? `${day}-am` : day}`, { method: 'DELETE' }).catch(() => {});   // let the next call retry
     return json({ error: String(e).slice(0, 300) }, 500);
   }
 }
 
-async function build(now, request) {
-  const since = new Date(now - 864e5), sinceIso = since.toISOString();
+async function build(now, request, am = false) {
+  const since = new Date(now - (am ? 14 : 24) * 36e5), sinceIso = since.toISOString(), span = am ? 'overnight' : 'in the last 24 hours';
   const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback, authAct, aiLog] = await Promise.all([
     fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
     all('profiles?select=id,first_name,last_name,email,home_port'),
@@ -254,7 +256,8 @@ async function build(now, request) {
 
   // ---- email ----
   const activeN = per.size, anonN = anon.length;
-  const subject = `Breakline daily: ${activeN} active user${activeN === 1 ? '' : 's'}${avgVisit != null ? ` (avg visit ${Math.round(avgVisit)} min)` : ''}, ${newUsers.length} new sign-up${newUsers.length === 1 ? '' : 's'}, ${flags.length ? `${flags.length} to look at` : 'all healthy'}`;
+  const night = am ? await overnightTests(since) : [];
+  const subject = `Breakline ${am ? 'overnight' : 'daily'}: ${activeN} active user${activeN === 1 ? '' : 's'}${avgVisit != null ? ` (avg visit ${Math.round(avgVisit)} min)` : ''}, ${newUsers.length} new sign-up${newUsers.length === 1 ? '' : 's'}, ${flags.length ? `${flags.length} to look at` : 'all healthy'}`;
   const th = 'text-align:left;padding:6px 10px;border-bottom:2px solid #ddd;font-size:12px;color:#666;text-transform:uppercase;letter-spacing:.04em';
   const td = 'padding:6px 10px;border-bottom:1px solid #eee;vertical-align:top';
   const table = (head, rows) => `<table style="border-collapse:collapse;width:100%;font-size:14px;margin:0 0 6px">${head ? `<tr>${head.map((h) => `<th style="${th}">${h}</th>`).join('')}</tr>` : ''}${rows.map((r) => `<tr>${r.map((c) => `<td style="${td}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
@@ -263,17 +266,18 @@ async function build(now, request) {
   const LABEL = { free: 'free', pro: 'paid', trial: 'in trial', expired: 'trial ended', pastdue: 'payment failed' };
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;color:#1a1a1a;max-width:760px">
 <p style="margin:0 0 4px;font-size:12px;color:#888">${esc(fmtEt(since, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} to ${esc(fmtEt(now, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} ET</p>
-<h1 style="font-size:22px;margin:0 0 14px">Breakline daily recap</h1>
+<h1 style="font-size:22px;margin:0 0 14px">Breakline ${am ? 'overnight' : 'daily'} recap</h1>
 <table style="border-collapse:separate;border-spacing:6px;margin:0 -6px"><tr>${stat(activeN, 'active users')}${stat(avgVisit == null ? '-' : `${Math.round(avgVisit)} min`, 'avg visit')}${stat(visitsPerPerson == null ? '-' : visitsPerPerson.toFixed(1), 'visits per person')}${stat(anonN, 'signed-out visits')}${stat(newUsers.length, 'new sign-ups')}${stat(ac.pro || 0, 'paying')}${stat(ac.trial || 0, 'in trial')}${stat(real.length, 'accounts')}</tr></table>
 <p style="font-size:12px;color:#888;margin:4px 0 0">Accounts: ${byAccess.map(([k, n]) => `${n} ${LABEL[k]}`).join(' · ')}. Your own and test (name+tag@) accounts are left out of the counts. A visit is a stretch of use with no 30-minute gap; length counts minutes the app was in front and being touched.</p>
 ${h2(flags.length ? 'Needs attention' : 'Needs attention: nothing')}
 ${flags.length ? `<ul style="margin:0;padding-left:20px">${flags.map((f) => `<li style="margin:0 0 4px">${esc(f)}</li>`).join('')}</ul>` : '<p style="margin:0;color:#2a7d2a">Data is fresh, the prefetch is running and nobody hit an error.</p>'}
+${am ? `${h2('Overnight test rounds')}${night.length ? night.map((n) => `<p style="margin:0 0 4px"><a href="${esc(n.url)}">${esc(n.title)}</a></p>${n.lines.length ? `<ul style="margin:0 0 8px;padding-left:20px;font-size:13px">${n.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}`).join('') : '<p style="margin:0;color:#777">No test round reported overnight.</p>'}` : ''}
 ${!usage.length ? '<p style="margin:12px 0 0;padding:10px 12px;background:#fff8e1;border-radius:6px;font-size:13px">No app usage logged in this window yet. Usage logging started Dec 1, 2026, so Dec 2 is the first full day.</p>' : ''}
 ${h2('Top 5 users')}
 ${topRows.length ? table(['', 'User', 'Visits today', 'Where they looked', 'Used', 'Status'], topRows.map((r) => [r.i,
     `<b>${esc(r.who)}</b><br><span style="font-size:12px;color:#777">${esc(r.email || '')}<br>Home: ${esc(r.home)} · ${esc(r.plat)}</span>`,
     r.visits ? `<b>${r.visits}</b> visit${r.visits === 1 ? '' : 's'}<br><span style="font-size:12px;color:#777">avg ${r.avg} min · ${r.mins} min total</span>` : `signed in<br><span style="font-size:12px;color:#777">last ${esc(r.seen)} · older app, time not tracked</span>`,
-    esc(r.areas), `${esc(r.prods)}${r.did ? `<br><span style="font-size:12px;color:#777">${esc(r.did)}</span>` : ''}`, esc(r.status)])) : '<p style="margin:0;color:#777">No signed-in use in the last 24 hours.</p>'}
+    esc(r.areas), `${esc(r.prods)}${r.did ? `<br><span style="font-size:12px;color:#777">${esc(r.did)}</span>` : ''}`, esc(r.status)])) : `<p style="margin:0;color:#777">No signed-in use ${span}.</p>`}
 ${h2(`Ask Breakline: ${asks.length} question${asks.length === 1 ? '' : 's'} from ${askPeople} ${askPeople === 1 ? 'person' : 'people'}`)}
 ${asks.length ? asks.map((a) => {
     const bad = a.errs.length || !a.done || a.odd.length || a.toolErr.length;
@@ -288,7 +292,7 @@ ${a.ctx ? `<div style="font-size:11px;color:#999;margin:0 0 6px">App context sen
 <div style="white-space:pre-wrap;font-size:13px;background:#f7f9fb;border-radius:6px;padding:8px 10px">${a.answer ? esc(ans) : '<i>No answer came back.</i>'}</div>
 ${bad ? `<div style="font-size:12px;color:#c0392b;margin:6px 0 0">${[...a.errs.map((e) => `Error: ${e}`), ...(a.done ? [] : ['Never finished (the app stopped asking, or the person left).']), ...a.odd.map((o) => `Stopped: ${o}`), ...a.toolErr.map((x) => `Tool ${x.name} failed: ${(x.text || '').slice(0, 120)}`)].map(esc).join('<br>')}</div>` : ''}
 </div>`;
-  }).join('') : '<p style="margin:0;color:#777">No questions in the last 24 hours.</p>'}
+  }).join('') : `<p style="margin:0;color:#777">No questions ${span}.</p>`}
 ${h2('Where people are using it')}
 ${areaRows.length ? table(['Area (nearest port to the chart)', 'People', 'Active min'], areaRows.map((r) => [esc(r.a), r.people, r.mins])) : '<p style="margin:0;color:#777">Nothing logged yet.</p>'}
 ${platRows.length ? `<p style="font-size:13px;color:#555;margin:6px 0 0">Devices: ${platRows.map(([p, n]) => `${esc(p)} ${n}`).join(' · ')}</p>` : ''}
@@ -305,11 +309,22 @@ ${feedback.length ? `${h2('Feedback')}${table(null, feedback.map((f) => [esc(f.k
 ${h2('Activity')}
 <p style="margin:0;font-size:14px">${spots.length} spots saved · ${trips.length} trips recorded · ${catches.reduce((n, c) => n + (c.n || 1), 0)} fish logged · ${alerts.filter((a) => a.active).length} water alerts on</p>
 <p style="font-size:12px;color:#999;margin:24px 0 0">Sent by api/daily-recap.js at 6 PM ET. Raw events: Supabase &gt; usage_events; Ask Breakline: ai_log.</p></div>`;
-  const text = [subject, '', 'Needs attention:', ...(flags.length ? flags.map((f) => `- ${f}`) : ['- nothing']), '', 'Top users:',
+  const text = [subject, '', 'Needs attention:', ...(flags.length ? flags.map((f) => `- ${f}`) : ['- nothing']), '', ...(am ? ['Overnight test rounds:', ...(night.length ? night.flatMap((n) => [`- ${n.title} ${n.url}`, ...n.lines.map((l) => `    ${l}`)]) : ['- none reported']), ''] : []), 'Top users:',
     ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who}: ${r.visits ? `${r.visits} visits, avg ${r.avg} min, ${r.mins} min total` : `signed in (last ${r.seen})`}, ${r.areas}, ${r.status}`) : ['- none']), '',
     `Ask Breakline (${asks.length} questions):`, ...asks.flatMap((a) => [`- ${name(a.user)}, ${fmtEt(a.at, { hour: 'numeric', minute: '2-digit' })}: ${a.q}`, `  Looked up: ${a.steps.map((st) => st.name).join(' > ') || 'nothing'}`, `  Answer: ${a.answer.slice(0, 600)}`]), '',
     'Where:', ...areaRows.map((r) => `- ${r.a}: ${r.people} people`), '', 'Performance:', ...health.map((h) => `- ${h.k}: ${h.v}`)].join('\n');
   return { subject, html, text };
+}
+
+// v262: the night's test rounds (uat.yml opens one GitHub issue per round; the repo is public, so no token needed)
+async function overnightTests(since) {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/issues?state=all&per_page=20&since=${since.toISOString()}`, { headers: ghHeaders(), signal: AbortSignal.timeout(10000) });
+    const L = r.ok ? await r.json() : [];
+    return L.filter((i) => !i.pull_request && i.title.startsWith('Overnight test') && new Date(i.created_at) >= since).reverse().map((i) => ({
+      title: i.title, url: i.html_url,
+      lines: String(i.body || '').split('\n').filter((l) => /^- \*\*/.test(l) || /^\*\*Did not finish/.test(l)).map((l) => l.replace(/\*\*/g, '').replace(/^- /, '').slice(0, 220)).slice(0, 8) }));
+  } catch (e) { return [{ title: 'Could not read the test rounds from GitHub', url: `https://github.com/${REPO}/issues`, lines: [] }]; }
 }
 
 // ---------- prefetch watchdog (?watch=1) ----------

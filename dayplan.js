@@ -17,7 +17,7 @@ const $id = (i) => document.getElementById(i);
 const DP = { day: 0, plan: null, list: null, key: '', no: { bot: [], top: [], deep: [] }, tok: 0, skip: {}, layer: L.layerGroup().addTo(map) };
 const OPT = { out: true, troll: true, home: true, bot: 'best', top: 'best', leave: '', back: '16:00', drop: 1, deep: false, dp: 'best', deepH: 2, how: 'troll', ...store.get('dayOpt', {}) };
 const kite = () => OPT.how === 'kite';     // v260: the surface stops are fished by trolling or kite fishing (Steve: "plan the drifts")
-const topWord = (s) => (s.drifts ? 'Kite fish' : 'Troll');
+const topWord = (s) => (s.dk === 'kite' ? 'Kite fish' : 'Troll');
 const saveOpt = () => store.set('dayOpt', OPT);
 
 // ---------- when each fish feeds ----------
@@ -270,42 +270,59 @@ async function build(keep) {
     DP.plan = { tip, skip: { ...DP.skip }, home: [p[0], p[1], p[2]], off: off(), ymd: ymdOf(d), leave, end: r.end, nm: r.nm, legs: r.legs, kts: BOAT.kts, gph: BOAT.gph, sun,
       wx: w ? { label: w.label, cls: w.cls, seas: BLOutlook.seasTxt(w), wind: BLOutlook.windTxt(w), warn: w.warn || '', rank: w.warnRank || 0, at: ol.at, next: nd ?? null } : null,
       stops: r.stops.map((x, i) => ({ lat: +x.lat.toFixed(5), lon: +x.lon.toFixed(5), k: x.k, c: x.c, grp: x.grp, slot: x.slot, s: Math.round(x.s), fm: x.fm, a: r.plan[i][0], b: r.plan[i][1] })) };
-    if (kite() && DP.plan.stops.some((s) => s.grp === 'top')) { say(tx('Planning the drifts…')); await kiteDrifts(DP.plan, live); if (!live()) return; }
+    if (DP.plan.stops.some((s) => s.grp !== 'top' || kite())) { say(tx('Planning the drifts…')); await planDrifts(DP.plan, live); if (!live()) return; }
     store.set('dayPlan', DP.plan); msg.textContent = ''; show(true); status('');
   } catch (e) { console.warn('day plan', e); bad(e.message || tx('Something went wrong. Try again.')); }
   finally { if (live()) $id('dayGo').disabled = false; }
 }
 
 
-// ---------- kite fishing: the drifts at each surface stop ----------
-// Each drift starts 15 min up-current of the spot, so the current and wind carry the baits over it, and lasts up to 45 min
-// (or until it leaves the current readings or runs shallow). Then reel in, run back up and set the kites again: the run plus 10 min.
-// Drifts use the current as it is now (tomorrow's Stream is close to today's) and the wind forecast for each drift's hour.
-async function kiteDrifts(P, live) {
+// ---------- the drifts at each stop: kite fishing (v260) and, since v262, every bottom stop ----------
+// Kite: each drift starts 15 min up-current of the spot, so the current and wind carry the baits over it, and lasts up to 45 min.
+// Bottom: start far enough up-drift that the baits reach the bottom just before the spot (about 100 ft a minute with a bottom rig,
+// 200 with a deep-drop weight), drift 10 min past it (20 on a deep drop), reel up, run back up and drop again.
+// Either way a drift stops early if it runs shallow or out of current readings. Each step uses the current chart plus the tide
+// and the wind forecast for that step's time (app.js planDrift), so drifts later in the day turn with the tide.
+async function planDrifts(P, live) {
   for (const s of P.stops) {
-    if (s.grp !== 'top') continue;
-    const out = []; let t = s.a + 10 * MIN;                         // 10 min to put the kites up
-    while (t < s.b - 20 * MIN && out.length < 12) {
-      const max = Math.min(45, Math.floor((s.b - t) / MIN / 5) * 5);
-      const r = await planDrift(s.lat, s.lon, { t, up: 15, max, grid: null }); if (!live()) return;
+    delete s.drifts; delete s.driftErr; delete s.dk;
+    const bot = s.grp !== 'top'; if (!bot && !kite()) continue;
+    const ft = (s.fm || 0) * 6, drop = bot ? Math.min(15, Math.max(1, Math.ceil(ft / (ft > 600 ? 200 : 100)))) : 0;
+    const UP = bot ? Math.ceil((drop + 2) / 5) * 5 : 15, AFTER = bot ? (s.grp === 'deep' ? 20 : 10) : 30, SET = bot ? 3 : 10;   // SET: kites up / rigs baited
+    const out = []; let t = s.a + SET * MIN;
+    while (t < s.b - (bot ? 10 : 20) * MIN && out.length < (bot ? 16 : 12)) {
+      const max = Math.min(UP + AFTER, Math.floor((s.b - t) / MIN / 5) * 5); if (max < UP + 5) break;
+      const r = await planDrift(s.lat, s.lon, { t, up: UP, max, grid: null }); if (!live()) return;
       if (r.err) { s.driftErr = r.err; break; }
       const st = r.pts[0], en = r.pts[r.pts.length - 1], back = rangeBearing(st, en)[0];
       const slow = r.kt < 0.3;
       out.push({ a: t, b: slow ? s.b : t + r.mins * MIN, st: st.map((x) => +x.toFixed(5)), en: en.map((x) => +x.toFixed(5)), kt: +r.kt.toFixed(1), dir: Math.round(r.dir), slow,
+        tide: r.tide ? +r.tide.kt.toFixed(1) : null, tideTo: r.tide ? Math.round(r.tide.to) : null, wind: r.wind ? Math.round(r.wind.kt) : null, windFrom: r.wind ? Math.round(r.wind.from) : null,
         pts: r.pts.filter((_, i) => i % 3 === 0 || i === r.pts.length - 1).map(([a, b]) => [+a.toFixed(4), +b.toFixed(4)]) });
-      if (slow) break;                                              // the boat barely moves: one long drift, bump the motor
-      t += r.mins * MIN + back / BOAT.kts * H + 10 * MIN;
+      if (slow) break;                                              // the boat barely moves: one long drift (bump the motor, or anchor)
+      t += r.mins * MIN + back / BOAT.kts * H + SET * MIN;
     }
-    if (out.length) { s.drifts = out; s.back = +rangeBearing(out[0].st, out[0].en)[0].toFixed(1); }
+    if (out.length) { s.drifts = out; s.dk = bot ? 'bot' : 'kite'; s.drop = drop; s.back = +rangeBearing(out[0].st, out[0].en)[0].toFixed(1); }
   }
 }
+// drifts that repeat (same start within 0.1 nm, same way within 30 deg) show as one line: "7:30-12:05, 15 drifts"
+function driftGroups(D) {
+  const G = [];
+  for (const d of D) { const g = G[G.length - 1]; if (g && rangeBearing(g[0].st, d.st)[0] < 0.1 && Math.abs(((d.dir - g[0].dir + 540) % 360) - 180) <= 30) g.push(d); else G.push([d]); }
+  return G.map((g) => ({ ...g[0], b: g[g.length - 1].b, n: g.length }));
+}
 function driftList(s) {
-  if (s.grp !== 'top') return '';
-  if (!s.drifts) return s.driftErr ? `<small class="dp-why">${esc(s.driftErr)}</small>` : '';
-  const d0 = s.drifts[0];
-  const head = d0.slow ? tx('The boat barely drifts here ({k} kt), so plan one long drift and bump the motor to work the spot.', { k: d0.kt })
-    : tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.', { n: s.drifts.length, m: Math.round((d0.b - d0.a) / MIN), k: d0.kt, d: dir8(d0.dir), x: s.back });
-  return `<small class="dp-why">${head}</small><ol class="dp-drifts">${s.drifts.map((d, j) => `<li><b>${hm(d.a)}-${hm(d.b)}</b> ${tx('start')} ${fmtLL(d.st[0], d.st[1])} · ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}</li>`).join('')}</ol>`;
+  if (!s.drifts) return s.driftErr && (s.grp !== 'top' || kite()) ? `<small class="dp-why">${esc(s.driftErr)}</small>` : '';
+  const d0 = s.drifts[0], bot = s.dk === 'bot', m = Math.round((d0.b - d0.a) / MIN);
+  const turn = s.drifts.some((d) => Math.abs(((d.dir - d0.dir + 540) % 360) - 180) > 45);
+  let head = d0.slow ? (bot ? tx('The boat barely drifts here ({k} kt): anchor up-current of the spot, or bump the motor to hold over it.', { k: d0.kt })
+    : tx('The boat barely drifts here ({k} kt), so plan one long drift and bump the motor to work the spot.', { k: d0.kt }))
+    : bot ? tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Start up-drift so the baits are down ({f} ft, about {u} min to drop) as you cross the spot, then reel up, run {x} nm back and drop again.', { n: s.drifts.length, m, k: d0.kt, d: dir8(d0.dir), f: Math.round((s.fm || 0) * 6), u: s.drop, x: s.back })
+    : tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.', { n: s.drifts.length, m, k: d0.kt, d: dir8(d0.dir), x: s.back });
+  if (bot && !d0.slow && d0.kt > 2) head += ' ' + tx('That is fast for the bottom: use a drift sock, or bump the motor into the drift to slow it.');
+  if (turn) head += ' ' + tx('The tide or wind turns during this stop, so later drifts go another way. Use each start point.');
+  const why = (d) => [d.tide != null ? (d.tide < 0.15 ? tx('little tide') : tx('tide {t} kt toward {td}', { t: d.tide, td: dir8(d.tideTo) })) : '', d.wind != null ? tx('wind {w} kt from {wd}', { w: d.wind, wd: dir8(d.windFrom) }) : ''].filter(Boolean).join(', ');
+  return `<small class="dp-why">${head}</small><ol class="dp-drifts">${driftGroups(s.drifts).map((d) => `<li><b>${hm(d.a)}-${hm(d.b)}</b>${d.n > 1 ? ` ${tx('{n} drifts', { n: d.n })},` : ''} ${d.kt} kt ${dir8(d.dir)} · ${tx('start')} ${fmtLL(d.st[0], d.st[1])} · ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}${why(d) ? `<br><span class="dp-dw">${esc(why(d))}</span>` : ''}</li>`).join('')}</ol>`;
 }
 // v261 (round 18): a fish picked by hand can be closed. Plan it, but say so on the stop.
 function shutLine(s, P) {
@@ -344,7 +361,7 @@ const zone = (P) => (P.off === -new Date(P.leave).getTimezoneOffset() * MIN ? ne
 const gal = (P) => (P.gph ? Math.round(P.nm / P.kts * P.gph) : 0);
 function text(P) {
   const L0 = legs(P), out = [`${tx('Day plan')}: ${P.home[0]}, ${new Date(P.ymd + 'T12:00:00Z').toLocaleDateString(lang(), { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })}`, `${hm(P.leave)} ${tx('Leave {p}', { p: P.home[0] })}`];
-  P.stops.forEach((s, i) => { out.push(`${hm(s.a)}-${hm(s.b)} ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom')}: ${tx(label(s.k))} (${s.s}/100), ${fmtLL(s.lat, s.lon)}, ${fmTxt(s.fm)}, ${L0[i].nm.toFixed(1)} nm @ ${Math.round(L0[i].brg)}°T`); { const w = shutLine(s, P).replace(/<[^>]+>/g, ''); if (w) out.push(`   ${w}`); } (s.drifts || []).forEach((d, j) => out.push(`   ${tx('Drift {n}', { n: j + 1 })} ${hm(d.a)}-${hm(d.b)}: ${tx('start')} ${fmtLL(d.st[0], d.st[1])}, ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}`)); });
+  P.stops.forEach((s, i) => { out.push(`${hm(s.a)}-${hm(s.b)} ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom')}: ${tx(label(s.k))} (${s.s}/100), ${fmtLL(s.lat, s.lon)}, ${fmTxt(s.fm)}, ${L0[i].nm.toFixed(1)} nm @ ${Math.round(L0[i].brg)}°T`); { const w = shutLine(s, P).replace(/<[^>]+>/g, ''); if (w) out.push(`   ${w}`); } driftGroups(s.drifts || []).forEach((d) => out.push(`   ${d.n > 1 ? tx('{n} drifts', { n: d.n }) : tx('Drift')} ${hm(d.a)}-${hm(d.b)}: ${tx('start')} ${fmtLL(d.st[0], d.st[1])}, ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}, ${d.kt} kt ${dir8(d.dir)}`)); });
   out.push(`${hm(P.end)} ${tx('Back at the dock')}. ${P.nm.toFixed(0)} nm, ${dur(P.nm / P.kts * H)} ${tx('of running')}`); return out.join('\n');
 }
 function show(fit) {
