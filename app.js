@@ -3061,11 +3061,33 @@ async function gtDepth(win) {
 }
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
+async function fillDepth(g, win) {
+  const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
+  const d = g.dlat, e = g.dlon, j0 = Math.ceil((g.lat0 - win.s) / d - 1e-6), i0 = Math.ceil((g.lon0 - win.w) / e - 1e-6);
+  const lat0 = g.lat0 - Math.max(0, j0) * d, lon0 = g.lon0 - Math.max(0, i0) * e;      // same cells as the built-in file, so its part doesn't move
+  const ny = Math.ceil((win.n - lat0) / d - 1e-6) + 1, nx = Math.ceil((win.e - lon0) / e - 1e-6) + 1, v = new Float32Array(nx * ny);
+  const J = Math.max(0, j0), I = Math.max(0, i0);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const a = j - J, b = i - I, x = a >= 0 && a < g.ny && b >= 0 && b < g.nx ? g.v[a * g.nx + b] : sample(c, lat0 + j * d, lon0 + i * e);
+    v[j * nx + i] = x === x ? x : 10;     // no depth at any zoom: land
+  }
+  return { ...g, nx, ny, v, lat0, lon0, win: { ...win, stride: g.win.stride, static: true } };
+}
 async function loadBathy(onSharp) {
   await contourReady();
   const win = windowFor(1 / 240, 620, 0.5);
   let g = null;
-  if (map.getZoom() < 9) { await bathy2For(win); g = bathyFromStatic(win); }
+  if (map.getZoom() < 9) {
+    await bathy2For(win); g = bathyFromStatic(win);
+    // v252: a built-in file that covers only part of the view left the rest empty, and empty is drawn as land (water off
+    // Buenaventura east of 77.5 W). Draw it now, and fill the rest from the global depth tiles as soon as they land.
+    const key = `fill:${win.s},${win.n},${win.w},${win.e}`;
+    if (g && gtNew() && bathyBg !== key && (g.win.s > win.s || g.win.n < win.n || g.win.w > win.w || g.win.e < win.e)) {
+      const part = g; bathyBg = key;
+      fillDepth(part, win).then((f) => { if (bathyBg !== key) return; bathyBg = null; if (f) { useBathy(f); onSharp?.(); } })
+        .catch((e) => { console.warn('depth fill', e); if (bathyBg === key) bathyBg = null; });
+    }
+  }
   if (!g) {
     const hit = await sharpGet('depth');
     if (hit) g = hit.g;

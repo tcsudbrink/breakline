@@ -247,3 +247,16 @@ because you need that country's permit there. Boats from US ports get no spots i
 - **Swordfish** scored 100/100 off Westport, Washington, on depth and bottom temp alone. The West Coast fishery is off California and, in the past,
   Oregon; the gear is not authorized off Washington and rod catches are rare anywhere on that coast. Not offered from West Coast ports north of 42 N.
   The exact line is our call: no published northern limit was found.
+
+## v250 and v251 (Dec 11, 2026)
+
+- A rough day in Plan my day points to the closest good day, after it or before it.
+- **Stay in US water:** a checkbox for US ports whose run reaches Mexico's or the Bahamas' water. Off by default; when on, no spots past the line.
+- **Temps against buoys**, Dec 11, 4 AM ET, 12 coasts, water deeper than 20 fm: the daily chart missed by 0.8 F (median, 81 buoys) and the
+  hourly one by 0.4 F (56 buoys). The one miss over 4 F was NDBC 42022, where a cold front was cooling the water faster than a daily chart can show.
+
+## v252: water drawn as land, zoomed out (Dec 11, 2026)
+
+At wide zooms the chart used one built-in depth file when it covered 40% of the view, and drew whatever lay past its edge as land. Over 213 views
+(71 regions, zooms 6 to 8) 1,088 of 30,786 water spots had no depth, in 30 views, the Keys, South Florida and the Bahamas among them. The rest
+of the view now fills from the global depth tiles a moment after the first draw: 0 left. The overnight test checks for it.

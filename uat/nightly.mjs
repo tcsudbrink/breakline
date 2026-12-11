@@ -162,6 +162,19 @@ async function falseLand(z) {
     }
     if (pct >= 5) out.push(`${la.toFixed(1)},${lo.toFixed(1)} ${pct.toFixed(0)}%`);
   }
+  // Zoomed out, where a built-in depth file can end inside the view (Buenaventura east of 77.5 W, until v252). No "is the
+  // whole view covered" test here: a file that stops short IS the fault.
+  for (const Z of [6, 7, 8]) {
+    await app(`map.setView([${(s + n) / 2}, ${(w + e) / 2}], ${Z}, { animate: false }), 1`); let m = null;
+    for (let i = 0; i < 14; i++) {
+      await sleep(600);
+      m = await app(`(() => { const b = map.getBounds(), t = S.data.sst; if (!t) return null; let q = 0, k = 0;
+        for (let i = 0; i < 24; i++) for (let j = 0; j < 24; j++) { const y = b.getSouth() + (b.getNorth() - b.getSouth()) * (i + 0.5) / 24, x = b.getWest() + (b.getEast() - b.getWest()) * (j + 0.5) / 24, v = sample(t, y, x); if (v == null || v !== v) continue; k++; const d = depthAt(y, x); if (d !== d) q++; }
+        return k ? [100 * q / k, q, k] : [0, 0, 0]; })()`).catch(() => null);
+      if (m && m[0] < 1 && i > 1) break;
+    }
+    if (m && m[0] >= 1) out.push(`zoom ${Z} ${m[1]} of ${m[2]} spots`);
+  }
   if (out.length) bad(z, 'sea drawn as land (no depth)', out.join('; '));
 }
 
