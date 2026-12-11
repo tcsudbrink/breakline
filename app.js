@@ -2166,6 +2166,21 @@ function renderRelief() {
   else reliefLayer = L.imageOverlay(r.url, r.bounds, { pane: 'relief', className: 'smooth', opacity: 0.75 }).addTo(map);
 }
 
+// v240: the region can be partly clear while the water on screen is all cloud: that drew an empty chart and said "rest filled
+// from the last 24 h". Say it's clouds, and one tap goes to the cloud-free daily map.
+function cloudNote() {
+  const g = S.data.goes; if (S.prod !== 'goes' || !g?.v || S.fc > 0) return false;
+  const b = map.getBounds(); let w = 0, v = 0;
+  for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
+    const la = b.getSouth() + (b.getNorth() - b.getSouth()) * i / 16, lo = b.getWest() + (b.getEast() - b.getWest()) * j / 16;
+    if (!(depthAt(la, lo) < -3)) continue; w++; const x = sample(g, la, lo); if (x === x) v++;
+  }
+  if (w < 12 || v / w > 0.04) return false;
+  if ((ST.quiet[CLOUD_MSG] || 0) > Date.now()) { if (/^Loading/.test($('status').textContent)) status(''); return cloudNote.on = true; }      // just said it
+  status(CLOUD_MSG, true, () => document.querySelector('.prod[data-prod="sst"]')?.click()); return cloudNote.on = true;
+}
+const CLOUD_MSG = 'Clouds have covered this water for the last 24 hours, so no hourly temps. Tap here for the cloud-free daily map.';
+{ let t = null; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { const was = cloudNote.on; cloudNote.on = cloudNote(); if (was && !cloudNote.on && $('status').textContent === CLOUD_MSG) status(''); }, 600); }); }
 function viewValues(g, pad) {
   const b = pad ? map.getBounds().pad(pad) : map.getBounds(), out = [];
   for (let j = 0; j < g.ny; j++) {
@@ -2370,7 +2385,9 @@ async function loadCmems(s, win, day, target = 360, tries = 0) {
   // v165 (spec: Copernicus 400s at wide zoom): a wide view runs past 180 degrees or the Mercator pole cut, and a tile row
   // or column outside 0..2^z-1 answers 400. Keep the asks on the grid.
   const N = 2 ** z, cx = (v) => clamp(v, 0, N - 1);
-  const x0 = cx(tx(Math.max(win.w, -180), z)), x1 = cx(tx(Math.min(win.e, 179.999), z)), y0 = cx(ty(Math.min(win.n, 85), z)), y1 = cx(ty(Math.max(win.s, -85), z)), W = (x1 - x0 + 1) * 256, H = (y1 - y0 + 1) * 256;
+  // v240: a view across the 180 line (Tonga, Samoa, Fiji) needs the columns past it too; asked for by their wrapped number below
+  const over = win.e > 180 && spanLon < 180;
+  const x0 = over ? tx(win.w, z) : cx(tx(Math.max(win.w, -180), z)), x1 = over ? tx(win.e, z) : cx(tx(Math.min(win.e, 179.999), z)), y0 = cx(ty(Math.min(win.n, 85), z)), y1 = cx(ty(Math.max(win.s, -85), z)), W = (x1 - x0 + 1) * 256, H = (y1 - y0 + 1) * 256;
   const mos = new Float32Array(W * H).fill(NaN);
   const lo = s.log ? Math.log10(s.min) : s.min, hi = s.log ? Math.log10(s.max) : s.max;
   let ok = 0, lastErr;
@@ -2390,7 +2407,7 @@ async function loadCmems(s, win, day, target = 360, tries = 0) {
     await Promise.all(Array.from({ length: 8 }, async () => {
       while (next < list.length) {
         const [x, y] = list[next++];
-        try { put(await cmImage(cmTile(s, z, x, y, d)), x, y); ok++; } catch (e) { lastErr = e; miss?.push([x, y]); }
+        try { put(await cmImage(cmTile(s, z, x % N, y, d)), x, y); ok++; } catch (e) { lastErr = e; miss?.push([x, y]); }
       }
     }));
   };
@@ -4266,10 +4283,12 @@ function renderSpots() {
   const how = $('fishHow');
   if (how) { how.dataset.def ||= how.textContent; how.textContent = S.species === 'swordD' ? 'Daytime swords: scored only on bottom temp, the wall (steep bottom) and depth, best 250 to 400 fm and nothing under 200 fm. Surface temp does not count. Stream current is fine: the Florida drop is fished in it. A starting point, not a promise.' : S.mix === 'top' ? 'The best water in range for any fish you troll or cast to, with the fish that fits each spot. Every one is scored on its own temps, breaks, color, depth and current. Check seasons and limits before you go.' : S.mix === 'bot' ? 'The best bottom in range for any reef, wreck or deep-drop fish, with the fish that fits each spot. Scored on bottom temp, hard bottom, depth and current. Check seasons and limits before you go.' : how.dataset.def; }
   const home = PORTS.find((x) => x[0] === S.home);
-  el.innerHTML = (S.fishSpots || []).map((s, i) => {
+  // v240: 25 out of 100 is not a tip. When even the best spot is weak, say so first (50 is the same line the planner uses)
+  const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => s.score)) < 50;
+  el.innerHTML = (weak ? `<li class="off"><small>${tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
     return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
-  }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>';
+  }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>');
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
   { const n = $('meatNote'), on = meatable() && S.meat && !!S.fishSpots?.length; n.hidden = !on;
@@ -5317,6 +5336,7 @@ async function refresh() {
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
     else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
     else if (p.hourly && gg && gg.anyPct < 3) status('Clouds: GOES has had almost no clear view here in the last 24 hours. Use daily Temp.', true);
+    else if (cloudNote()) { /* said it */ }
     else if (p.hourly && gg) status(`${gg.clearPct}% clear this hour · rest filled from the last 24 h`);
     else if (S.prod === 'mld' && gg && !gg.via && viewValues(gg).length < 0.3 * gg.nx * gg.ny * 0.5) status('NOAA only computes mixed layer depth in warm (Gulf Stream) water; blank elsewhere.', true);
     else status('');
@@ -5372,7 +5392,7 @@ function updateDate() {
     const dy = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
     // v235: an hour from another day says which day
     const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
-    $('dLabel').textContent = innerWidth <= 640 ? (th ? `As of ${t(th)}` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
+    $('dLabel').textContent = innerWidth <= 640 ? (th ? (dy(th) === dy(Date.now()) ? `As of ${t(th)}` : new Date(th).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', timeZone: 'America/New_York' }).replace(',', '')) : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
     $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; paintPlayBtn(); return;   // v146: the play button says Next 12 h here
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
