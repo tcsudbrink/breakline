@@ -992,7 +992,16 @@ function covers(g, res, cells) {
 }
 
 // ---------- Contours ----------
+// v238: on a weak signal the contour script can fail to load, and then there was no depth at all: no lines, no depth scoring, and
+// the planner said no water scored well. Try it again, and if it never comes keep the depths and just leave the lines off.
+async function contourReady() {
+  for (let i = 0; i < 3 && !(window.d3?.contours && window.d3.extent); i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1200 * i));
+    for (const [f, fn] of [['array', 'extent'], ['contour', 'contours']]) if (!window.d3?.[fn]) await new Promise((r) => { const e = document.createElement('script'); e.src = `/vendor/d3-${f}.min.js?r=${i}`; e.onload = e.onerror = r; document.head.append(e); });
+  }
+}
 function contourRings(g, values, thresholds) {
+  if (!(window.d3?.contours && window.d3.extent)) return thresholds.map((value) => ({ value, rings: [] }));
   const gen = d3.contours().size([g.nx, g.ny]).thresholds(thresholds);
   return gen(values).map((c) => {
     const rings = [];
@@ -2994,6 +3003,7 @@ async function gtDepth(win) {
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 async function loadBathy(onSharp) {
+  await contourReady();
   const win = windowFor(1 / 240, 620, 0.5);
   let g = null;
   if (map.getZoom() < 9) { await bathy2For(win); g = bathyFromStatic(win); }
@@ -3636,7 +3646,16 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   // Temp breaks from the hourly field, except across the seam where hourly meets the daily fill (that edge isn't a real break)
   // v185: T is blended across the hourly/daily seam now, so its own gradient has no seam step in it
   // v207: breaks, edges and walls are the same for every fish with the same shore and deep-drop rules: work them out once
-  const stKey = [sp.offs, !!sp.drop, gid(fxP), gid(S.data.ssh), gid(fxF), gid(fxL), gid(fxW)].join('|');
+  // v238: what counts as a strong break or a steep bottom is judged on the water inside your run, not on whatever is on screen: the
+  // same haddock spot went from 83 to 100 as you zoomed in, because a wide view pulled in the canyon walls. And a bottom fish's
+  // slope is judged against the depths it lives in. No home port on this chart: the whole view, as before.
+  const hpN = PORTS.find((x) => x[0] === S.home), hlN = hpN ? hpN[2] + Math.round((VIEW_LNG - hpN[2]) / 360) * 360 : 0, rd = (S.maxRun || 60) / 60, rdo = hpN ? rd / Math.cos(hpN[1] * Math.PI / 180) : 0;
+  const normOf = (a, ok) => {
+    if (!hpN) return pctNorm(ok ? a.filter((x, k) => ok(k)) : a);
+    const inRun = (k) => Math.abs(g.lat0 + Math.floor(k / g.nx) * g.dlat - hpN[1]) <= rd && Math.abs(g.lon0 + (k % g.nx) * g.dlon - hlN) <= rdo && (!ok || ok(k));
+    const v = a.filter((x, k) => x > 0 && inRun(k)); return v.length > 150 ? pctNorm(v) : pctNorm(ok ? a.filter((x, k) => ok(k)) : a);
+  };
+  const stKey = [S.home, S.maxRun, sp.offs, !!sp.drop, gid(fxP), gid(S.data.ssh), gid(fxF), gid(fxL), gid(fxW)].join('|');
   const struct0 = FISH_IN.st[stKey] || (FISH_IN.st[stKey] = (() => {
   const gT = grad(T);
   // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
@@ -3677,12 +3696,14 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     }
     e0.weed = mark; weedE = raw(own);
   }
-  const nb = pctNorm(brk), nc = pctNorm(chlE), nbo = pctNorm(bot), ne = eddy ? pctNorm(eddy) : 1, np = plkE ? pctNorm(plkE) : 1;
+  const nb = normOf(brk), nc = normOf(chlE), ne = eddy ? normOf(eddy) : 1, np = plkE ? normOf(plkE) : 1;
   // scaled like the others, but never by less than a real edge: flat water stays flat instead of its noise counting as one
-  const nl = salE ? Math.max(0.02, pctNorm(salE)) : 1, nf = frtE ? Math.max(0.15, pctNorm(frtE)) : 1;
-  return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, nbo, ne, np, nl, nf, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne], weed: [e0.weed, 1] } };
+  const nl = salE ? Math.max(0.02, normOf(salE)) : 1, nf = frtE ? Math.max(0.15, normOf(frtE)) : 1;
+  return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf, nbo: {}, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne], weed: [e0.weed, 1] } };
   })());
-  const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, nbo, ne, np, nl, nf } = struct0;
+  const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf } = struct0;
+  const zLo = onBottom(spk) ? sp.fm / 2 : 0, zHi = onBottom(spk) ? sp.fmMax || (sp.fmBest ? sp.fmBest[1] * 1.3 : Infinity) : Infinity;
+  const nbo = struct0.nbo[`${zLo}|${zHi}`] ??= normOf(bot, (k) => { const f = -dep[k] / FATHOM; return f > zLo && f <= zHi; });
   // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
   let hard = null;
   if (sp.w.hard || sp.reef) {
@@ -3788,6 +3809,8 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const adj = new Map(order.slice(0, 4000).map((k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon, d = runNm(k, la, lo); return [k, score[k] * (1 - 0.006 * Math.max(0, d - 20))]; }));
     order = [...adj.keys()].sort((a, b) => adj.get(b) - adj.get(a));
   }
+  // v238: a spot 34 nm closer for one point less is the better trip. 20 nm of running is worth a point: enough to settle near ties, no more
+  else if (home) { const adj = new Map(order.map((k) => [k, score[k] - Math.min(S.maxRun, runNm(k, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) / 20])); order.sort((a, b) => adj.get(b) - adj.get(a)); }
   if (rank) { const rk = new Map(order.map((k) => [k, rank(k, score[k])])); order = order.filter((k) => rk.get(k) > 0).sort((a, b) => rk.get(b) - rk.get(a)); }
   const spots = [];
   for (const k of order) {
@@ -4223,7 +4246,7 @@ function renderSpots() {
   const home = PORTS.find((x) => x[0] === S.home);
   el.innerHTML = (S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
-    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
+    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>';
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
@@ -5077,7 +5100,7 @@ function wxGraph(t, wh, mh) {
   if (idx.length < 6) return '';
   const t0 = idx[0][1], t1 = idx[idx.length - 1][1], X = (tt) => L + (tt - t0) / (t1 - t0) * (W - L - R);
   const ft = (i) => (mh?.wave_height?.[i] != null ? mh.wave_height[i] * 3.28084 : null);
-  const kmax = Math.max(20, ...idx.map(([i]) => wh.wind_gusts_10m[i] || 0)) * 1.05, fmax = Math.max(6, ...idx.map(([i]) => ft(i) || 0)) * 1.1;
+  const kmax = Math.max(20, ...idx.map(([i]) => Math.max(wh.wind_gusts_10m?.[i] || 0, wh.wind_speed_10m[i] || 0))) * 1.05, fmax = Math.max(6, ...idx.map(([i]) => ft(i) || 0)) * 1.1;
   const Yk = (k) => T + (1 - k / kmax) * (H - T - B), Yf = (f) => T + (1 - f / fmax) * (H - T - B);
   let go = '', bars = '', days = '';
   for (let n = 0; n < idx.length; n++) {
@@ -5327,7 +5350,7 @@ function updateDate() {
     const dy = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
     // v235: an hour from another day says which day
     const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
-    $('dLabel').textContent = innerWidth <= 640 ? (th ? `${t(th)} temps` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
+    $('dLabel').textContent = innerWidth <= 640 ? (th ? `As of ${t(th)}` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
     $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; paintPlayBtn(); return;   // v146: the play button says Next 12 h here
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
@@ -5348,6 +5371,8 @@ function updateDate() {
     // the cloud-free daily maps post a day or two late: say it's the newest, and where today's water is
     if (!S.date && shown && shown < isoDate(new Date()) && p.family === 'sst' && curSrc('sst').gap) { $('dLabel').textContent = `${nice(shown)} (newest daily)`; $('dLabel').title = "NOAA and NASA post the cloud-free daily maps a day or two late. For today's water use Hourly; ▶ steps the newest map ahead on the currents."; }
     else $('dLabel').title = '';
+    // v238: model maps run on UTC days, so in the evening the newest one carries tomorrow's date
+    { const n0 = new Date(); if (!S.date && shown && Date.parse(shown) > Date.UTC(n0.getFullYear(), n0.getMonth(), n0.getDate())) { $('dLabel').textContent = `Newest · ${nice(shown)}`; $('dLabel').title = 'This map covers a UTC day, which starts in the evening here.'; } }
     if (!S.date && !S.fc && g?.date) (S.newest ||= {})[S.prod] = g.date;
     if (!S.date && shown && !PRODUCTS[S.prod].future) {        // v149: each layer posts on its own schedule; flag an old one
       // v235: by the day where the boater is, not UTC (which turns over at 7 PM Eastern, so evenings read a day too old)
@@ -6684,17 +6709,18 @@ function openReading(latlng, title, pick, spot) {
   const showOut = (out) => {
     out.classList.remove('pp-new'); void out.offsetWidth; out.classList.add('pp-new');
     let at = null, mine = true; const c = () => el.closest('.leaflet-popup-content');
-    const go = (smooth) => { const b = c(); if (!b || !mine || !out.isConnected) return; if (at != null && Math.abs(b.scrollTop - at) > 12) { mine = false; return; } at = Math.max(0, Math.min(b.scrollTop + out.getBoundingClientRect().top - b.getBoundingClientRect().top - 6, b.scrollHeight - b.clientHeight)); b.scrollTo({ top: at, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }); };
+    const go = (smooth) => { const b = c(); if (!b || !mine || !out.isConnected) return; el.style.setProperty('--ppfill', `${b.clientHeight - 6}px`); if (at != null && Math.abs(b.scrollTop - at) > 12) { mine = false; return; } at = Math.max(0, Math.min(b.scrollTop + out.getBoundingClientRect().top - b.getBoundingClientRect().top - 6, b.scrollHeight - b.clientHeight)); b.scrollTo({ top: at, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }); };
+    el.querySelectorAll('.pp-fill').forEach((x) => x.classList.remove('pp-fill')); out.classList.add('pp-fill');
     growPop(pop); go(true); for (const ms of [700, 2600]) setTimeout(() => { growPop(pop); go(false); }, ms);
   };
   const wb = el.querySelector('.ppwx');
   wb.onclick = async () => {
     wb.disabled = true; wb.textContent = 'Loading forecast…';
-    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); setTimeout(() => { wb.remove(); showOut(el.querySelector('.ppWxOut')); }, 0); }
+    try { el.querySelector('.ppWxOut').innerHTML = `<h5 class="pp-h">${tx('Weather')}</h5>${await spotForecast(lat, lng)}`; setTimeout(() => { wb.remove(); showOut(el.querySelector('.ppWxOut')); }, 0); }
     catch (e) { wb.disabled = false; wb.textContent = `${/overloaded|busy|responding/.test(e.message) ? 'Weather service busy' : 'Forecast unavailable'}: tap to try again`; }
   };
   const bb = el.querySelector('.ppbt');
-  bb.onclick = (e) => { e.stopPropagation(); bb.remove(); const o = el.querySelector('.ppBtOut'); mountBestTimes(o, lat, lng); requestAnimationFrame(() => showOut(o)); };
+  bb.onclick = (e) => { e.stopPropagation(); bb.remove(); const o = el.querySelector('.ppBtOut'); o.innerHTML = `<h5 class="pp-h">${tx('Best times')}</h5><div></div>`; mountBestTimes(o.lastChild, lat, lng); requestAnimationFrame(() => showOut(o)); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   el.querySelector('.pp3d').onclick = () => open3D(lat, lng, spot ? spot.name : pick ? pick.name : '');
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };

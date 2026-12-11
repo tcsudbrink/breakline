@@ -323,6 +323,10 @@ button.ghost { background: transparent !important; }
 .dp-two { display: flex; gap: 8px; margin: 6px 0; } .dp-two label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .dp-two input { width: 100%; box-sizing: border-box; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 14px system-ui, sans-serif; color-scheme: dark; }
 #dayGo { font-weight: 700; } #dayPanel.done :is(#dayForm, #dayGoRow) { display: none; }
+/* v238: the popup lands on the heading you tapped, a stay-in day says so first, and Plan it is the main button */
+.pp-h { margin: 2px 0 6px; font: 700 14px system-ui, sans-serif; color: var(--text); } .pp-fill { min-height: var(--ppfill, 0); }
+.dp-stay { border-color: #ff5d6c; } .dp-any { margin: 8px 0; } .dp-any > summary { cursor: pointer; padding: 10px 2px; font: 600 13.5px system-ui, sans-serif; color: var(--accent); }
+#dayGoRow { display: block; } #dayGo { width: 100%; background: #fbe36a; color: #101820; border: 0; border-radius: 8px; padding: 11px; font: 700 14.5px system-ui, sans-serif; } #dayGo:disabled { opacity: .6; }
 .dp-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0; } .dp-head button { background: none; border: 0; color: var(--accent); font: 600 13px system-ui, sans-serif; padding: 8px 4px; cursor: pointer; } #dayMsg.err { color: #ffb3b6; } #dayMsg:empty { display: none; }
 .dp-wx { margin: 8px 0; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); border-left-width: 4px; font-size: 12.5px; line-height: 1.4; background: #0f1d30; }
 .dp-wx.ol-great, .dp-wx.ol-good { border-left-color: #3ddc84; } .dp-wx.ol-fair { border-left-color: #ffb547; } .dp-wx.ol-poor { border-left-color: #ff5d6c; }

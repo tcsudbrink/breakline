@@ -192,3 +192,7 @@ Bottom temperature and depth carry the score. A 35-year survey of 24 fish found 
 | Greater amberjack | Cold surface water counts in full again. Hot surface water still barely counts | It was picking 52-57 F water off New England. The shelf bottom can be warmer than the surface in winter, so this is the careful choice, not a measured limit | Our judgment |
 
 The planner also weighs the run more: 100 nm costs as much as an hour on perfect water (our judgment), and good spots near the inlet are always considered.
+
+## v238: the score holds still (December 10, 2026)
+
+What counts as a strong break, edge or steep bottom is now judged on the water inside your run, and for bottom fish only on the depths they live in. It used to be judged on whatever was on screen, so one haddock spot went from 83 to 100 just by zooming in. Near ties go to the shorter run: 20 nm of running is worth one point (our judgment).
