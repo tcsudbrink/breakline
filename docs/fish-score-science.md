@@ -272,3 +272,20 @@ Scoring the other fish takes a second or two, and each one was cut to the chart'
 app's own zoom to the new spots) the grids no longer lined up: the list stayed the plain billfish list with the box ticked, so unticking it changed
 nothing. 2 of 9 forced tries before, 0 of 9 after. All fish in one ranking now share one view, in Plan my day too. Also fixed: "Stay in US water"
 didn't change the list while stepping through spots, and Next 12 h ignored both boxes when they changed and the mahi/tuna/wahoo one on later hours.
+
+## v257: Gulf oil rigs for yellowfin and blue marlin (Dec 11, 2026)
+
+The chart now shows the 1,046 platforms standing in the U.S. Gulf with names, blocks and water depth (BOEM/BSEE table, `build_rigs.py`). All 57
+over 1,000 ft match BOEM's list of permanent deepwater structures. Hoover and Gunnison have no removal date but nobody aboard, aren't on that
+list, and Hoover is being decommissioned ([OGJ](https://www.ogj.com/exploration-development/article/55297393/exxonmobil-lets-decommissioning-contract-for-hoover-diana-developments)), so both are left out.
+
+Rigs in 300 m (about 1,000 ft) or more add points. Like weed, they close part of the gap to a full structure score, so they never lower one.
+
+| Fish | Evidence | In the score |
+|---|---|---|
+| Yellowfin | Strong. [Price 2022](https://academic.oup.com/mcf/article/14/4/e210213/7819892): 110 tagged at rigs in 304 to 1,710 m off the Mississippi delta. 90 gave 221 stays, 5.4 days on average, 68 at most, longer at deeper rigs (P<0.01). 46 fish moved between rigs, up to 98 km. Receivers heard them within 2 km. No catch rates, May to November only | Closes up to 40% of the gap: full within 1.1 nm, nothing past 5.4 nm (10 km, the reach earlier FAD work gives). 60% of that at a 300 m rig, all of it from 1,200 m |
+| Blue marlin | Weak. No study measures distance to rigs. [Franks 2000](https://archimer.ifremer.fr/doc/00042/15301/12633.pdf) (a review) says anglers often catch marlin within 5 km of them; captains in Marlin magazine work the [up-current side](https://www.marlinmag.com/live-bait-blue-marlin). At moored FADs in Martinique blue marlin were 36 to 44% of the catch by weight ([GCFI 66](https://proceedings.gcfi.org/wp-content/uploads/2018/10/GCFI_66-122.pdf)). Against: one tracked fish off Hawaii only "briefly visited" a FAD ([Holland 1990](https://spo.nmfs.noaa.gov/sites/default/files/pdf-content/1990/882/holland.pdf)) | Half the weight (20%) and half the reach (2.7 nm). The card says it's captains' experience |
+
+How much they add is our judgment, not a published number. From four Gulf ports on December 11 it moved yellowfin picks by about 5 points and
+blue marlin by 0 to 2. The shelf platforms are drawn but add nothing. No Gulf season is kept for blue marlin: captains say April or May through
+fall ([Marlin magazine](https://www.marlinmag.com/story/travel/marlin-fishing-in-venice-louisiana/)), so winter picks show the right water, not proof that fish are there.

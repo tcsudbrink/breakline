@@ -480,6 +480,7 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
   spot: '<svg viewBox="0 0 34 14"><path d="M17 1 L22 7 L17 13 L12 7Z" fill="#ffb347" stroke="#000" stroke-width="1.4"/></svg>',
   reef: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.8" fill="#2ecc71" stroke="#000" stroke-width="1.2"/></svg>',
   ins: '<svg viewBox="0 0 34 14"><rect x="13.5" y="3.5" width="7" height="7" fill="#5fd3ff" stroke="#000" stroke-width="1.2"/></svg>',
+  rig: '<svg viewBox="0 0 34 14"><path d="M13 12 L17 1.5 L21 12 M11.5 12 L22.5 12 M14.8 7 L19.2 7" stroke="#000" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M13 12 L17 1.5 L21 12 M11.5 12 L22.5 12 M14.8 7 L19.2 7" stroke="#fff" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>',
   wreck: '<svg viewBox="0 0 34 14"><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#000" stroke-width="3.6"/><path d="M10 7 L24 7 M13.5 3 L13.5 11 M17 3 L17 11 M20.5 3 L20.5 11" stroke="#ff9f43" stroke-width="1.6"/></svg>',
   haven: '<svg viewBox="0 0 34 14"><rect x="12.5" y="2.5" width="9" height="9" fill="#39d98a" stroke="#000" stroke-width="1.2"/></svg>',
   obst: '<svg viewBox="0 0 34 14"><circle cx="17" cy="7" r="3.5" fill="none" stroke="#000" stroke-width="3"/><circle cx="17" cy="7" r="3.5" fill="none" stroke="#e6e6e6" stroke-width="1.3"/></svg>',
@@ -614,7 +615,7 @@ const S = {
   latest: null, latestHour: null,
   data: {},                       // key -> grid (window-tagged)
   range: {}, auto: true,
-  ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, ...store.get('ov', {}) },
+  ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, rigs: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
   species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
@@ -1569,6 +1570,7 @@ function drawChart(ctx, size) {
 
   if ((S.ov.cur || S.prod === 'cur') && (S.data.curb || S.data.hf)) drawCurrents(ctx, size);
   if (S.ov.wrecks) drawWrecks(ctx, size, z);
+  if (S.ov.rigs) drawRigs(ctx, size, z); else RIGLBL = [];
   if (S.prod === 'ana') { drawAnalysis(ctx, size, boxes); flushLabels(ctx); LABELQ = null; }
   if (S.prod === 'fish' || S.prod === 'ana') drawHotspots(ctx);
   if (S.fwHits) drawFindWater(ctx);
@@ -1591,6 +1593,7 @@ function drawChart(ctx, size) {
     ctx.textAlign = 'center';
   }
   SPOT_SAID.clear(); syncShut();
+  if (RIGLBL.length) drawRigNames(ctx, size, boxes);
   if (S.ov.spots) drawSpots(ctx, size, z, boxes);
   if (S.ov.places) drawPlaces(ctx, size, z, boxes);
 
@@ -2064,6 +2067,51 @@ function spotsNear(lat, lon, nm = 1.5) {
     const d = rangeBearing([lat, lon], [r[0], r[1]]); if (d[0] <= nm) out.push([d[0], d[1], r]);
   }
   return out.sort((a, b) => a[0] - b[0]).slice(0, 3);
+}
+
+// ---------- v257: Gulf oil and gas platforms (data/rigs.json, built by build_rigs.py from the government's monthly list) ----------
+// [lat, lon, name or '', depth in meters, area and block], deepest first. They used to be unnamed dots, off until you found the checkbox.
+let RIGS = null, RIGLBL = [];
+const rigsReady = firstDraw.then(() => fetch('data/rigs.json')).then((r) => r.json()).then((d) => { RIGS = d.rows; if (S.prod === 'fish' && SPECIES[S.species]?.rig && S.data.sst && rigsInRun()) { try { buildFish(); } catch (e) { console.warn('rigs', e); } } chart?.draw(); }).catch(() => {});
+const RIG_DEEP = 300;                                          // meters: the shallowest rig in the yellowfin tagging study stood in 304
+const rigName = (r) => (r[2] ? tx('{n} rig', { n: r[2] }) : tx('{n} platform', { n: r[4] }));
+const rigsInRun = () => { const p = PORTS.find((x) => x[0] === S.home), d = (S.maxRun || 60) / 60 + 0.2; return !!p && (RIGS || []).some((r) => r[3] >= RIG_DEEP && Math.abs(r[0] - p[1]) < d && Math.abs(r[1] - p[2]) < d * 1.2); };
+function rigGlyph(ctx, x, y, k) {                              // a derrick: two legs, a cross brace and the deck
+  ctx.beginPath(); ctx.moveTo(x - 4 * k, y + 5 * k); ctx.lineTo(x, y - 6 * k); ctx.lineTo(x + 4 * k, y + 5 * k); ctx.moveTo(x - 5.5 * k, y + 5 * k); ctx.lineTo(x + 5.5 * k, y + 5 * k); ctx.moveTo(x - 2.3 * k, y + 0.5 * k); ctx.lineTo(x + 2.3 * k, y + 0.5 * k); ctx.stroke();
+}
+function drawRigs(ctx, size, z) {
+  RIGLBL = []; if (!RIGS || z < 6) return;
+  const b = map.getBounds().pad(0.03), occ = new Set(), gap = z < 8 ? 16 : 12;
+  ctx.save(); ctx.lineCap = ctx.lineJoin = 'round';
+  for (const r of RIGS) {
+    const deep = r[3] >= RIG_DEEP; if (!deep && z < 8) break;    // deepest first, so the rest are shallow
+    if (r[0] < b.getSouth() || r[0] > b.getNorth() || r[1] < b.getWest() || r[1] > b.getEast()) continue;
+    const [x, y] = project(r[0], r[1]);
+    if (z < 10.5) { const k = `${Math.floor(x / gap)},${Math.floor(y / gap)}`; if (occ.has(k)) continue; occ.add(k); }   // hundreds on the shelf: thin them until you zoom in
+    const k = deep ? (z < 7.5 ? 0.85 : 1.15) : z < 9.5 ? 0.55 : 0.8;
+    ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.lineWidth = deep ? 4.4 : 3.2; rigGlyph(ctx, x, y, k); ctx.strokeStyle = deep ? '#fff' : '#e3d9c6'; ctx.lineWidth = deep ? 1.9 : 1.3; rigGlyph(ctx, x, y, k);
+    if (r[2] ? (deep ? z >= 7 : z >= 9.5) : z >= 10.5) RIGLBL.push([x, y, r[2] || r[4], k]);
+  }
+  ctx.restore();
+}
+function drawRigNames(ctx, size, boxes) {
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = '700 11px system-ui, sans-serif';
+  for (const [x, y, name, k] of RIGLBL) {
+    const w = ctx.measureText(name).width;
+    for (const [x0, y0] of [[x + 8 * k, y], [x - 9 * k - w, y], [x - w / 2, y - 14 * k], [x - w / 2, y + 14 * k]]) {   // right, left, above, below: the first that's clear
+      const bx = [x0 - 2, y0 - 7, x0 + w + 2, y0 + 7];
+      if (bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100 || boxes.some((o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]))) continue;
+      boxes.push(bx); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(name, x0, y0); ctx.fillStyle = '#fff'; ctx.fillText(name, x0, y0); break;
+    }
+  }
+  ctx.restore(); ctx.textAlign = 'center';
+}
+// the rigs by a tap: within 1.5 nm, or under your finger when zoomed out
+function rigsNear(lat, lon) {
+  if (!RIGS || !S.ov.rigs) return [];
+  const a = map.latLngToContainerPoint([lat, lon]), px = 14, nm = Math.max(1.5, map.containerPointToLatLng([a.x, a.y]).distanceTo(map.containerPointToLatLng([a.x + px, a.y])) / 1852), out = [];
+  for (const r of RIGS) { if (Math.abs(r[0] - lat) > nm / 55 || Math.abs(r[1] - lon) > nm / 48 || (r[3] < RIG_DEEP && map.getZoom() < 8)) continue; const d = rangeBearing([lat, lon], [r[0], r[1]]); if (d[0] <= nm) out.push([d[0], d[1], r]); }
+  return out.sort((p, q) => p[0] - q[0]).slice(0, 2);
 }
 
 // ---------- Live NDBC buoys ----------
@@ -3503,6 +3551,14 @@ const reefFit = (fm, la, lo) => (lo < -79.65 && la > 24.25 && oceanSide(la, lo) 
 // under cloud, and bigger mahi often hold away from the mats, so no weed seen is never a mark against a spot. Atlantic, Gulf and
 // Caribbean only (the algae index we save; sargassum isn't a Pacific thing). Weed drifts, so an older sighting counts for less.
 SPECIES.mahi.weed = 0.4;
+// v257 (Tyler: "putting the rigs on the map, showing where to catch tuna and blue marlin"): deepwater Gulf rigs, same rule as
+// weed: they close part of the gap to a full structure score, so they only ever add. Yellowfin: 90 of 110 fish tagged off the
+// Mississippi delta stayed at rigs, 5.4 days on average, longer at deeper ones (Price 2022, rigs in 304 to 1,710 m). Blue marlin:
+// captains' practice only, nobody has measured it, so half the weight, half the reach (a review puts catches within 5 km, Franks
+// 2000) and the card says so. Receivers at the rigs heard tuna within 2 km (full credit); floating objects draw them from ~10 km. Sources in docs/fish-score-science.md.
+Object.assign(SPECIES.yellowfin, { rig: 0.4, rigOut: 5.4 }); Object.assign(SPECIES.blue, { rig: 0.2, rigOut: 2.7 });
+const RIG_IN = 1.1, rigWorth = (nm, m, out) => (m < RIG_DEEP ? 0 : (0.6 + 0.4 * clamp((m - RIG_DEEP) / 900, 0, 1)) * clamp((out - nm) / (out - RIG_IN), 0, 1));
+const rigBest = (la, lo, out) => { const cl = Math.cos(la * Math.PI / 180); let best = null, v = 0; for (const r of RIGS || []) { if (r[3] < RIG_DEEP) break; const nm = Math.hypot((r[0] - la) * 60, (r[1] - lo) * 60 * cl); if (nm < out && rigWorth(nm, r[3], out) > v) { v = rigWorth(nm, r[3], out); best = { nm, r }; } } return best; };
 const WEED_AGE = [1, 0.85, 0.65, 0.35];                      // seen the newest day, the day before, 2 days before, earlier this week
 const weedWorth = (nm, age) => WEED_AGE[age] * clamp(1 - (nm - 2) / 4, 0, 1);   // full within 2 nm of it, nothing from 6
 const MLD_LO = 150, MLD_HI = 200, mldFit = (ft) => 1 + 0.1 * clamp((MLD_LO - ft) / 75, 0, 1) - 0.1 * clamp((ft - MLD_HI) / 150, 0, 1);
@@ -3675,7 +3731,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || winterSal(sp) ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -3804,6 +3860,17 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
     hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
   }
+  let rigE = null;
+  if (sp.rig && RIGS) {
+    const ry = Math.ceil(sp.rigOut / (Math.abs(g.dlat) * 60));
+    for (const [la, lo, , m] of RIGS) {
+      if (m < RIG_DEEP) break;
+      const j = Math.round((la - g.lat0) / g.dlat), i = Math.round((lo - g.lon0) / g.dlon), cx = Math.abs(g.dlon) * 60 * Math.cos(la * Math.PI / 180), rx = Math.ceil(sp.rigOut / cx);
+      for (let y = Math.max(0, j - ry); y <= Math.min(g.ny - 1, j + ry); y++) for (let x = Math.max(0, i - rx); x <= Math.min(g.nx - 1, i + rx); x++) {
+        const v = rigWorth(Math.hypot((g.lat0 + y * g.dlat - la) * 60, (g.lon0 + x * g.dlon - lo) / Math.abs(g.dlon) * cx), m, sp.rigOut), k = y * g.nx + x; if (v > 0) { rigE ||= new Float32Array(n); if (v > rigE[k]) rigE[k] = v; }
+      }
+    }
+  }
   const mud = sp.mud && SB ? mudGrid(g) : null, bed = sp.bed && SB ? mudGrid(g, sp.bed) : null;
   const score = new Float32Array(n).fill(NaN);
   const home = PORTS.find((x) => x[0] === S.home), W = sp.w, wAll = W.brk + W.chl + W.bot + W.eddy + (W.hard || 0) + (W.frt || 0) + (W.sal || 0);
@@ -3847,7 +3914,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     // no front or salinity reading here: the rest carries the score, as if that layer weren't part of it
     const wk = wAll / (wAll - (W.frt && pf !== pf ? W.frt : 0) - (W.sal && pl !== pl ? W.sal : 0));
     const base = wk * (W.brk * pb + W.chl * pc + W.bot * po + W.eddy * pe + (W.hard || 0) * ph + (pf === pf ? W.frt * pf : 0) + (pl === pl ? W.sal * pl : 0));
-    const pw = weedE ? weedE[k] : 0, pr = sp.reef ? reefFit(fm, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) * (0.7 + 0.3 * ph) : 0, struct = base + (1 - base) * ((sp.weed || 0) * pw + (sp.reef || 0) * pr);       // weed closes part of the gap to full: it can only add
+    const pw = weedE ? weedE[k] : 0, pr = sp.reef ? reefFit(fm, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) * (0.7 + 0.3 * ph) : 0, pg = rigE ? rigE[k] : 0, struct = base + (1 - base) * ((sp.weed || 0) * pw + (sp.reef || 0) * pr + (sp.rig || 0) * pg);       // weed closes part of the gap to full: it can only add
     const sw = sp.structW || 0.7;
     let s = 100 * tf * (1 - sw + sw * struct), st = null;
     if (rec) {
@@ -3857,6 +3924,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
       add('brk', W.brk, pb); add(pcC === pcC && pcC >= 0.6 * pp ? 'chl' : fxP ? 'plk' : 'chl', W.chl, pc); add('frt', W.frt, pf); add('sal', W.sal, pl);
       if (eddy) add('ssh', W.eddy, pe); add('wall', W.bot, po); add('hard', W.hard, ph);
       if (pr > 0.02) on('reef', t + 100 * tf * sw * (struct - base));
+      if (pg > 0.02) on('rig', t + 100 * tf * sw * (struct - base));
       if (fxW && (pw > 0 || weedClear(fxW, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon))) on('weed', t + 100 * tf * sw * (struct - base));
     }
     const on2 = (key) => { if (st) st.push([key, s]); };
@@ -3868,7 +3936,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const ox = oxy[k];
     if (ox === ox) { s = Math.min(100, s * (sp.ox === 'up' ? 1 + 0.1 * clamp((OX_UP - ox) / 2, 0, 1) : 1 - 0.5 * clamp((OX_DN - ox) / 1.5, 0, 1))); on2('ox'); }
     const ml = mix[k]; if (ml === ml) { s = Math.min(100, s * mldFit(ml)); on2('mld'); }
-    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, sal: sal[k], frt: frt[k] });
+    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
@@ -3914,14 +3982,14 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
-    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, md, gb } = rec;
+    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, ox, ml, md, gb } = rec, rig = pg > 0.02 ? rigBest(la, lo, sp.rigOut) : null;
     let weed = null;                                             // the sighting that counted
     if (pw > 0.12) { const cl = Math.cos(la * Math.PI / 180); let best = 0; for (const p of weedSeen(fxW)) { const nm = Math.hypot((p[0] - la) * 60, (p[1] - lo) * 60 * cl), v = weedWorth(nm, p[2]); if (v > best) { best = v; weed = { nm, age: p[2], day: fxW.days[p[2]] || null }; } } }
     const why = sp.surfW === 0 ? [] : [`${T[k].toFixed(1)}°F${hourly[k] ? '' : ' (daily)'}`];
     if (sf === sf) why.push(`${Tsub[k].toFixed(0)}°F at ${ZLEV[sp.sub[0]].l.replace('~', '')}`);
     if (bf === bf) why.push(`${Tbot[k].toFixed(0)}°F on the bottom`);
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
-    if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pr > 0.5) why.push('on the reef edge'); if (weed) why.push(weed.nm < 1.5 ? 'on floating weed' : 'floating weed close by'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ml < MLD_LO - 25) why.push('shallow mixed layer'); if (ph > 0.6) why.push('on charted reefs / wrecks');
+    if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pr > 0.5) why.push('on the reef edge'); if (rig) why.push(`${rig.nm < 1.5 ? 'at' : `${Math.round(rig.nm)} nm from`} ${rig.r[2] ? `the ${rig.r[2]} rig` : 'a deepwater rig'}`); if (weed) why.push(weed.nm < 1.5 ? 'on floating weed' : 'floating weed close by'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ml < MLD_LO - 25) why.push('shallow mixed layer'); if (ph > 0.6) why.push('on charted reefs / wrecks');
     if (gb > 0.75) why.push('right bottom');
     if (md > 0.75) why.push('mud bottom');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
@@ -3930,7 +3998,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
-      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
+      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
     if (spots.length >= 8) break;
   }
@@ -4052,7 +4120,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length].join('|');
+const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const box = fishBox, my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -6519,6 +6587,11 @@ const INFO = {
     const k = { reef: 'An artificial or natural reef', pier: 'A fishing pier', jetty: 'A jetty or rock wall', rock: 'A rock pile or hard bottom', 'shoal/bar': 'A shoal or sandbar', inshore: 'A known inshore spot' }[kind] || 'A known fishing spot';
     return P3(`${k} from public fishing-spot lists.`, 'Structure holds bait, and bait holds fish.', 'Pelagics usually sit on the up-current side, where bait gets pushed up; bottom fish hold in the slack water down-current. Expect other boats on popular spots.');
   },
+  rig(g) {
+    const deep = g[3] >= RIG_DEEP;
+    return P3("An oil and gas platform, from the U.S. government's current list.", deep ? 'Deepwater rigs hold bait and tuna. Yellowfin tagged off Louisiana stayed around one rig for 5 days on average, and longer at the deeper ones.' : 'The legs work like a reef: bait, snapper, amberjack and cobia hold on them.',
+      'Start on the up-current side, where bait stacks up. Keep clear of work boats, and expect a few rigs to have moved or gone since the list came out.');
+  },
   wreck(kind) {
     return P3(`A charted ${kind.toLowerCase()} from NOAA.`, 'Hard structure on the bottom attracts bait and bottom fish.', 'Bottom fish, amberjack and cobia often hold here. Keep trolling gear clear of it.');
   },
@@ -6553,6 +6626,7 @@ function readings(lat, lon) {
   for (const [d, b, sp] of spotsNear(lat, lon)) {
     r.push([sp[3] === 'reef' ? 'Reef' : INSHORE_KINDS.has(sp[3]) ? sp[3][0].toUpperCase() + sp[3].slice(1) : 'Spot', `${sp[2]}${sp[6] ? ` · ${sp[6]}` : ''} · ${d.toFixed(2)} nm @ ${Math.round(b)}°T <small>(${sp[4]})</small>`, INFO.spot(sp[3])]);
   }
+  for (const [d, b, g] of rigsNear(lat, lon)) r.push(['Rig', `${esc(rigName(g))}${g[2] ? ` (${esc(g[4])})` : ''} · ${tx('in {n} of water', { n: fmTxt(g[3] / FATHOM) })} · ${d.toFixed(1)} nm @ ${Math.round(b)}°T`, INFO.rig(g)]);
   for (const [d, w] of wrecksNear(lat, lon)) {
     const kind = w[2] === 'W' ? 'Wreck' : w[2] === 'F' ? 'Fish haven' : 'Obstruction';
     r.push([kind, `${w[5] ? `${w[5]} · ` : ''}${w[3] || ''}${w[4] != null ? ` · ${Math.round(w[4] * 3.28084)} ft over` : ''} · ${d.toFixed(2)} nm`, INFO.wreck(kind)]);
@@ -6595,6 +6669,7 @@ function keyHtml() {
   if (S.prod === 'fish') row('pick', '<b>Where to fish pick.</b> 1 = best water for your species inside your run.');
   if (S.ov.spots) { row('spot', 'Named fishing spot (lump, hill, canyon tip...).'); row('reef', 'Artificial reef or charted fishing mark.'); row('ins', 'Inshore mark (zoom in).'); }
   if (S.ov.wrecks) { row('wreck', 'Wreck (NOAA chart).'); row('haven', 'Fish haven / artificial reef (NOAA chart).'); row('obst', 'Obstruction (NOAA chart).'); }
+  if (S.ov.rigs && (RIGS || []).some((r) => map.getBounds().contains([r[0], r[1]]))) row('rig', 'Oil and gas platform. Bigger = deepwater rig, 1,000 ft or more.');
   if (S.ov.ports) { row('home', 'Your home inlet: range and bearing are measured from here.'); row('port', 'Other inlets and ports.'); }
   row('land', 'Land.');
   const colors = S.weedOnly ? 'Water temp in gray (lighter = warmer), faded back so the weed stands out. Tap <b>Temp</b> for the full colors.'
@@ -6744,11 +6819,13 @@ function spotInfo(w) {
 function openReading(latlng, title, pick, spot) {
   if (spot) title = `<span class="pp-sico">${spotSvg(iconOf(spot))}</span><span class="pp-sname">${esc(spot.name)}</span>`;
   const { lat, lng } = latlng;
+  const rg = !title && !pick && rigsNear(lat, lng).find(([, , r]) => map.latLngToContainerPoint([r[0], r[1]]).distanceTo(map.latLngToContainerPoint([lat, lng])) <= 14)?.[2];   // a tap on a rig: say which
+  if (rg) title = `<b>${esc(rigName(rg))}</b>${rg[2] ? ` <small>${esc(rg[4])}</small>` : ''}`;
   // Build the popup as a DOM element (not an HTML string): Leaflet re-renders string content when it pans
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
-    <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
+    <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
   // Now the four you check first sit in one row at the top, and a real button under them opens the full list in place.
@@ -7630,10 +7707,10 @@ const photoPane = map.createPane('photo'); photoPane.style.zIndex = 330; photoPa
 const radarPane = map.createPane('radar'); radarPane.style.zIndex = 440; radarPane.style.pointerEvents = 'none';
 const xRender = L.canvas({ pane: 'xover', padding: 0.3 });
 
-// ---- protected areas, wind leases + turbines, Gulf oil & gas platforms (data/overlays.json, built by build_overlays.py) ----
+// ---- protected areas, wind leases + turbines (data/overlays.json, built by build_overlays.py) ----
 let OVX = null;
 const ovxReady = () => OVX || (OVX = fetch('data/overlays.json').then((r) => r.json()).catch(() => null));
-const xLayers = { mpa: null, wind: null, rigs: null };
+const xLayers = { mpa: null, wind: null };
 // v233: places closed to bottom fishing for groundfish right now, drawn whenever one of those fish is picked (or the protected areas are on)
 var shutLayer = null, shutKey = '', shutReady = true;      // var: the chart can draw before this line has run
 function syncShut() {
@@ -7652,7 +7729,7 @@ const shutDay = (md) => new Date(2026, +md.slice(0, 2) - 1, +md.slice(3)).toLoca
 const linkSafe = (u) => (/^https?:\/\//.test(u || '') ? u : null);
 async function syncXover() {
   const want = (k) => !!S.ov[k];
-  if (!['mpa', 'wind', 'rigs'].some(want)) { for (const k in xLayers) if (xLayers[k]) map.removeLayer(xLayers[k]); return; }
+  if (!['mpa', 'wind'].some(want)) { for (const k in xLayers) if (xLayers[k]) map.removeLayer(xLayers[k]); return; }
   const d = await ovxReady(); if (!d) return;
   if (want('mpa') && !xLayers.mpa) {
     xLayers.mpa = L.layerGroup(d.mpa.map((m) => L.polygon(m.r.map((r) => r.map(([x, y]) => [y, x])), { renderer: xRender, color: '#ff5d6c', weight: 1.4, dashArray: '5 4', fillColor: '#ff5d6c', fillOpacity: 0.08 })
@@ -7663,10 +7740,6 @@ async function syncXover() {
       ...d.wind.map((w) => L.polygon(w.r.map((r) => r.map(([x, y]) => [y, x])), { renderer: xRender, color: '#b48cff', weight: 1.2, fillColor: '#b48cff', fillOpacity: 0.06 }).bindPopup(`<b>Offshore wind lease</b><br>${esc(w.n)}`)),
       ...d.turbines.map(([x, y, n]) => L.circleMarker([y, x], { renderer: xRender, radius: 3, color: '#fff', weight: 1, fillColor: '#b48cff', fillOpacity: 1 }).bindTooltip(`Wind turbine${n ? `: ${esc(n)}` : ''}`)),
     ]);
-  }
-  if (want('rigs') && !xLayers.rigs) {
-    xLayers.rigs = L.layerGroup(d.platforms.map(([x, y, id]) => L.circleMarker([y, x], { renderer: xRender, radius: 3, color: '#2b1a00', weight: 1, fillColor: '#ffae3d', fillOpacity: 1 })
-      .bindTooltip(`Oil & gas platform${id ? ` (complex ${id})` : ''}`)));
   }
   for (const k in xLayers) if (xLayers[k]) { if (want(k) && !map.hasLayer(xLayers[k])) xLayers[k].addTo(map); if (!want(k) && map.hasLayer(xLayers[k])) map.removeLayer(xLayers[k]); }
 }
@@ -7856,6 +7929,7 @@ async function open3D(lat, lon, name = '', here = '') {
       if (S.prod === 'fish') for (const f of S.fishSpots || []) if (near(f.lat, f.lon) && d(f.lat, f.lon) > 1e-7) out.push({ lat: f.lat, lon: f.lon, name: `${Math.round(f.score)}`, kind: 'pick' });
       const c = [];
       for (const r of SPOTS || []) if (near(r[0], r[1])) c.push({ lat: r[0], lon: r[1], name: r[2], kind: spotPass(r) === 'named' ? 'wreck' : 'reef' });
+      for (const r of RIGS || []) if (near(r[0], r[1])) c.push({ lat: r[0], lon: r[1], name: rigName(r), kind: 'wreck' });
       for (const r of WRECKS || []) if ((r[2] === 'W' || r[2] === 'F') && near(r[0], r[1])) c.push({ lat: r[0], lon: r[1], name: tx(r[2] === 'W' ? 'wreck' : 'reef'), kind: r[2] === 'W' ? 'wreck' : 'reef' });
       return out.concat(c.sort((a, q) => d(a.lat, a.lon) - d(q.lat, q.lon)).slice(0, 40));
     },
@@ -7957,7 +8031,7 @@ map.on('moveend zoomend resize', () => { if (S.ov.flow) { flowSize(); flowStart(
 // ---- one listener for the new Layers checkboxes ----
 document.querySelectorAll('#layers [data-ov]').forEach((cb) => cb.addEventListener('change', () => {
   const k = cb.dataset.ov;
-  if (['mpa', 'wind', 'rigs'].includes(k)) syncXover();
+  if (['mpa', 'wind'].includes(k)) syncXover();
   if (k === 'photo') syncPhoto();
   if (k === 'radar') syncRadar();
   if (k === 'flow') syncFlow();
@@ -8177,6 +8251,7 @@ const runTxt = (d) => `about ${(d / RUN_KT).toFixed(1)} h at ${RUN_KT} kt`;
 const dayTxt = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const weedSaid = (w, lang = 'en-US') => (w.day ? new Date(`${w.day}T12:00:00Z`).toLocaleDateString(lang, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'earlier this week');
 // v222 (round 14): the whole card goes through tx(), so it reads in Spanish and Portuguese too
+const dir8 = (deg) => { const p = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8], l = window.BL_I18N?.lang; return l === 'es' || l === 'pt' ? p.replace('W', 'O').replace(/^E$/, l === 'pt' ? 'L' : 'E') : p; };
 function hotWhy(s, i) {
   const spk = s.fish || S.species, spc = SPECIES[spk], nm = spc ? tx(spc.label).toLowerCase() : tx('fish'), n = (S.fishSpots || []).length;
   const home = PORTS.find((x) => x[0] === S.home), [dist, brg] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [NaN, NaN];
@@ -8196,6 +8271,14 @@ function hotWhy(s, i) {
     if (d.pe > 0.6) { say('<b>On an eddy edge:</b> current runs here and warm and cool water meet.'); tip('Fish the edge of the eddy, not the middle.'); }
     if (d.pf > 0.6) { say('<b>On a front:</b> the currents are pulling water together here, which gathers weed, foam and bait.'); tip('Look for a weedline or foam and work along it.'); }
     if (d.pr > 0.5) { pts.push(txD(d.ph > 0.3 ? '<b>On the reef edge</b> ({n} ft, charted reefs or wrecks close by), where Florida captains fish for them.' : '<b>On the reef edge</b> ({n} ft), where Florida captains fish for them.', { f: nm }, reefTxt(d.fm))); tip('Work up and down the edge, and once you raise one, stay at that depth.'); }
+    if (d.rig) {
+      const { nm: far, r } = d.rig, v = { n: Math.max(1, Math.round(far)), r: rigName(r), d: fmTxt(r[3] / FATHOM) }, blue = spk === 'blue';
+      say(far < 1.5 ? '<b>Right at the {r}</b>, in {d} of water.' : '<b>{n} nm from the {r}</b>, in {d} of water.', { ...v, r: esc(v.r) });
+      say(blue ? 'Captains work deepwater rigs for blue marlin because the tuna they eat hold there. No study has measured it, so it only adds a little.' : 'Tagged yellowfin stayed around rigs off Louisiana for 5 days on average, and longer at the deeper ones.');
+      const c = curAt(r[0], r[1]), kt = c ? Math.hypot(c[0], c[1]) * 1.94384 : 0;
+      if (far > 3) { /* too far off to fish the rig itself from here */ } else if (kt >= 0.2) tip(blue ? 'Work the up-current side of the rig first, {s} of it: mark the bait there, then pull live baits past it.' : 'Work the up-current side of the rig first, {s} of it, where the bait stacks up.', { s: dir8(Math.atan2(-c[0], -c[1]) * 180 / Math.PI) });
+      else tip('Find which way the current runs and start on the up-current side of the rig.');
+    }
     if (d.weed) {
       say(!d.weed.day ? '<b>Floating weed:</b> the satellite saw it about {n} nm away earlier this week. It drifts, so look around.' : d.weed.nm < 1.5 ? '<b>Floating weed:</b> the satellite saw it right here on {d}.' : '<b>Floating weed:</b> the satellite saw it about {n} nm away on {d}.', { n: Math.max(1, Math.round(d.weed.nm)), d: d.weed.day ? weedSaid(d.weed, window.BL_I18N?.lang || 'en') : '' });
       tip('Run the edge of the weed and pitch baits to anything under it.');
@@ -8802,7 +8885,7 @@ async function offlinePack() {
     await c.put(`${LIVE_BASE}manifest.json`, new Response(JSON.stringify(PRE), { headers: { 'content-type': 'application/json' } }));
     // app files and the shipped depth/wreck/spot data (also cached by the service worker on install)
     const statics = ['app', 'app.html', 'app.js', 'style.css', 'track.js', 'loran.js', 'solunar.js', 'vendor/supabase.js', 'vendor/leaflet.js', 'vendor/leaflet.css',
-      'vendor/d3-array.min.js', 'vendor/d3-contour.min.js', 'data/wrecks.json', 'data/spots.json', 'data/places.json', 'data/tide_stations.json', 'data/seabed.bin',
+      'vendor/d3-array.min.js', 'vendor/d3-contour.min.js', 'data/wrecks.json', 'data/spots.json', 'data/rigs.json', 'data/places.json', 'data/tide_stations.json', 'data/seabed.bin',
       // v166: every built-in depth grid (6 MB in all), not 8 of them: wide-zoom contours dropped out offline outside those
       'data/depth15/index.json', ...B2_NAMES.flatMap((n) => [`data/bathy_${n}.json`, `data/bathy_${n}.bin`]),
       // v199: and the exact files this page loaded (app.js?v=199, style.css?v=199, ...), so a reload with no signal finds them
@@ -10297,8 +10380,8 @@ const WHYP = { on: false };
     <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
     <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
   $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
-  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
-  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
   const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy', weed: 'weed' };
   const dF = (t) => `${t.toFixed(1)}°F`;
   const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
@@ -10315,6 +10398,7 @@ const WHYP = { on: false };
     if (key === 'frt') return tx(d.pf > 0.6 ? 'On a front: currents pull water, weed and bait together here.' : d.pf > 0.3 ? 'A weaker front runs close by.' : 'No front here, so it adds little.');
     if (key === 'sal') return `${d.sal === d.sal ? `${d.sal.toFixed(1)} PSU. ` : ''}${edge(d.pl)}`;
     if (key === 'reef') return txD(d.pr > 0.5 ? (d.ph > 0.3 ? 'On the reef edge in {n} ft, with charted reefs or wrecks close by.' : 'On the reef edge in {n} ft, where captains fish for {f}.') : d.fm < 14 ? 'Just inside the reef edge, in {n} ft. The edge is a little farther out.' : 'Just outside the reef edge, in {n} ft.', { ...v }, reefTxt(d.fm));
+    if (key === 'rig') { if (!d.rig) return ''; const a = { ...v, n: Math.max(1, Math.round(d.rig.nm)), r: rigName(d.rig.r) }; return `${tx(d.rig.nm < 1.5 ? 'Right at the {r}.' : '{n} nm from the {r}.', a)} ${tx(WHYP.spk === 'blue' ? 'Captains find {f} where tuna hold on deep rigs.' : 'Tagged {f} stayed at rigs like this for days.', a)}`; }
     if (key === 'weed') {
       if (!d.weed) return tx('No weed seen close by this week, so it adds nothing. Satellites miss thin lines.');
       const a = { ...v, n: Math.max(1, Math.round(d.weed.nm)), d: d.weed.day ? weedSaid(d.weed, window.BL_I18N?.lang || 'en') : '' };
@@ -10342,7 +10426,7 @@ const WHYP = { on: false };
   }
   function gridFor(key) {
     const D = S.data, d = WHYP.s.d;
-    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
+    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, rig: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
   }
   // only the part on screen (plus a margin), so a frame draws quickly on a phone
   function crop(g, box) {
@@ -10391,7 +10475,7 @@ const WHYP = { on: false };
     if (WHYP.on) stop(); if (PLAY) playStop();
     const d = s.d, nm = tx(SPECIES[spk].label).replace(/ \(.*\)$/, '').toLowerCase(), steps = [];
     d.steps.cut = d.steps.some(([k, t], j) => k === 'cur' && j && Math.round(t) < Math.round(d.steps[j - 1][1]));
-    let was = 0; for (const [key, t] of d.steps) { const total = Math.round(t); steps.push({ key, total, delta: total - was, txt: line(key, d, nm) }); was = total; }
+    WHYP.spk = spk; let was = 0; for (const [key, t] of d.steps) { const total = Math.round(t); steps.push({ key, total, delta: total - was, txt: line(key, d, nm) }); was = total; }
     steps.push({ key: 'end', total: s.score, delta: 0, txt: `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: nm })} ${leftOut(d, nm, spk)}`.trim() });
     Object.assign(WHYP, { on: true, s, spk, steps, i: 0, play: true, img: null, cache: new Map(), prod: S.prod });
     $('wyT').textContent = `${tx('Why here')} · #${i + 1} ${tx(SPECIES[spk].label)}`;

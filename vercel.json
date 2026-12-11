@@ -113,6 +113,10 @@
       "destination": "/outer-banks-fishing-charts.html"
     },
     {
+      "source": "/gulf-rig-fishing-map",
+      "destination": "/gulf-rig-fishing-map.html"
+    },
+    {
       "source": "/mid-atlantic-canyons",
       "destination": "/mid-atlantic-canyons.html"
     },

@@ -16,6 +16,7 @@ UPDATED = '2026-12-05'
 UPDATED_TXT = 'December 5, 2026'
 # pages revised since: slug -> (date, text)
 REVISED = {k: ('2026-12-10', 'December 10, 2026') for k in ('fish-water-temperature-chart', 'bottom-fishing-charts')}
+REVISED['gulf-rig-fishing-map'] = ('2026-12-11', 'December 11, 2026')
 
 # ---------- species table straight from app.js ----------
 src = open(os.path.join(ROOT, 'app.js'), encoding='utf-8').read()
@@ -245,6 +246,40 @@ PAGES['mid-atlantic-canyons'] = dict(
          ('How far is Hudson Canyon from New Jersey?', 'About 87 nautical miles from Barnegat Inlet and 91 from Manasquan Inlet, in a straight line.'),
          ('Why do fish gather at offshore canyons?', 'Current hitting the canyon walls pushes cold, nutrient-rich water up, which feeds plankton and bait. Warm eddies pushing against the canyons add the temperature edges that tuna and billfish hunt along.')],
     related=['gulf-stream-chart', 'how-to-read-sst-charts', 'fish-water-temperature-chart', 'outer-banks-fishing-charts'],
+)
+
+# the deepwater rigs, straight from the app's own list (build_rigs.py)
+RIGS = [r for r in json.load(open(os.path.join(ROOT, 'data', 'rigs.json'), encoding='utf-8'))['rows']]
+DEEP_RIGS = [r for r in RIGS if r[3] >= 300]
+rig_rows = '\n'.join(f'<tr><td>{html.escape(n)}</td><td>{b}</td><td>{round(m / 0.3048 / 10) * 10:,} ft</td></tr>' for la, lo, n, m, b in sorted(DEEP_RIGS, key=lambda r: (r[4].split()[0], int(r[4].split()[-1]))))
+
+PAGES['gulf-rig-fishing-map'] = dict(
+    title='Gulf Oil Rig Fishing Map: Tuna and Blue Marlin · Breakline',
+    desc=f'A map of the oil rigs standing in the Gulf today, with names, block numbers and depths, and how to fish them for yellowfin tuna and blue marlin from Venice, Grand Isle, Port Fourchon, Orange Beach and Texas.',
+    h1='Gulf oil rig fishing map',
+    answer=f'Breakline shows the <b>{round(len(RIGS), -1):,} or so oil and gas platforms</b> standing in the U.S. Gulf on the same chart as water temperature, color and currents, including all {len(DEEP_RIGS)} permanent deepwater rigs by name. Yellowfin tuna hold around the deepwater rigs, usually on the <b>up-current side</b>, and captains work the same rigs for blue marlin. The best ones on a given day are the rigs with clean, warm water and a temperature or color edge close by.',
+    body='''
+<h2>Why tuna hold on deepwater rigs</h2>
+<p>Researchers tagged 110 yellowfin at deepwater rigs off the Mississippi delta. Fish stayed around one rig for about 5 days on average, some for weeks, and longer at the deeper rigs. Half of them moved from one rig to another, one 61 miles away (<a href="https://academic.oup.com/mcf/article/14/4/e210213/7819892" rel="noopener">Price and others, 2022</a>). So a rig that was slow last week can be loaded this week, and the next rig over is worth the run.</p>
+<h2>Blue marlin at the rigs</h2>
+<p>Nobody has published a study measuring how close blue marlin stay to rigs. A fisheries review says anglers often catch them within 5 km, about 3 miles (<a href="https://archimer.ifremer.fr/doc/00042/15301/12633.pdf" rel="noopener">Franks, 2000</a>), and Gulf captains live-bait the rigs for them because the blackfin and small yellowfin they eat are there. Venice captains start seeing them in April and May, with the best fishing in summer and fall (<a href="https://www.marlinmag.com/story/travel/marlin-fishing-in-venice-louisiana/" rel="noopener">Marlin magazine</a>).</p>
+<h2>How to pick a rig</h2>
+<ul>
+<li><b>Clean, blue water.</b> The Mississippi plume moves with the wind and river. Check the color chart and skip the rigs in green water.</li>
+<li><b>An edge close by.</b> A <a href="/how-to-read-sst-charts">temperature break</a>, a color edge or the side of an eddy next to a rig gives you two reasons to be there.</li>
+<li><b>Some current.</b> Bait stacks up on the up-current side, so start there. One Marlin magazine captain sets up about 200 yards up-current.</li>
+<li><b>Depth.</b> For yellowfin, the tagged fish stayed longer at the deeper rigs.</li>
+</ul>
+<p>In Breakline, pick yellowfin or blue marlin in Where to fish and your port. Rigs add points to the picks, the water does the rest, and each pick tells you which rig is close and which side to start on.</p>
+<h2>Deepwater rigs in the Gulf</h2>
+''' + table(['Rig', 'Block', 'Water depth'], rig_rows) + '''
+<p class="fine">Permanent rigs in 1,000 feet or more, from the Bureau of Ocean Energy Management, December 2026. Drillships move and aren't listed. Positions are approximate and not for navigation.</p>
+''',
+    faq=[('Which side of an oil rig do you fish for tuna?', 'Start on the up-current side, where bait stacks up. Captains fish it anywhere from about 100 yards to a mile off the rig, says a Venice captain.'),
+         ('Do yellowfin tuna stay at oil rigs?', 'Tagged yellowfin off Louisiana stayed around one deepwater rig for about 5 days on average, up to 68 days, and longer at deeper rigs. Half of them moved between rigs.'),
+         ('Can you catch blue marlin at Gulf oil rigs?', 'Yes. Captains live-bait deepwater rigs for them, best in summer and fall. No study has measured how close they stay, so treat it as captains\' experience.'),
+         ('Does the map show rigs that have been removed?', 'No. It uses the government\'s current list, so removed rigs such as Nansen, Genesis and Lena are off the chart.')],
+    related=['how-to-read-sst-charts', 'fish-water-temperature-chart', 'weedline-sargassum-map', 'gulf-stream-chart'],
 )
 
 PAGES['weedline-sargassum-map'] = dict(
@@ -567,7 +602,7 @@ def main():
           f'- [How to use Breakline]({SITE}/guide): tutorials for every feature (radar, Where to fish playback, Ocean analysis and eddies, weedlines, Find your water, alerts, Track my day, offshore mode)',
           f'- [SST charts]({SITE}/sst-charts)', f'- [Offshore fishing charts]({SITE}/offshore-fishing-charts)',
           f'- [Tuna fishing charts]({SITE}/tuna-fishing-charts)', f'- [Marlin fishing charts]({SITE}/marlin-fishing-charts)', '',
-          '## Data sources', '- NOAA GOES-19 hourly SST, VIIRS passes and NASA JPL MUR; NOAA CoastWatch chlorophyll and blended altimetry; Copernicus Marine ocean model (temperature at depth and on the bottom, plankton, clarity, currents); HF radar surface currents; USF / NOAA AOML AFAI sargassum; NOAA bathymetry and ENC wrecks.', '']
+          '## Data sources', '- NOAA GOES-19 hourly SST, VIIRS passes and NASA JPL MUR; NOAA CoastWatch chlorophyll and blended altimetry; Copernicus Marine ocean model (temperature at depth and on the bottom, plankton, clarity, currents); HF radar surface currents; USF / NOAA AOML AFAI sargassum; NOAA bathymetry and ENC wrecks; BOEM/BSEE oil and gas platforms in the Gulf.', '']
     open(os.path.join(ROOT, 'llms.txt'), 'w', encoding='utf-8', newline='\n').write('\n'.join(ll))
     print('built', len(PAGES) + 1, 'pages;', len(SP), 'species in the temp table')
 
