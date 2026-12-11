@@ -13,7 +13,7 @@
 # side (23 x 23), so one spot's forecast is always one file. int16, value * scale, -32768 = none, ordered variable, cell,
 # time; each cell's times are delta-coded, then all low bytes, then all high bytes, gzip.
 # Times: every 3 h from 24 h before the run to 168 h after it. Hours before the run come from the runs before it.
-import argparse, gzip, json, math, os, sys, threading, time, urllib.request
+import argparse, contextlib, gzip, json, math, os, random, sys, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import numpy as np
@@ -28,14 +28,20 @@ VARS = [  # name, file, field as it reads in the .idx, scale, unit
     ('hs', 'wave', 'swh', 20, 'm'), ('tp', 'wave', 'pp1d', 2, 's'), ('dir', 'wave', 'mwd', 0.1, 'deg')]
 MISS = -32768
 
-def get(url, rng=None, tries=5):
+EC2 = 'https://storage.googleapis.com/ecmwf-open-data'          # the same files; used when the first copy says "slow down" (503, Dec 11 2026)
+ECGATE = threading.Semaphore(4)
+def get(url, rng=None, tries=8):
+    ec = url.startswith(EC)
     for k in range(tries):
+        u = EC2 + url[len(EC):] if ec and k % 2 else url
         try:
-            r = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; weather-tiles)', **({'Range': f'bytes={rng[0]}-{rng[1]}'} if rng else {})})
-            with urllib.request.urlopen(r, timeout=60) as f: return f.read()
+            r = urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0 (compatible; weather-tiles)', **({'Range': f'bytes={rng[0]}-{rng[1]}'} if rng else {})})
+            with (ECGATE if ec else contextlib.nullcontext()), urllib.request.urlopen(r, timeout=60) as f: return f.read()
         except Exception as e:
-            if getattr(e, 'code', 0) == 404 or k == tries - 1: raise
-            time.sleep(2 ** k)
+            if (getattr(e, 'code', 0) == 404 and not (ec and k == 0)) or k == tries - 1:
+                if getattr(e, 'code', 0) != 404: print('gave up on', u, e)
+                raise
+            time.sleep(min(20, 1.5 ** k) + random.random())
 
 def url(run, fh):
     d, h = run.strftime('%Y%m%d'), run.strftime('%H')
@@ -45,7 +51,7 @@ def ecurl(run, fh):
     return f'{EC}/{d}/{h}z/ifs/0p25/wave/{d}{h}0000-{fh}h-wave-fc'
 
 def there(u):
-    try: return get(u, tries=2) is not None
+    try: return get(u, tries=4) is not None
     except Exception: return False
 
 def newest():
