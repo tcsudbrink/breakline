@@ -3367,8 +3367,8 @@ const SPECIES = {
   // canyon edges) and bottom temp; the surface barely matters. Night: drifting the shelf edge and canyons as they come up to feed.
   // fmBest = the depth they're fished in (scores taper outside it); surfW/botW = how much surface vs bottom temp counts;
   // structW = how much of the score structure carries (0.7 for everything else).
-  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [60, 66, 84, 88], fm: 200, fmBest: [220, 435], fmHard: true, surfW: 0, botW: 0.85, structW: 0.7, drop: true, curOk: 4, w: { brk: 0, chl: 0, bot: 1, eddy: 0 } },   // v131: surface doesn't matter at all; bottom temp + the wall + the depth. v229: tagged fish spent 87% of the day at 219-437 fm in 46-61 F water (Lerner 2013); high bottom draws some of them, not all (Braun 2015), so depth and temp carry more and a wall less
-  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], t: [57, 64, 84, 90], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.55, chl: 0.15, bot: 0.3, eddy: 0 } },   // v228: 62,000 longline sets caught them mostly outside eddies (Hsu 2015) and best near temp fronts (Podesta 1993)
+  swordD: { label: 'Swordfish (daytime, deep drop)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], region: 'sword', t: [60, 66, 84, 88], fm: 200, fmBest: [220, 435], fmHard: true, surfW: 0, botW: 0.85, structW: 0.7, drop: true, curOk: 4, w: { brk: 0, chl: 0, bot: 1, eddy: 0 } },   // v131: surface doesn't matter at all; bottom temp + the wall + the depth. v229: tagged fish spent 87% of the day at 219-437 fm in 46-61 F water (Lerner 2013); high bottom draws some of them, not all (Braun 2015), so depth and temp carry more and a wall less
+  swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], region: 'sword', t: [57, 64, 84, 90], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.55, chl: 0.15, bot: 0.3, eddy: 0 } },   // v228: 62,000 longline sets caught them mostly outside eddies (Hsu 2015) and best near temp fronts (Podesta 1993)
   // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
   snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
@@ -3388,7 +3388,7 @@ const SPECIES = {
   // v226: goldens burrow in soft mud, so depth and bottom temp carry the score and a wall only adds; off Florida they're fished in the Stream
   // (115-200 fm, 50-58 F, 2-3 kt on electric reels). Before this Port Canaveral had no picks at all. v228: mud = real bottom samples count;
   // off SC/GA steep soft mud fished best and 2 kt was the limit (Low 1983), so slope came back up a little and points come off past 2 kt.
-  golden: { label: 'Golden tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.5, curOk: 2, mud: true, bot: [46, 49, 59, 63], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
+  golden: { label: 'Golden tilefish', ocean: 'atl', region: 'gt', latMax: 41.5, bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.5, curOk: 2, mud: true, bot: [46, 49, 59, 63], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [46, 58, 80, 90], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
@@ -3570,6 +3570,7 @@ async function loadFx(k, lev) {
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
 const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6, bsb: (la) => la > 32,
+  gt: (la) => la < 42, sword: (la, lo) => !(lo < -115 && lo > -150 && la > 42),   // v249: golden tile aren't normally in the Gulf of Maine (NOAA longline survey, 2026); West Coast swords are a California fishery, with no record we could find of a rod fishery off Oregon or Washington
   cod: (la, lo) => la > 39.2 && la < 47.5 && lo < -60, had: (la, lo) => la > 40.3 && la < 47.5 && lo > -71 && lo < -60, pol: (la, lo) => la > 40.3 && la < 47.5 && lo > -72.3 && lo < -60 };   // v233
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
 function oceanAt(lat, lon) {
@@ -3801,6 +3802,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
   const noCuba = !!home && home[1] < 27.5 && home[2] > -87 && home[2] < -79.9 && !!B0?.waters;
   const cell = (k, rec) => {
     if (noGo && barred(k)) return NaN;
+    if (sp.latMax && g.lat0 + Math.floor(k / g.nx) * g.dlat > sp.latMax) return NaN;
     if (noCuba) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat; if (la < 25.3 && B0.waters(home, la, g.lon0 + (k % g.nx) * g.dlon) === 'cu') return NaN; }
     if (!(dep[k] < 0) || (T[k] !== T[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
     const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && T[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;

@@ -238,3 +238,12 @@ before). Land, and the run around it, still come from the chart on screen. ETOPO
 From a US port, a spot past the line in Mexico's or the Bahamas' water now says so on the spot card, in the list, in Why here and in Plan my day,
 because you need that country's permit there. Boats from US ports get no spots in Cuba's water. The lines are NOAA's US maritime boundaries
 (maritimeboundaries.noaa.gov). The US and the Bahamas have never agreed a line, so that one is the US version. `waters()` in outlook.js.
+
+## v249: two fish that had no range limit (Dec 11, 2026)
+
+- **Golden tilefish** were being picked in the Gulf of Maine (64/100 off Gloucester). NOAA: "not typically found in the Gulf of Maine"; its
+  spring 2026 longline survey caught three (fisheries.noaa.gov/science-blog/survey-crashers-encountering-unexpected-new-faces-gulf-maine).
+  The fishery runs from Nantucket to Cape May. No picks north of 41.5 N, and not offered from ports north of 42 N.
+- **Swordfish** scored 100/100 off Westport, Washington, on depth and bottom temp alone. The West Coast fishery is off California and, in the past,
+  Oregon; the gear is not authorized off Washington and rod catches are rare anywhere on that coast. Not offered from West Coast ports north of 42 N.
+  The exact line is our call: no published northern limit was found.
