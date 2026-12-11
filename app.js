@@ -5311,7 +5311,9 @@ function updateDate() {
   // Where to fish is "as of now": label it with the newest hourly temp and current it used, not yesterday's daily map
   if ((S.prod === 'fish' || S.prod === 'ana') && !S.date) {
     const th = S.data.goes?.times?.slice(-1)[0], tc = S.data.hf?.time;
-    const t = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
+    const dy = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+    // v235: an hour from another day says which day
+    const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
     $('dLabel').textContent = `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
     $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; paintPlayBtn(); return;   // v146: the play button says Next 12 h here
   }
@@ -5335,7 +5337,8 @@ function updateDate() {
     else $('dLabel').title = '';
     if (!S.date && !S.fc && g?.date) (S.newest ||= {})[S.prod] = g.date;
     if (!S.date && shown && !PRODUCTS[S.prod].future) {        // v149: each layer posts on its own schedule; flag an old one
-      const age = Math.round((Date.parse(isoDate(new Date())) - Date.parse(shown)) / 864e5);
+      // v235: by the day where the boater is, not UTC (which turns over at 7 PM Eastern, so evenings read a day too old)
+      const nd = new Date(), age = Math.round((Date.UTC(nd.getFullYear(), nd.getMonth(), nd.getDate()) - Date.parse(shown)) / 864e5);
       // v151: water temp's "(newest daily)" label used to swallow the badge, so it never showed how old it was
       if (age >= 1 && /\(newest daily\)$/.test($('dLabel').textContent)) { $('dLabel').textContent = `${nice(shown)} · ${age === 1 ? '1 day' : `${age} days`} old (newest daily)`; if (age >= 2) $('dLabel').classList.add('stale'); }
       else if (age >= 2) { $('dLabel').classList.add('stale'); if (!/\(/.test($('dLabel').textContent)) { $('dLabel').textContent += ` · ${age} days old`; $('dLabel').title = `The newest ${p.name.toLowerCase()} NOAA has posted is from ${nice(shown)}. Each layer posts on its own schedule.`; } }
