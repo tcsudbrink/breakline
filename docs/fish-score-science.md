@@ -265,3 +265,10 @@ of the view now fills from the global depth tiles a moment after the first draw:
 
 Reading the last row or column of a built-in depth file could run one cell too far and return the depth from the file's far side, so a tap in the
 desert behind Iquique said 1,024 fm. 33 of the 41 files could do it, on their east or north edge only. Found by the overnight test.
+
+## v254: "Near mahi, tuna or wahoo too" that didn't change the spots (Dec 11, 2026)
+
+Scoring the other fish takes a second or two, and each one was cut to the chart's view at that moment. If the chart moved meanwhile (a pan, or the
+app's own zoom to the new spots) the grids no longer lined up: the list stayed the plain billfish list with the box ticked, so unticking it changed
+nothing. 2 of 9 forced tries before, 0 of 9 after. All fish in one ranking now share one view, in Plan my day too. Also fixed: "Stay in US water"
+didn't change the list while stepping through spots, and Next 12 h ignored both boxes when they changed and the mahi/tuna/wahoo one on later hours.

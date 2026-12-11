@@ -11,7 +11,7 @@
 // app.js hands over the pieces it uses (its own variables aren't visible from another file)
 window.BLDayInit = (APP) => {
 'use strict';
-const { map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, rangeBearing, FATHOM, sample, BOAT, olLoad, chart, openPick, hotWhy, status, fmtLL, fmTxt, watersTxt = () => '', open3D, startNav, newId, ROUTES, saveRoutes, clamp } = APP;
+const { map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox = (b, fn) => fn(), rangeBearing, FATHOM, sample, BOAT, olLoad, chart, openPick, hotWhy, status, fmtLL, fmTxt, watersTxt = () => '', open3D, startNav, newId, ROUTES, saveRoutes, clamp } = APP;
 const H = 3600e3, MIN = 60e3;
 const $id = (i) => document.getElementById(i);
 const DP = { day: 0, plan: null, list: null, key: '', no: { bot: [], top: [], deep: [] }, tok: 0, skip: {}, layer: L.layerGroup().addTo(map) };
@@ -120,12 +120,12 @@ async function ready(say, live) {
   return true;
 }
 async function scoreAll(keys, say, live) {
-  await loadDepths(keys); const out = [];
+  await loadDepths(keys); const out = [], box = DP.box ||= map.getBounds();     // v254: every fish on one grid, even if the chart moves
   for (const k of keys) {
     if (!live()) return out;
     if (!depthsIn(k)) continue;                                     // its feeding-depth temps didn't load: it would score too high
     say(tx('Scoring {f}…', { f: tx(label(k)).toLowerCase() })); await wait(0);
-    const o = scoreFish(k, true); if (o) out.push({ k, o });
+    const o = inBox(box, () => scoreFish(k, true)); if (o) out.push({ k, o });
   }
   return out;
 }
@@ -235,7 +235,7 @@ async function build(keep) {
       if (doTroll() && !tk.length && !bk.length) return bad(tx('No trolling fish are in season here on that day. Pick one yourself, or untick trolling.'));
       for (let n = 0; ; n++) {
         const was = [S.data.sst, S.data.bathy, S.data.fx_bot];
-        const bots = await scoreAll(bk, say, live), tops = await scoreAll(tk, say, live), deeps = await scoreAll(poolOf('deep', d), say, live); if (!live()) return;
+        DP.box = null; const bots = await scoreAll(bk, say, live), tops = await scoreAll(tk, say, live), deeps = await scoreAll(poolOf('deep', d), say, live); if (!live()) return;
         PAIR.clear(); DP.bathy = S.data.bathy; DP.no = { bot: [], top: [], deep: [] };
         DP.list = { bots: cells(bots, 2.5, 35, 160), tops: cells(tops, 6, 35, 10, 6), deeps: cells(deeps, 3, 35, 60) };
         if (n < 2 && [S.data.sst, S.data.bathy, S.data.fx_bot].some((x, i) => x !== was[i])) continue;      // a chart landed halfway through: score them all on the same one
@@ -290,7 +290,7 @@ function drawMap(fit) {
 }
 function openStop(i) {
   const s = DP.plan.stops[i]; let pick = null;
-  try { const o = depthsIn(s.k) && scoreFish(s.k, true, (c, v) => (c === s.c ? v : 0)), f = o?.fishSpots?.[0]; if (f && rangeBearing([f.lat, f.lon], [s.lat, s.lon])[0] < 2) { const sp = S.species; S.species = s.k; try { pick = hotWhy(f, i); if (pick?.html) pick.html = pick.html.replace(/#\d+ \S+ \d+, (\S)/, (m, c) => c.toUpperCase()); } finally { S.species = sp; } } } catch (e) { console.warn('stop', e); }
+  try { const o = depthsIn(s.k) && inBox(DP.box, () => scoreFish(s.k, true, (c, v) => (c === s.c ? v : 0))), f = o?.fishSpots?.[0]; if (f && rangeBearing([f.lat, f.lon], [s.lat, s.lon])[0] < 2) { const sp = S.species; S.species = s.k; try { pick = hotWhy(f, i); if (pick?.html) pick.html = pick.html.replace(/#\d+ \S+ \d+, (\S)/, (m, c) => c.toUpperCase()); } finally { S.species = sp; } } } catch (e) { console.warn('stop', e); }
   if (innerWidth <= 1024) $id('dayPanel').hidden = true;
   const title = `${i + 1}. ${tx(label(s.k))} · ${hm(s.a)}-${hm(s.b)}`;
   setTimeout(() => openPick({ lat: s.lat, lon: s.lon, ...(pick || {}), title }), 80);
