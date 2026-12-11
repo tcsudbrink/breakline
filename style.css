@@ -1117,3 +1117,4 @@ body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none 
 /* v259 drift / troll line */
 .ppDrOut p { margin: 4px 0; } .ppDrOut .drf-ll { font-variant-numeric: tabular-nums; font-size: 12px; } .ppDrOut small { display: block; opacity: .8; margin-top: 4px; }
 .dp-list .dp-drifts { list-style: decimal; margin: 4px 0 4px 18px; padding: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; } .dp-list .dp-drifts li { margin: 2px 0; display: list-item; padding: 0; border: 0; font-size: 12px; } .dp-drifts b { color: var(--text); font-weight: 600; }
+.dp-list .dp-shut { color: #ff8a80; } .dp-list .dp-shut b { color: #ff8a80; }

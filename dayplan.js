@@ -56,7 +56,7 @@ function bite(k, t, sun) {
 }
 function timing(s, sun) {
   const f = TIMES[s.k], t = tx(SAY[f?.say || 'none']);
-  return f?.hit && f.hit[0] >= 1.1 && bite(s.k, (s.a + s.b) / 2, sun) !== f.hit[0] ? `${t} ${tx("This stop couldn't fit in them.")}` : t;
+  return f?.hit && f.hit[0] >= 1.1 && bite(s.k, (s.a + s.b) / 2, sun) !== f.hit[0] ? `${t} ${tx("The day's other stops kept this one out of their best hours.")}` : t;
 }
 
 // ---------- the port's clock ----------
@@ -307,6 +307,12 @@ function driftList(s) {
     : tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.', { n: s.drifts.length, m: Math.round((d0.b - d0.a) / MIN), k: d0.kt, d: dir8(d0.dir), x: s.back });
   return `<small class="dp-why">${head}</small><ol class="dp-drifts">${s.drifts.map((d, j) => `<li><b>${hm(d.a)}-${hm(d.b)}</b> ${tx('start')} ${fmtLL(d.st[0], d.st[1])} · ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}</li>`).join('')}</ol>`;
 }
+// v261 (round 18): a fish picked by hand can be closed. Plan it, but say so on the stop.
+function shutLine(s, P) {
+  const B = window.BLOutlook, p = home(), o = B?.closedNow?.(s.k, s.lat, s.lon, P.ymd, true) || B?.closedNow?.(s.k, p[1], p[2], P.ymd); if (!o) return '';
+  const f = tx(label(s.k)), t = o.opens ? tx('{f}: keeping them is closed in {p} until {d}.', { f, p: tx(o.shut), d: tx(o.opens) }) : tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f, p: tx(o.shut) });
+  return `<small class="dp-why dp-shut"><b>${tx('Season closed.')}</b> ${esc(t)}${o.note ? ' ' + esc(tx(o.note)) : ''} ${tx('Catch and release only.')}</small>`;
+}
 // ---------- showing it ----------
 const legs = (P) => { const pts = [[P.home[1], P.home[2]], ...P.stops.map((s) => [s.lat, s.lon]), [P.home[1], P.home[2]]]; return pts.slice(1).map((b, i) => { const [nm, brg] = rangeBearing(pts[i], b); return { nm: P.legs[i], brg, round: P.legs[i] > nm * 1.12 + 1 }; }); };
 function clearMap() { DP.layer.clearLayers(); document.body.classList.remove('dayplan'); $id('dayChip').hidden = true; if (PN_HOOK.paint) PN_HOOK.paint(); chart.draw(); }
@@ -338,7 +344,7 @@ const zone = (P) => (P.off === -new Date(P.leave).getTimezoneOffset() * MIN ? ne
 const gal = (P) => (P.gph ? Math.round(P.nm / P.kts * P.gph) : 0);
 function text(P) {
   const L0 = legs(P), out = [`${tx('Day plan')}: ${P.home[0]}, ${new Date(P.ymd + 'T12:00:00Z').toLocaleDateString(lang(), { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })}`, `${hm(P.leave)} ${tx('Leave {p}', { p: P.home[0] })}`];
-  P.stops.forEach((s, i) => { out.push(`${hm(s.a)}-${hm(s.b)} ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom')}: ${tx(label(s.k))} (${s.s}/100), ${fmtLL(s.lat, s.lon)}, ${fmTxt(s.fm)}, ${L0[i].nm.toFixed(1)} nm @ ${Math.round(L0[i].brg)}°T`); (s.drifts || []).forEach((d, j) => out.push(`   ${tx('Drift {n}', { n: j + 1 })} ${hm(d.a)}-${hm(d.b)}: ${tx('start')} ${fmtLL(d.st[0], d.st[1])}, ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}`)); });
+  P.stops.forEach((s, i) => { out.push(`${hm(s.a)}-${hm(s.b)} ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom')}: ${tx(label(s.k))} (${s.s}/100), ${fmtLL(s.lat, s.lon)}, ${fmTxt(s.fm)}, ${L0[i].nm.toFixed(1)} nm @ ${Math.round(L0[i].brg)}°T`); { const w = shutLine(s, P).replace(/<[^>]+>/g, ''); if (w) out.push(`   ${w}`); } (s.drifts || []).forEach((d, j) => out.push(`   ${tx('Drift {n}', { n: j + 1 })} ${hm(d.a)}-${hm(d.b)}: ${tx('start')} ${fmtLL(d.st[0], d.st[1])}, ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}`)); });
   out.push(`${hm(P.end)} ${tx('Back at the dock')}. ${P.nm.toFixed(0)} nm, ${dur(P.nm / P.kts * H)} ${tx('of running')}`); return out.join('\n');
 }
 function show(fit) {
@@ -351,7 +357,7 @@ function show(fit) {
   $id('dayPanel').classList.add('done'); $id('dayPanel').scrollTop = 0;
   el.innerHTML = `<p class="dp-head"><b>${esc(when)}</b><button data-a="change">${tx('Change')}</button></p>${wx}${stay ? `<details class="dp-any"${DP.any === P.ymd ? ' open' : ''}><summary>${tx('Show the plan anyway')}</summary>` : ''}<ol class="dp-list">${row(hm(P.leave), `<b>${tx('Leave {p}', { p: esc(P.home[0]) })}</b>`)}${P.stops.map((s, i) => (L0[i].nm < 0.5 ? '' : run(L0[i], i ? P.stops[i - 1].b : P.leave, s.a)) + row(`${hm(s.a)}`, `<b>${i + 1}. ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom fish')}: ${esc(tx(label(s.k)))}</b> <span class="dp-s">${s.s}/100</span>
       <small>${tx('Until {t}', { t: hm(s.b) })} (${dur(r5(s.b) - r5(s.a))}) · ${fmtLL(s.lat, s.lon)} · ${fmTxt(s.fm)}</small>${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}
-      ${driftList(s)}<small class="dp-why">${s.s < 50 ? `<b>${tx('Slow: this is the best we could find for them.')}</b> ` : ''}${esc(timing(s, P.sun))}</small>
+      ${shutLine(s, P)}${driftList(s)}<small class="dp-why">${s.s < 50 ? `<b>${tx('Slow: this is the best we could find for them.')}</b> ` : ''}${esc(timing(s, P.sun))}</small>
       <span class="dp-btns"><button data-i="${i}" data-a="why">${tx('Why here')}</button>${s.grp !== 'top' ? `<button data-i="${i}" data-a="3d">${tx('3-D bottom')}</button>` : ''}<button data-i="${i}" data-a="next">${tx('Another spot')}</button></span>`, s.grp)).join('')}${run(L0[L0.length - 1], P.stops[P.stops.length - 1].b, P.end)}${row(hm(P.end), `<b>${tx('Back at the dock')}</b>`)}</ol>${P.skip?.far ? `<p class="dp-tip">${tx('The trolling water is too far for this day: about {h} of running. So this is a bottom day. Get back later or speed up to add it.', { h: dur(P.skip.far * H) })}</p>` : P.skip?.top ? `<p class="dp-tip">${tx('Nothing to troll for scores well inside your run, so this is a bottom day.')}</p>` : P.skip?.bot ? `<p class="dp-tip">${tx('No bottom spot scores well close enough, so this is a trolling day.')}</p>` : ''}${P.tip ? `<p class="dp-tip">${tx('<b>{f} water scoring {s}/100</b> is close by, about {n} nm more running. Drop for them at midday?', { f: esc(tx(label(P.tip.k))), s: P.tip.s, n: P.tip.nm })} <button data-a="deep">${tx('Add a midday drop')}</button></p>` : ''}
     <p class="hint">${tx('{n} nm in all, {h} of it running', { n: P.nm.toFixed(0), h: dur(P.nm / P.kts * H) })}${gal(P) ? tx(', about {g} gal for the runs. Trolling and idling burn more.', { g: gal(P) }) : '.'} ${P.nm / P.kts * H > (P.end - P.leave) / 2 ? `<b>${tx('More than half this day is running. Leave earlier or get back later for more fishing.')}</b> ` : ''}${L0.some((l) => l.round) ? tx('The lines on the chart are straight. Go around land and shoals.') + ' ' : ''}${P.end > P.sun.set ? `<b>${tx('You get back after dark: sunset is {t}.', { t: hm(P.sun.set) })}</b> ` : ''}${today ? '' : tx('Spots are from the newest charts, and the water moves. Plan it again the night before.') + ' '}${zone(P) ? tx('Times are {z}, your clock.', { z: zone(P) }) : tx("Times are the port's, by its longitude.")} ${tx('Check seasons, limits and the marine forecast before you go.')}</p>
     <div class="row"><button data-a="go">${tx('Go')}</button><button data-a="save" class="ghost">${tx('Save route')}</button><button data-a="copy" class="ghost">${tx('Copy')}</button><button data-a="clear" class="ghost">${tx('Clear plan')}</button></div>${stay ? '</details>' : ''}`;

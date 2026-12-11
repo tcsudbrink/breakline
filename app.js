@@ -412,6 +412,13 @@ const LAYER_GUIDE = {
       'Near shore HF radar makes it sharp (about 1 km zoomed in); offshore it comes from satellite currents and is much coarser.'],
     watch: 'Offshore, past HF radar range, it can only show broad current edges (about 15 nm detail).',
   },
+  weed: {   // v261 (round 18): the Weedlines (i) opened the water temp note
+    what: 'Weedlines: lines where sargassum weed is likely to be collecting, worked out from where surface currents pull water together, drawn over a gray water temp chart.',
+    good: ['Troll along a weedline, and work the side with the bluest water. Mahi, wahoo, tuna and billfish hang under weed for the bait it hides.',
+      'Best where a weedline sits on a temperature or color break.',
+      'Scattered patches on a line matter as much as one big mat: look for birds working over them.'],
+    watch: 'Weed lines move with wind and current through the day, so the lines show where weed is likely, not a photo of it. Look for it once you are there.',
+  },
   ftle: {
     what: 'Fronts worked out by Breakline from the last several days of currents (the FSLE/FTLE method oceanographers use). The bright lines are where water coming from different directions is being pulled together and stretched into a line.',
     good: ['Bright ridges are convergence lines: weed, debris, foam and bait get herded onto them. Troll along them.',
@@ -3445,10 +3452,10 @@ const SPECIES = {
   swordN: { label: 'Swordfish (night, drift)', ocean: ['atl', 'eatl', 'pac', 'cal', 'haw', 'aus', 'ind'], region: 'sword', t: [57, 64, 84, 90], fm: 80, fmBest: [100, 600], curOk: 3, w: { brk: 0.55, chl: 0.15, bot: 0.3, eddy: 0 } },   // v228: 62,000 longline sets caught them mostly outside eddies (Hsu 2015) and best near temp fronts (Podesta 1993)
   // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
-  snapper: { label: 'Red snapper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
-  gag: { label: 'Gag grouper', ocean: 'atl', region: 'se', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 60, 75, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
+  snapper: { label: 'Red snapper', ocean: 'atl', region: 'usse', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
+  gag: { label: 'Gag grouper', ocean: 'atl', region: 'usse', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 60, 75, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
   redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 63, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },   // v237: was picking 31 ft off the beach. 95% of the commercial catch came from 90-240 ft (SEDAR12-DW-03) and the average trapped fish reaches 20 in near 107 ft (from SEDAR42-DW-15)
-  trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 45], surfW: 0.15, botW: 0.5, structW: 0.85, bot: [57, 68, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'usse', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 45], surfW: 0.15, botW: 0.5, structW: 0.85, bot: [57, 68, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], winSal: [30.5, 33], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   // v233: New England groundfish. Bottom temp and depth carry the score, because a 35-year survey of 24 fish found they matter more than bottom
   // type (Methratta & Link 2006); real bottom samples (bed) and ledges add to it. Windows from NOAA's habitat papers: cod NE-190, haddock
@@ -3651,7 +3658,9 @@ async function loadFx(k, lev) {
   const g = await loadCmems(cs, win, S.date || null);
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
-const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6, bsb: (la) => la > 32,
+const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6,
+  usse: (la, lo) => la > 24.3 && la < 35.6 && !(la < 27.4 && lo > -79.6),   // v261 (round 18): red snapper, gag and triggerfish are US Gulf and Southeast fish, not Caribbean Mexico or the Bahamas
+  bsb: (la) => la > 32,
   gt: (la) => la < 42, sword: (la, lo) => !(lo < -115 && lo > -150 && la > 42),   // v249: golden tile aren't normally in the Gulf of Maine (NOAA longline survey, 2026); West Coast swords are a California fishery, with no record we could find of a rod fishery off Oregon or Washington
   cod: (la, lo) => la > 39.2 && la < 47.5 && lo < -60, had: (la, lo) => la > 40.3 && la < 47.5 && lo > -71 && lo < -60, pol: (la, lo) => la > 40.3 && la < 47.5 && lo > -72.3 && lo < -60 };   // v233
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
@@ -4032,7 +4041,9 @@ const anyKey = () => `${S.species}|${S.home}`;
 // v222 (round 14: "Grand Isle red snapper gets picks though the season is closed"): a closed season counts the same way
 const shutNow = (k) => window.BLOutlook?.closedNow?.(k, ...homeLL(), S.date || undefined) || null;
 function offNow() { return !S.mix && S.anyway !== anyKey() ? seasonOff(S.species) || shutNow(S.species) : null; }
-const offTxt = () => (S.fishOff.opens ? tx('{f}: keeping them is closed in {p} until {d}.', { f: tx(SPECIES[S.species].label), p: tx(S.fishOff.shut), d: tx(S.fishOff.opens) }) : /all year/.test(S.fishOff.shut || '') ? tx('{f}: keeping them is closed in {p}.', { f: tx(SPECIES[S.species].label), p: tx(S.fishOff.shut) }) : S.fishOff.shut ? tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f: tx(SPECIES[S.species].label), p: S.fishOff.shut }) : offTxt0());
+// v261 (round 18): o = any closure, so the warning can stay up after Score it anyway
+const offTxt = (o = S.fishOff) => offTxt1(o) + (o.note ? ' ' + tx(o.note) : '');
+const offTxt1 = (o) => (o.opens ? tx('{f}: keeping them is closed in {p} until {d}.', { f: tx(SPECIES[S.species].label), p: tx(o.shut), d: tx(o.opens) }) : /all year/.test(o.shut || '') ? tx('{f}: keeping them is closed in {p}.', { f: tx(SPECIES[S.species].label), p: tx(o.shut) }) : o.shut ? tx('{f}: keeping them is closed in {p} now. Check the state rules for the next opening.', { f: tx(SPECIES[S.species].label), p: o.shut }) : offTxt0());
 const offTxt0 = () => tx("{f} aren't usually around {p} now. Typical season: {w}.", { f: tx(SPECIES[S.species].label), p: S.home || '', w: S.fishOff.when });
 function scoreAnyway() { S.anyway = anyKey(); ALT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw(); }
 // ---------- v208: billfish with meat fish close by ----------
@@ -4515,10 +4526,11 @@ function renderSpots() {
   // v240: 25 out of 100 is not a tip. When even the best spot is weak, say so first (50 is the same line the planner uses)
   const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => s.score)) < 50;
   { const n = $('weakNote'); n.hidden = !weak; if (weak) n.textContent = tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.'); }
-  el.innerHTML = ((S.fishSpots || []).map((s, i) => {
+  const shutAny = !S.mix && S.anyway === anyKey() && S.fishSpots?.length ? shutNow(S.species) : null;   // v261: scored anyway, the closure still shows
+  el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
     return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
-  }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || '<li><small>Nothing scores well in range. Try another species or a longer run.</small></li>');
+  }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || `<li><small>${(S.fishDepth?.[0] || S.fishDepth?.[1]) ? tx('Nothing scores well inside your depth limits. Check Min and Max depth, or try another species or a longer run.') : tx('Nothing scores well in range. Try another species or a longer run.')}</small></li>`);
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
   { const e = $('usRow'), c = e.querySelector('input'); e.hidden = !nearLine(); c.checked = !!S.usOnly; c.onchange = () => { S.usOnly = c.checked; store.set('usOnly', S.usOnly); map.closePopup(); MIX.key = ALT.key = MEAT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); chart.draw(); }; }
@@ -5013,7 +5025,7 @@ function renderAnalysis() {
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
   const onRim = (e) => { const n = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => `#${i + 1}`); return n.length ? ` <b>Picks ${n.join(', ')} are on its edge.</b>` : ''; };
-  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e, k) => `<li data-ll="${e.lat},${e.lon}" data-ed="${k}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · off your screen, tap to go there'}</small></li>`).join('')}</ul>`);
+  if (A.eddies.length) h.push(`<h4>Eddies</h4><ul>${A.eddies.map((e, k) => `<li data-ll="${e.lat},${e.lon}" data-ed="${k}"><b>${eddyName(e)}</b> ${eddyCm(e)}${e.t === e.t ? `, ${f1(e.t)}°F at the center` : ''}. ${e.warm ? 'Bait and fish stack on the edges, mostly where it meets cooler water.' : e.sst ? (e.lon < -81.5 && e.lat > 24.5 ? 'A pocket of cooler water wrapped in warm water, the kind of cold eddy that spins up along the edge of the Loop Current and its warm eddies: it turns' : 'A pocket of cooler water wrapped in warm water, the kind of frontal eddy that spins off the inside edge of the Gulf Stream: it turns')+' counterclockwise and pulls up cooler, greener, bait-rich water. Fish its rim where it meets the warm water.' : e.relOnly ? 'A dip in the sea surface ringed by higher water: it spins like a cold eddy and pulls cooler, greener water up, even this close to the Stream. Fish the rim where it meets the warm water.' : 'Upwelling: look for the color and temp edge on its rim.'}${onRim(e)}<br><small>${where(e.lat, e.lon)}${inView(e.lat, e.lon) ? '' : ' · off your screen, tap to go there'}</small></li>`).join('')}</ul>`);
   // Where to go
   const sp = S.fishSpots || [];
   if (sp.length) {
@@ -6503,7 +6515,7 @@ function hpRender() {
   const row = (p, sub) => `<button type="button" class="hp-row${p[0] === S.home ? ' on' : ''}" data-p="${hesc(p[0])}"><b>${hesc(p[0])}</b><small>${sub}</small></button>`;
   if (q) {
     const hits = PORTS_AZ.filter((p) => fold(p[0]).includes(q) || fold(portZone(p)).includes(q))
-      .sort((a, b) => fold(b[0]).startsWith(q) - fold(a[0]).startsWith(q)).slice(0, 60);
+      .sort((a, b) => fold(b[0]).startsWith(q) - fold(a[0]).startsWith(q) || (fold(a[0]).startsWith(q) ? fold(a[0]).replace(/[^a-z0-9 ]/g, '').length - fold(b[0]).replace(/[^a-z0-9 ]/g, '').length : 0)).slice(0, 60);   // v261: "Venice" puts Venice, LA before Venice Inlet
     hpL.innerHTML = hits.length ? hits.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('') : '<p class="hint">No port by that name. Try the town, the inlet or the area.</p>';
     return;
   }
@@ -8602,15 +8614,15 @@ function pickAt(pt) {
 function openPick(p) { if (PN_HOOK.at?.(p.lat, p.lon)) p.fit = true; openReading(L.latLng(p.lat, p.lon), p.title, p); }
 
 function guideHtml(k) {
-  const p = PRODUCTS[k], g = LAYER_GUIDE[k]; if (!g) return '';
+  const p = PRODUCTS[k] || { name: k === 'weed' ? 'Weedlines' : k }, g = LAYER_GUIDE[k]; if (!g) return '';
   return `<div class="li-hd"><b>${p.name}</b><button class="ghost li-x" aria-label="Close">✕</button></div>`
     + `<h4>What you're looking at</h4><p>${g.what}</p>`
     + `<h4>What's best for fishing</h4><ul>${g.good.map((x) => `<li>${x}</li>`).join('')}</ul>`
     + (g.watch ? `<h4>Keep in mind</h4><p>${g.watch}</p>` : '')
-    + `<p class="li-more"><a href="/guide#${k}" target="_blank" rel="noopener">Full tutorial &rarr;</a></p>`;
+    + `<p class="li-more"><a href="/guide#${k === 'weed' ? 'ftle' : k}" target="_blank" rel="noopener">Full tutorial &rarr;</a></p>`;
 }
 function guideShow(open) {
-  const el = $('layerInfo'), k = S.prod;
+  const el = $('layerInfo'), k = S.weedOnly ? 'weed' : S.prod;
   if (open === undefined) open = el.hidden;
   if (!open || !LAYER_GUIDE[k]) { el.hidden = true; return; }
   el.innerHTML = guideHtml(k); el.dataset.k = k + zlevTxt(); el.hidden = false; el.scrollTop = 0;
@@ -10092,7 +10104,7 @@ function renderOutlook() {
   // v230: where and when the numbers are for, and NOAA's own warnings first (they cover more water than the one model point)
   const al = d.alerts, pt = portRow(S.home), b0 = (d.sea ?? 90) * Math.PI / 180, zla = pt ? pt[1] + 20 / 60 * Math.cos(b0) : 0, zlo = pt ? pt[2] + 20 / 60 * Math.sin(b0) / Math.cos(pt[1] * Math.PI / 180) : 0;
   const noaa = al ? (al.list.length ? `<div class="ol-alerts" role="alert">${al.list.map((w) => `<p class="${w.rank === 2 ? 'hi' : ''}">${esc(BLOutlook.warnTxt(w, tz, d.lon))}</p>`).join('')}</div>` : '')
-    + `<p class="hint">${al.ok ? (al.list.length ? '' : 'No NOAA marine warnings within about 45 nm right now. ') : "Couldn't check all of NOAA's marine warnings just now. Read the zone forecast before you go. "}<a href="https://forecast.weather.gov/MapClick.php?lat=${zla.toFixed(3)}&lon=${zlo.toFixed(3)}" target="_blank" rel="noopener">NOAA zone forecast</a></p>` : '';
+    + `<p class="hint">${al.ok ? (al.list.length ? '' : tx('No NOAA marine warnings or advisories within about 45 nm right now. "Small craft should exercise caution" is only in the zone forecast, so read it before you go.') + ' ') : "Couldn't check all of NOAA's marine warnings just now. Read the zone forecast before you go. "}<a href="https://forecast.weather.gov/MapClick.php?lat=${zla.toFixed(3)}&lon=${zlo.toFixed(3)}" target="_blank" rel="noopener">NOAA zone forecast</a></p>` : '';
   $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
     + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
     + d.days.map((x) => `<div class="ol-day"><span class="ol-lab"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><em>Weather</em></span><span class="ol-lab"><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><em>Fishing</em></span><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
@@ -10571,7 +10583,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   const go = (d) => {
     i += d; if (i >= STEPS.length) { i = STEPS.length - 1; end(true); return; }
     i = Math.max(0, i); show(); clearTimeout(run);
-    const f = STEPS[i][4]; if (f) run = setTimeout(() => { f(); setTimeout(show, 60); setTimeout(show, 900); }, 250);   // tapping through fast loads only the page they stop on
+    // v261 (round 18: chart a card behind, rings on the wrong button): load sooner, and keep re-measuring while the page and the pick bar settle
+    const f = STEPS[i][4], at = i; run = setTimeout(() => { f?.(); [60, 400, 1000, 2000, 3500, 6000].forEach((ms) => setTimeout(() => { if (i === at) show(); }, ms)); }, f ? 120 : 0);   // tapping through fast loads only the page they stop on
   };
   function show() {
     if (!el) return;
@@ -10579,7 +10592,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     let r = null;
     const q = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b?.width ? b : null; };
     if (sel === 'map') { const m = map.getContainer().getBoundingClientRect(), w = Math.min(150, m.width * 0.4); r = { left: m.left + m.width / 2 - w / 2, top: m.top + m.height * (phone ? 0.28 : 0.42) - w / 2, width: w, height: w }; }
-    else if (sel) { const s = sel === '@fish' ? '.prod[data-prod=fish]' : sel; if (/prod/.test(s)) document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'center' }); r = q(s) || (sel === '#pbWhy' ? q('#pickBar') || q('.prod[data-prod=fish]') : null); }
+    else if (sel) { const s = sel === '@fish' ? '.prod[data-prod=fish]' : sel; if (/prod/.test(s)) document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'center' }); r = q(s) || (sel === '#pbWhy' ? q('#pickBar') : null); }   // v261: never the Where to fish button for Why here; no ring until the pick bar is up
     hole.hidden = !r; el.classList.toggle('dim', !r); el.classList.toggle('live', !!live);
     const P = 6;
     if (r) {

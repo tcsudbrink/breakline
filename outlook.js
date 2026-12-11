@@ -347,7 +347,7 @@
   // port: [name, lat, lon]; inlet: data/inlets.json row ({sea, tide}); runNm: how far out to judge the day (default 20)
   async function outlookFor(base, port, inlet, { limits, tz, runNm = 20, nDays = 7 } = {}) {
     const [name, lat, lon] = port, sea = inlet?.sea;
-    const d = Math.min(40, Math.max(8, runNm)) / 60, b = (sea ?? 90) * Math.PI / 180;
+    const d = Math.min(40, Math.max(8, runNm)) / 60, b = (inlet?.off ?? sea ?? 90) * Math.PI / 180;   // v261: off = the way boats run offshore, where that isn't the inlet's own heading (Venice runs south down the passes)
     const olat = lat + d * Math.cos(b), olon = lon + d * Math.sin(b) / Math.cos(lat * Math.PI / 180);
     const [atInlet, offshore, turns, alerts] = await Promise.all([
       fetchWx(base, lat, lon),
@@ -541,7 +541,12 @@
   // the recheck date nothing is called closed until someone looks again. Checked 2026-12-10: Louisiana's private season ended Sep 7 (final
   // landings are over its share), Mississippi closed Sep 28 to May 22, Alabama closed Nov 16. Left alone on purpose: Florida is open
   // all December (Gulf, and Atlantic with the state's permit), Georgia and South Carolina too with a permit, Texas state waters all year.
-  const SHUT_ASOF = '2026-12-10', SHUT = { snapper: [
+  // v261 (round 18): a closure can stop at state water. [..., { coast, nm, note }]: closed only farther than nm from that coast line.
+  const TX_COAST = [[25.96, -97.15], [26.6, -97.28], [27.2, -97.35], [27.6, -97.2], [27.85, -97.05], [28.1, -96.85], [28.4, -96.45], [28.65, -96.0], [28.85, -95.5], [29.1, -95.1], [29.33, -94.75], [29.55, -94.4], [29.68, -94.0], [29.72, -93.85]];
+  const coastNm = (L, la, lo) => { let best = Infinity; for (let i = 1; i < L.length; i++) for (let f = 0; f <= 1; f += 0.1) { const a = L[i - 1][0] + (L[i][0] - L[i - 1][0]) * f, b = L[i - 1][1] + (L[i][1] - L[i - 1][1]) * f; best = Math.min(best, Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(a * Math.PI / 180))); } return best; };
+  const SHUT_ASOF = '2026-12-11', SHUT = { snapper: [
+    // v261: Texas asked NOAA to close federal water to private boats Nov 21 to Dec 31 2026 (91 FR 75231). Texas state water (9 nm) stays open.
+    ['federal water off Texas (past 9 nm)', 25.9, 29.9, -97.6, -93.8, '2026-11-21', '2027-01-01', 'January 1', { coast: TX_COAST, nm: 9, note: 'Texas state water, inside 9 nm, is open.' }],
     ['Mississippi', 30.15, 30.8, -89.55, -88.4, '2026-09-28', '2027-05-01'],
     ['Alabama', 30.1, 30.8, -88.4, -87.52, '2026-11-16', '2027-05-01'],
     ['Louisiana', 28.5, 30.4, -93.8, -88.8, '2026-09-08', '2027-05-01'],
@@ -554,7 +559,11 @@
     ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-08-02', '2027-05-01', 'May 1'],
     ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-08-02', '2027-05-01', 'May 1'],
     ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-08-02', '2027-05-01', 'May 1'],
+    ['the Gulf', 24.0, 25.3, -87, -82, '2026-10-01', '2027-09-01'],     // v261: west of Key West (the Tortugas side) is Gulf water too
     ['the Gulf', 25.3, 30.8, -98, -81.6, '2026-10-01', '2027-09-01'],   // v229: federal and Florida Gulf season was Sep 1 to 30 2026 (NOAA bulletin); the 2027 dates aren't out
+  ], amberjack: [   // v261 (round 18): Gulf federal season Sep 1 to Oct 13 2026, closed until Sep 1 2027 (NOAA FB26-029). State water off Florida follows it.
+    ['the Gulf', 24.0, 25.3, -87, -82, '2026-10-14', '2027-09-01', 'September 1'],
+    ['the Gulf', 25.3, 30.8, -98, -81.6, '2026-10-14', '2027-09-01', 'September 1'],
   ], trigger: [   // v232: Florida's Gulf season is Mar 1 to May 31 and Aug 1 to Dec 31, federal water the same (FWC, read 2026-12-10)
     ['the Gulf', 25.3, 30.8, -98, -81.6, '2027-01-01', '2027-03-01', 'March 1'],
     ['the Gulf', 25.3, 30.8, -98, -81.6, '2027-06-01', '2027-08-01', 'August 1'],
@@ -608,9 +617,10 @@
   }
   const WATERS = { mx: "In Mexico's water: you need their fishing permit, and their rules apply.", bs: "In the Bahamas' water: you need their fishing permit, and their rules apply." };
   const areaAt = (la, lo, ymd) => shutAreas(ymd).find((a) => inPoly(a[4], la, lo)) || null;
-  function closedNow(k, la, lo, ymd) {
-    const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);
-    return x ? { shut: x[0], asOf: SHUT_ASOF, opens: x[7] || null } : null;
+  // spot: la/lo is a fishing spot, not the home port. A port is on the beach, so a closure past state water still counts for it (picks go farther out).
+  function closedNow(k, la, lo, ymd, spot) {
+    const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till, , o]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till && (!o || !spot || coastNm(o.coast, la, lo) > o.nm));
+    return x ? { shut: x[0], asOf: SHUT_ASOF, opens: x[7] || null, note: x[8]?.note || '' } : null;
   }
   // the fishing score and the emails follow the fish picked in the app. When it's out of season, they read the water for one that isn't.
   function standIn(k, la, lo, ymd, skip) {
