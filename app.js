@@ -3942,7 +3942,7 @@ const PN_HOOK = {};
 if (S.prod === 'fish') S.fishCollapsed = innerWidth <= 1024;   // reopened on Where to fish
 if (S.prod === 'ana') S.anaCollapsed = innerWidth <= 1024;     // v206: the write-up covered half a phone's chart on every reload; tap Analysis to read it
 function drawHotspots(ctx) {
-  if (PN_HOOK.askOn?.() && S.prod === 'fish') return;   // the assistant's own numbered spots are up: one set of numbers at a time
+  if (PN_HOOK.dayOn?.() || (PN_HOOK.askOn?.() && S.prod === 'fish')) return;   // a day plan's own stops are up, or the assistant's own numbered spots are up: one set of numbers at a time
   ctx.save(); ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   (S.fishSpots || []).forEach((s, i) => {
     const [x, y] = project(s.lat, s.lon);
@@ -7565,6 +7565,14 @@ const RadarCtl = L.Control.extend({
   },
 });
 new RadarCtl().addTo(map);
+// ---------- v232: Plan my day (dayplan.js, loaded the first time it's opened, or at start when today's plan is saved) ----------
+let dayJs = null;
+function openDay(show = true) {
+  dayJs ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/dayplan.js${v ? `?${v}` : ''}`; e.onload = () => { try { ok(window.BLDayInit({ ocean: () => spOcean, map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, rangeBearing, FATHOM, sample, BOAT, FISH_IN, olLoad, chart, openPick, hotWhy, status, fmtLL, fmTxt, open3D, startNav, newId, ROUTES, saveRoutes, clamp })); } catch (x) { no(x); } }; e.onerror = () => { dayJs = null; e.remove(); no(new Error('day plan')); }; document.head.append(e); });
+  return dayJs.then((m) => { if (show) m.open(); }).catch((e) => { console.warn(e); if (show) { status(tx("Couldn't load the day planner. Check your signal and try again.")); setTimeout(() => status(''), 5000); } });
+}
+document.querySelectorAll('.day-open').forEach((b) => { b.onclick = () => openDay(); });
+if (store.get('dayPlan', null)) setTimeout(() => openDay(false), 1500);
 // ---------- v229: the bottom in 3-D (bottom3d.js, loaded the first time it's opened) ----------
 // Opens from the tap box (that spot) or the chart button (where you are if your location is on and in view, else the middle of the chart)
 let b3dJs = null;
@@ -9610,7 +9618,7 @@ async function wrShare() {
 // readout popup. Where to fish / Analysis fold away too (tap their layer button to bring them back).
 (() => {
   // v153 (round 4: Ask Breakline and its "Best break" readout stayed up when Charts opened): the Charts picker takes turns too
-  const SOLO = ['layers', 'settings', 'keyPanel', 'wpts', 'askPanel', 'fwPanel', 'olPanel', 'tripPanel', 'locHelp', 'picker'];
+  const SOLO = ['layers', 'settings', 'keyPanel', 'wpts', 'askPanel', 'fwPanel', 'olPanel', 'tripPanel', 'dayPanel', 'locHelp', 'picker'];
   let busy = false;
   const BTN = { layers: ['btnLayers', 'open'], wpts: ['btnWpts', 'open'], fwPanel: ['btnFind', 'open'], settings: ['btnSettings', 'open'], askPanel: ['btnAsk', 'active'], olPanel: ['olChip', 'open'] };
   const syncBtns = () => { for (const [id, [b, c]] of Object.entries(BTN)) if ($(b) && $(id)) $(b).classList.toggle(c, !$(id).hidden); };
@@ -9759,7 +9767,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   // wreck, and give them a hand cursor. A tap goes on to the chart's own handler, so marking a route still works.
   PN.hits = L.layerGroup().addTo(map);
   function hits() {
-    const list = !PN.ask && (S.prod === 'fish' || S.prod === 'ana') ? S.fishSpots || [] : [], k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join();
+    const list = !PN.ask && !PN_HOOK.dayOn?.() && (S.prod === 'fish' || S.prod === 'ana') ? S.fishSpots || [] : [], k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join();
     if (k === PN.hitKey) return; PN.hitKey = k; PN.hits.clearLayers();
     list.forEach((s, i) => L.marker([s.lat, s.lon], { bubblingMouseEvents: true, keyboard: false, zIndexOffset: 900 - i, title: `#${i + 1} · ${s.score}/100`, icon: L.divIcon({ className: 'pn-hit', html: '', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(PN.hits));
   }
@@ -9820,7 +9828,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   function paint() {
     if (!bar) return;
     paintAlt(); hits();
-    const list = items(), fishy = !PN.ask && S.prod === 'fish', on = !PN.off && (!!PN.ask || fishy);
+    const list = items(), fishy = !PN.ask && S.prod === 'fish', on = !PN.off && (!!PN.ask || (fishy && !PN_HOOK.dayOn?.()));
     // the picks were re-scored (new water, new zoom): stay on the same piece of water, not the same number
     if (fishy && PN.at && list.length) { const k = near(list, PN.at[0], PN.at[1], 4); PN.i = k >= 0 ? k : 0; if (k < 0) PN.at = [list[0].lat, list[0].lon]; }
     if (PN.ask) bar.classList.remove('setup');

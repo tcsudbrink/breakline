@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=231">
+<link rel="stylesheet" href="style.css?v=232">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -73,7 +73,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <button id="btnAsk" class="tool ask" title="Ask Breakline: questions about the water, answered from the charts"><span class="ico">AI</span><span>Ask</span></button>
   <button id="btnLayers" class="tool"><span class="ico">&#9776;</span><span>Layers</span></button>
   <button id="btnWpts" class="tool"><span class="ico"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><path d="M12 7.2V21"/><path d="M8 11h8"/><path d="M4.5 13.5c.5 4.5 4 7.5 7.5 7.5s7-3 7.5-7.5"/><path d="M3 15l1.5-2 2 1.6M21 15l-1.5-2-2 1.6"/></svg></span><span>Spots</span></button>
-  <button id="btnTrip" class="tool" title="Track my day"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19c3 0 4-3 7-3s3 2 5 1 0-5-3-6-4-3-1-5 4 0 6 0" stroke-dasharray="2.5 2.6"/><circle cx="4" cy="19" r="1.8" fill="currentColor" stroke="none"/><path d="M20 4.5l-2.2-1.6v3.2z" fill="currentColor" stroke="none"/></svg></span><span>Trip</span></button>
+  <button id="btnTrip" class="tool" title="Plan my day, or track it"><span class="ico"><svg viewBox="0 0 24 24" width="20" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19c3 0 4-3 7-3s3 2 5 1 0-5-3-6-4-3-1-5 4 0 6 0" stroke-dasharray="2.5 2.6"/><circle cx="4" cy="19" r="1.8" fill="currentColor" stroke="none"/><path d="M20 4.5l-2.2-1.6v3.2z" fill="currentColor" stroke="none"/></svg></span><span>Trip</span></button>
   <button id="btnFind" class="tool"><span class="ico"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg></span><span>Find water</span></button>
   <button id="btnSettings" class="tool" title="Settings: home inlet, lat/long or Loran, account"><span class="ico">&#9881;</span><span>Settings</span></button>
   </div>
@@ -293,6 +293,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl depU">fm</span></div>
   <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, fronts, salinity edges, eddy edges and steep bottom. Murky water and strong current take points off, oxygen counts where it runs low, and a shallow mixed layer adds points. For mahi, floating weed the satellite saw this week adds points too, and so does the reef edge for sailfish from Sebastian to Key West. Tap a spot, then Play why, to watch how it adds up or save it as a video. A starting point, not a promise.</p>
   <p id="fishBasis" class="hint"></p>
+  <div class="row"><button type="button" class="ghost day-open">Plan my day</button></div>
   <button id="fishAlt" type="button" hidden></button>
   <ol id="spotList"></ol>
   <h3 id="fishTimesHdr">Best times</h3>
@@ -371,9 +372,20 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="wr-nav"><button class="wr-prev" aria-label="Back">&lsaquo;</button><button class="wr-share" hidden>Share my Wrapped</button><button class="wr-next" aria-label="Next">&rsaquo;</button></div>
 </div>
 
+<!-- Plan my day (dayplan.js) -->
+<div id="dayChip" hidden data-noi18n></div>
+<section id="dayPanel" class="panel side" hidden data-noi18n>
+  <h3><span id="dayTitle">Plan my day</span> <button id="dayClose" class="x" aria-label="Close">&times;</button></h3>
+  <div id="dayForm"></div>
+  <div class="row" id="dayGoRow"><button id="dayGo">Plan it</button></div>
+  <p id="dayMsg" class="hint" role="status"></p>
+  <div id="dayOut"></div>
+</section>
+
 <section id="tripPanel" class="panel side" hidden>
   <h3>Track my day <button id="tripClose" class="x" aria-label="Close">&times;</button></h3>
   <div id="tripIdle">
+    <div class="row"><button class="ghost day-open">Plan my day</button></div>
     <p class="hint">Start when you leave the dock. Breakline draws your track, and at the end of the day it asks why you turned where you did and what you caught where. Your catches then tune Where to fish and Find your water to the water you actually catch fish in.</p>
     <div class="row"><button id="tripGo">Start tracking</button><button class="ghost tripPin">Add a catch on the map</button></div>
     <p class="hint">Phones pause web GPS when the screen locks, so keep Breakline open (it keeps the screen on while tracking) and plugged in.</p>
@@ -466,12 +478,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=231"></script>
+<script src="i18n.js?v=232"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=231"></script>
+<script src="outlook.js?v=232"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=231"></script>
+<script src="app.js?v=232"></script>
 </body>
 </html>

@@ -314,6 +314,30 @@ button.ghost { background: transparent !important; }
 .catch-pin { font-size: 16px; line-height: 20px; text-align: center; filter: drop-shadow(0 0 2px #000); }
 @media (max-width: 700px) { #tripPanel { width: auto; } #tripChip { top: 100px; left: 50%; } }
 
+/* Plan my day (v232) */
+#dayPanel { width: 340px; max-height: calc(100% - 120px); overflow-y: auto; }
+#dayPanel .lbl { min-width: 84px; } #dayPanel .port-btn { flex: 1; text-align: left; }
+.dp-two { display: flex; gap: 8px; margin: 6px 0; } .dp-two label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.dp-two input { width: 100%; box-sizing: border-box; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 14px system-ui, sans-serif; color-scheme: dark; }
+#dayGo { font-weight: 700; } #dayPanel.done :is(#dayForm, #dayGoRow) { display: none; }
+.dp-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0; } .dp-head button { background: none; border: 0; color: var(--accent); font: 600 13px system-ui, sans-serif; padding: 8px 4px; cursor: pointer; } #dayMsg.err { color: #ffb3b6; } #dayMsg:empty { display: none; }
+.dp-wx { margin: 8px 0; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); border-left-width: 4px; font-size: 12.5px; line-height: 1.4; background: #0f1d30; }
+.dp-wx.ol-great, .dp-wx.ol-good { border-left-color: #3ddc84; } .dp-wx.ol-fair { border-left-color: #ffb547; } .dp-wx.ol-poor { border-left-color: #ff5d6c; }
+.dp-list { list-style: none; padding: 0; margin: 8px 0; } .dp-list li { display: grid; grid-template-columns: 62px 1fr; gap: 8px; padding: 5px 0; font-size: 13.5px; }
+.dp-list time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; padding-top: 1px; white-space: nowrap; } .dp-list small { display: block; color: var(--muted); margin-top: 2px; line-height: 1.4; } .dp-list .dp-why { color: var(--text); }
+.dp-list li.run { padding: 1px 0; } .dp-list li.run div { color: var(--muted); font-size: 12px; border-left: 2px dashed var(--line); padding: 2px 0 2px 9px; }
+.dp-list li.bot, .dp-list li.top { border-left: 3px solid #fbe36a; margin: 2px 0; padding-left: 7px; grid-template-columns: 52px 1fr; } .dp-list li.bot { border-left-color: #ff9f43; }
+.dp-s { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.dp-btns { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; } .dp-btns button { background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font: 600 12px system-ui, sans-serif; cursor: pointer; }
+.dp-pin { position: relative; width: 26px; height: 26px; } .dp-pin b { display: block; width: 26px; height: 26px; box-sizing: border-box; border: 2px solid #000; border-radius: 50%; background: #fbe36a; color: #000; font: 800 13px/22px system-ui, sans-serif; text-align: center; } .dp-pin.bot b { background: #ff9f43; }
+.dp-pin span { position: absolute; left: 30px; top: -3px; width: max-content; background: rgba(4, 14, 24, .86); color: #fff; border-radius: 5px; padding: 2px 6px; font: 600 11px/1.3 system-ui, sans-serif; pointer-events: none; }
+.dp-pin.p0 span { left: auto; right: 30px; text-align: right; } .dp-pin.p2 span { left: 50%; top: 29px; transform: translateX(-50%); text-align: center; }
+#dayChip { position: absolute; left: calc(var(--rail) + (100% - var(--rail)) / 2); bottom: 64px; transform: translateX(-50%); z-index: 1001; background: #0f1d30; border: 1px solid #fbe36a; border-radius: 12px; overflow: hidden; display: flex; max-width: calc(100% - 24px); }
+#dayChip[hidden] { display: none; } #dayChip button { background: none; border: 0; color: var(--text); padding: 9px 12px; font: 13px system-ui, sans-serif; cursor: pointer; } #dayChip button + button { border-left: 1px solid var(--line); min-width: 40px; font-size: 18px; padding: 4px 10px; }
+body:has(:is(.panel, .ask-panel, #picker):not([hidden])) #dayChip, body.navigating #dayChip { display: none; }
+@media (max-width: 1024px) { #dayChip { bottom: calc(122px + env(safe-area-inset-bottom)); } .dp-btns button { min-height: 38px; } }
+@media (max-width: 640px) { #dayPanel { width: auto; } #dayChip { left: 50%; width: max-content; bottom: calc(var(--bar) + 10px + env(safe-area-inset-bottom)); } }
+
 /* Find your water */
 #fwPanel { width: 310px; max-height: calc(100% - 120px); overflow-y: auto; }
 .fwc { border-top: 1px solid var(--line); padding: 6px 0 2px; }
@@ -924,7 +948,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 @media (min-width: 641px) and (max-width: 1024px) { #pickBar { bottom: calc(122px + env(safe-area-inset-bottom)); } }
 
 /* v205, after testing on phone, tablet and desktop */
-body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel, #tripPanel, #keyPanel, #locHelp, #homePick):not([hidden])) #pickBar { display: none; }
+body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel, #tripPanel, #dayPanel, #keyPanel, #locHelp, #homePick):not([hidden])) #pickBar { display: none; }
 @media (max-width: 1024px) { body:has(:is(#fishPanel, #askPanel):not([hidden])) #pickBar { display: none; } }
 /* the rail is 186 px now: centre the top bars, the Charts picker and the steering panel on the chart, not on window + rail (they ran off the right edge) */
 @media (min-width: 641px) {

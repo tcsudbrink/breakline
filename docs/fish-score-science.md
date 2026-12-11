@@ -134,3 +134,22 @@ Raised by the reviewer and not checked yet: tilefish on steep walls versus mud, 
 1. **Weed near land no longer counts.** The algae index reads high next to the coast. Counted over the Caribbean's 7-day map to December 9, the share of clear water over 30 fathoms that read as weed was 27% at 2-3 nm from land, 9% at 5 nm, 2% at 9 nm, and 0.1-0.5% farther offshore. Most of that is the land, not sargassum, so nothing within 10 nm of land counts now. The v219 check above included some of those false readings, so its 14-22 points is too high: off Montego Bay weed now adds up to about 6 points to the picks. Real weed close to shore is missed too, and the app says so.
 2. **Florida sailfish past 300 ft.** Points come off from 50 fathoms, up to a fifth by 100 fathoms. The depths are the same captain reports as the reef bonus; the size of the cut is our judgment, not a published number. On December 10 the top picks off Palm Beach, Stuart and Miami moved to about 90-230 ft.
 3. **Closed red snapper.** Louisiana (closed since September 7), Mississippi (September 28) and Alabama (November 16) show "season closed" instead of picks, with a button to score it anyway. Florida, Georgia, South Carolina and Texas had some open season in December and are left alone. The list is checked by hand and stops applying on May 1, 2027.
+
+## v232: Plan my day and the time of day (December 10, 2026)
+
+The day planner (dayplan.js) picks stops by the same scores as Where to fish, then fits them between leaving and getting back. Time of day only counts where a published study supports it.
+
+| Fish | What the planner does | Why |
+|---|---|---|
+| Yellowfin, wahoo, white and blue marlin, mahi | Any daylight hour | Gulf of Mexico longline sets caught more by day than at night (Orbesen and others 2017). Nothing hourly. Read from the paper's figures. Used for the Pacific dorado and blue marlin too |
+| Golden tilefish | Leans to 10 AM-3 PM | Freeman & Turner 1977. Old fishery reports |
+| Daytime swordfish | Leans to 10 AM-3 PM | Davis 2017, landings only, with no measure of effort |
+| Bluefin | Slight lean to first light | Southern (Bestley 2008) and Pacific (Itoh 2003) bluefin, not Atlantic |
+| Black sea bass, gray triggerfish | Any daylight hour | Tagged fish were active by day and quiet at night (Secor 2021, Bacheler 2019). Activity, not catch |
+| Red snapper | Slightly lower at dusk | Fed day and night (McCawley 2006), less in stomachs at dusk (Ouzts 2003) |
+| Red grouper | Very small lean to morning and midday | Gulf observer data (Pulver 2017) |
+| Everything else | No time claim. The plan says no good study was found | Includes bigeye, blackfin, sailfish, king mackerel, gag, blueline tilefish and amberjack |
+
+**Left out on purpose.** Solunar periods: the one direct test we found (trout, 2023) saw no link with catch. Tide stage and slack water: no study ties either to hook-and-line catch for these fish.
+
+**Our judgment, not published numbers:** the size of each lean, a better spot being worth more running, and each extra mile to a bottom stop costing 1.5 points.
