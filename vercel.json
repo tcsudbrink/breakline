@@ -15,6 +15,31 @@
       ],
       "destination": "https://www.breaklinefishing.com/:path*",
       "permanent": true
+    },
+    {
+      "source": "/pricing",
+      "destination": "/#pricing",
+      "permanent": false
+    },
+    {
+      "source": "/faq",
+      "destination": "/#faq",
+      "permanent": false
+    },
+    {
+      "source": "/how-it-works",
+      "destination": "/#how",
+      "permanent": false
+    },
+    {
+      "source": "/tutorials",
+      "destination": "/guide",
+      "permanent": false
+    },
+    {
+      "source": "/guide/",
+      "destination": "/guide",
+      "permanent": false
     }
   ],
   "rewrites": [

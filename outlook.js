@@ -109,6 +109,60 @@
       return (d.predictions || []).map((x) => ({ t: Date.parse(x.t.replace(' ', 'T') + ':00Z'), ft: +x.v, k: x.type === 'H' ? 'high' : 'low' }));
     } catch (e) { return []; }
   }
+  // ---------- NOAA marine warnings (v230): Gale Warnings, Small Craft Advisories and the rest, straight from the
+  // National Weather Service. The model point sits about 20 nm out, and on 2026-12-10 it read "to 22 kt" off Ocean City
+  // while NOAA had a Gale Warning from 20 to 60 nm. Checked at four distances along the run; a warning caps the score.
+  const usWater = (la, lo) => (la >= 24 && la <= 45.5 && lo >= -98 && lo <= -66 && !(la < 27.6 && lo > -79.3)) || (la >= 17.3 && la <= 19.2 && lo >= -68.2 && lo <= -64) || (la >= 18 && la <= 23 && lo >= -161 && lo <= -154) || (la >= 32.3 && la <= 49 && lo >= -126.5 && lo <= -117);
+  const WARN_NM = [3, 12, 25, 45];
+  const warnRank = (ev) => (/^(Gale|Storm|Hurricane|Typhoon|Hurricane Force Wind|Tropical Storm|Tsunami|Special Marine|Heavy Freezing Spray|Hazardous Seas) Warning/.test(ev) ? 2
+    : /^(Small Craft Advisory|Brisk Wind Advisory|Dense Fog Advisory|(Gale|Storm|Hurricane|Typhoon|Hurricane Force Wind|Tropical Storm|Tsunami|Heavy Freezing Spray|Hazardous Seas) Watch)/.test(ev) ? 1 : 0);
+  // null = these aren't US waters; { ok: false } = NOAA couldn't be reached; else { ok: true, list, nm }
+  async function fetchAlerts(lat, lon, sea) {
+    if (!usWater(lat, lon)) return null;
+    const b = (sea ?? 90) * Math.PI / 180;
+    const one = async (nm) => {
+      const la = lat + nm / 60 * Math.cos(b), lo = lon + nm / 60 * Math.sin(b) / Math.cos(lat * Math.PI / 180), ac = new AbortController(), to = setTimeout(() => ac.abort(), 5000);
+      try { const r = await fetch(`https://api.weather.gov/alerts/active?point=${la.toFixed(3)},${lo.toFixed(3)}`, { signal: ac.signal }); return r.ok ? (await r.json()).features || [] : null; }
+      catch (e) { return null; } finally { clearTimeout(to); }
+    };
+    const got = await Promise.all(WARN_NM.map(one)), by = new Map(), read = WARN_NM.filter((_, i) => got[i]);
+    if (!read.length) return { ok: false, list: [] };
+    got.forEach((fs, i) => { for (const f of fs || []) {
+      const p = f.properties || {}, rank = warnRank(p.event || ''); if (!rank) continue;
+      const k = p.id || `${p.event}|${p.onset}|${p.ends}`;
+      if (!by.has(k)) {
+        const what = (String(p.description || '').match(/\*\s*WHAT\.\.\.([\s\S]*?)(?:\n\s*\n|\n\*|$)/) || [])[1] || '';
+        by.set(k, { event: p.event, rank, a: Date.parse(p.onset || p.effective || p.sent), b: Date.parse(p.ends || p.expires), txt: what.replace(/\s+/g, ' ').trim().replace(/ (are )?(expected|possible)?\.?$/, '').replace(/\.$/, ''), at: [] });
+      }
+      by.get(k).at.push(WARN_NM[i]);
+    } });
+    const now = Date.now(), list = [...by.values()].filter((w) => w.a === w.a && !(w.b <= now)).sort((x, y) => y.rank - x.rank || x.a - y.a);
+    for (const w of list) {
+      const lo = w.at[0], hi = w.at[w.at.length - 1], first = read[0], last = read[read.length - 1];
+      w.where = lo === first ? (hi === last ? '' : `out to about ${hi} nm`) : hi === last ? `from about ${lo} nm out` : lo === hi ? `about ${lo} nm out` : `about ${lo} to ${hi} nm out`;
+    }
+    return { ok: read.length === WARN_NM.length, list, nm: last(read) };
+  }
+  const last = (a) => a[a.length - 1];
+  const warnTxt = (w, tz, lon) => {
+    const at = (t) => `${localParts(t, tz, lon).wd} ${hmTxt(t, tz, lon)}`, on = w.a > Date.now();
+    return `NOAA ${w.event}${w.where ? ` ${w.where}` : ''}${w.b === w.b ? (on ? `, ${at(w.a)} to ${at(w.b)}` : `, until ${at(w.b)}`) : ''}${w.txt ? `: ${w.txt}` : ''}`;
+  };
+  // put each warning on the days it covers (the 6 AM to 3 PM fishing day). A warning day is a Stay in day; an advisory day is never better than bumpy
+  function applyAlerts(days, al, tz, lon) {
+    if (!al?.list?.length) return days;
+    return days.map((d) => {
+      const t0 = Date.parse(d.ymd + 'T00:00:00Z') - 14 * 3600e3, hit = [];
+      for (const w of al.list) {
+        let n = 0;
+        for (let t = t0; t < t0 + 50 * 3600e3; t += 3600e3) { const p = localParts(t, tz, lon); if (p.ymd === d.ymd && p.h >= 6 && p.h < 15 && t + 3600e3 > w.a && !(t >= w.b)) n++; }
+        if (n >= (w.rank === 2 ? 1 : 2)) hit.push(w);
+      }
+      if (!hit.length) return d;
+      const score = Math.min(d.score, hit[0].rank === 2 ? 20 : 50), lab = labelOf(score);
+      return { ...d, score, label: lab[1], cls: lab[2], warn: hit[0].event, warnRank: hit[0].rank, nwarn: hit.length, why: [...hit.map((w) => warnTxt(w, tz, lon)), ...d.why] };
+    });
+  }
   // falling = outgoing (ebb) at an inlet, near enough; frac = how far through that tide (0.5 = mid-tide, strongest flow)
   function tideAt(turns, t) {
     if (!turns || turns.length < 2) return null;
@@ -246,16 +300,17 @@
     const [name, lat, lon] = port, sea = inlet?.sea;
     const d = Math.min(40, Math.max(8, runNm)) / 60, b = (sea ?? 90) * Math.PI / 180;
     const olat = lat + d * Math.cos(b), olon = lon + d * Math.sin(b) / Math.cos(lat * Math.PI / 180);
-    const [atInlet, offshore, turns] = await Promise.all([
+    const [atInlet, offshore, turns, alerts] = await Promise.all([
       fetchWx(base, lat, lon),
       fetchWx(base, olat, olon).catch(() => null),
       fetchTides(inlet?.tide),
+      fetchAlerts(lat, lon, sea).catch(() => ({ ok: false, list: [] })),
     ]);
     const off = offshore && offshore.wh.some((x) => x != null) ? offshore : atInlet;
     const hrs = inletHours(atInlet, turns, inlet, limits);
-    const days = dayScores(off, hrs, limits, tz, lon, nDays);
+    const days = applyAlerts(dayScores(off, hrs, limits, tz, lon, nDays), alerts, tz, lon);
     const now = hrs.find((h) => h.t >= Date.now() - 1800e3) || null;
-    return { port: name, lat, lon, sea, tide: inlet?.tideName || null, hours: hrs, days, now, turns, pres: { hours: off.hours, p: off.pres }, made: Date.now() };
+    return { port: name, lat, lon, sea, tide: inlet?.tideName || null, hours: hrs, days, now, turns, alerts, at: off === offshore ? Math.round(d * 60) : 0, pres: { hours: off.hours, p: off.pres }, made: Date.now() };
   }
 
   // ---------- your fish patterns: what the water was like where you caught each species ----------
@@ -471,7 +526,7 @@
   globalThis.BLOutlook = {
     offSeason, mostlyClosed, closedNow, standIn,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
-    fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor,
+    fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
     patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,
   };
 })();

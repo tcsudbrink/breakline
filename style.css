@@ -191,7 +191,7 @@ button.ghost { background: transparent !important; }
 #measureBar[hidden], [hidden] { display: none !important; }
 #measureBar button { background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 12px; }
 #measureBar button#measureDone { background: #ffd23f; color: #000; border-color: #ffd23f; font-weight: 700; }
-.meas-lbl { transform: translate(-50%, -130%); background: rgba(0,0,0,.82); color: #ffe27a; font: 700 11.5px system-ui, sans-serif; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+.meas-lbl { width: max-content; transform: translate(-50%, -130%); background: rgba(0,0,0,.82); color: #ffe27a; font: 700 11.5px system-ui, sans-serif; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
 
 /* My location */
 .locate-btn { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); cursor: pointer;
@@ -1045,3 +1045,11 @@ body.whyplay .leaflet-data-pane img:not(.why-img) { opacity: 0 !important; } .wh
 body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none !important; }
 @media (max-width: 640px) { #whyCard { left: 8px; right: 8px; width: auto; transform: none; bottom: calc(var(--bar) + 8px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { .why-img, #wyFill { transition: none; } }
+/* v230: NOAA marine warnings in the Outlook */
+.ol-alerts p { margin: 0 0 6px; padding: 8px 10px; border-radius: 8px; border-left: 4px solid #e0a020; background: rgba(224,160,32,.14); font-size: 13px; line-height: 1.4; }
+.ol-alerts p.hi { border-left-color: #e5484d; background: rgba(229,72,77,.18); font-weight: 600; }
+.ol-warn { color: #ffc14d; } .ol-warn.hi { color: #ff7a7e; }
+#olPanel a { color: var(--accent); }
+/* v230: short screens (200% zoom, a phone held sideways): the open readout gets the room the spot bar would take */
+@media (max-height: 520px) { body.popup-on #pickBar { display: none; } }
+#olPanel { overflow-x: hidden; }

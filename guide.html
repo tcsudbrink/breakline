@@ -9,7 +9,7 @@
 <meta property="og:title" content="How to use Breakline">
 <meta property="og:description" content="Step-by-step tutorials for every feature, from reading a temp break to getting an email when your water shows up.">
 <meta property="og:image" content="https://www.breaklinefishing.com/img/sst.jpg">
-<link rel="icon" href="icon.svg">
+<link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="site.css">
 <link rel="canonical" href="https://www.breaklinefishing.com/guide">
@@ -109,7 +109,7 @@
   <ol>
     <li>Go to <a href="/app?signup">breaklinefishing.com/app</a> and create your account. Pick your home port on the sign-up form.</li>
     <li>Your home port sits at the top left of the chart, with the inlet call beside it: <b>Go</b>, <b>Caution</b> or <b>No-go</b>. Tap it to change ports or see today's tides at that inlet. Range, bearing, run limits and Where to fish are all measured from it, so change it whenever you trailer somewhere else.</li>
-    <li>Use <span class="btnlbl">Jump to…</span> beside it to fly to any fishing area: the canyons, the Gulf Stream off Hatteras, the Bahamas, Cabo, Costa Rica and more. Your home port stays put: a note at the top offers that area's inlet instead, one tap to switch. (Settings has a box to switch it automatically when you move.)</li>
+    <li>Use <span class="btnlbl">Jump to…</span> beside it to fly to any fishing area: the canyons, the Gulf Stream off Hatteras, the Bahamas, Cabo, Costa Rica and more. Breakline picks a home port in that area so runs and spots are measured from there, and a note at the top lets you keep your own with one tap. Just sliding the chart around doesn't change your port unless you tick the box for it in Settings.</li>
     <li>Pick a chart: <span class="btnlbl">Temp</span>, <span class="btnlbl">Hourly</span>, <span class="btnlbl">Color</span>, <span class="btnlbl">Altimetry</span>, <span class="btnlbl">Currents</span>, <span class="btnlbl">Bottom temp</span>, <span class="btnlbl">Plankton</span>, <span class="btnlbl">Clarity</span>, <span class="btnlbl">Bottom</span> and so on. On a computer the charts fill two columns down the left under <b>CHARTS</b>, and the tools (<span class="btnlbl">Ask</span>, <span class="btnlbl">Layers</span>, <span class="btnlbl">Spots</span>, <span class="btnlbl">Trip</span>, <span class="btnlbl">Find water</span>, <span class="btnlbl">Settings</span>) sit in their own column under <b>TOOLS</b>. On a phone the charts scroll along the bottom and the tools sit in a row under them. One chart shows at a time, like the paid chart services, and one panel opens at a time so the chart stays clear.</li>
     <li><b>Put it on your phone:</b> on iPhone, open the site in Safari, tap Share, then <b>Add to Home Screen</b>. On Android, open it in Chrome, tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>. It then opens full screen like an app.</li>
   </ol>
@@ -235,7 +235,7 @@
     <li>Shallow (under about 100-150 ft): bait and fish are pinned near the surface. Good for trolling and topwater.</li>
     <li>Deep (200 ft and more): fish can spread out and go down. Run planers, downriggers or deep divers, or drop.</li>
   </ol>
-  <p class="tip"><b>Tip:</b> NOAA doesn't compute it over most of the continental shelf, and not at all in the Pacific, so blank areas are normal.</p>
+  <p class="tip"><b>Tip:</b> NOAA doesn't compute it over most of the continental shelf, and not at all in the Pacific. Where there's a gap, Breakline uses the Copernicus ocean model if it has a reading, so some blank areas are still normal.</p>
 </section>
 
 <section class="tut" id="o2">
@@ -379,7 +379,7 @@
   <ol>
     <li>Tap the spot you were fishing and choose <span class="btnlbl">Find this water again</span>. Find your water opens with that spot's temp, color, depth and break filled in. You can also start from any search you built yourself.</li>
     <li>Tap <span class="btnlbl">🔔 Save as alert</span>, name it, and set the smallest patch worth hearing about (5 square miles to start).</li>
-    <li>Breakline re-checks it every time new charts arrive, up to every 10 minutes. When the water shows up, you get an email with how much there is, where, and a button that opens the chart right on it.</li>
+    <li>Breakline re-checks it every time new charts arrive, usually every 10 to 20 minutes. When the water shows up, you get an email with how much there is, where, and a button that opens the chart right on it.</li>
     <li>Your alerts are listed under <b>Your water alerts</b>, showing whether each is matching now. Use <span class="btnlbl">Show</span>, <span class="btnlbl">Pause</span> or <span class="btnlbl">Delete</span>.</li>
   </ol>
   <p class="tip"><b>Tip:</b> while the water stays, you get at most one email a day, so a big patch won't flood your inbox.</p>
@@ -431,7 +431,7 @@
   <ol>
     <li>Open <span class="btnlbl">Settings</span> and find <b>Depth units</b>.</li>
     <li>Pick <b>Fathoms offshore, feet inshore</b> (the default, like a paper chart), <b>Feet</b>, <b>Fathoms</b> or <b>Meters</b>.</li>
-    <li>The depth lines, the tap readout, your spots and the Where to fish reasons all switch at once.</li>
+    <li>The depth lines, the tap readout, your spots, the Where to fish reasons and the depth boxes you type in all switch at once.</li>
   </ol>
 </section>
 
@@ -449,9 +449,9 @@
   <h2>Measuring a run</h2>
   <p class="for">Distance, bearing and run time for a trip with several legs.</p>
   <ol>
-    <li>Tap the ruler button at the top right of the chart.</li>
-    <li>Tap the chart to drop points. Each leg shows its distance and bearing, and the bar shows the total and about how long it takes at 25 knots.</li>
-    <li><span class="btnlbl">Undo</span> removes the last point; <span class="btnlbl">Done</span> finishes.</li>
+    <li>Tap the ruler button. On a computer it's in the buttons down the right side of the chart; on a phone, tap <span class="btnlbl">⋯</span> first.</li>
+    <li>Tap the chart to drop points. Each leg shows its distance and bearing, and the bar shows the total, how long the run takes and when you'd get there. Set your own speed in knots, and your gallons per hour to see the fuel.</li>
+    <li><span class="btnlbl">Undo</span> removes the last point. <span class="btnlbl">Go</span> steers you along the route from your GPS, and <span class="btnlbl">Save</span> keeps it under <b>Routes</b> in <span class="btnlbl">Spots</span>, where you can export it as a GPX file for your plotter. <span class="btnlbl">Done</span> closes the ruler.</li>
   </ol>
 </section>
 
@@ -460,7 +460,7 @@
   <p class="for">Take the charts with you when the phone loses service past the sea buoy.</p>
   <ol>
     <li>At the dock, on Wi-Fi or good signal, tap <span class="btnlbl">Spots</span>, then <span class="btnlbl">Download for offshore</span>.</li>
-    <li>Breakline saves the last 48 hours of every chart for your home port's area: temp, hourly scans, color, altimetry, currents, salinity and mixed layer.</li>
+    <li>Breakline saves the last 48 hours of temp, hourly scans and color for your home port's area or the map you're looking at, a week of currents, and the newest altimetry, salinity and mixed layer, plus zoomed-in depth and your spots.</li>
     <li>Offshore, open Breakline as usual. The saved charts load, and Find your water works too.</li>
   </ol>
   <p class="tip"><b>Tip:</b> weather, tides and HF radar need a signal. Check them before you leave.</p>
@@ -470,7 +470,7 @@
   <h2>When NOAA is down</h2>
   <p class="for">There's nothing to do: Breakline keeps its own copy of every chart.</p>
   <ol>
-    <li>Breakline checks NOAA for new charts every 10 minutes and saves a copy.</li>
+    <li>Breakline checks NOAA for new charts all day, usually every 10 to 20 minutes, and saves a copy.</li>
     <li>If NOAA is slow, after about 12 seconds Breakline shows the last good chart and says it is still trying. If NOAA still has not answered after about 50 seconds, tap the note at the top to try again.</li>
     <li>If NOAA's servers stop answering, the app switches to the saved copy on its own, and the color bar says <b>saved copy</b>.</li>
   </ol>

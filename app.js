@@ -154,6 +154,13 @@ let DEPTH_UNIT = (() => { try { return JSON.parse(localStorage.getItem('breaklin
 const fmTxt = (fm) => (DEPTH_UNIT === 'ft' || (DEPTH_UNIT === 'auto' && fm < 10) ? `${Math.round(fm * 6).toLocaleString()} ft`
   : DEPTH_UNIT === 'm' ? `${Math.round(fm * FATHOM).toLocaleString()} m` : `${Math.round(fm).toLocaleString()} fm`);
 const depthTxt = (m) => fmTxt(-m / FATHOM);
+// v230 (round 16: the same spot read 121 fm in one place and 724 ft in another): every depth the app writes goes through these
+const fmSpan = (a, b) => { const A = fmTxt(a), B = fmTxt(b); return A === B ? A : A.split(' ')[1] === B.split(' ')[1] ? `${A.split(' ')[0]}-${B}` : `${A} to ${B}`; };
+const fmIn = () => (DEPTH_UNIT === 'ft' ? [6, 'ft'] : DEPTH_UNIT === 'm' ? [FATHOM, 'm'] : [1, 'fm']);      // boxes you type a depth in (saved in fathoms)
+const fmBox = (fm) => (fm == null || fm === '' ? '' : String(Math.round(fm * fmIn()[0])));
+const fmUnbox = (v) => (v == null ? null : v / fmIn()[0]);
+const reefTxt = (fm) => (DEPTH_UNIT === 'auto' ? `${Math.round(fm * 6)} ft` : fmTxt(fm));
+const txD = (t, v, txt) => tx(t, { ...v, n: '\u00a7' }).replace(/\u00a7 (fm|ft)/, txt);      // a sentence with '{n} fm' in it, in your unit
 
 // Inlet positions are approximate (within ~0.5 nm), for range/bearing only.
 const PORTS = [
@@ -584,7 +591,7 @@ const PRODUCTS = {
   },
   bottom: {
     name: 'Bottom (shaded relief)', unit: 'fm', step: 10, computed: true, noLegendRange: true,
-    fmt: (v) => `${Math.round(v).toLocaleString()} fm`,
+    fmt: (v) => fmTxt(v),
     stops: ['#b9f0ec', '#6fd0dd', '#2f9cc6', '#1c64a2', '#123e73', '#0a2148'],
   },
 };
@@ -645,6 +652,7 @@ const status = (msg, err, retry) => {
   // offline banner (the banner already says why)
   if (err && msg && netOff() && !/offline|signal/i.test(msg)) return;
   if (retry && msg && (ST.quiet[msg] || 0) > Date.now()) return;
+  if (ST.hold > Date.now() && !(err && msg) && msg !== ST.holdMsg) return;      // v230: the home port note isn't wiped by a chart finishing
   clearTimeout(ST.t);
   el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
   el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); delete ST.quiet[msg]; retry(); } : null;
@@ -875,7 +883,7 @@ async function getTextNet(url) {
       try { r = await fetchOnce(u, pinned ? 45000 : name === 'cw' || /nesdis/.test(host) ? 18000 : 25000); }
       catch (e) {
         last = new Error(`${HOST_NAME[name] || name} not responding`);
-        if (pinned && i < 2) { if (S.date && !/ETOPO/.test(u)) status('Pulling an older date from NOAA\'s archive (first load can take ~30 s)…'); continue; }
+        if (pinned && i < 2) { if (S.date && !/ETOPO/.test(u)) status('Pulling an older date from NOAA\'s archive…'); continue; }
         hostFail(host); break;
       }
       if (r.ok) {
@@ -1089,6 +1097,9 @@ const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110),
   autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : Math.max(70, panelRightPad()), Math.max(24, PN_HOOK.pad?.() || 0)) });
 // v147: on desktop a new popup opens clear of an open right-side panel (Where to fish, Analysis...), so its buttons are never underneath it
 function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEach((e) => { if (e.hidden || e.offsetParent === null) return; const r = e.getBoundingClientRect(); if (r.width && r.left > innerWidth / 2) p = Math.max(p, innerWidth - r.left + 12); }); return p; }
+// v230 (round 16): Tab walked through every saved spot and buoy before any button, and each one dragged the chart to itself.
+// Spots are in the Spots list; the chart's markers stay out of the Tab order.
+L.Marker.mergeOptions({ keyboard: false, autoPanOnFocus: false });
 const map = L.map('map', {
   // v166: zoom 4 showed only a grey data box on an empty grid (the charts load a screen-sized window, not the globe);
   // the floor is now the widest view that still fills: 5, or 6 on very wide screens (see minZoomFor)
@@ -2188,9 +2199,9 @@ function drawLegend() {
   if (S.fc > 0) when = `${niceHour(fcTime(S.fc))} (+${S.fc} h forecast)`;
   const via = g?.via && !p.family ? ' · Copernicus' : (!g?.via && ['ssh', 'mld', 'sss'].includes(S.prod) ? ' · NOAA' : '');
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
-  const bk = g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked every 10 minutes)">saved copy</b>' : '';
+  const bk = g?.met ? '' : g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked all day)">saved copy</b>' : '';
   const wn = S.weedOnly ? weedNote() : null;
-  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'); lk.hidden = S.prod !== 'ana';
@@ -2531,6 +2542,14 @@ async function loadGridLive(prod) {
   // NOAA is asked only for a past date the saved copies don't hold.
   if (prod === 'sst' && S.src.sst === 'mur' && !S.date) { try { const g = await preForView(prod, true); if (g) return g; } catch (e) { console.warn('saved MUR', e); } }
   let g;
+  // v230 (round 16: past temps failed whenever NOAA's archive was down): give NOAA a few seconds, then draw the UK Met
+  // Office's daily analysis of that same day from Copernicus. Whichever answers with a chart first after that wins.
+  if (prod === 'sst' && S.date) {
+    const day = S.date, noaa = loadTiled((t) => p.url(t, dayArg(p)), win, p.res, p.v, p.conv).then((x) => { x.win = win; x.src = S.src.sst; return x; });
+    noaa.catch(() => {});
+    const soon = await Promise.race([noaa.catch(() => null), new Promise((r) => setTimeout(() => r(null), 5000))]); if (soon) return soon;
+    const alt = await pastTemp(win, day).catch((e) => { console.warn('Met Office temps', e); return null; }); if (alt) return alt;
+  }
   try { g = await loadTiled((t) => p.url(t, dayArg(p)), win, p.res, p.v, p.conv); }
   catch (e) {
     if (!S.date) throw e;
@@ -2540,6 +2559,14 @@ async function loadGridLive(prod) {
   g.win = win; g.src = p.family ? S.src[p.family] : null;
   if (p.nrt) await overlayNrt(g, p, win).catch((e) => console.warn('NRT chlorophyll skipped', e));
   return g;
+}
+
+// Daily cloud-free temps from the UK Met Office (OSTIA, 0.05 degree, January 2024 on), served by Copernicus, in Kelvin
+async function pastTemp(win, day) {
+  if (day < '2024-01-17') return null;
+  const warm = Math.max(Math.abs(win.s), Math.abs(win.n)) <= 33;      // a tighter scale means finer steps between temps
+  const g = await loadCmems({ layer: 'SST_GLO_SST_L4_NRT_OBSERVATIONS_010_001/METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2/analysed_sst', min: warm ? 283 : 270, max: warm ? 307 : 306, res: 0.05 }, win, day);
+  return { ...g, v: g.v.map((x) => (x === x ? SST_C(x - 273.15) : x)), win, src: S.src.sst, backup: true, met: true, via: 'Copernicus' };
 }
 
 // MUR runs 1-3 days behind (NASA JPL). For a newer day, use NOAA's Geo-polar cloud-free analysis of that same day.
@@ -3958,7 +3985,7 @@ const HILO = new Map();
 function hiloFor(id) {
   if (HILO.has(id)) return HILO.get(id);
   const t = new Date(Date.now() - 12 * 3600e3), ymd = `${t.getUTCFullYear()}${String(t.getUTCMonth() + 1).padStart(2, '0')}${String(t.getUTCDate()).padStart(2, '0')}`;
-  const p = fetch(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${id}&product=predictions&datum=MLLW&interval=hilo&units=english&time_zone=gmt&format=json&begin_date=${ymd}&range=72&application=breakline`)
+  const p = fetch(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${id}&product=predictions&datum=MLLW&interval=hilo&units=english&time_zone=gmt&format=json&begin_date=${ymd}&range=204&application=breakline`)
     .then((r) => r.json()).then((d) => (d.predictions || []).map((x) => ({ t: Date.parse(x.t.replace(' ', 'T') + ':00Z'), ft: +x.v, k: x.type === 'H' ? 'high' : 'low' })))
     .then((v) => { if (!v.length) throw new Error('no tides'); return v; })
     .catch(() => { HILO.delete(id); return null; });          // don't remember a failure; the next look retries
@@ -4657,7 +4684,7 @@ function renderAnalysis() {
   else h.push(`<h4>Below the surface</h4><p class="hint">Loading temp at depth, plankton and clarity…</p>`);
   // Breaks
   if (A.breaks.length) {
-    h.push(`<h4>Temperature breaks</h4><ul>${A.breaks.map((b) => `<li data-ll="${b.lat},${b.lon}"><b>${b.id}</b> ${b.tc === b.tc ? `${f1(b.tc)}→${f1(b.tw)}°F, warm side to the ${b.warmSide}` : ''}, ${b.str.toFixed(1)}°F/nm, about ${b.len.toFixed(0)} nm long${b.fm === b.fm ? `, ${Math.round(b.fm).toLocaleString()} fm` : ''}.${ageText(b)}<br><small>${where(b.lat, b.lon)} · ${pos(b.lat, b.lon)}</small></li>`).join('')}</ul>`);
+    h.push(`<h4>Temperature breaks</h4><ul>${A.breaks.map((b) => `<li data-ll="${b.lat},${b.lon}"><b>${b.id}</b> ${b.tc === b.tc ? `${f1(b.tc)}→${f1(b.tw)}°F, warm side to the ${b.warmSide}` : ''}, ${b.str.toFixed(1)}°F/nm, about ${b.len.toFixed(0)} nm long${b.fm === b.fm ? `, ${fmTxt(b.fm)}` : ''}.${ageText(b)}<br><small>${where(b.lat, b.lon)} · ${pos(b.lat, b.lon)}</small></li>`).join('')}</ul>`);
   } else h.push(`<h4>Temperature breaks</h4><p>No clean breaks on screen at the current sensitivity (Layers → Sensitivity).</p>`);
   // Eddies
   const onRim = (e) => { const n = (S.fishSpots || []).map((p, i) => [p, i]).filter(([p]) => rangeBearing([e.lat, e.lon], [p.lat, p.lon])[0] < 25).map(([, i]) => `#${i + 1}`); return n.length ? ` <b>Picks ${n.join(', ')} are on its edge.</b>` : ''; };
@@ -4926,13 +4953,13 @@ async function bestTimesHtml(lat, lon, dayOff = 0) {
   return `<div class="bt"><div class="bt-h"><span>${dayName}</span><span>${s.phase} ${Math.round(s.ill.fraction * 100)}% · ${'★'.repeat(s.stars)}${'☆'.repeat(4 - s.stars)}</span></div>
     <div class="bt-bar">${bar}</div><div class="bt-axis"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
     <ol class="bt-list">${list || '<li>No solunar periods today</li>'}</ol>
-    <div class="hint">${rise ? `Sunrise ${hm(rise.t)}` : ''}${set ? ` · Sunset ${hm(set.t)}` : ''}${tides ? `<br>Tides: ${tides}` : ''}<br>★ = best window (lines up with dawn/dusk or a tide change). Stars: new/full moon days rate highest.</div></div>`;
+    <div class="hint">${rise ? `Sunrise ${hm(rise.t)}` : ''}${set ? ` · Sunset ${hm(set.t)}` : ''}${tides ? `<br>Tides: ${tides}` : ''}<br>Times are ${T.off === -new Date().getTimezoneOffset() * 60e3 ? `${new Date(t0).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop()}, your time zone` : `local to this spot (UTC${T.off < 0 ? '-' : '+'}${Math.abs(T.off / 3600e3)})`}.${tides ? '' : ' No tide station close by.'}<br>★ = best window (lines up with dawn/dusk or a tide change). Stars: new/full moon days rate highest.</div></div>`;
 }
-// A best-times card with Today / Tomorrow / +2 tabs, rendered into an element
+// A best-times card with a tab for each of the next 7 days, rendered into an element
 function mountBestTimes(el, lat, lon) {
   let day = 0;
   const draw = async () => {
-    el.innerHTML = `<div class="bt-tabs">${['Today', 'Tomorrow', '+2 days'].map((t, i) => `<button data-d="${i}" class="${i === day ? 'on' : ''}">${t}</button>`).join('')}</div><div class="bt-body">Loading…</div>`;
+    el.innerHTML = `<div class="bt-tabs">${['Today', 'Tmrw', 2, 3, 4, 5, 6].map((t) => (typeof t === 'string' ? t : new Date(Date.now() + nwTzOff(lon) + t * 864e5).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }))).map((t, i) => `<button data-d="${i}" class="${i === day ? 'on' : ''}">${t}</button>`).join('')}</div><div class="bt-body">Loading…</div>`;
     el.querySelectorAll('.bt-tabs button').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); day = +b.dataset.d; draw(); }; });
     try { el.querySelector('.bt-body').innerHTML = await bestTimesHtml(lat, lon, day); } catch (e) { el.querySelector('.bt-body').textContent = 'Couldn\'t work out times right now.'; }
   };
@@ -5206,6 +5233,7 @@ async function refresh() {
       status(`Some data didn't load (${fail.reason.message}). ${drawn ? 'Showing the last good chart. ' : ''}Tap here to try again.`, true, () => { for (const k in BREAK) delete BREAK[k]; hfCool = hf1Cool = 0; hfSkip('lo', -1); hfSkip('hi', -1); status('Trying the data servers again…'); refresh(); });
       if (drawn) setTimeout(() => { if (my === loading && $('status').classList.contains('retry')) status(''); }, 10000);
     }
+    else if (gg?.met) status(`UK Met Office temps for ${md(gg.date)} (NOAA's archive is slow).`);
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
     else if (ask) status(fishy ? `Daily water temp for ${md(ask.asked)} isn't out yet, so this uses ${md(ask.date)}.` : `${md(ask.asked)} isn't out yet for this layer, so this is ${md(ask.date)}.`);
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
@@ -5725,9 +5753,10 @@ document.querySelectorAll('#anaSeg button').forEach((b) => {
 $('maxRun').value = S.maxRun; $('maxRunVal').textContent = `${S.maxRun} nm`;
 $('maxRun').oninput = () => { S.maxRun = +$('maxRun').value; $('maxRunVal').textContent = `${S.maxRun} nm`; store.set('maxRun', S.maxRun); };
 $('maxRun').onchange = () => { buildFish(); chart.draw(); };
-$('depMin').value = S.fishDepth[0] ?? ''; $('depMax').value = S.fishDepth[1] ?? '';
+const depBoxes = () => { $('depMin').value = fmBox(S.fishDepth[0]); $('depMax').value = fmBox(S.fishDepth[1]); $('depMin').placeholder = `min ${fmIn()[1]}`; document.querySelectorAll('.depU').forEach((e) => { e.textContent = fmIn()[1]; }); };
+depBoxes();
 const depChange = () => {
-  const v = (x) => (x.value === '' ? null : Math.max(0, +x.value));
+  const v = (x) => (x.value === '' ? null : fmUnbox(Math.max(0, +x.value)));
   S.fishDepth = [v($('depMin')), v($('depMax'))]; store.set('fishDepth', S.fishDepth); buildFish(); chart.draw();
 };
 $('depMin').onchange = depChange; $('depMax').onchange = depChange;
@@ -5942,7 +5971,7 @@ const showTdRow = () => { $('tdRow').style.display = S.grid === 'td' || S.grid =
 showTdRow();
 gm.onchange = () => { S.grid = gm.value; store.set('grid', S.grid); showTdRow(); chart.draw(); };
 $('depthUnit').value = DEPTH_UNIT;
-$('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
+$('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); depBoxes(); fwToUi(); drawLegend(); drawWpts(); if (S.prod === 'fish' || S.prod === 'ana') { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } } map.closePopup(); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
 const tp = $('tdPair');
 for (const [k, l] of [['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
   ['WY', 'W & Y — Caribou / Carolina Beach (13xxx / 42xxx)'], ['YZ', 'Y & Z — Carolina Beach / Dana (42xxx / 59xxx)'], ['XZ', 'X & Z — Nantucket / Dana']]) {
@@ -6163,7 +6192,8 @@ function homeSwapNote(old, name, where) {
 
   setHome(name, { remember: false });
   const msg = `Ranges and bearings are now from ${name} (${where}).${old ? ` Tap here to keep ${old}.` : ''}`;
-  status(msg, false, old ? () => { homeKept = true; setHome(old, { remember: false }); status(`Ranges and bearings stay from ${old}.`); setTimeout(() => status(''), 4000); } : null);
+  ST.hold = 0; status(msg, false, old ? () => { ST.hold = 0; homeKept = true; setHome(old, { remember: false }); status(`Ranges and bearings stay from ${old}.`); setTimeout(() => status(''), 4000); } : null);
+  ST.hold = Date.now() + 9500; ST.holdMsg = msg;
   setTimeout(() => { if ($('status').textContent === msg) status(''); }, 10000);
 }
 let homeKept = false;   // homeKept: you chose to keep your port here; no more auto-switching until your next jump
@@ -6681,6 +6711,15 @@ function drawMeasure() {
   });
   drawLegs();
 }
+// v230: on a phone a short leg's label sat on its own points; a leg too short to hold it gets the label beside the line
+const legShift = (a, b) => {
+  const A = map.latLngToContainerPoint(a), B = map.latLngToContainerPoint(b), dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1;
+  if (Math.abs(dx) / len * 62 + Math.abs(dy) / len * 12 + 12 < len / 2) return '';
+  let ux = -dy / len, uy = dx / len; if (ux < 0) { ux = -ux; uy = -uy; }
+  const room = Math.max(0, map.getSize().x - 60 - (A.x + B.x) / 2), x = Math.min(ux * 72, room), y = uy * 24 + (x < ux * 72 ? (uy < 0 ? -22 : 22) : 0);      // near the right edge: less across, more down
+  return ` style="margin-left:${Math.round(x)}px;margin-top:${Math.round(y)}px"`;
+};
+map.on('zoomend', () => { if (MEAS.on) drawLegs(); });
 function drawLegs() {
   MEAS.legs.clearLayers();
   const p = MEAS.pts, ll = p.map((x) => [x[0], x[1]]);
@@ -6690,7 +6729,7 @@ function drawLegs() {
   }
   for (let i = 1; i < p.length; i++) {
     const [d, b] = rangeBearing(p[i - 1], p[i]), mid = [(p[i - 1][0] + p[i][0]) / 2, (p[i - 1][1] + p[i][1]) / 2];
-    L.marker(mid, { interactive: false, icon: L.divIcon({ className: '', html: `<div class="meas-lbl">${d.toFixed(1)} nm · ${Math.round(b)}°T</div>`, iconSize: [0, 0] }) }).addTo(MEAS.legs);
+    L.marker(mid, { interactive: false, icon: L.divIcon({ className: '', html: `<div class="meas-lbl"${legShift(p[i - 1], p[i])}>${d.toFixed(1)} nm · ${Math.round(b)}°T</div>`, iconSize: [0, 0] }) }).addTo(MEAS.legs);
   }
   const total = routeLen(p);
   $('measureTxt').innerHTML = !p.length ? 'Tap the chart to drop points (they snap to your spots and ports)' : p.length === 1 ? 'Tap the next point'
@@ -6927,7 +6966,7 @@ function drawWpts() {
     const tap = (e) => { L.DomEvent.stopPropagation(e); if (TRIP.pinning || MEAS.on) map.fire('click', { latlng: mk.getLatLng(), containerPoint: map.latLngToContainerPoint(mk.getLatLng()), originalEvent: {} }); else openSpot(w); };
     mk.on('click', tap); mk.getTooltip().on('click', tap);
     const li = document.createElement('li');
-    li.innerHTML = `<b>${spotSvg(ik)}${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${w.fm} fm` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
+    li.innerHTML = `<b>${spotSvg(ik)}${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${fmTxt(w.fm)}` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
     li.querySelector('b').onclick = () => { if (innerWidth <= 1024) { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); } openSpot(w, true); };
     // v157: rename in place. Enter or tapping away saves, Esc cancels; the edit time syncs to your other devices.
     li.querySelector('.wRen').onclick = (e) => {
@@ -7067,7 +7106,7 @@ function applySettings(st) {
     if (Array.isArray(st.tdOff)) { $('tdOffA').value = st.tdOff[0] || ''; $('tdOffB').value = st.tdOff[1] || ''; fire($('tdOffA')); }
     if (st.home && st.home !== S.home && PORTS.some((x) => x[0] === st.home)) { hp.value = st.home; fire(hp); }
     if (st.maxRun && st.maxRun !== S.maxRun) { $('maxRun').value = st.maxRun; fire($('maxRun'), 'input'); fire($('maxRun')); }
-    if (Array.isArray(st.fishDepth)) { $('depMin').value = st.fishDepth[0] ?? ''; $('depMax').value = st.fishDepth[1] ?? ''; fire($('depMin')); }
+    if (Array.isArray(st.fishDepth)) { S.fishDepth = st.fishDepth; depBoxes(); fire($('depMin')); }
     if (st.species && (S.mix || st.species !== S.species) && [...spSel.options].some((o) => o.value === st.species)) { spSel.value = st.species; fire(spSel); }
     if (st.fw && typeof st.fw === 'object') { store.set('fw', st.fw); fwLoad(); fwToUi(); }
     if (st.zoneHome && typeof st.zoneHome === 'object') { Object.assign(zoneHome, st.zoneHome); store.set('zoneHome', zoneHome); }
@@ -7883,7 +7922,7 @@ function hotWhy(s, i) {
     else if (d.w.hard && d.ph > 0.3) say('Charted reefs or wrecks are a mile or two away: worth checking on the way.');
     if (d.pe > 0.6) { say('<b>On an eddy edge:</b> current runs here and warm and cool water meet.'); tip('Fish the edge of the eddy, not the middle.'); }
     if (d.pf > 0.6) { say('<b>On a front:</b> the currents are pulling water together here, which gathers weed, foam and bait.'); tip('Look for a weedline or foam and work along it.'); }
-    if (d.pr > 0.5) { say(d.ph > 0.3 ? '<b>On the reef edge</b> ({n} ft, charted reefs or wrecks close by), where Florida captains fish for them.' : '<b>On the reef edge</b> ({n} ft), where Florida captains fish for them.', { n: Math.round(d.fm * 6) }); tip('Work up and down the edge, and once you raise one, stay at that depth.'); }
+    if (d.pr > 0.5) { pts.push(txD(d.ph > 0.3 ? '<b>On the reef edge</b> ({n} ft, charted reefs or wrecks close by), where Florida captains fish for them.' : '<b>On the reef edge</b> ({n} ft), where Florida captains fish for them.', { f: nm }, reefTxt(d.fm))); tip('Work up and down the edge, and once you raise one, stay at that depth.'); }
     if (d.weed) {
       say(!d.weed.day ? '<b>Floating weed:</b> the satellite saw it about {n} nm away earlier this week. It drifts, so look around.' : d.weed.nm < 1.5 ? '<b>Floating weed:</b> the satellite saw it right here on {d}.' : '<b>Floating weed:</b> the satellite saw it about {n} nm away on {d}.', { n: Math.max(1, Math.round(d.weed.nm)), d: d.weed.day ? weedSaid(d.weed, window.BL_I18N?.lang || 'en') : '' });
       tip('Run the edge of the weed and pitch baits to anything under it.');
@@ -7898,7 +7937,7 @@ function hotWhy(s, i) {
     if (d.vis === d.vis && d.visOk) say(d.vis >= d.visOk ? 'About <b>{n} ft of visibility</b>: clean water for {f} to hunt in.' : 'Only about <b>{n} ft of visibility</b>; {f} like {a}+ ft, so the score is trimmed a little.', { n: Math.round(d.vis), a: d.visOk });
     if (d.plkOnly) say('<b>Plankton edge:</b> clouds hid the satellite color here, but the ocean model shows a food edge.');
     if (d.kt === d.kt) say(d.kt <= 1.2 ? '{k} kt of current: easy to fish.' : '{k} kt of current: strong, so expect a fast drift.', { k: d.kt.toFixed(1) });
-    say('{n} fm of water.', { n: Math.round(d.fm).toLocaleString() });
+    pts.push(txD('{n} fm of water.', { f: nm }, fmTxt(d.fm)));
     const W = { brk: 'temp breaks', chl: 'color edges', bot: 'steep bottom', eddy: 'eddy edges', hard: 'reefs and wrecks', frt: 'fronts', sal: 'salinity edges' }, top = Object.entries(spc?.w || {}).sort((a, b) => b[1] - a[1])[0];
     if (top) say('For {f}, Breakline weighs {x} the most.', { x: tx(W[top[0]]) });
   } else pts.push(...s.why.map((x) => esc(x)));
@@ -7922,7 +7961,7 @@ function fwWhy(a, i) {
   const pts = [];
   if (a.span.T) pts.push(`Water temp ${fwRange(...a.span.T, fmt1)}°F`);
   if (a.span.chl) pts.push(`Color ${fwRange(...a.span.chl, (x) => x.toFixed(2))} mg/m³`);
-  if (a.span.fm) pts.push(`${fwRange(...a.span.fm, fm0)} fm deep`);
+  if (a.span.fm) pts.push(`${fmSpan(...a.span.fm)} deep`);
   if (a.span.kt) pts.push(`Current ${fwRange(...a.span.kt, fmt1)} kt`);
   if (a.span.mld) pts.push(`Mixed layer ${fwRange(...a.span.mld, fm0)} ft`);
   if (a.span.sal) pts.push(`Salinity ${fwRange(...a.span.sal, (x) => x.toFixed(2))} PSU`);
@@ -8003,7 +8042,7 @@ function alertName(c) {
   if (c.temp.on) p.push(`${c.temp.lo ?? ''}-${c.temp.hi ?? ''}°F`);
   if (c.front.on) p.push(c.front.mode === 'off' ? 'off breaks' : 'on a break');
   if (c.chl.on) p.push(`color ${c.chl.lo ?? ''}-${c.chl.hi ?? ''}`);
-  if (c.depth.on) p.push(`${c.depth.lo ?? 0}-${c.depth.hi ?? '∞'} fm`);
+  if (c.depth.on) p.push(c.depth.hi == null ? `${fmTxt(c.depth.lo ?? 0)}+` : fmSpan(c.depth.lo ?? 0, c.depth.hi));
   if (c.cur.on) p.push(`current ${c.cur.lo ?? 0}-${c.cur.hi ?? ''} kt`);
   if (c.sal.on) p.push(c.sal.mode === 'edge' ? 'salinity edge' : `${c.sal.lo}-${c.sal.hi} PSU`);
   if (c.mld.on) p.push(`MLD ${c.mld.lo ?? 0}-${c.mld.hi ?? ''} ft`);
@@ -8176,7 +8215,7 @@ async function tripConditions(points) {
   });
   return out;
 }
-const condTxt = (c) => [c.T != null && `${c.T}°F`, c.fm != null && `${c.fm.toLocaleString()} fm`, c.chl != null && `${c.chl < 1 ? c.chl.toFixed(2) : c.chl.toFixed(1)} mg/m³`, c.kt != null && `${c.kt.toFixed(1)} kt`, c.brk >= 0.27 && 'on a break'].filter(Boolean).join(' · ');
+const condTxt = (c) => [c.T != null && `${c.T}°F`, c.fm != null && fmTxt(c.fm), c.chl != null && `${c.chl < 1 ? c.chl.toFixed(2) : c.chl.toFixed(1)} mg/m³`, c.kt != null && `${c.kt.toFixed(1)} kt`, c.brk >= 0.27 && 'on a break'].filter(Boolean).join(' · ');
 
 async function tripStop() {
   if (!S.trip) return;
@@ -8240,7 +8279,7 @@ function tripUi() {
 }
 function tripLearnTxt() {
   const sp = S.species, L2 = learned(sp), n = S.catches.filter((c) => !c.deleted && c.species === sp).length;
-  $('tripLearn').innerHTML = L2 ? `Where to fish is tuned to your <b>${L2.n} ${esc(spLabel(sp).toLowerCase())}</b> catches: ${L2.T ? `${L2.T[0]}-${L2.T[1]}°F` : ''}${L2.fm ? `, ${L2.fm[0]}-${L2.fm[1]} fm` : ''}.`
+  $('tripLearn').innerHTML = L2 ? `Where to fish is tuned to your <b>${L2.n} ${esc(spLabel(sp).toLowerCase())}</b> catches: ${L2.T ? `${L2.T[0]}-${L2.T[1]}°F` : ''}${L2.fm ? `, ${fmSpan(...L2.fm)}` : ''}.`
     : `Log ${Math.max(0, 3 - n)} more ${esc(spLabel(sp).toLowerCase())} and Where to fish starts tuning to the water you catch them in.`;
 }
 function tripDraw() {
@@ -8677,7 +8716,7 @@ function fwToUi() {
   document.querySelectorAll('#fwPanel .fwc').forEach((el) => {
     const c = f[el.dataset.k];
     el.querySelector('.on').checked = !!c.on; el.classList.toggle('on', !!c.on);
-    if (el.querySelector('.lo')) { el.querySelector('.lo').value = c.lo ?? ''; el.querySelector('.hi').value = c.hi ?? ''; }
+    if (el.querySelector('.lo')) { const b = el.dataset.k === 'depth' ? fmBox : (x) => x ?? ''; el.querySelector('.lo').value = b(c.lo); el.querySelector('.hi').value = b(c.hi); }
     if (el.querySelector('.mode')) el.querySelector('.mode').value = c.mode;
   });
   document.querySelectorAll('#fwTempSrc button').forEach((b) => b.classList.toggle('on', b.dataset.v === f.tempSrc));
@@ -8690,7 +8729,7 @@ function fwFromUi() {
   document.querySelectorAll('#fwPanel .fwc').forEach((el) => {
     const c = f[el.dataset.k];
     c.on = el.querySelector('.on').checked; el.classList.toggle('on', c.on);
-    if (el.querySelector('.lo')) { c.lo = fwNum(el.querySelector('.lo')); c.hi = fwNum(el.querySelector('.hi')); }
+    if (el.querySelector('.lo')) { const b = el.dataset.k === 'depth' ? fmUnbox : (x) => x; c.lo = b(fwNum(el.querySelector('.lo'))); c.hi = b(fwNum(el.querySelector('.hi'))); }
     if (el.querySelector('.mode')) c.mode = el.querySelector('.mode').value;
   });
   document.querySelector('#fwPanel .salr').hidden = f.sal.mode !== 'range';
@@ -8875,7 +8914,7 @@ async function findWater() {
     $('fwList').innerHTML = areas.slice(0, 15).map((a, i) => {
       const p = [];
       if (a.span.T) p.push(`${fwRange(...a.span.T, fmt1)}°F`);
-      if (a.span.fm) p.push(`${fwRange(...a.span.fm, fm0)} fm`);
+      if (a.span.fm) p.push(fmSpan(...a.span.fm));
       if (a.span.chl) p.push(`${fwRange(...a.span.chl, (x) => x.toFixed(2))} mg/m³`);
       if (a.span.kt) p.push(`${fwRange(...a.span.kt, fmt1)} kt`);
       if (a.span.mld) p.push(`MLD ${fwRange(...a.span.mld, fm0)} ft`);
@@ -8927,7 +8966,7 @@ $('fwFill').onclick = () => {
   Object.assign(S.fw.temp, { on: true, lo: sp.t[1], hi: sp.t[2] });
   if (!sp.inshore) Object.assign(S.fw.depth, { on: true, lo: sp.fm || null, hi: null });
   store.set('fw', S.fw); fwToUi();
-  $('fwMsg').textContent = `Temp ${sp.t[1]}-${sp.t[2]}°F${sp.inshore ? '' : ` and ${sp.fm}+ fm`} for ${sp.label.toLowerCase()}.`; $('fwMsg').classList.remove('err');
+  $('fwMsg').textContent = `Temp ${sp.t[1]}-${sp.t[2]}°F${sp.inshore ? '' : ` and ${fmTxt(sp.fm)}+`} for ${sp.label.toLowerCase()}.`; $('fwMsg').classList.remove('err');
 };
 $('fwMine').onclick = () => {
   const L2 = learned(S.species), lbl = (SPECIES[S.species]?.label || S.species).toLowerCase();
@@ -9395,19 +9434,20 @@ function olMirror(c, rate) {
   m.hidden = c.hidden; m.className = c.className; m.innerHTML = c.innerHTML;
   if (rate) h.dataset.rate = rate; else delete h.dataset.rate;
 }
+const olWarnTag = (x) => (x?.warn ? `<b class="ol-warn${x.warnRank === 2 ? ' hi' : ''}">${esc(x.warn)}</b> ` : '');   // v230: NOAA's warning goes first
 function paintOlChip() {
   const c = $('olChip'), d = OL.data;
   if (!d || !d.now) { c.hidden = !d; if (d) c.innerHTML = '<i class="ol-dot"></i>Outlook'; olMirror(c); return; }
   const tom = d.days.find((x) => x.ymd > BLOutlook.localParts(Date.now(), olTz(), d.lon).ymd);
   if (!inletOn()) {
     const fs0 = tom?.fish?.score; c.hidden = false; c.className = '';
-    c.innerHTML = `<i class="ol-dot"></i>Outlook${tom ? ` · Tomorrow <span class="ol-ck">weather <b>${tom.score}</b>${fs0 != null ? ` · fishing <b>${fs0}</b>` : ''}</span>` : ''}`;
-    c.setAttribute('aria-label', `Outlook${tom ? `: tomorrow's weather scores ${tom.score}${fs0 != null ? `, fishing scores ${fs0}` : ''}` : ''}. Tap for the outlook.`);
+    c.innerHTML = `<i class="ol-dot"></i>Outlook${tom ? ` · Tomorrow ${olWarnTag(tom)}<span class="ol-ck">weather <b>${tom.score}</b>${fs0 != null ? ` · fishing <b>${fs0}</b>` : ''}</span>` : ''}`;
+    c.setAttribute('aria-label', `Outlook${tom ? `: ${tom.warn ? `NOAA ${tom.warn} tomorrow, ` : ''}tomorrow's weather scores ${tom.score}${fs0 != null ? `, fishing scores ${fs0}` : ''}` : ''}. Tap for the outlook.`);
     olMirror(c); return;
   }
   c.hidden = false; c.className = `ol-${d.now.rate}`;
   const fs = tom?.fish?.score;
-  c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow <span class="ol-ck">weather <b>${tom.score}</b>${fs != null ? ` · fishing <b>${fs}</b>` : ''}</span>` : ''}`;
+  c.innerHTML = `<i class="ol-dot"></i>Inlet: ${RATE_TXT[d.now.rate]}${tom ? ` · Tomorrow ${olWarnTag(tom)}<span class="ol-ck">weather <b>${tom.score}</b>${fs != null ? ` · fishing <b>${fs}</b>` : ''}</span>` : ''}`;
   olMirror(c, d.now.rate);
   c.setAttribute('aria-label', `Inlet ${RATE_TXT[d.now.rate]} now${tom ? `, tomorrow's weather scores ${tom.score}, ${tom.label}${fs != null ? `, fishing scores ${fs}, ${tom.fish.label}` : ''}` : ''}. Tap for the outlook.`);
 }
@@ -9433,11 +9473,15 @@ function renderOutlook() {
     + (d.tide ? `<p class="hint">Tides: ${esc(d.tide)}. Running out on the incoming tide is usually the gentler bar.</p>` : '<p class="hint">No NOAA tide station near this port, so the inlet call is wind and seas only.</p>');
   $('olInlet').querySelector('.ol-strip').onclick = (e) => { const i = e.target.closest('i')?.dataset.i; if (i != null) $('olHour').innerHTML = olHourTxt(hrs[+i], d); };
   const spN = esc(d.water?.label || (typeof spLabel === 'function' ? spLabel(S.species) : S.species));
-  $('olDays').innerHTML = d.days.length ? `<p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
+  // v230: where and when the numbers are for, and NOAA's own warnings first (they cover more water than the one model point)
+  const al = d.alerts, pt = portRow(S.home), b0 = (d.sea ?? 90) * Math.PI / 180, zla = pt ? pt[1] + 20 / 60 * Math.cos(b0) : 0, zlo = pt ? pt[2] + 20 / 60 * Math.sin(b0) / Math.cos(pt[1] * Math.PI / 180) : 0;
+  const noaa = al ? (al.list.length ? `<div class="ol-alerts" role="alert">${al.list.map((w) => `<p class="${w.rank === 2 ? 'hi' : ''}">${esc(BLOutlook.warnTxt(w, tz, d.lon))}</p>`).join('')}</div>` : '')
+    + `<p class="hint">${al.ok ? (al.list.length ? '' : 'No NOAA marine warnings within about 45 nm right now. ') : "Couldn't check all of NOAA's marine warnings just now. Read the zone forecast before you go. "}<a href="https://forecast.weather.gov/MapClick.php?lat=${zla.toFixed(3)}&lon=${zlo.toFixed(3)}" target="_blank" rel="noopener">NOAA zone forecast</a></p>` : '';
+  $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
     + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
     + d.days.map((x) => `<div class="ol-day"><span class="ol-lab"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><em>Weather</em></span><span class="ol-lab"><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><em>Fishing</em></span><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
-    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim"><b>Weather:</b> ${x.why.join('; ')}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim"><b>Fishing:</b> ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
-    : '<p class="hint">No forecast days yet.</p>';
+    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim"><b>Weather:</b> ${esc([...(x.nwarn ? [x.warn] : []), ...x.why.slice(x.nwarn || 0)].join('; '))}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim"><b>Fishing:</b> ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
+    : '<p class="hint">No forecast days yet.</p>');
   olPatterns();
 }
 function olPatterns() {
@@ -9568,7 +9612,7 @@ async function wrShare() {
   // v153 (round 4: Ask Breakline and its "Best break" readout stayed up when Charts opened): the Charts picker takes turns too
   const SOLO = ['layers', 'settings', 'keyPanel', 'wpts', 'askPanel', 'fwPanel', 'olPanel', 'tripPanel', 'locHelp', 'picker'];
   let busy = false;
-  const BTN = { layers: ['btnLayers', 'open'], wpts: ['btnWpts', 'open'], fwPanel: ['btnFind', 'open'], settings: ['btnSettings', 'open'], askPanel: ['btnAsk', 'active'] };
+  const BTN = { layers: ['btnLayers', 'open'], wpts: ['btnWpts', 'open'], fwPanel: ['btnFind', 'open'], settings: ['btnSettings', 'open'], askPanel: ['btnAsk', 'active'], olPanel: ['olChip', 'open'] };
   const syncBtns = () => { for (const [id, [b, c]] of Object.entries(BTN)) if ($(b) && $(id)) $(b).classList.toggle(c, !$(id).hidden); };
   const closeOthers = (keep) => {
     if (busy) return; busy = true;
@@ -9583,6 +9627,24 @@ async function wrShare() {
   for (const id of SOLO) { const el = $(id); if (el) mo.observe(el, { attributes: true, attributeFilter: ['hidden'] }); }
   // and the other way: bringing Where to fish / Analysis back closes whatever was open
   for (const id of ['fishPanel', 'anaPanel']) new MutationObserver(() => { if (!$(id).hidden && !busy) { busy = true; try { for (const s of SOLO) if ($(s) && !$(s).hidden) $(s).hidden = true; syncBtns(); } finally { busy = false; } } }).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+  // v230: Escape closes what's open, newest layer first, and puts you back on the button that opened it
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || WHYP.on || !$('layerInfo').hidden || document.querySelector('#tour, #b3d, #wrView:not([hidden])') || (document.activeElement && document.activeElement.matches('#homePick input, #wList input'))) return;
+    if (document.querySelector('.leaflet-popup')) { map.closePopup(); return; }
+    const id = SOLO.find((s) => $(s) && !$(s).hidden);
+    if (id) { $(id).hidden = true; syncBtns(); $(BTN[id]?.[0])?.focus(); return; }
+    if (!$('homePick').hidden) { $('hpClose').click(); return; }
+    if (!$('fishPanel').hidden) setFishCollapsed(true); else if (!$('anaPanel').hidden) setAnaCollapsed(true);
+  }, true);
+  // v230 (round 16: at 200% browser zoom Where to fish sat on top of the readout): fold it away when the two overlap
+  map.on('popupopen popupclose', () => setTimeout(() => document.body.classList.toggle('popup-on', !!document.querySelector('.leaflet-popup')), 260));
+  map.on('popupopen', () => setTimeout(() => {
+    const p = document.querySelector('.leaflet-popup-content-wrapper')?.getBoundingClientRect(); if (!p) return;
+    for (const [id, fold] of [['fishPanel', setFishCollapsed], ['anaPanel', setAnaCollapsed]]) {
+      if ($(id).hidden) continue; const r = $(id).getBoundingClientRect();
+      if (Math.min(p.right, r.right) - Math.max(p.left, r.left) > 24 && Math.min(p.bottom, r.bottom) - Math.max(p.top, r.top) > 24) fold(true);
+    }
+  }, 350));
   // a new tap readout closes the panels on a phone, where they cover the chart
   map.on('popupopen', () => { if (innerWidth < 760 && !busy) { busy = true; try { for (const s of SOLO) if ($(s) && !$(s).hidden && s !== 'keyPanel') $(s).hidden = true; syncBtns(); } finally { busy = false; } } });
 })();
@@ -9944,21 +10006,21 @@ const WHYP = { on: false };
     if (key === 'plk') return edge(d.pc);
     if (key === 'frt') return tx(d.pf > 0.6 ? 'On a front: currents pull water, weed and bait together here.' : d.pf > 0.3 ? 'A weaker front runs close by.' : 'No front here, so it adds little.');
     if (key === 'sal') return `${d.sal === d.sal ? `${d.sal.toFixed(1)} PSU. ` : ''}${edge(d.pl)}`;
-    if (key === 'reef') return tx(d.pr > 0.5 ? (d.ph > 0.3 ? 'On the reef edge in {n} ft, with charted reefs or wrecks close by.' : 'On the reef edge in {n} ft, where captains fish for {f}.') : d.fm < 14 ? 'Just inside the reef edge, in {n} ft. The edge is a little farther out.' : 'Just outside the reef edge, in {n} ft.', { ...v, n: Math.round(d.fm * 6).toLocaleString() });
+    if (key === 'reef') return txD(d.pr > 0.5 ? (d.ph > 0.3 ? 'On the reef edge in {n} ft, with charted reefs or wrecks close by.' : 'On the reef edge in {n} ft, where captains fish for {f}.') : d.fm < 14 ? 'Just inside the reef edge, in {n} ft. The edge is a little farther out.' : 'Just outside the reef edge, in {n} ft.', { ...v }, reefTxt(d.fm));
     if (key === 'weed') {
       if (!d.weed) return tx('No weed seen close by this week, so it adds nothing. Satellites miss thin lines.');
       const a = { ...v, n: Math.max(1, Math.round(d.weed.nm)), d: d.weed.day ? weedSaid(d.weed, window.BL_I18N?.lang || 'en') : '' };
       return tx(!d.weed.day ? 'Floating weed seen {n} nm away earlier this week. It drifts, so look around.' : d.weed.nm < 1.5 ? 'Floating weed seen right here on {d}. A good place to look for {f}.' : 'Floating weed seen {n} nm away on {d}. A good place to look for {f}.', a);
     }
     if (key === 'ssh') return tx(d.pe > 0.6 ? 'On the edge of an eddy, where the current runs.' : d.pe > 0.3 ? 'An eddy edge is close by.' : 'Not near an eddy edge, so it adds little.');
-    if (key === 'wall') return `${Math.round(d.fm).toLocaleString()} fm. ${tx(d.po > 0.6 ? 'Steep bottom pushes bait up here.' : d.po > 0.3 ? 'Some slope close by.' : 'Fairly flat here, so it adds little.')}`;
+    if (key === 'wall') return `${fmTxt(d.fm)}. ${tx(d.po > 0.6 ? 'Steep bottom pushes bait up here.' : d.po > 0.3 ? 'Some slope close by.' : 'Fairly flat here, so it adds little.')}`;
     if (key === 'hard') return tx(d.ph > 0.6 ? 'Charted reefs or wrecks right here.' : d.ph > 0.3 ? 'Charted reefs or wrecks close by.' : 'None charted close by.');
     if (key === 'clr') return tx(d.vis >= d.visOk ? 'You can see about {n} ft down: clean enough for {f}.' : 'You can see about {n} ft down: murkier than {f} like, so points come off.', { ...v, n: Math.round(d.vis) });
     if (key === 'ox') { const a = { ...v, o: d.ox.toFixed(1), z: d.oxAt }; return d.oxAs === 'up' ? tx(d.ox < OX_UP ? '{o} mg/L at {z}: low, which keeps {f} up near the surface.' : '{o} mg/L at {z}: plenty, so it changes nothing here.', a) : tx(d.ox < OX_DN ? '{o} mg/L at {z}: low, and bottom fish move out of it.' : '{o} mg/L at {z}: plenty, so it changes nothing here.', a); }
     if (key === 'mld') return tx(d.ml < MLD_LO ? '{n} ft deep: shallow, so bait and fish stay near the surface.' : d.ml > MLD_HI ? '{n} ft deep: fish can spread out and go deep, so points come off.' : '{n} ft deep: about average, so it changes nothing here.', { n: Math.round(d.ml) });
     if (key === 'wsal') return tx(d.sal >= SPECIES[WHYP.spk].winSal[1] ? '{n} PSU: salty enough for {f} in winter.' : '{n} PSU: fresher than {f} winter in, so points come off.', { ...v, n: d.sal.toFixed(1) });
     if (key === 'mud') return tx(d.md !== d.md ? 'Nobody has logged a bottom sample close by, so it counts as in between.' : d.md > 0.75 ? 'Real samples here came up mud, which is what {f} dig into.' : d.md > 0.4 ? 'Samples here are a mix of mud and sand, so a few points come off.' : 'Samples here are sand, gravel or rock, not the mud {f} dig into, so points come off.', v);
-    if (key === 'depth') return tx('{n} fm: not the depth or distance from land {f} like best, so points come off.', { ...v, n: Math.round(d.fm).toLocaleString() });
+    if (key === 'depth') return txD('{n} fm: not the depth or distance from land {f} like best, so points come off.', v, fmTxt(d.fm));
     if (key === 'cur') return tx(d.steps.cut ? '{k} kt: strong and hard to fish, so points come off.' : '{k} kt: easy to fish.', { k: d.kt.toFixed(1) });
     return '';
   }
@@ -10062,7 +10124,7 @@ const WHYP = { on: false };
     (S.fishSpots || []).forEach((q, i) => { const [x, y] = P(q.lat, q.lon); if (x < 20 || x > W - 20 || y < 340 || y > 1130 || (q.lat === s.lat && q.lon === s.lon)) return; c.beginPath(); c.arc(x, y, 21, 0, 7); c.fillStyle = 'rgba(251,227,106,.88)'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#10151b'; c.stroke(); c.fillStyle = '#10151b'; c.font = '800 24px system-ui, sans-serif'; c.fillText(i + 1, x, y + 1); used.push([x - 24, y - 24, x + 24, y + 24]); });
     const ports = PORTS.map((p) => [p[0].replace(/ \(.*\)$/, ''), ...P(p[1], p[2]), p[0] === S.home]).sort((a, b) => b[3] - a[3]);
     for (const [t, x, y, hm] of ports) { if (x < 0 || x > W || y < 340 || y > 1130) continue; c.font = `${hm ? 800 : 600} ${hm ? 34 : 26}px system-ui, sans-serif`; const w = c.measureText(t).width; for (const sd of [-1, 1]) { const lx = x + sd * (w / 2 + 18); if (free(lx, y, w, 34)) { c.beginPath(); c.arc(x, y, hm ? 9 : 6, 0, 7); c.fillStyle = hm ? '#35c2ff' : '#fff'; c.fill(); lab(t, lx, y, `${hm ? 800 : 600} ${hm ? 34 : 26}px`, '#fff'); break; } } }
-    for (const d of depth) { let left = 2; for (const ring of d.rings) for (let i = 20; i < ring.length && left; i += 25) { const [x, y] = P(ring[i][0], ring[i][1]); if (free(x, y, 130, 110)) { lab(`${d.fm} fm`, x, y, '700 24px', '#11161c', 'rgba(255,255,255,.92)'); left--; } } }
+    for (const d of depth) { let left = 2; for (const ring of d.rings) for (let i = 20; i < ring.length && left; i += 25) { const [x, y] = P(ring[i][0], ring[i][1]); if (free(x, y, 130, 110)) { lab(fmTxt(d.fm), x, y, '700 24px', '#11161c', 'rgba(255,255,255,.92)'); left--; } } }
     // coarse layers (altimetry, mixed layer) come out as blocks at this size: shrink to about one pixel per reading, and let
     // the scale back up blend them
     const soften = (cv, cols) => { const w = Math.round(cols * 1.3); if (!(w < cv.width * 0.8)) return cv; const a = document.createElement('canvas'); a.width = Math.max(8, w); a.height = Math.max(8, Math.round(cv.height * w / cv.width)); const x = a.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, a.width, a.height); return a; };

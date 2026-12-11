@@ -7,7 +7,7 @@
 <title>Breakline · Chart</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://tcsudbrink.github.io" crossorigin>
@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=229">
+<link rel="stylesheet" href="style.css?v=230">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -170,7 +170,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <option value="ll">Lat / long</option>
     <option value="td">Loran TDs</option>
     <option value="both">Both</option>
-    <option value="off">Off</option>
+    <option value="off">No grid lines</option>
   </select>
   <h3>Language · Idioma</h3>
   <p class="hint">Menus, legends and messages. Ask Breakline answers in whatever language you write in.</p>
@@ -178,7 +178,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <h3>Low data</h3>
   <label class="hp-auto"><input type="checkbox" id="lowData"> Skip hourly frames and loops on cellular</label>
   <h3>Depth units</h3>
-  <p class="hint">For the depth lines, the readout and your spots.</p>
+  <p class="hint">For the depth lines, the readout, your spots and the depths you type in.</p>
   <select id="depthUnit">
     <option value="auto">Fathoms offshore, feet inshore</option>
     <option value="ft">Feet</option>
@@ -235,7 +235,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <h3>Routes <span id="rCount"></span></h3>
   <ol id="rList"></ol>
   <h3>Offshore, no signal</h3>
-  <p class="hint">Saves the last 48 hours of every chart for your home port's area or the map you're looking at (temp, hourly scans, color, clarity, altimetry, currents and 7 days of Fronts, salinity, mixed layer, zoomed-in temps and depth, Loran, spots) so the app works offshore. Find your water works too. Weather, tides and HF radar need signal.</p>
+  <p class="hint">Saves the last 48 hours of temp, hourly scans, color and clarity for your home port's area or the map you're looking at, a week of currents (for Fronts), and the newest altimetry, salinity and mixed layer, plus zoomed-in temps and depth, Loran and your spots, so the app works offshore. Find your water works too. Weather, tides and HF radar need signal.</p>
   <div class="row2"><label class="lbl">Save for</label><select id="offWhat"><option value="home">Home area</option><option value="view">This map view</option></select></div>
   <div class="row"><button id="offGo">Download for offshore</button></div>
   <p id="offMsg" class="hint"></p>
@@ -290,7 +290,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <p id="meatNote" class="hint" hidden></p>
   <div class="row2"><span class="lbl">Leaving from</span><button type="button" class="port-btn" title="Change home port"></button></div>
   <div class="row2"><span class="lbl">Max run</span><input id="maxRun" type="range" min="20" max="200" step="5"><span id="maxRunVal" class="val"></span></div>
-  <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl">fm</span></div>
+  <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl depU">fm</span></div>
   <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, fronts, salinity edges, eddy edges and steep bottom. Murky water and strong current take points off, oxygen counts where it runs low, and a shallow mixed layer adds points. For mahi, floating weed the satellite saw this week adds points too, and so does the reef edge for sailfish from Sebastian to Key West. Tap a spot, then Play why, to watch how it adds up or save it as a video. A starting point, not a promise.</p>
   <p id="fishBasis" class="hint"></p>
   <button id="fishAlt" type="button" hidden></button>
@@ -308,7 +308,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Temp from</span><span class="seg row2" id="fwTempSrc" style="flex:1;margin:0"><button data-v="hourly">Hourly</button><button data-v="blend">Blend</button></span></div>
   <p class="hint">Hourly: newest clear GOES-19 look in the last 24 h (clouds leave holes). Blend: the daily cloud-free map, smoother and about a day old. Used for water temp and temp breaks.</p>
   <div class="fwc" data-k="depth"><label><input type="checkbox" class="on"> Depth</label>
-    <div class="row2"><input class="lo" type="number" min="0" step="10" placeholder="min"><span class="lbl">to</span><input class="hi" type="number" min="0" step="10" placeholder="max"><span class="lbl">fm</span></div></div>
+    <div class="row2"><input class="lo" type="number" min="0" step="10" placeholder="min"><span class="lbl">to</span><input class="hi" type="number" min="0" step="10" placeholder="max"><span class="lbl depU">fm</span></div></div>
   <div class="fwc" data-k="temp"><label><input type="checkbox" class="on"> Water temp</label>
     <div class="row2"><input class="lo" type="number" step="0.5" placeholder="min"><span class="lbl">to</span><input class="hi" type="number" step="0.5" placeholder="max"><span class="lbl">&deg;F</span></div>
 </div>
@@ -321,7 +321,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <div class="row2"><span class="lbl">From</span><select id="fwCurSrc"><option value="sat">Satellite (daily)</option><option value="hycom">HYCOM model (newest run)</option><option value="rtofs">RTOFS model (newest run)</option></select></div></div>
   <div class="fwc" data-k="mld"><label><input type="checkbox" class="on"> Mixed layer depth</label>
     <div class="row2"><input class="lo" type="number" min="0" step="10" placeholder="min"><span class="lbl">to</span><input class="hi" type="number" min="0" step="10" placeholder="max"><span class="lbl">ft</span></div>
-    <p class="hint fwnote">Shallow mixed layer = warm water and bait squeezed near the surface. Not available off Pacific Costa Rica or Cabo.</p></div>
+    <p class="hint fwnote">Shallow mixed layer = warm water and bait squeezed near the surface. NOAA doesn't compute it in the Pacific, so it's skipped there.</p></div>
   <div class="fwc" data-k="sal"><label><input type="checkbox" class="on"> Salinity</label>
     <div class="row2"><select class="mode"><option value="range">In a range</option><option value="edge">On a salinity edge</option></select></div>
     <div class="row2 salr"><input class="lo" type="number" step="0.1" placeholder="min"><span class="lbl">to</span><input class="hi" type="number" step="0.1" placeholder="max"><span class="lbl">PSU</span></div></div>
@@ -466,12 +466,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=229"></script>
+<script src="i18n.js?v=230"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=229"></script>
+<script src="outlook.js?v=230"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=229"></script>
+<script src="app.js?v=230"></script>
 </body>
 </html>

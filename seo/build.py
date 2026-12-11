@@ -513,7 +513,7 @@ def page(slug, p):
   <section class="faq"><h2>Questions</h2>{faq}</section>
   <div class="cta-box">
     <h2>See it on today's chart</h2>
-    <p>Breakline puts water temp, color, altimetry, currents, weedlines and picks for 40+ species on one chart, updated every hour. Free through December 31, no card needed, then $100 a year.</p>
+    <p>Breakline puts water temp, color, altimetry, currents, weedlines and picks for 40+ species on one chart, with fresh water temps every hour. Free through December 31, no card needed, then $100 a year.</p>
     <a class="btn big" href="/app?signup">Start free through December 31</a>
   </div>
   <h2>Related guides</h2>

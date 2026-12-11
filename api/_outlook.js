@@ -62,7 +62,7 @@ function dayRows(days, tz, lon, wl) {
 <td style="padding:7px 8px 7px 0;vertical-align:top;width:96px;white-space:nowrap">${badge(d.score, d.cls, false, 'weather')}${badge(d.fish?.score, d.fish?.cls, true, 'fishing')}</td>
 <td style="padding:7px 0;vertical-align:top;border-bottom:1px solid #e6e9ee"><b>${esc(d.day)}</b> &middot; ${esc(d.label)}${d.fish?.label ? ` &middot; fishing ${esc(d.fish.label.toLowerCase())}` : ''}<br>
 <span style="color:#555">${esc(O.seasTxt(d))} &middot; ${esc(O.windTxt(d))} &middot; ${esc(O.rainTxt(d))}${d.cross ? ` &middot; inlet ${esc(O.crossTxt(d.cross, tz, lon, d))}` : ''}</span>${d.why.length ? `<br><span style="color:#888;font-size:13px">Weather: ${esc(d.why.join('; '))}</span>` : ''}${d.fish?.why?.length ? `<br><span style="color:#888;font-size:13px">Fishing: ${esc(d.fish.why.join('; '))}</span>` : ''}</td></tr>`).join('')}</table>
-<p style="margin:6px 0 12px;color:#888;font-size:12px">Round = weather (seas, wind, rain, the inlet). Square = fishing (the water on today's charts, barometer, moon, tide, your patterns).</p>`;
+<p style="margin:6px 0 12px;color:#888;font-size:12px">Seas and wind are for about 20 nm out, 6 AM to 3 PM, plus any NOAA marine warnings out to about 45 nm. Round = weather (seas, wind, rain, the inlet). Square = fishing (the water on today's charts, barometer, moon, tide, your patterns).</p>`;
 }
 function patternHtml(pts) {
   const ready = pts.filter((p) => p.ready);
