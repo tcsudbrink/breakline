@@ -654,6 +654,8 @@ const status = (msg, err, retry) => {
   // offline banner (the banner already says why)
   if (err && msg && netOff() && !/offline|signal/i.test(msg)) return;
   if (retry && msg && (ST.quiet[msg] || 0) > Date.now()) return;
+  // v246: what a chart had to say meanwhile ("No hourly satellite temps here") waits its turn instead of getting lost
+  if (ST.hold > Date.now() && msg !== ST.holdMsg && (!msg || !/…$/.test(msg))) ST.next = msg ? [S.prod, msg, err, retry] : null;
   if (ST.hold > Date.now() && !(err && msg) && msg !== ST.holdMsg) return;      // v230: the home port note isn't wiped by a chart finishing
   clearTimeout(ST.t);
   el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
@@ -2539,7 +2541,7 @@ async function loadGridLive(prod) {
   try { const pg = await preForView(prod); if (pg) return pg; } catch (e) { console.warn('prefetch', e); }
   if (prod === 'goes') {
     const old = goesHours()[0];
-    { const z = preZoneAt(map.getCenter()); if (z && NO_HOURLY.has(z)) throw noHourly('No hourly satellite temps here: the U.S. GOES satellites only see the Americas. Use daily Temp.'); }
+    { const c = map.getCenter(), z = preZoneAt(c), lo = wrapLon(c.lng); if ((z && NO_HOURLY.has(z)) || (!z && (lo > -30 || lo < -165))) throw noHourly('No hourly satellite temps here: the U.S. GOES satellites only see the Americas. Use daily Temp.'); }
     throw noHourly(S.hour && old && S.hour < old ? `No hourly temps saved for that hour (the archive starts ${ARCH_START}). Use daily Temp.` : 'No hourly temps saved for this area. Use daily Temp.');
   }
   if (p.family && curSrc(p.family).comp) { const g = await loadComposite(p.family, curSrc(p.family).comp, win, null); g.src = S.src[p.family]; return g; }
@@ -2787,6 +2789,12 @@ async function depth15For(win) {
         const lo = win.w + i * d, c = Math.floor(lo), z = got.get(`${a}_${c}`);
         v[j * nx + i] = z ? z[jj * n + Math.min(n - 1, Math.max(0, Math.round((lo - c) * n - 0.5)))] : coarse ? sample(coarse, la, lo) : NaN;
       }
+    }
+    // v246: a view over two built-in boxes has no coarse copy, so the deep squares (no fine tile) stayed empty, and empty is
+    // drawn as land: open ocean south of Madeira was a grey block. The global depth tiles cover them.
+    if (v.some((x) => x !== x) && gtNew()) {
+      const c = await gtGrid('depth', win, Math.max(4 / 240, d * 2), null).catch(() => null);
+      if (c) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (v[k] !== v[k]) v[k] = sample(c, win.s + j * d, win.w + i * d); }
     }
     return { nx, ny, v, lat0: win.s, lon0: win.w, dlat: d, dlon: d, times: [], date: null, win };
   } catch (e) { console.warn('depth15', e); return null; }
@@ -6305,7 +6313,8 @@ function homeSwapNote(old, name, where) {
   const msg = `Ranges and bearings are now from ${name} (${where}).${old ? ` Tap here to keep ${old}.` : ''}`;
   ST.hold = 0; status(msg, false, old ? () => { ST.hold = 0; homeKept = true; setHome(old, { remember: false }); status(`Ranges and bearings stay from ${old}.`); setTimeout(() => status(''), 4000); } : null);
   ST.hold = Date.now() + 9500; ST.holdMsg = msg;
-  setTimeout(() => { if ($('status').textContent === msg) status(''); }, 10000);
+  ST.next = null;
+  setTimeout(() => { if ($('status').textContent === msg) status(''); const n = ST.next; ST.next = null; if (n && n[0] === S.prod && $('status').hidden && Date.now() > ST.hold) status(n[1], n[2], n[3]); }, 10000);
 }
 let homeKept = false;   // homeKept: you chose to keep your port here; no more auto-switching until your next jump
 

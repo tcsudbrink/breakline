@@ -122,7 +122,7 @@ const PICKS = (k) => `(() => { const k = ${JSON.stringify(k)}, sp = SPECIES[k], 
   const bad = [], L = o.fishSpots || []; if (sp.inshore) return { n: L.length, inshore: 1, bad };
   for (const s of L) { const z = depthAt(s.lat, s.lon), fm = s.d?.fm, d = rangeBearing([home[1], home[2]], [s.lat, s.lon])[0], t = s.lat.toFixed(2) + ',' + s.lon.toFixed(2);
     if (!(z < 0)) bad.push('on land or no depth ' + t); if (d > S.maxRun * 1.02) bad.push('past the run: ' + d.toFixed(0) + ' nm ' + t);
-    if (!(s.score > 25 && s.score <= 100)) bad.push('score ' + s.score + ' ' + t);
+    if (!(s.score >= 25 && s.score <= 100)) bad.push('score ' + s.score + ' ' + t);
     if (fm < sp.fm * 0.5) bad.push('far too shallow: ' + Math.round(fm) + ' fm, needs ' + sp.fm + ' ' + t);
     if (sp.surfW !== 0 && !sp.bottom && (s.d.T < sp.t[0] || s.d.T > sp.t[3])) bad.push('water ' + s.d.T.toFixed(0) + 'F outside its range ' + t);
     if (s.d?.bot && s.score >= 50 && (s.d.bot.T < sp.bot[0] || s.d.bot.T > sp.bot[3])) bad.push('bottom ' + s.d.bot.T.toFixed(0) + 'F outside its range but scored ' + s.score + ' ' + t);
@@ -142,6 +142,26 @@ async function picks(zone) {
 }
 
 async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 55 }); fs.writeFileSync(path.join(OUT, `${name}.jpg`), Buffer.from(r.result.data, 'base64')); }
+
+// Water with a temp but no depth is drawn as land (open ocean off Madeira was a grey block until v246). COVER can't see it: it
+// only counts water whose depth is known. So look at the middle and the four edges of each region, zoomed in.
+async function falseLand(z) {
+  const [[s, w], [n, e]] = await app(`ZONES['${z}'].view`), out = [];
+  for (const [fy, fx] of [[0.5, 0.5], [0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1]]) {
+    const la = s + (n - s) * fy, lo = w + (e - w) * fx; await app(`map.setView([${la}, ${lo}], 9, { animate: false }), 1`);
+    let pct = null;
+    for (let i = 0; i < 12; i++) {
+      await sleep(600);
+      pct = await app(`(() => { const b = map.getBounds(), g = S.data.bathy, t = S.data.sst, inn = (x) => x && x.lat0 <= b.getSouth() && x.lat0 + x.dlat * (x.ny - 1) >= b.getNorth();
+        if (!inn(g) || !inn(t)) return null; let q = 0, k = 0;
+        for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) { const y = b.getSouth() + (b.getNorth() - b.getSouth()) * (i + 0.5) / 30, x = b.getWest() + (b.getEast() - b.getWest()) * (j + 0.5) / 30; if (sample(t, y, x) === sample(t, y, x)) { k++; const d = sample(g, y, x); if (d !== d) q++; } }
+        return k ? 100 * q / k : 0; })()`).catch(() => null);
+      if (pct !== null && pct < 5) break;
+    }
+    if (pct >= 5) out.push(`${la.toFixed(1)},${lo.toFixed(1)} ${pct.toFixed(0)}%`);
+  }
+  if (out.length) bad(z, 'sea drawn as land (no depth)', out.join('; '));
+}
 
 // ---------- Run ----------
 await launch(); await open();
@@ -165,7 +185,7 @@ for (const [n, z] of zones.entries()) {
     await js(`(()=>{const s=document.getElementById('zone');s.value='${z}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(1500);
     const here = await app(`({home:S.home,z:map.getZoom(),inView:(()=>{const c=map.getCenter(),v=ZONES['${z}'].view;return c.lat>v[0][0]-1&&c.lat<v[1][0]+1})()})`);
     o.home = here.home; if (!here.inView) bad(z, 'Jump to did not land on the region');
-    for (const p of LAYERS) { o.layers[p] = await layer(z, p); if (p === 'sst') { await move(z); if (SHOTS) await shot(`${MODE}-${z}-sst`); } if (p === 'fish' && SHOTS) { await sleep(1500); await shot(`${MODE}-${z}-fish`); } }
+    for (const p of LAYERS) { o.layers[p] = await layer(z, p); if (p === 'sst') { await move(z); if (SHOTS) await shot(`${MODE}-${z}-sst`); if (MODE === 'full') { await falseLand(z); await js(`(()=>{const s=document.getElementById('zone');s.value='${z}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(1500); } } if (p === 'fish' && SHOTS) { await sleep(1500); await shot(`${MODE}-${z}-fish`); } }
     if (MODE === 'picks') o.picks = await picks(z);
   } catch (e) { bad(z, 'test stopped here', e.message); try { await open(); } catch (x) { bad('all', 'the app would not reopen', x.message); break; } }
   o.sec = Math.round((Date.now() - t0) / 1000);

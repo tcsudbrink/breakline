@@ -220,6 +220,7 @@ Peak wave period at those 17 buoys: off by 0.9 s (ECMWF) against 1.5 s before. T
   the way out is not toward the deepest water. Every point that has a depth chart was checked to be sea. The nightly test fails if a port has none.
 - **Hourly temps for Turks & Caicos.** The saved hourly boxes stopped at 72 W (Florida) and 21 N (Punta Cana). The second now reaches 23.5 N, 73.5 W.
 - **Ports by the dateline** (Taveuni, Tonga, Samoa) open and plan on the side the chart is drawn on.
+- **Open sea drawn as land (v246).** Where a zoomed-in view crossed two built-in depth boxes, deep squares had no depth and empty is drawn as land: 72 of 355 sampled views (some of them real land). The global depth tiles now fill them, and the nightly test looks for water with a temp but no depth.
 - **A stay-in day** keeps its route off the chart until it is asked for.
 - **Forecast copy:** ECMWF's first storage site answers "slow down" under load, so the build spaces its requests and uses Google's copy of the
   same files. GitHub skips most scheduled runs, so the prefetch chain starts the hourly forecast build and the nightly tests.
