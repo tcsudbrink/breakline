@@ -1,7 +1,9 @@
 // POST /api/checkout {plan: 'pro' | 'pro_ai'} -> { url }
 //   No live subscription: a Stripe Checkout page for that plan ($100/yr Pro or $200/yr Pro + AI).
+//   {gift: true, ...} buys a year for someone else and {redeem: 'CODE'} uses one: both in _gift.js.
 //   Already on Pro and asking for Pro + AI: switches the existing subscription's price in place and charges the
 //   prorated difference now (no second subscription), then sends them back to the app like a new checkout.
+import { buy, issue, redeem, Plain } from './_gift.js';
 import { ready, json, userFrom, subscriptionRow, stripe, origin, PLANS, STRIPE_LIVE } from './_lib.js';
 
 const LIVE = ['active', 'trialing', 'past_due'];
@@ -9,16 +11,30 @@ const LIVE = ['active', 'trialing', 'past_due'];
 // GET /api/checkout -> { live }: can people actually pay right now? True only with a live secret key (the
 // prices follow the key, see _lib.js). The app's Jan 1 paywall waits for this, so
 // nobody is locked out on a paywall that can't take their money if the switch to live Stripe slips.
-export async function GET() {
+export async function GET(request) {
+  const card = new URL(request.url).searchParams.get('gift');
+  if (card != null) return gift(() => issue(card));
   const live = ready() && STRIPE_LIVE;
   return Response.json({ live }, { headers: { 'Cache-Control': 'no-store', 'CDN-Cache-Control': 'public, s-maxage=300' } });
 }
 
+async function gift(fn) {
+  const no = { 'Cache-Control': 'no-store' };
+  if (!ready()) return Response.json({ error: 'Gifts are not switched on yet.' }, { status: 503, headers: no });
+  try { return Response.json(await fn(), { headers: no }); } catch (e) {
+    if (e instanceof Plain) return Response.json({ error: e.message }, { status: 400, headers: no });
+    console.error('gift', e);
+    return Response.json({ error: 'Something went wrong on our side. Try again in a minute, or email info@breaklinefishing.com.' }, { status: 500, headers: no });
+  }
+}
+
 export async function POST(request) {
   if (!ready()) return json({ error: 'not_configured' }, 503);
+  const body = await request.json().catch(() => ({}));
+  if (body?.gift) return gift(async () => ({ url: await buy(body, origin(request)) }));
   const user = await userFrom(request);
   if (!user) return json({ error: 'Sign in first.' }, 401);
-  const body = await request.json().catch(() => ({}));
+  if (body?.redeem != null) return gift(() => redeem(user, body.redeem));
   const plan = body?.plan === 'pro_ai' ? 'pro_ai' : 'pro';
   const price = PLANS[plan].price();
   if (!price) return json({ error: 'That plan is not switched on yet.' }, 503);
@@ -26,6 +42,7 @@ export async function POST(request) {
     const sub = await subscriptionRow(user.id);
     const base = origin(request);
     if (sub?.stripe_subscription_id && LIVE.includes(sub.status)) {
+      if (sub.status === 'trialing') return json({ error: 'Your year is a gift, so there is nothing to pay. To add the AI assistant, email info@breaklinefishing.com.' }, 409);
       if (sub.plan === plan) return json({ error: 'You are already on that plan.' }, 409);
       const live = await stripe(`subscriptions/${sub.stripe_subscription_id}`, null, 'GET');
       await stripe(`subscriptions/${sub.stripe_subscription_id}`, {

@@ -91,7 +91,7 @@ async function build(now, request) {
   const access = (u) => {
     if (freeSet.has((u.email || '').toLowerCase())) return { k: 'free', t: 'Free' };
     const s = sub.get(u.id);
-    if (s && ['active', 'trialing'].includes(s.status)) return { k: 'pro', t: s.cancel_at_period_end ? 'Paid (canceling)' : 'Paid' };
+    if (s && ['active', 'trialing'].includes(s.status)) return { k: 'pro', t: s.status === 'trialing' ? 'Gift' : s.cancel_at_period_end ? 'Paid (canceling)' : 'Paid' };
     if (s && s.status === 'past_due') return { k: 'pastdue', t: 'Payment failed' };
     const left = (Math.max(new Date(u.created_at).getTime() + 5 * 864e5, Date.parse('2027-01-01T05:00:00Z')) - now) / 864e5;   // founding month: trials run through Dec 31
     return left > 0 ? { k: 'trial', t: `Trial, ${Math.ceil(left)}d left`, left } : { k: 'expired', t: 'Trial ended' };

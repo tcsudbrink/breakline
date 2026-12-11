@@ -7269,13 +7269,14 @@ function paintAcct() {
   if (on) {
     $('acctWho').textContent = ACCT.user.email || 'your account';
     const a = ACCT.access || {}, st = a.status;
-    $('acctPlan').textContent = st === 'free' ? 'Free account' : st === 'pro' ? `${a.plan === 'pro_ai' ? 'Pro + AI' : 'Pro'}${a.renews ? ` · renews ${new Date(a.renews).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
+    $('acctPlan').textContent = st === 'free' ? 'Free account' : st === 'pro' ? `${a.plan === 'pro_ai' ? 'Pro + AI' : 'Pro'}${a.renews ? ` · ${a.gift ? 'gift, ends' : a.ending ? 'ends' : 'renews'} ${new Date(a.renews).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
       : st === 'trial' ? `Free trial · ${daysLeft(a.trial_ends)} day${daysLeft(a.trial_ends) === 1 ? '' : 's'} left` : st === 'expired' ? 'Trial ended' : '';
     $('acctSubscribe').hidden = NATIVE || !(st === 'trial' || st === 'expired');
     $('acctSubscribe').textContent = `Pro · ${PRICE_TXT}`;
-    $('acctSubscribeAi').hidden = NATIVE || !(st === 'trial' || st === 'expired' || (st === 'pro' && a.plan === 'pro'));
+    $('acctSubscribeAi').hidden = NATIVE || a.gift || !(st === 'trial' || st === 'expired' || (st === 'pro' && a.plan === 'pro'));
     $('acctSubscribeAi').textContent = st === 'pro' ? `Upgrade to Pro + AI · ${PRICE_AI_TXT}` : `Pro + AI · ${PRICE_AI_TXT}`;
-    $('acctManage').hidden = NATIVE || st !== 'pro';
+    $('acctManage').hidden = NATIVE || st !== 'pro' || !!a.gift;
+    $('acctGift').hidden = NATIVE || st === 'free';
   }
   $('btnWpts').classList.toggle('signed', on);
 }
@@ -7357,6 +7358,10 @@ async function checkAccess() {
   if (!ACCT.user) return;
   try {
     const { data, error } = await ACCT.sb.rpc('my_access'); if (error) throw error;
+    if (data?.status === 'pro') {                    // a gift year (Stripe 'trialing') or a cancelled plan ends instead of renewing
+      const { data: s } = await ACCT.sb.from('subscriptions').select('status,cancel_at_period_end').maybeSingle();
+      if (s) { data.gift = s.status === 'trialing'; data.ending = !!s.cancel_at_period_end; }
+    }
     ACCT.access = data; store.set('access', data);
   } catch (e) { console.warn('access', e); }      // offline: keep the last answer, never lock someone out for no signal
   if (ACCT.access?.status === 'expired' && Date.now() >= PAYWALL_FROM) {
@@ -7375,6 +7380,30 @@ function applyAccess() {
   if (G.mode === 'recovery' && !$('gate').hidden) return;
   if (st === 'expired' && paywallOn()) { gateMode('paywall'); showGate(true); }
   else showGate(false);
+  if (ACCT.user && st && store.get('giftCode', '')) giftOpen();
+}
+// ---------- v255: a gift code (breaklinefishing.com/gift). The card's link brings it in as ?gift=CODE; it waits here through sign-up ----------
+const readGift = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+if (!NATIVE) { const g = readGift((location.search.match(/[?&]gift=([^&]*)/) || [])[1]); if (g) { store.set('giftCode', g); history.replaceState(null, '', location.pathname); } }
+const giftSay = (t, bad) => { $('giftMsg').textContent = t; $('giftMsg').classList.toggle('bad', !!bad); };
+function giftOpen() {
+  if (NATIVE || !$('giftBox').hidden) return;       // store rules: no codes that unlock things inside the phone apps
+  const c = store.get('giftCode', ''); $('giftCode').value = (c.match(/.{1,4}/g) || []).join('-');
+  $('giftForm').hidden = false; $('giftGo').disabled = false; giftSay(''); $('giftClose').textContent = 'Not now'; $('giftBox').hidden = false; $(c ? 'giftGo' : 'giftCode').focus();
+}
+function giftClose() { $('giftBox').hidden = true; localStorage.removeItem('breakline.giftCode'); }
+async function giftUse(e) {
+  e.preventDefault(); const redeem = readGift($('giftCode').value), day = (t) => new Date(t).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+  if (redeem.length !== 12) { giftSay('A gift code has 12 letters and numbers. Check it and try again.', true); return; }
+  $('giftGo').disabled = true; giftSay('Checking your code…');
+  try {
+    const { data } = await ACCT.sb.auth.getSession();
+    const r = await fetch('/api/checkout', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ redeem }) }), j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.plan) throw new Error(j.error || 'That did not go through. Try again in a minute.');
+    localStorage.removeItem('breakline.giftCode'); $('giftForm').hidden = true; $('giftClose').textContent = 'Done';
+    giftSay(j.credit ? tx('Your ${n} gift comes off your next renewal, on {d}.', { n: j.credit, d: day(j.until) }) : j.until ? tx('You have Breakline {p} through {d}. Enjoy it.', { p: j.plan === 'pro_ai' ? 'Pro + AI' : 'Pro', d: day(j.until) }) : tx('That gift is already on your account.'));
+    checkAccess();
+  } catch (x) { giftSay(x instanceof TypeError ? 'No connection. Check your signal and try again.' : x.message, true); $('giftGo').disabled = false; }
 }
 // debug: window.__paywall('2027-01-01T06:00:00Z', true, 'expired') -> would the paywall show then? (restores everything)
 window.__paywall = (iso, live, status) => {
@@ -7445,6 +7474,7 @@ function gateMode(m) {
     $('gGo').hidden = m === 'paywall';
   }
   $('gGoAi').hidden = NATIVE || m !== 'paywall';
+  if (!NATIVE && store.get('giftCode', '') && (m === 'signup' || m === 'signin')) { $('gTitle').textContent = 'Use your gift'; $('gSub').textContent = m === 'signup' ? 'Your gift code is saved. Create an account to use it, or sign in if you already have one. No card needed.' : 'Your gift code is saved. Sign in to use it.'; }
   $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gAbout').hidden = $('gLegal').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
     // home ports grouped like the Jump-to menu, with the current one picked
@@ -7557,11 +7587,13 @@ if (SB_URL && SB_KEY) {
   $('acctSubscribeAi').onclick = () => startCheckout($('acctSubscribeAi'), acctMsg, 'pro_ai');
   $('gGoAi').onclick = () => startCheckout($('gGoAi'), gMsg, 'pro_ai');
   $('acctManage').onclick = async () => { $('acctManage').disabled = true; try { await payApi('/api/account?op=portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
+  $('giftForm').onsubmit = giftUse; $('giftClose').onclick = giftClose;
+  $('acctGift').onclick = giftOpen; $('gPayGift').onclick = (e) => { e.preventDefault(); giftOpen(); }; $('gPayGift').hidden = NATIVE;
   $('gPayOut').onclick = async (e) => { e.preventDefault(); await ACCT.sb.auth.signOut({ scope: 'local' }); };
   $('gPayCheck').onclick = async (e) => { e.preventDefault(); gMsg('Checking…'); await checkAccess(); if (ACCT.access?.status === 'expired') gMsg('No subscription found yet. If you just paid, give it a minute.', true); };
   addEventListener('online', queueSync);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) queueSync(); });
-  gateMode(/[?&]signup/.test(location.search) ? 'signup' : 'signin');
+  gateMode(/[?&]signup/.test(location.search) || store.get('giftCode', '') ? 'signup' : 'signin');
   // a saved session opens straight into the chart; otherwise the sign-in screen waits for the session check
   const had = !!localStorage.getItem('breakline.auth');
   showGate(!had);

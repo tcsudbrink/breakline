@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=254">
+<link rel="stylesheet" href="style.css?v=255">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -36,10 +36,18 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
       <button id="gGoAi" type="button" class="gate-ai" hidden>Pro + AI · $200 a year</button>
     </form>
     <p id="gMsg"></p>
-    <p id="gPayLinks" class="gate-links" hidden><a href="#" id="gPayCheck">I already paid</a><a href="#" id="gPayOut">Sign out</a></p>
+    <p id="gPayLinks" class="gate-links" hidden><a href="#" id="gPayCheck">I already paid</a><a href="#" id="gPayGift">Use a gift code</a><a href="#" id="gPayOut">Sign out</a></p>
     <p id="gLinks" class="gate-links"><a href="#" id="gToSignup">Create an account</a><a href="#" id="gForgot">Forgot password?</a></p>
     <p id="gLegal" class="gate-legal" hidden>By creating an account you agree to the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.</p>
     <p class="gate-foot"><a href="/">What is Breakline?</a> · <a href="/terms" target="_blank">Terms</a> · <a href="/privacy" target="_blank">Privacy</a></p>
+  </div>
+</div>
+<div id="giftBox" role="dialog" aria-modal="true" aria-labelledby="giftH" hidden>
+  <div class="gate-card">
+    <h2 id="giftH">Use a gift code</h2>
+    <form id="giftForm" novalidate><input id="giftCode" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-label="Gift code"><button id="giftGo" type="submit">Use my code</button></form>
+    <p id="giftMsg" role="status"></p>
+    <button id="giftClose" type="button">Not now</button>
   </div>
 </div>
 <div id="map"></div>
@@ -200,7 +208,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <h3>Account</h3>
     <p class="acct-who">Signed in as <b id="acctWho"></b> · <span id="acctPlan">Free</span></p>
     <div class="row"><span id="acctSync" class="hint">Synced</span><button id="acctSyncNow" class="ghost">Sync now</button><button id="acctOutBtn" class="ghost">Sign out</button></div>
-    <div class="row"><button id="acctSubscribe" hidden>Subscribe</button><button id="acctSubscribeAi" hidden>Pro + AI</button><button id="acctManage" class="ghost" hidden>Manage subscription</button></div>
+    <div class="row"><button id="acctSubscribe" hidden>Subscribe</button><button id="acctSubscribeAi" hidden>Pro + AI</button><button id="acctManage" class="ghost" hidden>Manage subscription</button><button id="acctGift" class="ghost" hidden>Use a gift code</button></div>
     <p id="acctMsg" class="hint"></p>
     <p class="acct-del"><a href="#" id="acctDelete">Delete my account</a></p>
   </div>
@@ -480,12 +488,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=254"></script>
+<script src="i18n.js?v=255"></script>
 <script src="loran.js"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=254"></script>
+<script src="outlook.js?v=255"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=254"></script>
+<script src="app.js?v=255"></script>
 </body>
 </html>

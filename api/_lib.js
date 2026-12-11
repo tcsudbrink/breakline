@@ -59,11 +59,11 @@ export async function saveSubscription(row) {
 }
 
 // Stripe's REST API (form-encoded), no SDK needed
-export async function stripe(path, params, method = 'POST') {
+export async function stripe(path, params, method = 'POST', headers = {}) {
   const body = params ? new URLSearchParams(flatten(params)).toString() : undefined;
   const r = await fetch(`https://api.stripe.com/v1/${path}${method === 'GET' && body ? `?${body}` : ''}`, {
     method,
-    headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
     body: method === 'GET' ? undefined : body,
   });
   const j = await r.json();
@@ -92,10 +92,10 @@ export function verifyStripe(raw, header, secret) {
 export const origin = (request) => new URL(request.url).origin;
 
 // Email through Resend (RESEND_API_KEY; sender domain breaklinefishing.com must be verified there)
-export async function sendEmail({ to, subject, html, text, from, reply_to }) {
+export async function sendEmail({ to, subject, html, text, from, reply_to, key }) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },
     body: JSON.stringify({ from: from || env.NOTIFY_FROM || 'Breakline <alerts@breaklinefishing.com>', to, subject, html, text, ...(reply_to ? { reply_to } : {}) }),
   });
   if (!r.ok) throw new Error(`resend ${r.status}: ${(await r.text()).slice(0, 200)}`);

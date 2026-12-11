@@ -11,6 +11,7 @@ async function portal(request, user) {
   if (!ready()) return json({ error: 'not_configured' }, 503);
   try {
     const sub = await subscriptionRow(user.id);
+    if (sub?.status === 'trialing') return json({ error: 'Your year is a gift: it never renews and there is no card to manage.' }, 409);
     if (!sub?.stripe_customer_id) return json({ error: 'No subscription found on this account.' }, 404);
     const s = await stripe('billing_portal/sessions', { customer: sub.stripe_customer_id, return_url: `${origin(request)}/app` });
     return json({ url: s.url });

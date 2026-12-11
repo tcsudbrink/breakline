@@ -1,6 +1,7 @@
 // POST /api/stripe-webhook: Stripe tells us when a subscription starts, renews, lapses or is cancelled.
 // Stripe -> Developers -> Webhooks -> endpoint https://www.breaklinefishing.com/api/stripe-webhook with events:
 //   checkout.session.completed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted
+import { issue } from './_gift.js';
 import { env, json, stripe, saveSubscription, verifyStripe, planOf, sbAdmin, sendEmail } from './_lib.js';
 
 // Email the owner (Vercel NOTIFY_TO, same list as the sign-up alerts) every time someone finishes checkout.
@@ -51,6 +52,8 @@ export async function POST(request) {
       const sub = await stripe(`subscriptions/${o.subscription}`, null, 'GET');
       await record(sub, o.client_reference_id || o.metadata?.user_id);
       await checkoutAlert(o, sub, o.client_reference_id || o.metadata?.user_id || sub.metadata?.user_id);
+    } else if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(ev.type) && o.mode === 'payment' && o.metadata?.gift === '1') {
+      await issue(o.id);                       // makes the code and emails it to the buyer
     } else if (/^customer\.subscription\.(created|updated|deleted)$/.test(ev.type)) {
       await record(ev.type.endsWith('deleted') ? { ...o, status: 'canceled' } : o);
     }

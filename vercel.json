@@ -6,6 +6,11 @@
   "cleanUrls": false,
   "redirects": [
     {
+      "source": "/redeem",
+      "destination": "/gift#redeem",
+      "permanent": false
+    },
+    {
       "source": "/:path*",
       "has": [
         {
@@ -43,6 +48,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/gift",
+      "destination": "/gift.html"
+    },
     {
       "source": "/app",
       "destination": "/app.html"

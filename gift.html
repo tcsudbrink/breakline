@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1622">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Give a year of Breakline fishing charts</title>
+<meta name="description" content="A gift for someone who fishes: a year of Breakline satellite fishing charts, ranked spots, the 3-D bottom and a planned day on the water. One payment, never renews, printable card.">
+<script>
+  // the gift link opens the code, so take it out of the address before any other script on the page can read it
+  (() => {
+    const q = new URLSearchParams(location.search), c = q.get('card');
+    try { if (c) sessionStorage.setItem('gift-card', c); window.GIFT_CARD = c || (location.hash === '#your-card' && sessionStorage.getItem('gift-card')) || ''; } catch (e) { window.GIFT_CARD = c || ''; }
+    if (c) history.replaceState(null, '', '/gift#your-card');
+  })();
+</script>
+<link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="canonical" href="https://www.breaklinefishing.com/gift">
+<meta property="og:title" content="Don't know what to get him? A year of Breakline">
+<meta property="og:description" content="Satellite fishing charts, ranked spots, the 3-D bottom and his whole day planned. One payment, printable card.">
+<meta property="og:image" content="https://www.breaklinefishing.com/img/gift-share.jpg">
+<meta property="og:url" content="https://www.breaklinefishing.com/gift">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  [hidden] { display: none !important; }
+  .g { max-width: 1120px; margin: 0 auto; padding: clamp(28px, 5vw, 64px) clamp(16px, 4vw, 40px); }
+  .g h1 { font-size: clamp(32px, 4.6vw, 52px); }
+  .g-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: clamp(28px, 5vw, 64px); align-items: start; }
+  .g-shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 30px; }
+  .g-shots figure { margin: 0; }
+  .g-shots img { border-radius: 14px; border: 1px solid var(--line); }
+  .g-shots figcaption { margin-top: 10px; font-weight: 700; font-size: 15px; line-height: 1.3; }
+  .g form { display: grid; gap: 16px; background: linear-gradient(180deg, #11263a, var(--card)); border: 1px solid rgba(53,194,255,.4); border-radius: 16px; padding: 24px; }
+  .g form h2 { font-size: 24px; }
+  .g label.f { display: grid; gap: 6px; font-weight: 650; font-size: 15px; }
+  .g label.f small { color: var(--muted); font-weight: 400; }
+  .g input[type=text], .g textarea { width: 100%; background: #0a1826; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: inherit; font-weight: 400; }
+  .g textarea { min-height: 84px; resize: vertical; }
+  .g input:focus-visible, .g textarea:focus-visible, .g button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .g fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .g legend { font-weight: 650; font-size: 15px; margin-bottom: 8px; padding: 0; }
+  .g .pl { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+  .g .pl:has(input:checked) { border-color: var(--accent); background: rgba(53,194,255,.1); }
+  .g .pl input { accent-color: var(--accent); margin: 0; width: 18px; height: 18px; }
+  .g .pl small { grid-column: 2 / 4; color: var(--muted); line-height: 1.4; }
+  .g button.btn { cursor: pointer; font: inherit; font-weight: 800; font-size: 17px; }
+  .g button[disabled] { opacity: .6; cursor: default; }
+  .g .msg { margin: 0; min-height: 1.4em; } .g .msg:empty { display: none; } .g .msg.err { color: #ff9b9b; }
+  .g-sec { border-top: 1px solid var(--line); margin-top: clamp(36px, 5vw, 64px); padding-top: clamp(28px, 4vw, 48px); }
+  .g-sec h2 { font-size: clamp(24px, 3vw, 32px); }
+  .g-redeem { max-width: 560px; }
+  .g-redeem form { margin-top: 18px; }
+  .code-in { text-transform: uppercase; letter-spacing: .08em; }
+  .g dl { margin: 18px 0 0; max-width: 44em; } .g dt { font-weight: 750; margin-top: 18px; } .g dd { margin: 4px 0 0; color: #c4d1de; }
+  /* the card */
+  .card-wrap { max-width: 720px; margin: 0 auto; }
+  .gc { display: grid; grid-template-columns: minmax(0, 1fr) 210px; background: #fff; color: #10202f; border-radius: 16px; overflow: hidden; margin: 26px 0; border: 1px solid #cfd9e2; }
+  .gc-l { padding: 28px 28px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .gc .brand { color: #10202f; }
+  .gc h2 { font-size: 27px; color: #10202f; overflow-wrap: anywhere; }
+  .gc p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+  .gc .note { font-size: 17px; font-style: italic; }
+  .gc .code { font: 800 24px/1.2 ui-monospace, Consolas, Menlo, monospace; letter-spacing: .04em; border: 2px dashed #0b79b8; border-radius: 10px; padding: 12px; text-align: center; white-space: nowrap; }
+  .gc .how { font-size: 14px; color: #3d5060; }
+  .gc-r { background: #07111b; overflow: hidden; position: relative; }
+  .gc-r img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+  .row-b { display: flex; flex-wrap: wrap; gap: 12px; }
+  .g-jump { display: none; } .g form { scroll-margin-top: 84px; } .g-sec { scroll-margin-top: 60px; }
+  @media (max-width: 900px) { .g-top { grid-template-columns: 1fr; } .g-jump { display: inline-block; } }
+  @media (max-width: 560px) { .g-shots { gap: 8px; } .g-shots figcaption { font-size: 13px; } .gc { grid-template-columns: 1fr; } .gc-r { height: 170px; order: -1; } .gc .code { font-size: clamp(17px, 5.6vw, 24px); } .gc-l { padding: 20px; } }
+  @media print {
+    @page { margin: 14mm; }
+    body { background: #fff; } .nav, footer, .noprint { display: none !important; } .g { padding: 0; }
+    .gc { margin: 0; grid-template-columns: minmax(0, 1fr) 210px; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .gc-r { height: auto; order: 0; }
+  }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="30" height="30"><span>Breakline</span></a>
+  <nav class="links">
+    <a href="/#how">How it works</a>
+    <a href="/guide">Tutorials</a>
+    <a href="/#pricing">Pricing</a>
+    <a href="/#faq">FAQ</a>
+  </nav>
+  <div class="cta">
+    <a class="btn ghost" href="/app">Sign in</a>
+    <a class="btn" href="/app?signup">Free trial</a>
+  </div>
+</header>
+
+<main class="g" id="buy">
+  <div class="g-top">
+    <div>
+      <p class="kicker">Gift a year</p>
+      <h1>Don't know what to get him? Give him a better day on the water.</h1>
+      <p class="lead">A year of Breakline: satellite charts of water temp, color and currents, plus the part that takes him all evening. Where to go, what the bottom looks like, and a plan for the day.</p>
+      <a class="btn big g-jump" href="#giftForm">Buy the gift, from $100</a>
+      <div class="g-shots">
+        <figure><img src="/img/gift-plan.jpg" alt="Plan my day on a phone: departure time, four stops with times and fish, and the weather" width="585" height="1266"><figcaption>His whole day, planned</figcaption></figure>
+        <figure><img src="/img/gift-fish.jpg" alt="Where to fish on a phone: eight numbered spots on a chart off Oregon Inlet" width="585" height="1266"><figcaption>Ranked spots to fish</figcaption></figure>
+        <figure><img src="/img/gift-3d.jpg" alt="The 3-D bottom on a phone: a canyon wall in color" width="585" height="1266"><figcaption>The bottom in 3&#8209;D</figcaption></figure>
+      </div>
+    </div>
+    <form id="giftForm">
+      <h2>Buy the gift</h2>
+      <fieldset><legend>Which plan?</legend>
+        <label class="pl"><input type="radio" name="plan" value="pro" checked><b>Pro</b><b>$100</b><small>Every chart, where to fish, 3-D bottom and Plan my day</small></label>
+        <label class="pl"><input type="radio" name="plan" value="pro_ai"><b>Pro + AI</b><b>$200</b><small>Everything in Pro, plus an assistant he can ask about the water</small></label>
+      </fieldset>
+      <label class="f">Who is it for?<input type="text" name="to" maxlength="60" autocomplete="off" placeholder="First name"></label>
+      <label class="f">Who is it from?<input type="text" name="from" maxlength="60" autocomplete="off"></label>
+      <label class="f"><span>Message on the card <small>(optional)</small></span><textarea name="note" maxlength="300"></textarea></label>
+      <button class="btn big" type="submit">Continue to payment</button>
+      <p class="msg" role="status"></p>
+      <p class="fine" style="margin:0">One payment for one year. It never renews. You get a card to print and the code by email right after you pay. Nothing is sent to him, so it stays a surprise.</p>
+    </form>
+  </div>
+
+  <section class="g-sec">
+    <h2>How it works</h2>
+    <dl>
+      <dt>How do I give it to him?</dt><dd>Print the card, or save it and text it to him on the day. He goes to breaklinefishing.com/redeem, types the code, and creates an account or signs in.</dd>
+      <dt>When does his year start?</dt><dd>When he uses the code, not when you buy it.<span id="freeNote"> Breakline is free through December 31, so if he uses it before then, his year starts January 1.</span></dd>
+      <dt>What if he already uses Breakline?</dt><dd>On the free trial, his year starts when the trial ends. If he already pays, the value of the gift comes off his next renewal.</dd>
+      <dt>What does he need?</dt><dd>A phone, tablet or computer with a web browser. It covers fishing areas around the world.</dd>
+      <dt>Will anyone be charged again?</dt><dd>No. It ends after the year, and he never has to enter a card.</dd>
+      <dt>Something wrong?</dt><dd>Email <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a>.</dd>
+    </dl>
+  </section>
+</main>
+
+<main class="g" id="card" hidden>
+  <div class="card-wrap">
+    <div class="noprint"><h1 id="cardH">Getting your gift card…</h1><p class="lead" id="cardP" role="status"></p></div>
+    <div id="cardBody" hidden>
+      <article class="gc">
+        <div class="gc-l">
+          <div class="brand"><img src="/icon.svg" alt="" width="30" height="30"><span>Breakline</span></div>
+          <h2 id="gcTo"></h2>
+          <p class="note" id="gcNote"></p>
+          <p id="gcFrom"></p>
+          <p class="code" id="gcCode"></p>
+          <p class="how"><b id="gcPlan"></b> Go to <b>breaklinefishing.com/redeem</b> and enter this code. No card needed, and it never renews.</p>
+        </div>
+        <div class="gc-r"><img src="/img/gift-fish.jpg" alt=""></div>
+      </article>
+      <div class="row-b noprint"><button class="btn big" id="gcPrint" type="button">Print or save as PDF</button><button class="btn ghost big" id="gcCopy" type="button">Copy the code</button></div>
+    </div>
+  </div>
+</main>
+
+<section class="g noprint" style="padding-top:0"><div class="g-sec g-redeem" id="redeem" style="margin-top:0">
+  <h2>Got a gift code?</h2>
+  <form id="redeemForm">
+    <label class="f">Gift code<input class="code-in" type="text" name="code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></label>
+    <button class="btn big" type="submit">Use my code</button>
+    <p class="msg" role="status"></p>
+  </form>
+</div></section>
+
+<footer>
+  <div class="brand"><img src="/icon.svg" alt="" width="22" height="22"><span>Breakline</span></div>
+  <p>Satellite data from NOAA, NASA and Copernicus Marine. Not for navigation.</p>
+  <p><a href="/terms">Terms</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/feedback">Send feedback</a> &middot; <a href="https://www.instagram.com/breaklinefishing" rel="noopener">Instagram</a> &middot; <a href="https://www.facebook.com/breaklinefishing" rel="noopener">Facebook</a> &middot; <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a></p>
+  <p>&copy; 2026 Breakline, LLC</p>
+</footer>
+<script src="/track.js?v=200"></script>
+<script>
+(() => {
+  const $ = (i) => document.getElementById(i), say = (f, t, bad) => { const m = f.querySelector('.msg'); m.textContent = t; m.classList.toggle('err', !!bad); };
+  if (Date.now() >= Date.parse('2027-01-01T05:00:00Z')) $('freeNote').remove();
+  const f = $('giftForm'), go = f.querySelector('button');
+  f.onsubmit = async (e) => {
+    e.preventDefault(); go.disabled = true; say(f, 'Opening the secure payment page…');
+    try {
+      const d = Object.fromEntries(new FormData(f)), r = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gift: true, ...d }) }), j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.url) throw new Error(j.error || 'The payment page did not open. Try again in a minute.');
+      location.href = j.url;
+    } catch (x) { say(f, x instanceof TypeError ? 'No connection. Check your signal and try again.' : x.message, true); go.disabled = false; }
+  };
+  addEventListener('pageshow', (e) => { if (e.persisted) { go.disabled = false; say(f, ''); } });      // back from the payment page
+  const rf = $('redeemForm');
+  rf.onsubmit = (e) => {
+    e.preventDefault(); const c = rf.code.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length !== 12) { say(rf, 'A gift code has 12 letters and numbers. Check it and try again.', true); return; }
+    location.href = `/app?gift=${c}`;
+  };
+  if (location.hash === '#redeem') setTimeout(() => rf.code.focus(), 300);
+
+  const id = window.GIFT_CARD; if (!id) return;
+  $('buy').hidden = true; $('card').hidden = false; $('redeem').hidden = true;
+  let n = 0;
+  const load = async () => {
+    let j = {}, ok = false;
+    try { const r = await fetch(`/api/checkout?gift=${encodeURIComponent(id)}`, { cache: 'no-store' }); j = await r.json(); ok = r.ok; } catch (e) { j = {}; }
+    if (ok && j.code) {
+      $('cardH').textContent = 'Your gift is ready'; $('cardP').textContent = j.used ? 'This code has already been used.' : `Print it or save it.${j.email ? ` We also emailed the code to ${j.email}.` : ''}`;
+      $('gcTo').textContent = j.to ? `For ${j.to}` : 'A year on better water'; $('gcNote').textContent = j.note; $('gcNote').hidden = !j.note;
+      $('gcFrom').textContent = j.from ? `From ${j.from}` : ''; $('gcFrom').hidden = !j.from; $('gcCode').textContent = j.code; $('gcPlan').textContent = `One year of Breakline ${j.plan === 'pro_ai' ? 'Pro + AI' : 'Pro'}.`;
+      $('cardBody').hidden = false;
+      try { if (!localStorage.getItem(`gift-${id}`)) { localStorage.setItem(`gift-${id}`, '1'); if (/stripe\.com/.test(document.referrer)) window.blTrack?.('purchase', { value: j.plan === 'pro_ai' ? 200 : 100, currency: 'USD' }); } } catch (e) { /* private mode */ }
+      return;
+    }
+    if ((j.pending || !j.error) && n++ < 10) { $('cardP').textContent = 'Waiting for the payment to go through…'; setTimeout(load, 2500); return; }
+    $('cardH').textContent = j.pending ? 'Your payment is still processing' : 'We couldn\'t open the card';
+    $('cardP').textContent = j.pending ? 'Some banks take a few days. Come back to this page then, or email info@breaklinefishing.com.' : j.error || 'Check your connection and reload this page. The code is also in your email.';
+  };
+  load();
+  $('gcPrint').onclick = () => print();
+  $('gcCopy').onclick = async () => { try { await navigator.clipboard.writeText($('gcCode').textContent); $('gcCopy').textContent = 'Copied'; setTimeout(() => { $('gcCopy').textContent = 'Copy the code'; }, 2000); } catch (e) { getSelection().selectAllChildren($('gcCode')); } };
+})();
+</script>
+</body>
+</html>
