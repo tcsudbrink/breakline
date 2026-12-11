@@ -128,3 +128,9 @@ Raised by the reviewer and not checked yet: tilefish on steep walls versus mud, 
 - **Shallow dead zone.** Oxygen for bottom fish is read at about 100 ft, so low-oxygen water shallower than that is not marked down yet.
 - **Florida sailfish depth.** No study gives a depth for the winter reef edge, so the v220 bonus above rests on captains and magazines, not research.
 - **How good can this get?** Published models leave about 65-85% of the variation in catch unexplained. Scoring our picks against logged trips, including blank days, would teach us more than further reading.
+
+## v222: weed near land, deep sailfish picks, closed snapper (December 10, 2026)
+
+1. **Weed near land no longer counts.** The algae index reads high next to the coast. Counted over the Caribbean's 7-day map to December 9, the share of clear water over 30 fathoms that read as weed was 27% at 2-3 nm from land, 9% at 5 nm, 2% at 9 nm, and 0.1-0.5% farther offshore. Most of that is the land, not sargassum, so nothing within 10 nm of land counts now. The v219 check above included some of those false readings, so its 14-22 points is too high: off Montego Bay weed now adds up to about 6 points to the picks. Real weed close to shore is missed too, and the app says so.
+2. **Florida sailfish past 300 ft.** Points come off from 50 fathoms, up to a fifth by 100 fathoms. The depths are the same captain reports as the reef bonus; the size of the cut is our judgment, not a published number. On December 10 the top picks off Palm Beach, Stuart and Miami moved to about 90-230 ft.
+3. **Closed red snapper.** Louisiana (closed since September 7), Mississippi (September 28) and Alabama (November 16) show "season closed" instead of picks, with a button to score it anyway. Florida, Georgia, South Carolina and Texas had some open season in December and are left alone. The list is checked by hand and stops applying on May 1, 2027.
