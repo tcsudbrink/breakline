@@ -80,7 +80,7 @@ async function layer(zone, prod) {
   const there = await js(`(()=>{const b=document.querySelector('.prod[data-prod="${prod}"]');if(!b)return 'missing';b.click();return 'ok'})()`);
   if (there !== 'ok') { bad(zone, `no ${prod} button`); return null; }
   let seen = 0;                                             // two good looks in a row, so a half-drawn or leftover chart doesn't pass
-  while (Date.now() - t0 < SLOW + 5000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); if (c.prod === prod && (GOOD[prod] || ((x) => x.pct > 20))(c)) { if (++seen > 1) { ok = true; break; } } else seen = 0; if (/only see the Americas/.test(c.status || '')) return { ok: true, ms: Date.now() - t0, pct: 0, none: true }; }
+  while (Date.now() - t0 < SLOW + 5000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); if (c.prod === prod && (GOOD[prod] || ((x) => x.pct > 20))(c)) { if (++seen > 1) { ok = true; break; } } else seen = 0; if (/only see the Americas|Clouds have covered this water/.test(c.status || '')) return { ok: true, ms: Date.now() - t0, pct: 0, none: true }; }
   const ms = Date.now() - t0, r = { ok, ms, pct: c?.pct ?? null, grid: c?.gid, status: c?.status || '' };
   if (!ok) { if (!expected.blank.includes(`${zone}/${prod}`)) bad(zone, `${prod}: no chart after ${Math.round(ms / 1000)} s`, `${c?.err || `${c?.pct}% of the water has data`} ${r.status}`); else r.expected = true; }
   else if (ms > 15000) bad(zone, `${prod}: slow, ${(ms / 1000).toFixed(0)} s`, '', 'slow');
