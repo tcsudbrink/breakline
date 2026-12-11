@@ -314,6 +314,9 @@ button.ghost { background: transparent !important; }
 .catch-pin { font-size: 16px; line-height: 20px; text-align: center; filter: drop-shadow(0 0 2px #000); }
 @media (max-width: 700px) { #tripPanel { width: auto; } #tripChip { top: 100px; left: 50%; } }
 
+@keyframes ppnew { from { box-shadow: 0 0 0 2px var(--accent); background: rgba(61, 190, 255, .16); } to { box-shadow: 0 0 0 2px transparent; background: transparent; } }
+.pp-new { border-radius: 6px; animation: ppnew 1.8s ease-out; }
+
 /* Plan my day (v232) */
 #dayPanel { width: 340px; max-height: calc(100% - 120px); overflow-y: auto; }
 #dayPanel .lbl { min-width: 84px; } #dayPanel .port-btn { flex: 1; text-align: left; }
@@ -329,7 +332,11 @@ button.ghost { background: transparent !important; }
 .dp-list li.bot, .dp-list li.top { border-left: 3px solid #fbe36a; margin: 2px 0; padding-left: 7px; grid-template-columns: 52px 1fr; } .dp-list li.bot { border-left-color: #ff9f43; }
 .dp-s { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .dp-btns { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; } .dp-btns button { background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font: 600 12px system-ui, sans-serif; cursor: pointer; }
-.dp-pin { position: relative; width: 26px; height: 26px; } .dp-pin b { display: block; width: 26px; height: 26px; box-sizing: border-box; border: 2px solid #000; border-radius: 50%; background: #fbe36a; color: #000; font: 800 13px/22px system-ui, sans-serif; text-align: center; } .dp-pin.bot b { background: #ff9f43; }
+.dp-pin { position: relative; width: 26px; height: 26px; } .dp-pin b { display: block; width: 26px; height: 26px; box-sizing: border-box; border: 2px solid #000; border-radius: 50%; background: #fbe36a; color: #000; font: 800 13px/22px system-ui, sans-serif; text-align: center; } .dp-pin.bot b { background: #ff9f43; } .dp-pin.deep b { background: #7db8ff; }
+.dp-list li.deep { border-left: 3px solid #7db8ff; margin: 2px 0; padding-left: 7px; grid-template-columns: 52px 1fr; }
+.pp-shut { margin: 6px 0; padding: 7px 9px; border-left: 3px solid #ff5d6c; background: rgba(255,93,108,.12); font-size: 12.5px; line-height: 1.4; }
+.shut-lbl { color: #ffb3ba; font: 600 10.5px/1.2 system-ui, sans-serif; text-align: center; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.dp-tip { border: 1px solid #7db8ff; border-radius: 6px; padding: 8px 10px; font-size: 13px; line-height: 1.4; } .dp-tip button { display: block; margin-top: 6px; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 11px; font: 600 12.5px system-ui, sans-serif; cursor: pointer; }
 .dp-pin span { position: absolute; left: 30px; top: -3px; width: max-content; background: rgba(4, 14, 24, .86); color: #fff; border-radius: 5px; padding: 2px 6px; font: 600 11px/1.3 system-ui, sans-serif; pointer-events: none; }
 .dp-pin.p0 span { left: auto; right: 30px; text-align: right; } .dp-pin.p2 span { left: 50%; top: 29px; transform: translateX(-50%); text-align: center; }
 #dayChip { position: absolute; left: calc(var(--rail) + (100% - var(--rail)) / 2); bottom: 64px; transform: translateX(-50%); z-index: 1001; background: #0f1d30; border: 1px solid #fbe36a; border-radius: 12px; overflow: hidden; display: flex; max-width: calc(100% - 24px); }

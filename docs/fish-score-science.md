@@ -153,3 +153,32 @@ The day planner (dayplan.js) picks stops by the same scores as Where to fish, th
 **Left out on purpose.** Solunar periods: the one direct test we found (trout, 2023) saw no link with catch. Tide stage and slack water: no study ties either to hook-and-line catch for these fish.
 
 **Our judgment, not published numbers:** the size of each lean, a better spot being worth more running, and each extra mile to a bottom stop costing 1.5 points.
+
+## v233: New England cod, haddock and pollock (December 10, 2026)
+
+Bottom temperature and depth carry the score. A 35-year survey of 24 fish found they matter more than bottom type (Methratta & Link 2006, abstract read). Real bottom samples and charted ledges add to it.
+
+| Fish | Bottom temp, best (fishable) | Best depth | Bottom | Why |
+|---|---|---|---|---|
+| Cod | 39-52°F (36-60) | 16-80 fm | Rock, gravel and cobble best; mud worst | NOAA NE-190. Spring fish sat in 39-43°F, fall fish in 43-52°F |
+| Haddock | 39-50°F (36-55) | 27-82 fm | Gravel, pebble, smooth hard sand. Not the rocks themselves | NOAA NE-196. They leave water of 50-52°F |
+| Pollock | 43-47°F (36-54) | 41-96 fm | Little preference; steep edges and bank tops | NOAA NE-131 and the council's 2017 habitat maps |
+
+**Time of day.** Longlines set before dawn caught more haddock than later sets, and cod showed no day or night difference (Lokkeborg & Pina 1997). Those were research longlines, not rod and reel. Nothing was found for pollock.
+
+**Rules, read December 10, 2026 (50 CFR 648.81, 648.88, 648.89 and NOAA's recreational table).** Private boats, federal water:
+
+- Cod: one a day, 23 in, September 1 to October 31 in the Gulf of Maine and on Georges Bank. None, all year, south and west of Cape Cod.
+- Haddock: Gulf of Maine 15 a day, 17 in, closed in March. Georges Bank open all year, 18 in.
+- Pollock: open all year, 19 in.
+- No picks inside the Winter Massachusetts Bay (Nov-Jan), Whaleback (Apr-Jun), Massachusetts winter cod (Nov 15-Jan 31), Closed Area I North (Feb 1-Apr 15) or Closed Area II areas, or across the line in Canada for a US boat.
+
+**Not confirmed.** Whether private boats may bottom fish Closed Area II (it counts as closed) or Closed Area I North. Whether they need a NOAA letter for the Western Gulf of Maine and Cashes Ledge areas (NOAA's page says only charter and party boats do). State rules for ME, NH, RI, CT, NY and NJ. The 2027 rules, so recheck before May 1, 2027.
+
+**Grounds.** 42 named grounds were added. Most positions are the shallowest point we sampled inside the area NOAA charts under that name, so the real peak can be shallower. Trinidad is approximate, worked out from a 1929 bearing. Left out: Northeast Peak (Canadian water), Outer Schoodic Ridge (the sources disagree on depth), and Pigeon Hill and Old Jeffrey (no position found).
+
+**Sea bass in New England.** They leave the inshore bottom by about mid-November at about 53°F (Moser & Shepherd 2009), so north of Nantucket they're out of season from November 16 to April 30. Before this the app picked sea bass off Gloucester in December.
+
+**Midday deep drop.** The planner can split the trolling with a daytime swordfish or golden tilefish drop, centered between 10:30 AM and 3 PM when the day allows it. The evidence for those hours is in the v232 table above.
+
+**Our judgment, not published numbers:** how much each part counts, and the points for each bottom type.

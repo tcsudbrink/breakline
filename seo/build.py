@@ -350,9 +350,9 @@ PAGES['offshore-weather-radar'] = dict(
 
 PAGES['bottom-fishing-charts'] = dict(
     title='Bottom Fishing Charts: Snapper, Grouper, Tilefish and Sea Bass · Breakline',
-    desc='Bottom fishing charts for red snapper, gag and red grouper, gray triggerfish, black sea bass and blueline and golden tilefish: bottom temperature, depth and thousands of charted reefs and wrecks.',
+    desc='Bottom fishing charts for red snapper, gag and red grouper, gray triggerfish, black sea bass, cod, haddock, pollock and tilefish: bottom temperature, depth and thousands of charted reefs and wrecks.',
     h1='Bottom fishing charts: snapper, grouper, tilefish and sea bass',
-    answer='Bottom fish follow <b>bottom temperature, depth and hard structure</b>, not surface temperature. Breakline scores the bottom for red snapper, gag and red grouper, gray triggerfish, black sea bass and blueline and golden tilefish using the Copernicus ocean model\'s bottom temperature, depth from NOAA bathymetry, and thousands of charted wrecks and reef sites.',
+    answer='Bottom fish follow <b>bottom temperature, depth and hard structure</b>, not surface temperature. Breakline scores the bottom for red snapper, gag and red grouper, gray triggerfish, black sea bass, cod, haddock, pollock and blueline and golden tilefish using the Copernicus ocean model\'s bottom temperature, depth from NOAA bathymetry, and thousands of charted wrecks and reef sites.',
     body='''
 <h2>Depth and bottom temperature by species</h2>
 ''' + table(['Species', 'Best bottom temp', 'Where Breakline looks'], '\n'.join(
@@ -362,6 +362,9 @@ PAGES['bottom-fishing-charts'] = dict(
             'Hard bottom, best 8-40 fathoms (50-240 ft); Hatteras south and the Gulf',
             'Reefs and wrecks, best 10-35 fathoms (60-210 ft); Hatteras south and the Gulf',
             'Wrecks, reefs and rock, best 5-55 fathoms (30-330 ft); the Carolinas north, deeper in winter',
+            'Ledges, gravel and rock, best 16-80 fathoms (95-480 ft); New Jersey to Maine. Check the season: federal water is open only part of the year, and none may be kept south and west of Cape Cod',
+            'Gravel, pebble and smooth hard sand, best 27-82 fathoms (160-490 ft); the Gulf of Maine, Nantucket Shoals and Georges Bank',
+            'Steep ledges and the edges of banks, best 41-96 fathoms (250-575 ft); Block Island to Maine',
             'Steep walls and the shelf edge, best 45-120 fathoms (270-720 ft)',
             'Clay slopes on the outer shelf and canyons, best 80-200 fathoms (480-1,200 ft)',
         ]))) + '''

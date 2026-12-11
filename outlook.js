@@ -465,14 +465,16 @@
     south: { bluefin: [12, 4] }, gulf: {},
   };
   const RULES = {
-    north: { blueline: [5, 10], seabass: [5, 12] },
+    north: { blueline: [5, 10], seabass: [5, 12], cod: [9, 10] },
     obx: { gag: [5, 7], blueline: [5, 8], golden: [1, 3], redgrouper: [6, 12], seabass: [5, 12] },
     south: { gag: [5, 7], blueline: [5, 8], golden: [1, 3], redgrouper: [5, 12] },
     gulf: { bluefin: [0, 0], gag: [9, 9], amberjack: [9, 10] },
   };
+  // v233: Cape Cod north. Sea bass are gone from New England's inshore bottom by about mid-November, at 53 F (Moser & Shepherd 2009)
+  SEASON.gom = { ...SEASON.north, seabass: [5, 11.5] }; RULES.gom = RULES.north;
   const MON = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   // US Atlantic and Gulf only; everywhere else there's no calendar kept, so nothing is held back
-  const coastOf = (la, lo) => (la < 24 || la > 47 || lo > -60 || lo < -98.5 ? null : la >= 36.5 ? 'north' : la >= 33.8 && lo > -79 ? 'obx' : la < 31 && lo < -81.2 ? 'gulf' : 'south');
+  const coastOf = (la, lo) => (la < 24 || la > 47 || lo > -60 || lo < -98.5 ? null : la >= 41.2 && lo > -71.2 ? 'gom' : la >= 36.5 ? 'north' : la >= 33.8 && lo > -79 ? 'obx' : la < 31 && lo < -81.2 ? 'gulf' : 'south');
   const during = (w, ymd) => { const m = +ymd.slice(5, 7) + (+ymd.slice(8, 10) - 1) / 31, end = Number.isInteger(w[1]) ? w[1] + 1 : w[1]; return w[0] <= w[1] ? m >= w[0] && m < end : m >= w[0] || m < end; };
   const today = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   // null = usually around (or no calendar kept), else when they are: { when: 'June to October 7' }
@@ -507,12 +509,38 @@
   ], trigger: [   // v232: Florida's Gulf season is Mar 1 to May 31 and Aug 1 to Dec 31, federal water the same (FWC, read 2026-12-10)
     ['the Gulf', 25.3, 30.8, -98, -81.6, '2027-01-01', '2027-03-01', 'March 1'],
     ['the Gulf', 25.3, 30.8, -98, -81.6, '2027-06-01', '2027-08-01', 'August 1'],
+  ], cod: [   // v233: 50 CFR 648.89 and NOAA's recreational table, read 2026-12-10. One cod a day, 23 in, Sep 1 to Oct 31, and none at all from the stock west of 70W and south of Cape Cod.
+    ['federal water south and west of Cape Cod (all year)', 35, 41.72, -77, -70.3, '2026-07-30', '2027-12-31'],
+    ['federal water in the Gulf of Maine and on Georges Bank', 39, 45.3, -71.2, -65.5, '2026-11-01', '2027-09-01', 'September 1'],
+  ], seabass: [   // v233: Massachusetts May 16 to Oct 14, 2026 (state hearing notice on 322 CMR 6). The 2027 dates weren't confirmed.
+    ['Massachusetts', 41.2, 42.88, -71.2, -69.8, '2026-10-15', '2027-05-16'],
+  ], haddock: [   // v233: the Gulf of Maine is shut each March (648.89). Georges Bank is open all year.
+    ['the Gulf of Maine', 42, 45.3, -71.2, -66.9, '2027-03-01', '2027-04-01', 'April 1'],
   ], blueline: [   // v228: South Atlantic closed Sep 1 2026, opens May 1 2027 (NOAA bulletin, May 18 2026). North of the NC/VA line: below.
     ['the South Atlantic', 29, 36.55, -81.9, -74.5, '2026-09-01', '2027-05-01', 'May 1'],
     ['the South Atlantic', 25.3, 29, -81.2, -79.6, '2026-09-01', '2027-05-01', 'May 1'],
     ['the South Atlantic', 24.2, 25.3, -82, -79.6, '2026-09-01', '2027-05-01', 'May 1'],
     ['the Mid-Atlantic', 36.55, 45, -77.5, -66, '2026-11-15', '2027-05-15', 'May 15'],   // v229: federal season north of the NC/VA line is May 15 to Nov 14 (NOAA 2024 rule, unchanged for 2026)
   ] };
+  // v233: places closed to bottom fishing for cod, haddock, pollock and the rest of the groundfish. [name, from, to (each year), rule, corners].
+  // Boundaries from NOAA's own map layers (GARFO) and 322 CMR 8.07, read 2026-12-10. The app never picks a spot for these fish inside one.
+  // Closed Area II: the rules we read don't clearly let private boats bottom fish it, so it counts as closed. The year-round Western Gulf
+  // of Maine and Cashes Ledge areas are for commercial boats; NOAA's page lists private recreational boats as exempt.
+  const GROUNDFISH = new Set(['cod', 'haddock', 'pollock', 'seabass']), AREAS = [
+    ["Winter Massachusetts Bay spawning area", '11-01', '01-31', '50 CFR 648.81', [[42.393,-70.653],[42.128,-70.447],[42.14,-70.61],[42.188,-70.646],[42.209,-70.646],[42.23,-70.653],[42.253,-70.68],[42.278,-70.692]]],
+    ["Massachusetts winter cod zone", '11-15', '01-31', '322 CMR 8.07', [[42.35,-70.99],[42.35,-70.667],[42.393,-70.653],[42.458,-70.707],[42.458,-70.96]]],
+    ["Whaleback cod spawning area", '04-01', '06-30', '50 CFR 648.81', [[42.849,-70.537],[42.794,-70.594],[42.915,-70.698],[42.971,-70.644]]],
+    ["Closed Area I North", '02-01', '04-15', '50 CFR 648.81', [[41.067,-69.017],[41.5,-69.383],[41.5,-68.794],[41.5,-68.5],[41.433,-68.5]]],
+    ["Closed Area II", '01-01', '12-31', '50 CFR 648.81', [[41.308,-66.415],[41,-66.597],[41,-67.333],[42.368,-67.333],[41.977,-66.99]]],
+  ];
+  // the Southern New England cod stock: none may be kept, all year. Boats that can reach open cod water (Nantucket, Chatham) get no cod picks in it.
+  const NOCOD = [[41.72, -77], [41.72, -70], [39, -70], [35, -70], [35, -77]];
+  const inPoly = (p, la, lo) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][0] > la) !== (p[j][0] > la) && lo < (p[j][1] - p[i][1]) * (la - p[i][0]) / (p[j][0] - p[i][0]) + p[i][1]) c = !c; return c; };
+  const shutAreas = (ymd) => { const m = (ymd || today()).slice(5); return AREAS.filter((a) => (a[1] <= a[2] ? m >= a[1] && m <= a[2] : m >= a[1] || m <= a[2])); };
+  // the US/Canada line in the Gulf of Maine and on Georges Bank (International Court of Justice, 1984)
+  const HAGUE = [[40.45, -65.70], [42.519, -67.468], [42.887, -67.743], [44.187, -67.280], [44.8, -66.9]];
+  const canada = (la, lo) => { if (la < 40.45 || la > 44.8 || lo > -60) return false; const i = HAGUE.findIndex((p, j) => j && la <= p[0]), a = HAGUE[i - 1], b = HAGUE[i]; return lo > a[1] + (b[1] - a[1]) * (la - a[0]) / (b[0] - a[0]); };
+  const areaAt = (la, lo, ymd) => shutAreas(ymd).find((a) => inPoly(a[4], la, lo)) || null;
   function closedNow(k, la, lo, ymd) {
     const d = ymd || today(), x = (SHUT[k] || []).find(([, s, n, w, e, from, till]) => la >= s && la <= n && lo >= w && lo <= e && d >= from && d < till);
     return x ? { shut: x[0], asOf: SHUT_ASOF, opens: x[7] || null } : null;
@@ -527,7 +555,7 @@
   }
 
   globalThis.BLOutlook = {
-    offSeason, mostlyClosed, closedNow, standIn,
+    offSeason, mostlyClosed, closedNow, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
     patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,

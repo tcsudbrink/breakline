@@ -26,6 +26,7 @@ const ZONES = {
   ne: { label: 'Northeast canyons', view: [[39.0, -74.5], [41.6, -68.5]], home: 'Montauk', box: 'east' },
   ng: { label: 'New England: Cape Cod, Nantucket, the Vineyard', view: [[40.2, -71.8], [42.4, -68.6]], home: 'Nantucket', box: 'east' },
   // v165: widened north and east so the whole run from Hudson Canyon to Baltimore Canyon (and Norfolk) is on screen
+  gom: { label: 'Gulf of Maine: Cape Cod to Bar Harbor', view: [[41.8, -71.0], [44.5, -67.0]], home: 'Gloucester', box: 'east' },
   ma: { label: 'Mid-Atlantic: Hudson to Norfolk canyons', view: [[35.6, -76.4], [40.2, -71.4]], home: 'Ocean City Inlet', box: 'east' },
   obx: { label: 'OBX: Oregon Inlet', view: [[35.1, -76.0], [36.5, -74.5]], home: 'Oregon Inlet', box: 'east' },
   hat: { label: 'OBX: Hatteras', view: [[34.55, -76.1], [35.95, -74.6]], home: 'Hatteras Inlet', box: 'east' },
@@ -1286,14 +1287,15 @@ function seabedAt(lat, lon) {
 // v228: what the samples mean for a golden tilefish, which lives in a burrow it digs: mud full credit, sand or gravel less, rock least.
 // Mixed or no samples within ~3 nm: in between, so a blank never beats known mud.
 const MUDFIT = [0, 1, 1, 0.8, 0.45, 0.3, 0.3, 0, 0];
-function mudGrid(g) {
+// v233: and for cod, haddock and pollock: each fish's own list (sp.bed), from the habitat studies in docs/fish-score-science.md
+function mudGrid(g, fit = MUDFIT) {
   const n = g.nx * g.ny, sum = new Float32Array(n), wt = new Float32Array(n), cy = Math.abs(g.dlat) * 60, ry = Math.ceil(3 / cy);
   const la0 = Math.min(g.lat0, g.lat0 + (g.ny - 1) * g.dlat) - 0.05, la1 = Math.max(g.lat0, g.lat0 + (g.ny - 1) * g.dlat) + 0.05;
   for (let q = 0; q < SB.n; q++) {
     const la = SB.la[q] / 100; if (la < la0) continue; if (la > la1) break;
     const raw = SB.lo[q] / 100 - 180, lo = raw + Math.round((g.lon0 + (g.nx - 1) * g.dlon / 2 - raw) / 360) * 360;
     const j = (la - g.lat0) / g.dlat, i = (lo - g.lon0) / g.dlon, cx = Math.abs(g.dlon) * 60 * Math.cos(la * Math.PI / 180), rx = Math.ceil(3 / cx); if (i < -rx || i > g.nx + rx) continue;
-    const f = MUDFIT[SB.c[q] & 15];
+    const f = fit[SB.c[q] & 15];
     for (let y = Math.max(0, Math.round(j) - ry); y <= Math.min(g.ny - 1, Math.round(j) + ry); y++) for (let x = Math.max(0, Math.round(i) - rx); x <= Math.min(g.nx - 1, Math.round(i) + rx); x++) {
       const d = Math.hypot((y - j) * cy, (x - i) * cx); if (d > 3) continue;
       const w = 1 / (0.5 + d) ** 2, k = y * g.nx + x; sum[k] += w * f; wt[k] += w;
@@ -1567,6 +1569,7 @@ function drawChart(ctx, size) {
     }
     ctx.textAlign = 'center';
   }
+  SPOT_SAID.clear(); syncShut();
   if (S.ov.spots) drawSpots(ctx, size, z, boxes);
   if (S.ov.places) drawPlaces(ctx, size, z, boxes);
 
@@ -1958,7 +1961,7 @@ function drawPlaces(ctx, size, z, boxes) {
       if (k !== kind || drawn > 160) continue;
       const minZ = PLACE_Z[k][Math.min(rank, PLACE_Z[k].length) - 1]; if (z < minZ) continue;
       if (la < b.getSouth() || la > b.getNorth() || lo < b.getWest() || lo > b.getEast()) continue;
-      if (seen.has(name)) continue;                      // big features have several chart labels; show one
+      if (seen.has(name) || (k === 'sea' && SPOT_SAID.has(name))) continue;                      // big features have several chart labels; show one
       const [x, y] = project(la, lo), w = ctx.measureText(name).width;
       const dx = kind === 'town' ? 6 : -w / 2, bx = [x + dx - 3, y - 8, x + dx + w + 3, y + 8];
       if (bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100) continue;
@@ -1974,6 +1977,7 @@ function drawPlaces(ctx, size, z, boxes) {
 // ---------- Named fishing spots: fishermen's names (vetted, sourced) + official state artificial reefs ----------
 let SPOTS = null;
 firstDraw.then(() => fetch('data/spots.json')).then((r) => r.json()).then((d) => { SPOTS = d.rows; chart?.draw(); }).catch(() => {});
+const SPOT_SAID = new Set();      // v233: named spots labelled this time round, so the sea label of the same ground isn't written twice
 const INSHORE_KINDS = new Set(['pier', 'jetty', 'rock', 'shoal/bar', 'inshore']);
 const spotPass = (r) => (r[3] === 'reef' ? 'reef' : INSHORE_KINDS.has(r[3]) ? 'inshore' : 'named');
 const isNamedSpot = (r) => spotPass(r) === 'named';   // lumps, holes, canyons, towers, grounds vs. reefs and inshore marks
@@ -2007,7 +2011,7 @@ function drawSpots(ctx, size, z, boxes) {
       else if (named) { ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 5, y); ctx.closePath(); ctx.fillStyle = '#ffb347'; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = '#000'; ctx.stroke(); }
       else { ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.fillStyle = '#2ecc71'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.stroke(); }
       if (!fits) continue;
-      boxes.push(bx); n++;
+      boxes.push(bx); n++; if (named) SPOT_SAID.add(name.replace(/ \(.*/, ''));
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(name, x + 9, y);
       ctx.fillStyle = named ? '#ffd28a' : pass === 'inshore' ? '#bfeeff' : '#b8f5cf'; ctx.fillText(name, x + 9, y);
     }
@@ -3302,6 +3306,12 @@ const SPECIES = {
   redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 3, fmBest: [5, 50], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 63, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },
   trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'se', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 45], surfW: 0.15, botW: 0.5, structW: 0.85, bot: [57, 68, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], winSal: [30.5, 33], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  // v233: New England groundfish. Bottom temp and depth carry the score, because a 35-year survey of 24 fish found they matter more than bottom
+  // type (Methratta & Link 2006); real bottom samples (bed) and ledges add to it. Windows from NOAA's habitat papers: cod NE-190, haddock
+  // NE-196, pollock NE-131 and the council's habitat maps. Haddock keep off the rocks themselves; pollock hold on steep edges.
+  cod: { label: 'Atlantic cod', ocean: 'atl', region: 'cod', bottom: true, t: [36, 40, 60, 70], fm: 5, fmMax: 109, fmBest: [16, 80], surfW: 0, botW: 0.75, structW: 0.45, bot: [36, 39, 52, 60], bed: [0, 0.1, 0.2, 0.4, 0.6, 1, 0.8, 0.8, 1], w: { brk: 0, chl: 0, bot: 0.4, eddy: 0, hard: 0.6 } },
+  haddock: { label: 'Haddock', ocean: 'atl', region: 'had', bottom: true, t: [36, 40, 60, 68], fm: 15, fmMax: 120, fmBest: [27, 82], surfW: 0, botW: 0.75, structW: 0.2, bot: [36, 39, 50, 55], bed: [0, 0.1, 0.25, 0.5, 0.85, 1, 0.8, 0.3, 0.4], w: { brk: 0, chl: 0, bot: 1, eddy: 0 } },
+  pollock: { label: 'Pollock', ocean: 'atl', region: 'pol', bottom: true, t: [36, 40, 60, 68], fm: 10, fmMax: 164, fmBest: [41, 96], surfW: 0, botW: 0.75, structW: 0.65, bot: [36, 43, 47, 54], w: { brk: 0, chl: 0, bot: 0.65, eddy: 0, hard: 0.35 } },
   // v229 (Gulf Council EFH review, SEDAR 41 and 50, Miller 2016): gag to 55 fm, red grouper from 5 fm, triggers over a wider depth and less cold-shy,
   // bluelines go by depth and bottom temp with a slope as a help, and winter sea bass (winSal) want salty shelf water, 33+ PSU.
   blueline: { label: 'Blueline tilefish', ocean: 'atl', bottom: true, t: [55, 62, 84, 88], fm: 35, fmBest: [45, 120], surfW: 0.1, botW: 0.7, structW: 0.5, drop: true, bot: [46, 52, 64, 72], w: { brk: 0.05, chl: 0.05, bot: 0.9, eddy: 0 } },
@@ -3479,7 +3489,8 @@ async function loadFx(k, lev) {
   const g = await loadCmems(cs, win, S.date || null);
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
-const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6, bsb: (la) => la > 32 };
+const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6, bsb: (la) => la > 32,
+  cod: (la, lo) => la > 39.2 && la < 47.5 && lo < -60, had: (la, lo) => la > 40.3 && la < 47.5 && lo > -71 && lo < -60, pol: (la, lo) => la > 40.3 && la < 47.5 && lo > -72.3 && lo < -60 };   // v233
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
 function oceanAt(lat, lon) {
   if (lat > 10 && lon > -35 && lon < 45) return 'eatl';   // Azores, Canaries, Cape Verde, Spain, the Mediterranean
@@ -3672,7 +3683,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     const own = cnt.map((c) => Math.min(1, c / 2)), near = maxFilter(g, own, 1);
     hard = own.map((v, k) => Math.max(v, 0.6 * (near[k] || 0)));
   }
-  const mud = sp.mud && SB ? mudGrid(g) : null;
+  const mud = sp.mud && SB ? mudGrid(g) : null, bed = sp.bed && SB ? mudGrid(g, sp.bed) : null;
   const score = new Float32Array(n).fill(NaN);
   const home = PORTS.find((x) => x[0] === S.home), W = sp.w, wAll = W.brk + W.chl + W.bot + W.eddy + (W.hard || 0) + (W.frt || 0) + (W.sal || 0);
   // v216: one formula for the chart, the picks and the Why here playback. With `rec`, it also writes down each part and the
@@ -3691,7 +3702,11 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     return { fit: (k) => (out[k] === out[k] ? fit(out[k]) : c ? t / c : NaN) };
   };
   const fS = fillIn(fxS, Tsub, (x) => tempFit(x, subWin)), fB = fillIn(fxB, Tbot, (x) => tempFit(x, sp.bot)), fC = fillIn(fxC && sp.clr, clr, (x) => Math.min(1, x / sp.clr));
+  // v233: no picks for groundfish inside a closed area, or across the line in Canada for a US boat
+  const B0 = window.BLOutlook, noGo = B0?.GROUNDFISH?.has(spk) ? B0.shutAreas(S.date || undefined) : null, usBoat = !!home && home[2] < -66.9, noCod = spk === 'cod' && !!home && !(home[1] < 41.72 && home[2] < -70.3);
+  const barred = (k) => { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; return noGo.some((a) => B0.inPoly(a[4], la, lo)) || (usBoat && B0.canada(la, lo)) || (noCod && B0.inPoly(B0.NOCOD, la, lo)); };
   const cell = (k, rec) => {
+    if (noGo && barred(k)) return NaN;
     if (!(dep[k] < 0) || (T[k] !== T[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
     const fm = -dep[k] / FATHOM, tfS = tempFit(T[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
     // the water the fish actually swims in: temp at their feeding depth, or on the bottom for bottom fish
@@ -3722,10 +3737,11 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (cf === cf) { s *= 0.75 + 0.25 * cf; on2('clr'); }     // murky water costs pelagics up to a quarter of the score
     if (winterSal(sp) && sal[k] === sal[k]) { const [a, b] = sp.winSal; s *= 0.75 + 0.25 * clamp((sal[k] - a) / (b - a), 0, 1); on2('wsal'); }
     const md = mud ? mud[k] : NaN; if (mud) { s *= 0.7 + 0.3 * (md === md ? md : 0.5); on2('mud'); }
+    const gb = bed ? bed[k] : NaN; if (bed) { s *= 0.7 + 0.3 * (gb === gb ? gb : 0.5); on2('bed'); }
     const ox = oxy[k];
     if (ox === ox) { s = Math.min(100, s * (sp.ox === 'up' ? 1 + 0.1 * clamp((OX_UP - ox) / 2, 0, 1) : 1 - 0.5 * clamp((OX_DN - ox) / 1.5, 0, 1))); on2('ox'); }
     const ml = mix[k]; if (ml === ml) { s = Math.min(100, s * mldFit(ml)); on2('mld'); }
-    if (rec) Object.assign(rec, { md, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, sal: sal[k], frt: frt[k] });
+    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
@@ -3768,7 +3784,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
     const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
-    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, md } = rec;
+    const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, ox, ml, md, gb } = rec;
     let weed = null;                                             // the sighting that counted
     if (pw > 0.12) { const cl = Math.cos(la * Math.PI / 180); let best = 0; for (const p of weedSeen(fxW)) { const nm = Math.hypot((p[0] - la) * 60, (p[1] - lo) * 60 * cl), v = weedWorth(nm, p[2]); if (v > best) { best = v; weed = { nm, age: p[2], day: fxW.days[p[2]] || null }; } } }
     const why = sp.surfW === 0 ? [] : [`${T[k].toFixed(1)}°F${hourly[k] ? '' : ' (daily)'}`];
@@ -3776,6 +3792,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (bf === bf) why.push(`${Tbot[k].toFixed(0)}°F on the bottom`);
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
     if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pr > 0.5) why.push('on the reef edge'); if (weed) why.push(weed.nm < 1.5 ? 'on floating weed' : 'floating weed close by'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ml < MLD_LO - 25) why.push('shallow mixed layer'); if (ph > 0.6) why.push('on charted reefs / wrecks');
+    if (gb > 0.75) why.push('right bottom');
     if (md > 0.75) why.push('mud bottom');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(fmTxt(-dep[k] / FATHOM));
@@ -3783,7 +3800,7 @@ function scoreFish(spk, probe = false, rank = null) {            // rank(cell, s
     if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
     spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
-      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, ox, ml, md, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
+      vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
     if (spots.length >= 8) break;
   }
@@ -4959,9 +4976,11 @@ async function bestTimesHtml(lat, lon, dayOff = 0) {
 function mountBestTimes(el, lat, lon) {
   let day = 0;
   const draw = async () => {
+    el.style.minHeight = `${el.offsetHeight}px`;                 // v233: switching days doesn't make the list jump
     el.innerHTML = `<div class="bt-tabs">${['Today', 'Tmrw', 2, 3, 4, 5, 6].map((t) => (typeof t === 'string' ? t : new Date(Date.now() + nwTzOff(lon) + t * 864e5).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }))).map((t, i) => `<button data-d="${i}" class="${i === day ? 'on' : ''}">${t}</button>`).join('')}</div><div class="bt-body">Loading…</div>`;
     el.querySelectorAll('.bt-tabs button').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); day = +b.dataset.d; draw(); }; });
     try { el.querySelector('.bt-body').innerHTML = await bestTimesHtml(lat, lon, day); } catch (e) { el.querySelector('.bt-body').textContent = 'Couldn\'t work out times right now.'; }
+    el.style.minHeight = '';
   };
   draw();
 }
@@ -6588,6 +6607,8 @@ function openReading(latlng, title, pick, spot) {
   };
   const rows = readings(lat, lng), val = (k) => (rows.find((x) => x[0] === k)?.[1] || '').replace(/<[^>]+>/g, '');
   el.querySelector('table').append(...rows.flatMap(rowEls));
+  const shut = window.BLOutlook?.areaAt?.(lat, lng, S.date || undefined);
+  if (shut) el.querySelector('table').insertAdjacentHTML('beforebegin', `<p class="pp-shut">${tx('<b>Closed to bottom fishing here.</b> {n}, {a} to {b}. No cod, haddock, pollock or other groundfish. Check {r}.', { n: esc(tx(shut[0])), a: shutDay(shut[1]), b: shutDay(shut[2]), r: shut[3] })}</p>`);
   const dTile = () => tile('Depth', val('Depth'), rows.find((x) => x[0] === 'Bottom type')?.[3] || '');
   tile('Temp', val('Water temp') || val('Hourly temp')); dTile();
   if (!SB) loadSeabed().then(() => {                        // first tap: the bottom samples land a moment later
@@ -6640,14 +6661,22 @@ function openReading(latlng, title, pick, spot) {
       growPop(pop);
     });
   }
+  // v233 (Tyler: "it's not clear that anything happened"): Best times and the forecast open at the bottom of the box, out of
+  // sight, so bring them up to the top of it and flash them once. They grow as tides arrive; stop following once you scroll.
+  const showOut = (out) => {
+    out.classList.remove('pp-new'); void out.offsetWidth; out.classList.add('pp-new');
+    let at = null, mine = true; const c = () => el.closest('.leaflet-popup-content');
+    const go = (smooth) => { const b = c(); if (!b || !mine || !out.isConnected) return; if (at != null && Math.abs(b.scrollTop - at) > 12) { mine = false; return; } at = Math.max(0, Math.min(b.scrollTop + out.getBoundingClientRect().top - b.getBoundingClientRect().top - 6, b.scrollHeight - b.clientHeight)); b.scrollTo({ top: at, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto' }); };
+    growPop(pop); go(true); for (const ms of [700, 2600]) setTimeout(() => { growPop(pop); go(false); }, ms);
+  };
   const wb = el.querySelector('.ppwx');
   wb.onclick = async () => {
     wb.disabled = true; wb.textContent = 'Loading forecast…';
-    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); setTimeout(() => { wb.remove(); growPop(pop); }, 0); }
+    try { el.querySelector('.ppWxOut').innerHTML = await spotForecast(lat, lng); setTimeout(() => { wb.remove(); showOut(el.querySelector('.ppWxOut')); }, 0); }
     catch (e) { wb.disabled = false; wb.textContent = `${/overloaded|busy|responding/.test(e.message) ? 'Weather service busy' : 'Forecast unavailable'}: tap to try again`; }
   };
   const bb = el.querySelector('.ppbt');
-  bb.onclick = (e) => { e.stopPropagation(); bb.remove(); mountBestTimes(el.querySelector('.ppBtOut'), lat, lng); setTimeout(() => growPop(pop), 600); setTimeout(() => growPop(pop), 2500); };
+  bb.onclick = (e) => { e.stopPropagation(); bb.remove(); const o = el.querySelector('.ppBtOut'); mountBestTimes(o, lat, lng); requestAnimationFrame(() => showOut(o)); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   el.querySelector('.pp3d').onclick = () => open3D(lat, lng, spot ? spot.name : pick ? pick.name : '');
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };
@@ -7385,6 +7414,21 @@ const xRender = L.canvas({ pane: 'xover', padding: 0.3 });
 let OVX = null;
 const ovxReady = () => OVX || (OVX = fetch('data/overlays.json').then((r) => r.json()).catch(() => null));
 const xLayers = { mpa: null, wind: null, rigs: null };
+// v233: places closed to bottom fishing for groundfish right now, drawn whenever one of those fish is picked (or the protected areas are on)
+var shutLayer = null, shutKey = '', shutReady = true;      // var: the chart can draw before this line has run
+function syncShut() {
+  if (!shutReady) return;
+  const B = window.BLOutlook, want = !!S.ov?.mpa || (S.prod === 'fish' && (S.mix ? S.mix === 'bot' : !!B?.GROUNDFISH?.has(S.species))), list = want && B?.shutAreas ? B.shutAreas(S.date || undefined) : [], key = list.map((a) => a[0]).join('|');
+  if (key === shutKey) return; shutKey = key;
+  if (shutLayer) { map.removeLayer(shutLayer); shutLayer = null; } if (!list.length) return;
+  const said = [];
+  shutLayer = L.layerGroup(list.flatMap((a) => {
+    const c = L.latLngBounds(a[4]).getCenter(), dup = said.some((p) => Math.abs(p.lat - c.lat) < 0.3 && Math.abs(p.lng - c.lng) < 0.4); said.push(c);
+    return [L.polygon(a[4], { renderer: xRender, interactive: false, color: '#ff5d6c', weight: 1.4, dashArray: '5 4', fillColor: '#ff5d6c', fillOpacity: 0.1 }),
+      dup ? null : L.marker(c, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'shut-lbl', html: esc(tx('Closed to bottom fishing')), iconSize: [90, 26], iconAnchor: [45, 13] }) })].filter(Boolean);
+  })).addTo(map);
+}
+const shutDay = (md) => new Date(2026, +md.slice(0, 2) - 1, +md.slice(3)).toLocaleDateString({ es: 'es', pt: 'pt-BR' }[window.BL_I18N?.lang] || 'en-US', { month: 'short', day: 'numeric' });
 const linkSafe = (u) => (/^https?:\/\//.test(u || '') ? u : null);
 async function syncXover() {
   const want = (k) => !!S.ov[k];
@@ -7926,6 +7970,7 @@ function hotWhy(s, i) {
     if (d.pc > 0.6 && !d.plkOnly) { say('<b>On a color edge:</b> blue water meets greener, food-rich water here.'); tip('Work the line where blue meets green.'); }
     if (d.po > 0.6) { say('<b>Steep bottom:</b> a canyon wall, ledge or the shelf edge pushes current and bait up.'); tip('Start on the up-current side of the drop.'); }
     if (d.md > 0.75) { say('<b>Mud bottom:</b> real samples from here came up mud, which {f} dig their burrows in.'); tip('Look for soft, flat returns on the sounder, and drop where the mud starts to slope.'); }
+    if (d.gb > 0.75) say('<b>Right bottom:</b> real samples from here came up the kind of bottom {f} hold on.');
     if (d.w.hard && d.ph > 0.6) { say('<b>Hard bottom:</b> charted reefs, wrecks or rock right here. Bottom fish hold tight to structure.'); tip('Mark the structure on the sounder, then anchor or drift up-current of it so baits fall onto it.'); }
     else if (d.w.hard && d.ph > 0.3) say('Charted reefs or wrecks are a mile or two away: worth checking on the way.');
     if (d.pe > 0.6) { say('<b>On an eddy edge:</b> current runs here and warm and cool water meet.'); tip('Fish the edge of the eddy, not the middle.'); }
@@ -9997,8 +10042,8 @@ const WHYP = { on: false };
     <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
     <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
   $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
-  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
-  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
   const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy', weed: 'weed' };
   const dF = (t) => `${t.toFixed(1)}°F`;
   const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
@@ -10028,6 +10073,7 @@ const WHYP = { on: false };
     if (key === 'mld') return tx(d.ml < MLD_LO ? '{n} ft deep: shallow, so bait and fish stay near the surface.' : d.ml > MLD_HI ? '{n} ft deep: fish can spread out and go deep, so points come off.' : '{n} ft deep: about average, so it changes nothing here.', { n: Math.round(d.ml) });
     if (key === 'wsal') return tx(d.sal >= SPECIES[WHYP.spk].winSal[1] ? '{n} PSU: salty enough for {f} in winter.' : '{n} PSU: fresher than {f} winter in, so points come off.', { ...v, n: d.sal.toFixed(1) });
     if (key === 'mud') return tx(d.md !== d.md ? 'Nobody has logged a bottom sample close by, so it counts as in between.' : d.md > 0.75 ? 'Real samples here came up mud, which is what {f} dig into.' : d.md > 0.4 ? 'Samples here are a mix of mud and sand, so a few points come off.' : 'Samples here are sand, gravel or rock, not the mud {f} dig into, so points come off.', v);
+    if (key === 'bed') return tx(d.gb !== d.gb ? 'Nobody has logged a bottom sample close by, so it counts as in between.' : d.gb > 0.75 ? 'Real samples here came up the kind of bottom {f} hold on.' : d.gb > 0.45 ? 'Samples here are mixed, so a few points come off.' : 'Samples here are mostly not the bottom {f} hold on, so points come off.', v);
     if (key === 'depth') return txD('{n} fm: not the depth or distance from land {f} like best, so points come off.', v, fmTxt(d.fm));
     if (key === 'cur') return tx(d.steps.cut ? '{k} kt: strong and hard to fish, so points come off.' : '{k} kt: easy to fish.', { k: d.kt.toFixed(1) });
     return '';
@@ -10041,7 +10087,7 @@ const WHYP = { on: false };
   }
   function gridFor(key) {
     const D = S.data, d = WHYP.s.d;
-    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, wsal: D.fx_sal, mud: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
+    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
   }
   // only the part on screen (plus a margin), so a frame draws quickly on a phone
   function crop(g, box) {
