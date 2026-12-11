@@ -1085,17 +1085,72 @@ const vOf = (p, t, [lo, hi]) => (p.log ? 10 ** (Math.log10(lo) + t * (Math.log10
 
 // ---------- Map ----------
 // Popups stay clear of the buttons on the right edge and the date bar / Jump to at the top
-const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110), keepInView: true,
+const POP_OPTS = (w = 330) => ({ maxWidth: Math.min(w, window.innerWidth - 110),   // v223: no keepInView; it dragged the chart back whenever you panned with a reading open
   autoPanPaddingTopLeft: L.point(16, window.innerWidth <= 640 ? 132 : 100), autoPanPaddingBottomRight: L.point(window.innerWidth <= 640 ? 58 : Math.max(70, panelRightPad()), Math.max(24, PN_HOOK.pad?.() || 0)) });
 // v147: on desktop a new popup opens clear of an open right-side panel (Where to fish, Analysis...), so its buttons are never underneath it
 function panelRightPad() { let p = 0; document.querySelectorAll('.panel').forEach((e) => { if (e.hidden || e.offsetParent === null) return; const r = e.getBoundingClientRect(); if (r.width && r.left > innerWidth / 2) p = Math.max(p, innerWidth - r.left + 12); }); return p; }
 const map = L.map('map', {
   // v166: zoom 4 showed only a grey data box on an empty grid (the charts load a screen-sized window, not the globe);
   // the floor is now the widest view that still fills: 5, or 6 on very wide screens (see minZoomFor)
-  zoomControl: true, attributionControl: false, minZoom: innerWidth > 1800 ? 6 : 5, maxZoom: 14,   // v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge zoomSnap: 0.5, wheelPxPerZoomLevel: 90,
+  zoomControl: true, attributionControl: false, minZoom: innerWidth > 1800 ? 6 : 5, maxZoom: 14,   // v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge
+  zoomSnap: 0.5,   // v223: this setting had been swallowed by the comment above since v153, so every pinch and swipe jumped a whole level
+  inertiaMaxSpeed: 850,   // v223: a flick coasts at most ~530 px; with no limit it could throw the chart past everything loaded
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
 }).setView(store.get('view', [38.1, -74.3]), store.get('zoom', 7.5));
 map.zoomControl.setPosition('topright');
+// v223: once you move the chart yourself, an open reading never moves it again
+map.on('dragstart', () => { if (map._popup) map._popup.options.autoPan = false; });
+// v223: trackpads. A sideways-led two-finger swipe moves the chart (it used to zoom). Up and down still zooms, like other maps,
+// but by how far the fingers travel instead of a whole level for every nudge. A mouse wheel notch is still one level.
+{
+  const box = map.getContainer(), sw = map.scrollWheelZoom;
+  let last = 0, mode = null, sx = 0, sy = 0, panning = false, endT = 0, raw = 0, pinch = false, carry = 0;
+  const endPan = () => { if (!panning) return; panning = false; map.fire('moveend').fire('dragend'); };
+  box.addEventListener('wheel', (e) => {
+    if (e.target.closest?.('.leaflet-popup, .leaflet-control')) return;
+    const now = performance.now(), px = e.deltaMode === 0;
+    if (now - last > 200) { mode = null; sx = sy = carry = raw = 0; }
+    last = now;
+    if (px && !e.ctrlKey && !e.metaKey && mode !== 'zoom') {
+      sx += Math.abs(e.deltaX); sy += Math.abs(e.deltaY);
+      if (!mode) mode = sx > sy * 1.2 ? 'pan' : 'zoom';
+      if (mode === 'pan') {
+        e.preventDefault(); e.stopPropagation();
+        if (map._animatingZoom) return;
+        if (!panning) { panning = true; map._stop(); map.fire('movestart').fire('dragstart'); }
+        map._rawPanBy(L.point(e.deltaX, e.deltaY)); map.fire('move');
+        clearTimeout(endT); endT = setTimeout(endPan, 160);
+        return;
+      }
+    }
+    endPan(); clearTimeout(endT);
+    pinch = e.ctrlKey && px; raw = px ? Math.max(Math.abs(e.deltaY), raw * 0.5) : 999;
+  }, { passive: false, capture: true });
+  sw._performZoom = function () {
+    const d = this._delta; this._delta = 0; this._startTime = null; if (!d) return;
+    const step = map.options.zoomSnap || 0.5, lv = Math.abs(d) / 240;
+    let n = 4 * Math.log(2 / (1 + Math.exp(-lv))) / Math.LN2;
+    if (raw >= 50) n = Math.max(1, Math.round(n / step) * step) * Math.sign(d);      // a mouse wheel notch
+    else {
+      if (Math.sign(carry) !== Math.sign(d)) carry = 0;
+      carry += (pinch ? n * 5 : n) * Math.sign(d);
+      if (map._animatingZoom) return;                                                // zoomend below picks it up
+      n = Math.trunc(carry / step) * step; if (!n) return;
+      carry -= n;
+    }
+    go(n);
+  };
+  const go = (n) => {
+    map._stop();
+    const z = map.getZoom(), to = map._limitZoom(z + n);
+    if (to !== z && sw._lastMousePos) map.setZoomAround(sw._lastMousePos, to);
+  };
+  map.on('zoomend', () => setTimeout(() => {
+    const step = map.options.zoomSnap || 0.5, n = Math.trunc(carry / step) * step;
+    if (!n || map._animatingZoom) return;
+    carry -= n; if (performance.now() - last < 600) go(n); else carry = 0;
+  }, 0));
+}
 addEventListener('resize', () => { const m = innerWidth > 1800 ? 6 : 5; if (map.getMinZoom() !== m) map.setMinZoom(m); });
 const CREDITS = ('NASA JPL MUR, NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS + WaveWatch III (via PacIOOS), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
 map.createPane('data').style.zIndex = 300;
@@ -1260,10 +1315,21 @@ const Chart = L.Layer.extend({
   onAdd(m) {
     this._c = L.DomUtil.create('canvas', '', m.getPane('chart'));
     m.on('moveend zoomend resize viewreset', this.draw, this);
-    m.on('zoomstart', () => { this._c.style.opacity = 0; });
+    m.on('zoomstart', () => { this._c.style.opacity = 0; this._zooming = true; });
+    m.on('zoomend', () => { this._zooming = false; });
+    // v223: the lines, spots and labels are redrawn while the chart moves. They used to wait for you to let go, so a drag opened a bare strip
+    m.on('move', () => {
+      if (this._zooming || this._raf || map.containerPointToLayerPoint([0, 0]).distanceTo(this._at) < Math.max(40, this._ms * 1.5)) return;
+      if (performance.now() - this._end < this._ms * 2) return;      // slow machine: smooth movement comes first
+      this._raf = requestAnimationFrame(() => { this._raf = 0; if (!this._zooming) this.draw(); });
+    });
     this.draw();
   },
   draw() {
+    const t0 = performance.now(); this._at = map.containerPointToLayerPoint([0, 0]);
+    try { this._paint(); } finally { this._end = performance.now(); this._ms = this._end - t0; }
+  },
+  _paint() {
     const size = map.getSize(), dpr = window.devicePixelRatio || 1, c = this._c;
     L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
     c.width = size.x * dpr; c.height = size.y * dpr; c.style.width = size.x + 'px'; c.style.height = size.y + 'px';
@@ -6037,6 +6103,7 @@ function homeSwapNote(old, name, where) {
 let homeKept = false;   // homeKept: you chose to keep your port here; no more auto-switching until your next jump
 
 let moveTimer;
+map.on('dragstart', () => clearTimeout(moveTimer));   // v223: the recalculation after a pan waits for the last drag; it used to freeze the next one
 map.on('moveend', () => {
   store.set('view', [map.getCenter().lat, map.getCenter().lng]); store.set('zoom', map.getZoom());
   clearTimeout(moveTimer);
@@ -9429,7 +9496,7 @@ function growPop(pop) {
   // v214: on phones this must beat the stylesheet's own cap, or a long popup grew up behind the date bar and took its X with it
   const cap = innerWidth <= 700 ? Math.max(210, Math.min(innerHeight * 0.46, innerHeight - 330)) : Infinity;
   c.style.setProperty('max-height', `${Math.min(cap, Math.max(220, room))}px`, 'important'); c.style.overflow = 'auto';
-  const ap = pop.options.autoPan; pop.options.autoPan = room < 220; pop.update(); pop.options.autoPan = ap;
+  const ap = pop.options.autoPan; pop.options.autoPan = ap !== false && room < 220; pop.update(); pop.options.autoPan = ap;
 }
 // v141: the desktop rail never scrolls: tighten it a step at a time, only as far as this window needs
 function fitRail() {
