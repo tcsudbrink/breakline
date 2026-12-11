@@ -463,6 +463,8 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
   hatch: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="32" height="12" fill="#7ddc3a"/><path d="M1 11 L11 1 M9 13 L21 1 M19 13 L31 1 M29 13 L33 9" stroke="rgba(20,45,15,.6)" stroke-width="1.3"/></svg>',
   bands: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#1fd1b0"/><rect x="12" y="1" width="11" height="12" fill="#7ddc3a"/><rect x="23" y="1" width="10" height="12" fill="#f2e030"/><path d="M12 1 V13 M23 1 V13" stroke="rgba(0,0,0,.5)"/></svg>',
   brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
+  tl: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="6.6"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="4.8"/><path d="M2 9 L32 5" stroke="#ff3030" stroke-width="3"/></svg>',
+  pl: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="6.6"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="4.8"/><path d="M2 9 L32 5" stroke="#2bff6a" stroke-width="3"/></svg>',
   cline: '<svg viewBox="0 0 34 14"><path d="M1 7 L33 7" stroke="#000" stroke-width="5"/><path d="M1 7 L33 7" stroke="#5dff9e" stroke-width="2.6" stroke-dasharray="9 5"/></svg>',
   kt15: '<svg viewBox="0 0 34 14"><path d="M1 7 L33 7" stroke="#000" stroke-width="5"/><path d="M1 7 L33 7" stroke="#ff6ad5" stroke-width="2.6" stroke-dasharray="4 4"/></svg>',
   fm: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="#fff" stroke-width="4.5" fill="none"/><path d="M2 8 Q17 3 32 8" stroke="#000" stroke-width="1.8" fill="none"/></svg>',
@@ -1521,7 +1523,7 @@ function drawChart(ctx, size) {
   }
 
   // Temperature breaks: isotherm segments where the gradient is strong
-  if ((S.ov.breaks || S.prod === 'ana') && sstProd && S.geo.breaks.length) {
+  if ((S.ov.breaks || S.prod === 'ana') && sstProd && !lineOn('tl') && S.geo.breaks.length) {
     for (const [w, segs] of [[1, S.geo.breaks.filter((s) => s.k === 1)], [2, S.geo.breaks.filter((s) => s.k === 2)]]) {
       for (const [col, lw] of [['rgba(0,0,0,.9)', w === 2 ? 5.5 : 4.4], ['#fff', w === 2 ? 2.8 : 1.9]]) {
         ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
@@ -1534,6 +1536,7 @@ function drawChart(ctx, size) {
     }
   }
 
+  drawLines(ctx);
   if (S.ov.weed) drawWeed(ctx, size, sstProd);
   drawDrops(ctx);
   if (S.ov.depth && S.geo.depth.length) {
@@ -2295,8 +2298,8 @@ function drawLegend() {
   $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
-  const lk = $('lgKey'); lk.hidden = S.prod !== 'ana';
-  if (!lk.hidden) lk.innerHTML = [['brk', 'Temp break'], ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']].map(([k, t]) => `<span><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
+  const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), LK = [...(TL ? [['tl', 'Temp break']] : []), ...(PL ? [['pl', 'Plankton edge']] : [])]; lk.hidden = S.prod !== 'ana' && !LK.length;
+  if (!lk.hidden) lk.innerHTML = [...LK, ...(S.prod !== 'ana' ? [] : [...(TL ? [] : [['brk', 'Temp break']]), ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']])].map(([k, t]) => `<span><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
   // v153 (round 4: after Fronts -> Temp the legend kept the Fronts numbers): the domain and the tick labels belonged to
   // the last layer. Recompute for this layer, and when it has no range yet, blank the numbers instead of leaving old ones.
@@ -4084,6 +4087,7 @@ function fishPool(grp) {
   const la = hp0 ? hp0[1] : c.lat, lo = hp0 ? hp0[2] : c.lng;
   if (grp === 'meat') { const L0 = speciesFor(spOcean, la, lo).map(([k]) => k); return MEATFISH.filter((k) => L0.includes(k) && inSeason(k)); }
   const all = speciesFor(spOcean, la, lo).filter(([k, v]) => !(v.drop && !v.bottom) && inSeason(k)).map(([k]) => k);   // daytime swords are their own trip
+  if (grp === 'rank') return all.filter((k) => !SPECIES[k].inshore && k !== 'swordN');
   if (grp === 'alt') return all.filter((k) => k !== S.species && !!SPECIES[k].inshore === ins);
   return all.filter((k) => !SPECIES[k].inshore && k !== 'swordN' && onBottom(k) === (grp === 'bot'));
 }
@@ -4120,7 +4124,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
+const poolKey = (grp) => [grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const box = fishBox, my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -4128,7 +4132,7 @@ async function sweep(T, grp, wait, done) {
     const keys = fishPool(grp); await loadDepths(keys); if (!live()) return;
     const list = [], it = scoreEach(keys);
     const next = () => inBox(box, () => it.next());
-    for (let x = next(); !x.done; x = next()) { list.push(grp === 'alt' ? { k: x.value.k, s: x.value.o.fishSpots[0]?.score || 0 } : grp === 'meat' ? { k: x.value.k, v: x.value.o.fishGrid.v, g: x.value.o.fishGrid } : x.value); await new Promise((z) => setTimeout(z, 0)); if (!live()) return; }
+    for (let x = next(); !x.done; x = next()) { if (grp === 'rank') { RANK.n++; paintRank(); } list.push(grp === 'rank' ? rankRow(x.value) : grp === 'alt' ? { k: x.value.k, s: x.value.o.fishSpots[0]?.score || 0 } : grp === 'meat' ? { k: x.value.k, v: x.value.o.fishGrid.v, g: x.value.o.fishGrid } : x.value); await new Promise((z) => setTimeout(z, 0)); if (!live()) return; }
     T.key = key; inBox(box, () => done(list));
   } catch (e) { console.warn('scoring other fish', e); if (my === T.tok) { T.key = key; done([]); } } finally { if (my === T.tok) T.run = ''; }
 }
@@ -4142,6 +4146,73 @@ function mixFish() {
     if (!mixOn()) return;
     putFish(MIX.out); renderSpots(); autoRange(true); renderRaster(); drawLegend(); chart.draw();
   });
+}
+// ---------- v258: every fish in season, ranked by its best water in your run, with the reason ----------
+// Asked for by a kite fisherman out of Stuart: "if sailfish is poor but mahi is good, rank them and why, so I set up right at
+// sunrise". Each fish gets the score of its own #1 spot, the same number you see when you tap it.
+const RANK = { tok: 0, key: '', run: '', on: false, list: null, n: 0, of: 0 };
+const rankWord = (s) => (s >= 65 ? ['Good', 'g'] : s >= 50 ? ['Fair', 'f'] : ['Slow', 's']);
+function rankRow({ k, o }) {
+  const s = o.fishSpots[0], sp = o.fishX.sp, hp = homeRow(), deg = (t) => `${Math.round(t)}°F`;
+  if (!s) return { k, s: 0, nm: NaN, why: rankNone(o, sp, deg) };
+  const d = s.d, good = [], bad = [];
+  if (sp.surfW !== 0 && d.T === d.T) { if (d.tf >= 1) good.push(tx('{t} water, in its range', { t: deg(d.T) })); else if (d.tf < 0.75) bad.push([1 - d.tf, tx(d.T < d.ok[0] ? '{t} water, cooler than it likes' : '{t} water, warmer than it likes', { t: deg(d.T) })]); }
+  if (d.sub && d.sub.fit < 0.75) bad.push([0.6 * (1 - d.sub.fit), tx(d.sub.T < d.sub.ok[0] ? 'too cool at {z}' : 'too warm at {z}', { z: d.sub.at.replace('~', '') })]);
+  if (d.bot) { if (d.bot.fit >= 1) good.push(tx('{t} on the bottom', { t: deg(d.bot.T) })); else if (d.bot.fit < 0.75) bad.push([0.8 * (1 - d.bot.fit), tx(d.bot.T < d.bot.ok[0] ? 'bottom too cool, {t}' : 'bottom too warm, {t}', { t: deg(d.bot.T) })]); }
+  const W = sp.w, edges = [W.brk && d.pb > 0.6 && 'temp break', W.chl && d.pc > 0.6 && (d.plkOnly ? 'plankton edge' : 'color edge'), W.frt && d.pf > 0.6 && 'front', W.eddy && d.pe > 0.6 && 'eddy edge', d.pr > 0.5 && 'reef edge', d.rig && 'deepwater rig', d.weed && d.weed.nm < 5 && 'floating weed', W.hard && d.ph > 0.6 && 'reefs or wrecks', W.bot && d.po > 0.6 && 'steep bottom'].filter(Boolean);
+  good.push(...edges.slice(0, 3).map((x) => tx(x)));
+  const lim = sp.curOk || 1.2; if (d.kt > lim + 0.3) bad.push([Math.min(0.8, 0.6 * (d.kt - lim)), tx('{k} kt of current', { k: d.kt.toFixed(1) })]);
+  if (d.visOk && d.vis < d.visOk * 0.5) bad.push([0.2, tx('murky water')]);
+  if (!edges.length) bad.push([0.35, tx('no strong edge close by')]);
+  bad.sort((a, b) => b[0] - a[0]);
+  const why = s.score >= 65 ? good.slice(0, 3) : s.score >= 50 ? [...good.slice(0, 2), ...bad.slice(0, 1).map((x) => x[1])] : bad.length ? bad.slice(0, 2).map((x) => x[1]) : good.slice(0, 2);
+  return { k, s: s.score, nm: hp ? rangeBearing([hp[1], hp[2]], [s.lat, s.lon])[0] : NaN, why: why.join(', ') };
+}
+// nothing in the run scores over 25: say which thing rules it out, if one does
+function rankNone(o, sp, deg) {
+  const { dep, bot } = o.fishX, T = o.fishT.v, sea = o.fishSea?.v; let n = 0, bt = -1, bT = NaN, bb = -1, bB = NaN;
+  for (let k = 0; k < T.length; k++) {
+    const fm = -dep[k] / FATHOM; if (!(fm >= sp.fm) || (sp.fmMax && fm > sp.fmMax) || (sea && !(sea[k] <= S.maxRun))) continue;
+    if (S.fishDepth[0] != null && fm < S.fishDepth[0] || S.fishDepth[1] != null && fm > S.fishDepth[1]) continue;
+    n++; if (T[k] === T[k]) { const f = tempFit(T[k], sp.t); if (f > bt) { bt = f; bT = T[k]; } }
+    if (bot && bot[k] === bot[k]) { const f = tempFit(bot[k], sp.bot); if (f > bb) { bb = f; bB = bot[k]; } }
+  }
+  if (!n) return tx('No water at the right depth in your run');
+  if (sp.surfW !== 0 && bt >= 0 && bt < 0.35 && sp.surfW == null) return tx(bT < sp.t[1] ? 'Water too cool: {t} at best, likes {a}-{b}°F' : 'Water too warm: {t} at best, likes {a}-{b}°F', { t: deg(bT), a: sp.t[1], b: sp.t[2] });
+  if (bb >= 0 && bb < 0.35) return tx(bB < sp.bot[1] ? 'bottom too cool, {t}' : 'bottom too warm, {t}', { t: deg(bB) });
+  return tx('Nothing lines up for it in your run');
+}
+const homeRow = () => PORTS.find((x) => x[0] === S.home);
+function rankFish() {
+  if (!RANK.on || S.prod !== 'fish' || S.fishCollapsed || PLAY?.fish || !S.data.fish) return;
+  const g = S.data.fish, h = homeRow(), lo = h ? h[2] + Math.round((VIEW_LNG - h[2]) / 360) * 360 : 0;
+  RANK.away = !!h && !(h[1] > g.lat0 - 0.5 && h[1] < g.lat0 + g.ny * g.dlat + 0.5 && lo > g.lon0 - 0.5 && lo < g.lon0 + g.nx * g.dlon + 0.5);
+  const key = poolKey('rank'); if (RANK.away || RANK.key === key || RANK.run === key) { paintRank(); return; }
+  RANK.n = 0; RANK.of = fishPool('rank').length; if (RANK.home !== S.home) { RANK.list = null; RANK.home = S.home; }
+  sweep(RANK, 'rank', 60, (list) => { RANK.list = list; RANK.miss = fishPool('rank').filter((k) => !list.some((x) => x.k === k)); paintRank(); });
+  paintRank();
+}
+function paintRank() {
+  const b = $('rankBtn'), el = $('rankBox'); if (!b) return;
+  const ins = !!SPECIES[S.species]?.inshore && !S.mix;
+  b.hidden = ins; b.setAttribute('aria-expanded', String(RANK.on)); b.textContent = tx(RANK.on ? 'Hide the fish ranking' : 'Rank the fish'); el.hidden = ins || !RANK.on; if (el.hidden) return;
+  const L0 = RANK.list, busy = RANK.run && RANK.run !== RANK.key;
+  if (RANK.away) { el.innerHTML = `<p class="hint">${tx("You're looking outside your run")}. ${tx('Spots are scored out of {p}', { p: esc(S.home) })}.</p>`; return; }
+  if (!L0) { el.innerHTML = `<p class="hint">${tx('Scoring each fish… {a} of {b}', { a: RANK.n, b: RANK.of })}</p>`; return; }
+  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small></span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
+  const part = (bot) => { const r = L0.filter((x) => onBottom(x.k) === bot).sort((a, c) => c.s - a.s || (a.nm || 999) - (c.nm || 999)); return r.length ? `<h4>${tx(bot ? 'Bottom fish' : 'Surface fish')}</h4><ol>${r.map(row).join('')}</ol>` : ''; };
+  const bot = S.mix ? S.mix === 'bot' : onBottom(S.species), [la, lo] = homeLL();
+  const off = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => !SPECIES[k].inshore && !inSeason(k)).map((k) => tx(SPECIES[k].label)), sword = speciesFor(spOcean, la, lo).some(([k]) => k === 'swordD' || k === 'swordN');
+  el.innerHTML = `<p class="hint">${busy ? tx('Updating with the newest charts…') : tx('Each fish by its best water in your run. It rates the water, not the bite. Tap one to see its spots.')}</p>${part(bot)}${part(!bot)}`
+    + `${off.length ? `<p class="hint">${tx('Not the season, or mostly closed: {l}.', { l: esc(off.join(', ')) })}</p>` : ''}${RANK.miss?.length ? `<p class="hint">${tx('Could not be scored right now: {l}.', { l: esc(RANK.miss.map((k) => tx(SPECIES[k].label)).join(', ')) })}</p>` : ''}${sword ? `<p class="hint">${tx('Swordfish are their own trip, so they are not ranked here.')}</p>` : ''}<p class="hint">${tx('Check the season and limits first')}.</p>`;
+  el.querySelectorAll('button[data-k]').forEach((e) => { e.onclick = () => {
+    RANK.on = false; map.closePopup(); $('species').value = e.dataset.k; $('species').onchange();
+    if (innerWidth <= 1024) setFishCollapsed(true); else $('fishPanel').scrollTop = 0;
+  }; });
+}
+function openRank(on) {
+  RANK.on = on; if (on && SPECIES[S.species]?.inshore && !S.mix) { offshoreBase(); $('species').value = S.species; $('species').onchange(); }
+  paintRank(); rankFish();
 }
 // slow for the fish you picked (nothing at 50 or better): see what else in range scores well
 const bestScore = () => Math.max(0, ...(S.fishSpots || []).map((s) => s.score));
@@ -4435,6 +4506,7 @@ function nearLine() {
 }
 const watersTxt = (la, lo) => { const w = watersOf(la, lo); return w ? tx(window.BLOutlook.WATERS[w]) : ''; };
 function renderSpots() {
+  paintRank(); rankFish();
   PN_HOOK.hold?.();   // v205: while someone is stepping through the spots, a pan must not renumber them
   const el = $('spotList'); if (!el) return;
   const how = $('fishHow');
@@ -5103,8 +5175,11 @@ function buildSstGeo(g) {
 // Breaks, Canny-style: keep cells where the gradient is strong AND is the peak across the front
 // (non-maximum suppression), link neighboring edge cells into line segments, drop tiny specks.
 function buildBreaks() {
-  const gr = S.geo.grad, thr = S.brk, segs = [];
-  if (!gr) { S.geo.breaks = []; return; }
+  if (!S.geo.grad) { S.geo.breaks = []; return; }
+  const r = edgeLines(S.geo.grad, S.brk); S.geo.breaks = r.segs; S.geo.brkComps = r.comps;
+}
+function edgeLines(gr, thr, lv = [2]) {                          // lv: how many times the threshold makes the next line weight
+  const segs = [];
   const { nx, ny } = gr, edge = new Uint8Array(nx * ny);
   for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
     const k = j * nx + i, m = gr.v[k]; if (!(m >= thr)) continue;
@@ -5115,7 +5190,7 @@ function buildBreaks() {
     }
     const la = gr.lat0 + j * gr.dlat, lo = gr.lon0 + i * gr.dlon, ox = gr.ux[k], oy = gr.uy[k];
     const a = sample(gr, la + oy * gr.dlat, lo + ox * gr.dlon), b = sample(gr, la - oy * gr.dlat, lo - ox * gr.dlon);
-    if (!(a > m) && !(b >= m)) edge[k] = m >= thr * 2 ? 2 : 1;
+    if (!(a > m) && !(b >= m)) edge[k] = 1 + lv.filter((x) => m >= thr * x).length;
   }
   // connected components, so isolated specks (< 4 cells) can be dropped
   const comp = new Int32Array(nx * ny).fill(-1), size = [];
@@ -5134,7 +5209,6 @@ function buildBreaks() {
   const pt = (k) => { const i = k % nx, j = (k - i) / nx; return [gr.lat0 + j * gr.dlat, gr.lon0 + i * gr.dlon]; };
   const comps = new Map();
   for (let k = 0; k < edge.length; k++) if (edge[k] && size[comp[k]] >= 6) { if (!comps.has(comp[k])) comps.set(comp[k], []); comps.get(comp[k]).push(k); }
-  S.geo.brkComps = [...comps.values()];
   for (let k = 0; k < edge.length; k++) {
     if (!edge[k] || size[comp[k]] < 4) continue;
     const i = k % nx;
@@ -5147,7 +5221,77 @@ function buildBreaks() {
       segs.push({ a: pt(k), b: pt(kk), k: Math.max(edge[k], edge[kk]) });
     }
   }
-  S.geo.breaks = segs;
+  return { segs, comps: [...comps.values()] };
+}
+// ---------- v258: temp break lines (red) and plankton edge lines (green), on any chart ----------
+// A SiriusXM user fishes where his red and green lines cross and asked for the same look here. Both are drawn the same way, so a
+// line means the same thing: the water changes fast across it, and a thicker line is a stronger change. Plankton is compared as
+// a ratio (log10), because 0.1 to 0.2 is as real an edge as 1 to 2.
+const LINE_COL = { tl: '#ff2a2a', pl: '#2bff6a' }, LINE_PL = 0.015;    // log10 of mg/m3 per nm: about 5% a mile
+const LINES = { tl: {}, pl: {} };
+const lineOn = (k) => !!S.ov[k] && !S.weedOnly && !(k === 'pl' && S.fc > 0);   // today's plankton doesn't belong on forecast water
+function lineGrid(k) {
+  if (k === 'pl') return S.data.chl;
+  return (S.prod === 'fish' || S.prod === 'ana') && S.fishT ? S.fishT : PRODUCTS[S.prod].sst ? PG() : S.data.sst;   // on Where to fish: the temps the picks are scored on
+}
+function lineSegs(k) {
+  const g = lineGrid(k), C = LINES[k]; if (!g) return [];
+  if (C.g !== g || C.b !== S.data.bathy) {
+    let v = g.v;
+    if (k === 'pl') {
+      // shallower than ~20 m (or one pixel off it) the satellite sees the bottom (the Bahamas banks read as green water): no plankton lines there
+      const B = S.data.bathy, sh = (k2) => { if (!B) return false; const la = g.lat0 + Math.floor(k2 / g.nx) * g.dlat, lo = g.lon0 + (k2 % g.nx) * g.dlon; return [[0, 0], [0.045, 0], [-0.045, 0], [0, 0.045], [0, -0.045]].some(([a, b]) => sample(B, la + a, lo + b) > -20); };
+      v = Float32Array.from(g.v, (x, k2) => (x > 0 && !sh(k2) ? Math.log10(x) : NaN));
+    }
+    const f = { ...g, v }, sm = lineSmooth(f);
+    C.g = g; C.b = S.data.bathy; C.gr = gradient(f); C.thr = null;
+    // the lines themselves are contours of the smoothed field (1 F apart for temp, 25% apart for plankton), so they run smooth
+    let lo = Infinity, hi = -Infinity; for (const x of sm.v) if (x === x) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    const st = k === 'pl' ? 0.1 : 1, lv = []; if (lo < hi) for (let t = Math.ceil(lo / st) * st; t <= hi && lv.length < 60; t += st) lv.push(+t.toFixed(2));
+    C.rings = contourRings(sm, meanFill(sm.v), lv).flatMap((c) => c.rings.map((r) => r.map(([la, ln, e]) => [la, ln, e || sample(sm, la, ln) !== sample(sm, la, ln)])));
+  }
+  // thinnest line at a third of the Layers sensitivity, so a smooth day still shows its edges; the thickest is a full temp break and more
+  const thr = k === 'pl' ? LINE_PL : S.brk / 3;
+  if (C.thr !== thr) {
+    C.thr = thr; const segs = [], gr = C.gr, cls = (m) => (m >= thr * 3 ? 3 : m >= thr * 1.8 ? 2 : m >= thr ? 1 : 0);
+    for (const r of C.rings) for (let i = 1; i < r.length; i++) {
+      const p = r[i - 1], q = r[i]; if (p[2] || q[2]) continue;
+      const w = cls(sample(gr, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2)); if (w) segs.push({ a: p, b: q, k: w });
+    }
+    C.segs = segs;
+  }
+  return C.segs;
+}
+// a light smoothing (about 3 cells), so a contour follows the water and not the pixels
+function lineSmooth(g) {
+  const { nx, ny } = g, n = nx * ny, out = new Float32Array(n).fill(NaN);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i; if (g.v[k] !== g.v[k]) continue; let s = 0, c = 0;
+    for (let dj = -1; dj <= 1; dj++) { const jj = j + dj; if (jj < 0 || jj >= ny) continue; for (let di = -1; di <= 1; di++) { const ii = i + di; if (ii < 0 || ii >= nx) continue; const x = g.v[jj * nx + ii]; if (x === x) { s += x; c++; } } }
+    out[k] = s / c;
+  }
+  return { ...g, v: out };
+}
+function drawLines(ctx) {
+  for (const k of ['pl', 'tl']) {
+    if (!lineOn(k)) continue;
+    const segs = lineSegs(k);
+    for (const [col, extra] of [['rgba(0,0,0,.75)', 2.6], ['rgba(255,255,255,.9)', 1.2], [LINE_COL[k], 0]]) for (const w of [1, 2, 3]) {   // white edging: red still shows on red water
+      ctx.strokeStyle = col; ctx.lineWidth = [0, 2, 3.3, 5][w] + extra; ctx.lineCap = 'round'; ctx.beginPath();
+      for (const s of segs) if (s.k === w) { const a = project(s.a[0], s.a[1]), b = project(s.b[0], s.b[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt';
+}
+// what the lines need, when the chart on screen doesn't already load it
+function lineLoad(my = loading) {
+  for (const [k, prod, nm] of [['tl', 'sst', 'temp break lines'], ['pl', 'chl', 'plankton edge lines']]) {
+    const p = PRODUCTS[prod]; if (!S.ov[k] || S.weedOnly || S.prod === prod || (k === 'tl' && PRODUCTS[S.prod].sst) || S.prod === 'fish' || S.prod === 'ana' || covers(S.data[prod], p.res, p.cells)) continue;
+    const t = setTimeout(() => { if (my === loading) status(tx(`Loading ${nm}…`)); }, 900), done = () => { clearTimeout(t); if ($('status').textContent === tx(`Loading ${nm}…`)) status(''); };
+    firstDraw.then(() => loadGrid(prod)).then((g) => { done(); if (my !== loading) return; S.data[prod] = g; chart.draw(); drawLegend(); },
+      (e) => { done(); console.warn(nm, e); if (my === loading) status(tx(`The ${nm} didn't load. Tap here to try again.`), true, () => lineLoad()); });
+  }
 }
 function buildRings(g) {
   // contour on a ~240-wide grid: enough for smooth rings, and the same cost whatever the source resolution
@@ -5460,6 +5604,7 @@ async function refresh() {
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
     } else if (S.prod !== 'sst' && !S.data.sst) firstDraw.then(() => loadGrid('sst')).then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
     if (S.ov.weed) weedSideLoad(my);
+    lineLoad(my);
     const res = await Promise.allSettled(jobs);
     // HF radar and the extra pick layers redraw the picks when they land (rebuild); don't hold the first picks for them
     if (late.length) await Promise.race([Promise.allSettled(late), new Promise((z) => setTimeout(z, 600))]);
@@ -6096,10 +6241,11 @@ function showFishTimes() {
   mountBestTimes(el, hp3[1], hp3[2]);
 }
 function setFishCollapsed(c) {
-  S.fishCollapsed = c; $('fishPanel').hidden = c || S.prod !== 'fish'; PN_HOOK.paint?.();
+  S.fishCollapsed = c; $('fishPanel').hidden = c || S.prod !== 'fish'; PN_HOOK.paint?.(); if (!c) rankFish();
   document.querySelector('.prod[data-prod=fish]')?.classList.toggle('collapsed', c);
 }
 $('fishClose').onclick = () => setFishCollapsed(true);
+$('rankBtn').onclick = () => openRank(!RANK.on);
 function setAnaCollapsed(c) {
   S.anaCollapsed = c; $('anaPanel').hidden = c || S.prod !== 'ana';
   document.querySelector('.prod[data-prod=ana]')?.classList.toggle('collapsed', c);
@@ -6215,6 +6361,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.onchange = () => {
     S.ov[cb.dataset.ov] = cb.checked; if (!S.weedOnly) store.set('ov', S.ov);
     if (['cur', 'rings', 'weed'].includes(cb.dataset.ov) && cb.checked) refresh();
+    if (['tl', 'pl'].includes(cb.dataset.ov)) { if (cb.checked) lineLoad(); drawLegend(); if (!$('keyPanel').hidden) openKey(); }
     if (cb.dataset.ov === 'relief') renderRelief();
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
     if (cb.dataset.ov === 'buoys') drawBuoys();
@@ -6660,7 +6807,9 @@ function keyHtml() {
   if (S.weedOnly) { row('weed0', `<b>Weed seen ${wd(0)}</b> by satellite (floating sargassum), the newest pass.`); row('weed1', `<b>Seen ${wd(1)}</b>`); row('weed2', `<b>Seen ${wd(2)}</b>`); row('weed7', '<b>Seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
   if (!S.weedOnly && S.ov.weed && sst) { row('weed0', `Weed seen ${wd(0)}`); row('weed1', `Weed seen ${wd(1)}`); row('weed2', `Weed seen ${wd(2)}`); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
   if (S.prod === 'ana') { row('bands', '<b>Temp bands.</b> Each color is one band of water temp; the thin labeled lines are the band edges (°F).'); row('hatch', '<b>Green water</b> (off-color, higher chlorophyll). Unhatched is the cleaner blue water.'); row('cline', '<b>Color edge.</b> Green water meets blue along it.'); row('kt15', '<b>1.5 kt current.</b> The edge of the strong current: fish along it, not in it.'); }
-  if ((S.ov.breaks || S.prod === 'ana') && sst) row('brk', '<b>Temperature break.</b> Water temp changes fast across it. Thicker line = stronger break.');
+  if (lineOn('tl')) row('tl', '<b>Temp break line.</b> Water temp changes fast across it. Thicker line = stronger break.');
+  if (lineOn('pl')) row('pl', '<b>Plankton edge line.</b> Plankton changes fast across it: cleaner water on one side, greener on the other. Look where it crosses a red line.');
+  if ((S.ov.breaks || S.prod === 'ana') && sst && !lineOn('tl')) row('brk', '<b>Temperature break.</b> Water temp changes fast across it. Thicker line = stronger break.');
   if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
   if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> and high sea, solid. +10 cm = the water stands 10 cm above normal. Fish its edges.'); row('cold', '<b>Cold eddy</b> and low sea, dashed. -10 cm = 10 cm below normal.'); }
   if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
@@ -10246,6 +10395,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     PN_HOOK.ports = () => { ports(); if (bar.classList.contains('setup')) fishSel(); };
     $('pbFish').onchange = () => { $('species').value = $('pbFish').value; $('species').onchange(); };
     $('pbShow').onclick = () => { setupOff(); PN.fit = true; paint(); if (bar.classList.contains('away')) $('pbAll').onclick(); };   // the chart is off in other water: go to the port's
+    $('pbRank').onclick = () => { setupOff(); PN.fit = true; paint(); setFishCollapsed(false); openRank(true); $('rankBtn').scrollIntoView({ block: 'start' }); };
     $('pbSetX').onclick = () => { setupOff(); $('pbX').onclick(); };
     document.querySelectorAll('.port-btn').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (innerWidth <= 1024) setFishCollapsed(true); hpOpen(true); }; });
     ports();
