@@ -942,6 +942,10 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .tour-row { display: flex; align-items: center; gap: 8px; } .tour-row span { margin-right: auto; color: var(--muted); font-size: 12px; }
 .tour-row button { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: #04121d; font: 700 14px system-ui, sans-serif; cursor: pointer; }
 .tour-row button.ghost { background: none; color: var(--text); border-color: var(--line); }
+.tour-card .tour-why { margin-top: -4px; padding-left: 10px; border-left: 3px solid var(--accent); color: #e8eef4; } .tour-why strong { display: block; color: var(--accent); font-size: 12.5px; }
+.tour-bar { height: 3px; margin: -4px 30px 12px 0; border-radius: 2px; background: #22384e; overflow: hidden; } .tour-bar i { display: block; height: 100%; background: var(--accent); transition: width .22s ease; }
+#tour.live .tour-hole { box-shadow: 0 0 0 4px rgba(53,194,255,.35), 0 0 22px rgba(53,194,255,.6); }
+@media (max-width: 640px) { #tour.live .tour-card { width: calc(100vw - 24px); padding: 13px 14px; } #tour.live .tour-card p { margin-bottom: 10px; font-size: 13.5px; } }
 .tour-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
 
 /* v205: a calmer phone screen: no empty readout bar, a slim color bar, two map buttons, one chip under the date */

@@ -4,7 +4,7 @@
 // Read by api/daily-recap.js for the 6 PM email.
 import { env, json, sbAdmin, userFrom } from './_lib.js';
 
-const KINDS = new Set(['open', 'active', 'chart', 'warn', 'error', 'jump', 'home']);
+const KINDS = new Set(['open', 'active', 'chart', 'warn', 'error', 'jump', 'home', 'tour']);
 const ANON = new Set(['jump', 'home']);    // v165: region picks are logged without the account or a position
 const str = (v, n) => (v == null ? null : String(v).slice(0, n));
 const num = (v, lo, hi) => (Number.isFinite(+v) && +v >= lo && +v <= hi ? +v : null);

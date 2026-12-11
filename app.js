@@ -6047,6 +6047,7 @@ const WEED_OV = { weed: true, depth: true, ports: true, places: true };
 S.weedOnly = S.prod === 'sst' && store.get('weedOnly', false);
 if (S.weedOnly) { S.ovKeep = store.get('ovKeep', null) || { ...S.ov }; S.ov = { ...WEED_OV }; document.body.classList.add('weedonly'); }
 function markActiveProd() {
+  if (S.prod !== 'cur') $('curMode').hidden = true;        // it stayed up on Bottom, which loads another way
   document.querySelectorAll('.prod').forEach((x) => x.classList.toggle('active', S.weedOnly ? x.dataset.prod === 'weed' : x.dataset.prod === S.prod));
   paintBreaksBtn();
   if (!$('keyPanel').hidden) openKey();                       // the key follows the chart you switch to
@@ -9285,6 +9286,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   };
   // v165: which region a session jumps to or sets as home. Anonymous: the server drops the account and the position.
   USE_HOOK.region = (kind, zone, port) => log(kind, { area: zone || null, msg: port || null, lat: null, lon: null, z: null });
+  USE_HOOK.tour = (msg) => log('tour', { msg, lat: null, lon: null, z: null });
   USE_HOOK.warn = (msg) => { const k = String(msg).slice(0, 120); if ((seen[k] = (seen[k] || 0) + 1) <= 3) log('warn', { msg: String(msg).slice(0, 300) }); };
   // skip errors that aren't ours: cross-origin "Script error." (no detail) and Android in-app browsers' own bridge errors
   const notOurs = /^Script error\.|Java object is gone|@navigation_performance_logger|@(gtag|gtm|fbevents|analytics)\b/i;
@@ -10157,7 +10159,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   const ports = () => document.querySelectorAll('.port-btn').forEach((b) => { b.textContent = S.home; });
   const fishSel = () => { $('pbFish').innerHTML = $('species').innerHTML; $('pbFish').value = $('species').value; };
   if (bar) {
-    PN_HOOK.setup = () => { if (asked || innerWidth > 1024) return; asked = true; bar.classList.add('setup'); fishSel(); ports(); };
+    PN_HOOK.setup = (again) => { if (PN_HOOK.touring || (asked && !again) || innerWidth > 1024) return; asked = true; bar.classList.add('setup'); fishSel(); ports(); };
     PN_HOOK.ports = () => { ports(); if (bar.classList.contains('setup')) fishSel(); };
     $('pbFish').onchange = () => { $('species').value = $('pbFish').value; $('species').onchange(); };
     $('pbShow').onclick = () => { setupOff(); PN.fit = true; paint(); if (bar.classList.contains('away')) $('pbAll').onclick(); };   // the chart is off in other water: go to the port's
@@ -10190,53 +10192,84 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   place(); addEventListener('resize', place);
   z.addEventListener('change', () => { if (innerWidth <= 640) hpOpen(false); });
 }
-// ---------- v205: first-time tour. Runs once on each device for a new account; Settings > Show me around replays it ----------
+// ---------- v205/v256: first-time tour. It opens each page on their own water and says what they're looking at and why it
+// matters (Tyler 2026-12-11). Runs once on each device for a new account; Settings > Show me around replays it ----------
 {
+  const prod = (k) => () => { const b = document.querySelector(`.prod[data-prod=${k}]`); if (S.prod !== k || S.weedOnly) b.onclick(); if (k === 'fish') setFishCollapsed(true); };
+  // [what to ring, title, what you're looking at, why it matters, what to open]; a step that opens something leaves the chart undimmed
   const STEPS = [
-    [null, 'Welcome to Breakline', "A quick look around, under a minute. You can replay it any time from Settings."],
-    ['#rail .prods', 'Pick a chart', 'Water temp, color, currents, weather and more. Tap one and the map changes.'],
-    ['map', 'Tap the water', 'Tap anywhere on the chart to read the temp, depth, current, wind and seas there. Save it as a spot or steer to it.'],
-    ['#homeTop', 'Set your home port', 'Runs, bearings and recommended spots are measured from here. Tap it to change ports.'],
-    ['.prod[data-prod=fish]', 'Where to fish', 'Scores the water inside your run for the fish you pick. Use the arrows to step from spot to spot.'],
-    ['#btnAsk', 'Ask Breakline', "Tell it what you're after and where you're leaving from. It answers from today's charts and marks the spots."],
-    ['#btnSettings', "That's it", 'This tour and the full guide are in Settings whenever you want them.'],
+    [null, 'Welcome to Breakline', "This opens each main page on your own water and tells you what you're looking at and why it matters. About 3 minutes. You can stop any time and replay it from Settings."],
+    ['#homeTop', 'Your home port', 'This is where you leave from. Tap it to change ports.', 'Distances, bearings and recommended spots are all measured from here, so the spots you get are ones you can reach.'],
+    ['.prod[data-prod=sst]', 'Temp', 'The colors are the surface water temperature, measured from space. The scale on the chart shows the degrees.', 'Where the colors change fast is a temperature break. Bait collects along breaks, and tuna, mahi and billfish come to eat it.', prod('sst')],
+    ['.prod[data-prod=chl]', 'Color', 'How much plankton is in the water. Blue and purple is clean ocean water. Green and yellow is richer. Orange and red is often dirty water off the coast.', 'Fish hunt along the edge where blue water meets green. That edge can show up even when the temperature looks flat.', prod('chl')],
+    ['.prod[data-prod=ssh]', 'Altimetry', 'The height of the sea. Red is high, usually a warm eddy. Blue is low, usually a cold one.', 'Eddies are slow spinning pools of water miles wide. Their edges carry strong current and good breaks, and this chart sees them through clouds.', prod('ssh')],
+    ['.prod[data-prod=cur]', 'Currents', 'The colors are how fast the surface water is moving. The arrows are which way.', 'Bait stacks up where current runs into a canyon, ledge or wreck. It also tells you which way you will drift.', prod('cur')],
+    ['.prod[data-prod=bottom]', 'Bottom', 'The shape of the sea floor: canyons, ledges and humps.', 'Structure holds bait. The best spots are often where a ledge or canyon sits under a temperature or color edge.', prod('bottom')],
+    ['.prod[data-prod=wx]', 'Weather', 'The wind and wave forecast. Use the arrows at the top to step ahead in time.', 'It decides if you go at all. Wind blowing against the current makes the seas steeper. Check the official marine forecast before you leave.', prod('wx')],
+    ['.lg-i', 'Not sure what a chart means?', 'Every chart has this i button. It explains the chart and what to look for.', 'There are more charts along the bar, like hourly temps, weedlines and bottom temperature. You can learn each one when you need it.', () => {}],
+    ['@fish', 'Where to fish', 'Pick a fish, and Breakline scores the water you can reach from 0 to 100. The numbered circles are the best spots. The arrows step through them.', "It weighs temperature, edges, depth and current together, so you don't have to compare the charts yourself.", prod('fish')],
+    ['#pbWhy', 'Why here', 'Every recommended spot has this button. It explains the score and can play it on the chart, one layer at a time.', "You'll know why you're fishing there, and you can judge for yourself if you agree.", () => {}],
+    ['map', 'Tap the water', 'Tap anywhere to see the temperature, depth, current, wind and seas right there. You can save it as a spot or steer to it.', 'On a charter, tap where the boat is. You can see what is under you and how the water is changing around you.', () => {}],
+    ['#btnTrip', 'Plan my day', 'Open Trip and tap Plan my day. Pick a day and your fish, and it lays out when to leave, each stop, and the run home.', "It checks the wind and seas for that day and tells you when the weather won't work."],
+    ['#btnAsk', 'Ask Breakline', 'Ask a question in your own words, like where to find tuna tomorrow. It answers from the charts and marks the spots.', "It's the quickest way to start if the charts are new to you."],
+    ['#btnLayers', 'Layers', 'Extra things to draw on any chart: wrecks, live buoys, depth lines, weather radar and areas where fishing is restricted.', 'Wrecks and reefs hold fish, and the restricted areas show where special fishing rules apply.'],
+    [null, "You're ready", "Next is Where to fish. Pick your fish and look at the first spot. This tour and the full guide are always in Settings."],
   ];
-  let i = 0, el = null;
-  const end = () => { if (!el) return; el.remove(); el = null; store.set('tour', 1); removeEventListener('resize', show); removeEventListener('keydown', key); };
+  let i = 0, el = null, was = null, run = 0;
+  const end = (done) => {
+    if (!el) return; el.remove(); el = null; clearTimeout(run); store.set('tour', 1); removeEventListener('resize', show); removeEventListener('keydown', key);
+    PN_HOOK.touring = false; USE_HOOK.tour?.(done === true ? 'finished' : `left at ${i + 1} of ${STEPS.length}: ${STEPS[i][1]}`);
+    if (done === true) { prod('fish')(); if (innerWidth <= 1024) PN_HOOK.setup?.(true); else setFishCollapsed(false); }
+    else if (was && (was.weed !== !!S.weedOnly || was.prod !== S.prod)) document.querySelector(`.prod[data-prod=${was.weed ? 'weed' : was.prod}]`)?.onclick();   // stopped early: back to the chart they had
+  };
   const key = (e) => {
     if (e.key === 'Tab') { const L0 = [...el.querySelectorAll('button')], k = L0.indexOf(document.activeElement); e.preventDefault(); L0[(k + (e.shiftKey ? -1 : 1) + L0.length) % L0.length]?.focus(); return; }
     if (e.key === 'Escape') end(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1);
   };
-  const go = (d) => { i += d; if (i >= STEPS.length) end(); else { i = Math.max(0, i); show(); } };
+  const go = (d) => {
+    i += d; if (i >= STEPS.length) { i = STEPS.length - 1; end(true); return; }
+    i = Math.max(0, i); show(); clearTimeout(run);
+    const f = STEPS[i][4]; if (f) run = setTimeout(() => { f(); setTimeout(show, 60); setTimeout(show, 900); }, 250);   // tapping through fast loads only the page they stop on
+  };
   function show() {
     if (!el) return;
-    const [sel, title, body] = STEPS[i], hole = el.querySelector('.tour-hole'), card = el.querySelector('.tour-card');
+    const [sel, title, body, why, live] = STEPS[i], hole = el.querySelector('.tour-hole'), card = el.querySelector('.tour-card'), phone = innerWidth <= 640;
     let r = null;
-    if (sel === 'map') { const m = map.getContainer().getBoundingClientRect(), w = Math.min(150, m.width * 0.4); r = { left: m.left + m.width / 2 - w / 2, top: m.top + m.height * 0.42 - w / 2, width: w, height: w }; }
-    else if (sel) { const t = document.querySelector(sel); t?.scrollIntoView({ block: 'nearest', inline: 'center' }); const q = t?.getBoundingClientRect(); if (q?.width) r = q; }
-    hole.hidden = !r; el.classList.toggle('dim', !r);
+    const q = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b?.width ? b : null; };
+    if (sel === 'map') { const m = map.getContainer().getBoundingClientRect(), w = Math.min(150, m.width * 0.4); r = { left: m.left + m.width / 2 - w / 2, top: m.top + m.height * (phone ? 0.28 : 0.42) - w / 2, width: w, height: w }; }
+    else if (sel) { const s = sel === '@fish' ? '.prod[data-prod=fish]' : sel; if (/prod/.test(s)) document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'center' }); r = q(s) || (sel === '#pbWhy' ? q('#pickBar') || q('.prod[data-prod=fish]') : null); }
+    hole.hidden = !r; el.classList.toggle('dim', !r); el.classList.toggle('live', !!live);
     const P = 6;
     if (r) {
       const l = Math.max(2, r.left - P), t = Math.max(2, r.top - P), R = Math.min(innerWidth - 2, r.left + r.width + P), B = Math.min(innerHeight - 2, r.top + r.height + P);
       Object.assign(hole.style, { left: `${l}px`, top: `${t}px`, width: `${R - l}px`, height: `${B - t}px` }); r = { l, t, R, B };
     }
-    card.innerHTML = `<b>${esc(tx(title))}</b><p>${esc(tx(body))}</p><div class="tour-row"><span>${i + 1} / ${STEPS.length}</span>${i ? `<button type="button" class="ghost" data-d="-1">${esc(tx('Back'))}</button>` : `<button type="button" class="ghost" data-d="x">${esc(tx('Skip'))}</button>`}<button type="button" data-d="1">${esc(tx(i === STEPS.length - 1 ? 'Done' : i ? 'Next' : 'Show me'))}</button></div>${i && i < STEPS.length - 1 ? `<button type="button" class="tour-x" data-d="x" aria-label="${esc(tx('Close'))}">&times;</button>` : ''}`;
+    if (card.dataset.i !== String(i)) {
+      card.dataset.i = i;
+      card.innerHTML = `<div class="tour-bar"><i style="width:${(i + 1) / STEPS.length * 100}%"></i></div><b>${esc(tx(title))}</b><p>${esc(tx(body))}</p>${why ? `<p class="tour-why"><strong>${esc(tx('Why it matters'))}</strong> ${esc(tx(why))}</p>` : ''}<div class="tour-row"><span>${i + 1} / ${STEPS.length}</span>${i ? `<button type="button" class="ghost" data-d="-1">${esc(tx('Back'))}</button>` : `<button type="button" class="ghost" data-d="x">${esc(tx('Skip'))}</button>`}<button type="button" data-d="1">${esc(tx(i === STEPS.length - 1 ? 'Done' : i ? 'Next' : 'Show me'))}</button></div>${i && i < STEPS.length - 1 ? `<button type="button" class="tour-x" data-d="x" aria-label="${esc(tx('Close'))}">&times;</button>` : ''}`;
+      card.querySelector('[data-d="1"]').focus({ preventScroll: true });
+    }
     const c = card.getBoundingClientRect(); let x = (innerWidth - c.width) / 2, y = (innerHeight - c.height) / 2;
-    if (r) {
+    if (live && phone) {                     // the chart stays in view: the card sits low, on top of whatever is above the buttons it points at
+      const low = Math.min(...['#legend', '#pickBar', '#rail'].map(q).filter((b) => b && b.top > innerHeight * 0.35).map((b) => b.top), innerHeight);
+      y = Math.max(12, (sel === 'map' ? q('#rail')?.top ?? innerHeight : Math.min(low, sel === '.lg-i' || sel === '#pbWhy' ? r?.t ?? low : low)) - 10 - c.height);
+    } else if (r) {
       x = Math.max(12, Math.min(innerWidth - c.width - 12, (r.l + r.R) / 2 - c.width / 2));
-      if (r.B + 12 + c.height < innerHeight - 8) y = r.B + 12; else if (r.t - 12 - c.height > 8) y = r.t - 12 - c.height;
+      const rail = live && q('#rail');
+      if (rail && rail.width < innerWidth / 2 && r.l < rail.right) { x = rail.right + 14; y = Math.max(70, Math.min(innerHeight - c.height - 12, (r.t + r.B) / 2 - c.height / 2)); }
+      else if (r.B + 12 + c.height < innerHeight - 8) y = r.B + 12; else if (r.t - 12 - c.height > 8) y = r.t - 12 - c.height;
       else { y = Math.max(12, Math.min(innerHeight - c.height - 12, (r.t + r.B) / 2 - c.height / 2)); x = r.R + 12 + c.width < innerWidth ? r.R + 12 : Math.max(12, r.l - 12 - c.width); }
     }
     Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
-    card.querySelector('[data-d="1"]').focus({ preventScroll: true });
   }
   function start() {
     if (el) return;
-    document.querySelectorAll('.panel, .ask-panel').forEach((x) => { if (x.id === 'fishPanel') setFishCollapsed(true); else x.hidden = true; });
+    was = { prod: S.prod, weed: !!S.weedOnly }; PN_HOOK.touring = true;
+    document.querySelectorAll('.panel, .ask-panel').forEach((x) => { if (x.id === 'fishPanel') setFishCollapsed(true); else if (x.id === 'anaPanel') setAnaCollapsed(true); else x.hidden = true; });
     ['btnLayers', 'btnWpts', 'btnFind', 'btnSettings'].forEach((x) => $(x)?.classList.remove('open')); $('btnAsk').classList.remove('active');
-    map.closePopup(); hpOpen(false);
+    map.closePopup(); hpOpen(false); $('layerInfo').hidden = true;
     el = document.createElement('div'); el.id = 'tour'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', tx('Show me around')); el.setAttribute('data-noi18n', '');
-    el.innerHTML = '<div class="tour-hole" hidden></div><div class="tour-card"></div>'; document.body.append(el); i = 0;
+    el.innerHTML = '<div class="tour-hole" hidden></div><div class="tour-card" aria-live="polite"></div>'; document.body.append(el); i = 0;
     el.addEventListener('click', (e) => { const d = e.target.closest('[data-d]')?.dataset.d; if (d === 'x') end(); else if (d) go(+d); });
     addEventListener('resize', show); addEventListener('keydown', key); show();
   }
@@ -10246,7 +10279,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   let tries = 0;
   const t = setInterval(() => {
     if (store.get('tour', 0) || ++tries > 120) { clearInterval(t); return; }
-    const born = Date.parse(ACCT.user?.created_at || ''); if (!born || !$('gate').hidden) return;
+    const born = Date.parse(ACCT.user?.created_at || ''); if (!born || !$('gate').hidden || !$('giftBox').hidden) return;
     if (Date.now() - born > 7 * 864e5) { clearInterval(t); return; }
     if (document.querySelector('.panel:not([hidden]), .ask-panel:not([hidden])') || document.body.classList.contains('pp-open') || NAV.on) return;
     clearInterval(t); start();
