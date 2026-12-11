@@ -263,7 +263,8 @@ async function build(keep) {
     if (!OPT.deep && doTroll() && DP.list.deeps.length && !r.stops.some((x) => x.k === 'golden')) { const q = bestDay(DP.list, leave, back, sun, Object.fromEntries(r.stops.map((x) => [x.slot, x.c])), true), x = q.stops?.find((y) => y.slot === 'deep'); if (x && x.s >= 60 && q.nm - r.nm <= 20) tip = { k: x.k, s: Math.round(x.s), nm: Math.max(1, Math.round(q.nm - r.nm)) }; }
     const ol = await Promise.race([olLoad().catch(() => null), wait(5000)]); if (!live()) return;
     const w = ol?.port === S.home ? ol.days.find((x) => x.ymd === ymdOf(d)) : null, p = home();
-    const nd = w && w.cls === 'poor' ? [0, 1, 2, 3, 4, 5, 6].find((i) => i > d && ol.days.some((x) => x.ymd === ymdOf(i) && x.cls !== 'poor' && !(x.warnRank > 0))) : null;      // the next day worth planning
+    // v250: the next good day after the one picked, else the closest one before it (Monday said "nothing better" with a good Sunday ahead)
+    const nd = w && w.cls === 'poor' ? [d + 1, d + 2, d + 3, d + 4, d + 5, d + 6, d - 1, d - 2, d - 3, d - 4, d - 5].filter((i) => i > 0 && i < 7).find((i) => ol.days.some((x) => x.ymd === ymdOf(i) && x.cls !== 'poor' && !(x.warnRank > 0))) : null;      // the next day worth planning
     DP.plan = { tip, skip: { ...DP.skip }, home: [p[0], p[1], p[2]], off: off(), ymd: ymdOf(d), leave, end: r.end, nm: r.nm, legs: r.legs, kts: BOAT.kts, gph: BOAT.gph, sun,
       wx: w ? { label: w.label, cls: w.cls, seas: BLOutlook.seasTxt(w), wind: BLOutlook.windTxt(w), warn: w.warn || '', rank: w.warnRank || 0, at: ol.at, next: nd ?? null } : null,
       stops: r.stops.map((x, i) => ({ lat: +x.lat.toFixed(5), lon: +x.lon.toFixed(5), k: x.k, c: x.c, grp: x.grp, slot: x.slot, s: Math.round(x.s), fm: x.fm, a: r.plan[i][0], b: r.plan[i][1] })) };
