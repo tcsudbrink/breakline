@@ -120,7 +120,7 @@ jobs:
         continue-on-error: true
         run: curl -s -m 70 https://www.breaklinefishing.com/api/warm || true
       # GitHub runs only a few of its own scheduled jobs a day here (a 30-minute one ran about twice a day), and this chain
-      # never stops, so it starts the hourly forecast build and the three nightly test rounds. It only asks when the last one is old.
+      # never stops, so it starts the hourly forecast build, the daily global tiles and the three nightly test rounds. It only asks when the last one is old.
       - name: Start the hourly and nightly jobs
         if: always()
         continue-on-error: true
@@ -132,6 +132,8 @@ jobs:
           go() { curl -s -m 20 -o /dev/null -w "$1 %{http_code}\n" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/workflows/$1/dispatches" -d "$2"; }
           w=$(mins weather.yml); echo "weather last started $w min ago"
           if [ "$w" -ge 55 ]; then go weather.yml '{"ref":"main"}'; fi
+          t=$(mins tiles.yml); echo "global tiles last started $t min ago"      # its own 3-hour schedule ran 2 or 3 times a day and missed the Dec 7 color chart
+          if [ "$t" -ge 150 ]; then go tiles.yml '{"ref":"main"}'; fi
           h=$(date -u +%H)
           if [ "$h" = 03 ] || [ "$h" = 06 ] || [ "$h" = 09 ]; then
             u=$(mins uat.yml); echo "test round last started $u min ago"
