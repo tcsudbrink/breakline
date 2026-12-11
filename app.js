@@ -5812,7 +5812,7 @@ function openPicker(fam = PK.fam) {
 const THUMBS = new Map();   // thumbnails already fetched this session, so reopening the picker is instant
 // ---------- Prefetched charts (hourly GitHub Action -> live/*.png on the CDN) ----------
 // Where the hourly snapshots live: GitHub Pages in production, the local folder when testing
-const LIVE_BASE = /^(localhost|127\.)/.test(location.hostname) ? 'live/' : 'https://tcsudbrink.github.io/breakline/live/';
+const LIVE_BASE = 'https://tcsudbrink.github.io/breakline/live/';
 let PRE = null;
 async function loadManifest() {
   const early = window.__preMan; window.__preMan = null;      // v150: app.html started this one before the scripts loaded
@@ -6975,7 +6975,7 @@ function openReading(latlng, title, pick, spot) {
   const el = document.createElement('div'); el.className = 'pp';
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
-    <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div>`;
+    <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
   // Now the four you check first sit in one row at the top, and a real button under them opens the full list in place.
   let tile = () => {};
@@ -7084,6 +7084,7 @@ function openReading(latlng, title, pick, spot) {
   const bb = el.querySelector('.ppbt');
   bb.onclick = (e) => { e.stopPropagation(); bb.remove(); const o = el.querySelector('.ppBtOut'); o.innerHTML = `<h5 class="pp-h">${tx('Best times')}</h5><div></div>`; mountBestTimes(o.lastChild, lat, lng); requestAnimationFrame(() => showOut(o)); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
+  mountDrift(el, lat, lng, pop, showOut);
   el.querySelector('.pp3d').onclick = () => open3D(lat, lng, spot ? spot.name : pick ? pick.name : '');
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };
   if (spot) {
@@ -7117,6 +7118,113 @@ function openReading(latlng, title, pick, spot) {
     if (pick) status(`Saved "${name}" to your spots.`);
   };
   pop.openOn(map);
+}
+// ---------- v259: drift and troll lines (Steve, a kite fisherman: "a start and stop of the kite drift or troll") ----------
+// Drift: the boat moves with the surface current plus a little of the wind. Start up-current so the drift carries you across
+// the spot about a third of the way in, and pick up where the water stops scoring (or after an hour with no score to go by).
+// Troll: follow the temp break through the spot a few miles each way, starting at the up-current end.
+const DRIFT = { layer: L.layerGroup().addTo(map), LEEWAY: 0.05, STEP: 5 };   // 5% of the wind: about 1 kt of drift in 20 kt, no drift sock
+function llMove(la, lo, nmE, nmN) { return [la + nmN / 60, lo + nmE / 60 / Math.cos(la * Math.PI / 180)]; }
+function clearDrift(quiet) { DRIFT.layer.clearLayers(); if (!quiet && /drift|troll/i.test($('status').textContent)) status(''); }
+async function driftWind(lat, lon) {
+  try {
+    const W = await Promise.race([nwPoint(lat, lon), new Promise((_, r) => setTimeout(() => r(new Error('slow')), 5000))]);   // never wait long on wind
+    const t = Date.now() + S.fc * 3600e3; let k = 0;
+    W.hours.forEach((h, i) => { if (Math.abs(h - t) < Math.abs(W.hours[k] - t)) k = i; });
+    const ws = W.ws[k], wd = W.wd[k]; if (ws == null || wd == null) return null;
+    const to = (wd + 180) * Math.PI / 180;
+    return { kt: ws, from: wd, u: ws * Math.sin(to), v: ws * Math.cos(to) };
+  } catch (e) { return null; }
+}
+async function planDrift(lat, lon) {
+  if (!S.fc && !S.data.curb && !S.data.hf) { try { S.data.curb = await preCurrents(preZoneAt(L.latLng(lat, lon))); } catch (e) { /* none saved here */ } }
+  const c0 = curAt(lat, lon); if (!c0) return { err: tx('No current reading here, so I can\'t work out the drift. Try a spot farther offshore.') };
+  const wind = await driftWind(lat, lon);
+  const vel = (la, lo) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; if (wind) { u += DRIFT.LEEWAY * wind.u; v += DRIFT.LEEWAY * wind.v; } return [u, v]; };
+  const dry = (la, lo) => { const z = sample(S.data.bathy, la, lo); return z === z && z > -2; };
+  const step = (p, sgn) => { const w = vel(p[0], p[1]); if (!w) return null; const h = DRIFT.STEP / 60 * sgn; const q = llMove(p[0], p[1], w[0] * h, w[1] * h); return dry(q[0], q[1]) ? null : q; };
+  const v0 = vel(lat, lon), kt = Math.hypot(...v0);
+  // walk back up-current 20 min for the start
+  let st = [lat, lon]; for (let m = 0; m < 20; m += DRIFT.STEP) { const q = step(st, -1); if (!q) break; st = q; }
+  const fish = S.data.fish && ['fish', 'ana'].includes(S.prod) ? S.data.fish : null, s0 = fish ? sample(fish, lat, lon) : NaN;
+  const pts = [st]; let p = st, why = 'time';
+  for (let m = DRIFT.STEP; m <= 120; m += DRIFT.STEP) {
+    const q = step(p, 1); if (!q) { why = 'edge'; break; }
+    pts.push(q); p = q;
+    if (m >= 30) {
+      if (s0 === s0) { const s = sample(fish, q[0], q[1]); if (!(s === s) || s < Math.max(40, s0 - 15)) { why = 'water'; break; } }
+      else if (m >= 60) break;
+    }
+  }
+  const mins = (pts.length - 1) * DRIFT.STEP;
+  return { kind: 'drift', pts, mins, kt, dir: (Math.atan2(v0[0], v0[1]) * 180 / Math.PI + 360) % 360, cur: Math.hypot(c0[0], c0[1]) * 1.94384, curTo: (Math.atan2(c0[0], c0[1]) * 180 / Math.PI + 360) % 360, wind, why, scored: s0 === s0 };
+}
+function planTroll(lat, lon) {
+  const g = lineGrid('tl') || S.fishT || S.data.sst; if (!g) return { err: tx('No water temp here to find the break on.') };
+  const d = 0.03, T = (la, lo) => sample(g, la, lo);
+  const grad = (la, lo) => { const nmy = d * 60, nmx = d * 60 * Math.cos(la * Math.PI / 180); const gx = (T(la, lo + d) - T(la, lo - d)) / (2 * nmx), gy = (T(la + d, lo) - T(la - d, lo)) / (2 * nmy); return gx === gx && gy === gy ? [gx, gy] : null; };
+  const g0 = grad(lat, lon); if (!g0 || Math.hypot(...g0) < 0.08) return { err: tx('No clear temp break right here, so there is no line to follow. Troll a wide pattern instead, or tap closer to a break.') };
+  const run = (sgn) => { const out = []; let p = [lat, lon], dir = [-g0[1] * sgn, g0[0] * sgn];
+    for (let k = 0; k < 16; k++) {             // up to 4 nm each way, in quarter miles
+      const gr = grad(p[0], p[1]); if (!gr || Math.hypot(...gr) < 0.05) break;
+      let t = [-gr[1], gr[0]]; if (t[0] * dir[0] + t[1] * dir[1] < 0) t = [-t[0], -t[1]];
+      const n = Math.hypot(...t); dir = [t[0] / n, t[1] / n];
+      const q = llMove(p[0], p[1], dir[0] * 0.25, dir[1] * 0.25); const z = sample(S.data.bathy, q[0], q[1]); if (z === z && z > -2) break;
+      out.push(q); p = q; }
+    return out; };
+  let pts = [...run(-1).reverse(), [lat, lon], ...run(1)];
+  if (pts.length < 5) return { err: tx('The break is too short here to make a trolling run. Troll a wide pattern instead.') };
+  const c = curAt(pts[0][0], pts[0][1]), a = pts[0], b = pts[pts.length - 1];
+  if (c) { const ab = [(b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]]; if (ab[0] * c[0] + ab[1] * c[1] < 0) pts = pts.reverse(); }   // start at the up-current end, so a stop on fish drifts you back along the line
+  let nm = 0; for (let i = 1; i < pts.length; i++) nm += rangeBearing(pts[i - 1], pts[i])[0];
+  return { kind: 'troll', pts, nm, t0: T(lat, lon), up: !!c };
+}
+function drawDrift(r) {
+  clearDrift(true);
+  const col = r.kind === 'drift' ? '#ffd23f' : '#5ad1ff';
+  L.polyline(r.pts, { color: '#000', weight: 7, opacity: 0.7, interactive: false }).addTo(DRIFT.layer);
+  L.polyline(r.pts, { color: col, weight: 3.5, dashArray: r.kind === 'drift' ? '8 6' : null, interactive: false }).addTo(DRIFT.layer);
+  const dot = (p, c, txt) => L.circleMarker(p, { radius: 7, color: '#000', weight: 2, fillColor: c, fillOpacity: 1 }).bindTooltip(txt, { permanent: true, direction: 'right', offset: [8, 0], className: 'wpt-label' }).addTo(DRIFT.layer);
+  // a dot every 15 min; a time on it only when it is at least half a mile from the last one labeled, so a slow drift doesn't pile up
+  if (r.kind === 'drift') { let last = r.pts[0];
+    for (let i = 15 / DRIFT.STEP; i < r.pts.length - 1; i += 15 / DRIFT.STEP) {
+      const m = L.circleMarker(r.pts[i], { radius: 3, color: '#000', weight: 1, fillColor: col, fillOpacity: 1, interactive: false }).addTo(DRIFT.layer);
+      if (rangeBearing(last, r.pts[i])[0] >= 0.5 && rangeBearing(r.pts[i], r.pts[r.pts.length - 1])[0] >= 0.5) { last = r.pts[i]; m.bindTooltip(`${i * DRIFT.STEP} min`, { permanent: true, direction: 'left', offset: [-5, 0], className: 'wpt-label' }); }
+    } }
+  dot(r.pts[0], '#3ce07a', tx('Start'));
+  dot(r.pts[r.pts.length - 1], '#ff5a5a', tx(r.kind === 'drift' ? 'Pick up' : 'End'));
+  status(tx(r.kind === 'drift' ? 'Drift line on the chart. Tap here to clear it.' : 'Troll line on the chart. Tap here to clear it.'), false, () => clearDrift());
+}
+function driftHtml(r) {
+  const a = r.pts[0], b = r.pts[r.pts.length - 1];
+  if (r.kind === 'troll') return `<p>${tx('Follow the {t} break for about {n} nm. Start at the green dot, the up-current end, and troll to the red one.', { t: `${Math.round(r.t0)}°F`, n: r.nm.toFixed(1) })}</p>`
+    + `<p class="drf-ll">${tx('Start')}: ${fmtLL(a[0], a[1])}<br>${tx('End')}: ${fmtLL(b[0], b[1])}</p>`;
+  const why = r.why === 'water' ? tx('Pick up there: past it the water scores lower.') : r.why === 'edge' ? tx('Pick up there: the drift runs into shallow water or out of current readings.') : tx(r.scored ? 'Pick up there: it is still good water, but after 2 hours run back up and start again.' : 'Pick up after about an hour, then run back up to the start.');
+  return `<p>${tx('You drift about {k} kt toward {d} ({b}°T).', { k: r.kt.toFixed(1), d: dir8(r.dir), b: Math.round(r.dir) })} ${r.kt < 0.3 ? tx('That is very little drift, so bump the motor or let the kites pull you across the spot.') : ''}</p>`
+    + `<p>${tx('Start at the green dot, up-current, so the drift carries you over this spot. The drift takes about {m} min.', { m: r.mins })} ${why}</p>`
+    + `<p class="drf-ll">${tx('Start')}: ${fmtLL(a[0], a[1])}<br>${tx('Pick up')}: ${fmtLL(b[0], b[1])}</p>`
+    + `<small>${tx('Current {c} kt toward {cd}', { c: r.cur.toFixed(1), cd: dir8(r.curTo) })}${r.wind ? ` · ${tx('wind {w} kt from {wd}', { w: Math.round(r.wind.kt), wd: dir8(r.wind.from) })}` : ` · ${tx('no wind forecast, current only')}`}. ${tx('Assumes a boat that drifts about 1 kt in 20 kt of wind. A drift sock slows it.')}</small>`;
+}
+function mountDrift(el, lat, lng, pop, showOut) {
+  const out = el.querySelector('.ppDrOut'), btn = el.querySelector('.ppDrift');
+  const go = async (kind) => {
+    out.innerHTML = `<h5 class="pp-h">${tx(kind === 'drift' ? 'Drift line' : 'Troll line')}</h5><p>${tx('Working it out…')}</p>`; btn?.remove();
+    const r = kind === 'drift' ? await planDrift(lat, lng) : planTroll(lat, lng);
+    if (!out.isConnected) return;
+    const other = kind === 'drift' ? 'troll' : 'drift';
+    out.innerHTML = `<h5 class="pp-h">${tx(kind === 'drift' ? 'Drift line' : 'Troll line')}</h5>${r.err ? `<p>${esc(r.err)}</p>` : driftHtml(r)}<div class="pp-btns">${r.err ? '' : `<button type="button" class="drSave">${tx('Save start and end as spots')}</button>`}<button type="button" class="drOther">${tx(other === 'drift' ? 'Drift line instead' : 'Troll line instead')}</button></div>`;
+    if (!r.err) {
+      drawDrift(r);
+      out.querySelector('.drSave').onclick = (e) => {
+        const nm = (el.querySelector('.ppName')?.value || '').trim() || tx(kind === 'drift' ? 'Drift' : 'Troll'), now = new Date().toISOString();
+        [[r.pts[0], tx('start')], [r.pts[r.pts.length - 1], tx(kind === 'drift' ? 'pick up' : 'end')]].forEach(([p, w]) => S.wpts.push({ id: newId(), u: Date.now(), name: `${nm} ${w}`.slice(0, 80), lat: +p[0].toFixed(5), lon: +p[1].toFixed(5), t: now }));
+        saveWpts(); e.target.disabled = true; e.target.textContent = tx('Saved to your spots');
+      };
+    }
+    out.querySelector('.drOther').onclick = () => go(other);
+    requestAnimationFrame(() => showOut(out));
+  };
+  if (btn) btn.onclick = (e) => { e.stopPropagation(); go('drift'); };
 }
 // ---------- Route: tap points to plan a run (legs, bearings, time, fuel), drag them to adjust, save it, then Go ----------
 const BOAT = { kts: 25, gph: 0, ...store.get('boat', {}) };
