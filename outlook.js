@@ -459,6 +459,24 @@
     if (now == null || then == null) return null;
     return (now - then) * (24 / span);
   }
+  // v283 (Tyler: "add today's barometer reading to the outlook and compare it to tomorrow"): the reading now and at 7 AM
+  // tomorrow (the hour the fishing score uses), each with its 24-hour trend in the same words the score uses
+  const presWord = (dp) => (dp <= -6 ? 'dropping fast ahead of a front (fish often feed before it)' : dp <= -1.5 ? 'falling' : dp < 1.5 ? 'steady' : dp < 5 ? 'rising' : 'rising sharply behind a front, often a slow bite');
+  function baroTxt(pres, tomorrowYmd, lon) {
+    if (!pres?.hours?.length) return '';
+    const at = (x) => { let k = -1, bd = 5400e3; pres.hours.forEach((h, i) => { const d = Math.abs(h - x); if (d < bd && pres.p[i] != null) { bd = d; k = i; } }); return k < 0 ? null : pres.p[k]; };
+    const inHg = (p) => `${(p * 0.02953).toFixed(2)} in (${Math.round(p)} mb)`, now = Date.now(), p0 = at(now);
+    if (p0 == null) return '';
+    let d0 = presTrend(pres, now);
+    if (d0 == null) { const p3 = at(now + 3 * 3600e3); if (p3 != null) d0 = (p3 - p0) * 8; }   // no past hours saved: the next 3 hours' trend
+    const t7 = tomorrowYmd ? Date.parse(tomorrowYmd + 'T07:00:00Z') - ((lon ?? -75) / 15) * 3600e3 : null, p1 = t7 ? at(t7) : null, d1 = t7 ? presTrend(pres, t7) : null;
+    let s = `Now ${inHg(p0)}${d0 != null ? `, ${presWord(d0)}` : ''}.`;
+    if (p1 != null) {
+      const ch = p1 - p0, chTxt = Math.abs(ch) < 0.7 ? 'about the same as now' : `${ch > 0 ? 'up' : 'down'} ${Math.abs(ch * 0.02953).toFixed(2)} in from now`;
+      s += ` Tomorrow 7 AM ${inHg(p1)}, ${chTxt}.${d1 != null ? ` Into tomorrow morning it is ${presWord(d1)}, and that is what tomorrow's fishing score uses.` : ''}`;
+    }
+    return s;
+  }
   function waterLine(water, run, tz, lon) {
     const wp = waterPts(water, run); if (!wp) return '';
     const iso = String(water.asof || '').match(/\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?/)?.[0], t = iso ? Date.parse(iso) : NaN;
@@ -672,6 +690,6 @@
     offSeason, mostlyClosed, closedNow, rareHere, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, waters, WATERS, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     wxIndex, wxCell, fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
-    patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,
+    patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing, baroTxt,
   };
 })();

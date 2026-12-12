@@ -373,6 +373,7 @@
         'Bottom fishing?': 'Pesca de fundo?', 'Yes': 'Sim', 'No': 'Não',
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
+        "Barometer": "Barómetro",
         "Newest pass": "Pase más nuevo",
         "A day older": "Un día antes",
         "Two days older": "Dos días antes",
@@ -640,6 +641,7 @@
       STR: {
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
+        "Barometer": "Barômetro",
         "Newest pass": "Passagem mais nova",
         "A day older": "Um dia antes",
         "Two days older": "Dois dias antes",
