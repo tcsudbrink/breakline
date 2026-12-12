@@ -3491,6 +3491,9 @@ const SPECIES = {
   gag: { label: 'Gag grouper', ocean: 'atl', region: 'usse', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 60, 75, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
   redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 63, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },   // v237: was picking 31 ft off the beach. 95% of the commercial catch came from 90-240 ft (SEDAR12-DW-03) and the average trapped fish reaches 20 in near 107 ft (from SEDAR42-DW-15)
   trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'usse', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 45], surfW: 0.15, botW: 0.5, structW: 0.85, bot: [57, 68, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  // v276 (Tyler): mangrove (gray) snapper. Wrecks, reefs and ledges from the beach out to ~20 fm, best 10-120 ft; cold-shy (slow under
+  // the mid-60s, die-offs near 52 F); Carolinas only in summer. FWC and Florida Museum species profiles; SEDAR 75 (gray snapper, 2022).
+  mangrove: { label: 'Mangrove snapper', ocean: 'atl', region: 'mang', bottom: true, t: [64, 70, 88, 92], fm: 1, fmBest: [2, 20], fmMax: 40, surfW: 0.2, botW: 0.55, structW: 0.85, bot: [62, 68, 86, 90], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], winSal: [30.5, 33], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   // v233: New England groundfish. Bottom temp and depth carry the score, because a 35-year survey of 24 fish found they matter more than bottom
   // type (Methratta & Link 2006); real bottom samples (bed) and ledges add to it. Windows from NOAA's habitat papers: cod NE-190, haddock
@@ -3701,6 +3704,7 @@ async function loadFx(k, lev) {
 const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6,
   usse: (la, lo) => la > 24.3 && la < 35.6 && !(la < 27.4 && lo > -79.6),   // v261 (round 18): red snapper, gag and triggerfish are US Gulf and Southeast fish, not Caribbean Mexico or the Bahamas
   bsb: (la) => la > 32,
+  mang: (la, lo) => la > 17 && la < 35.6 && lo < -64 && lo > -98,   // v276: Florida, the Gulf, the Bahamas and Caribbean, the Carolinas in summer
   gt: (la) => la < 42, sword: (la, lo) => !(lo < -115 && lo > -150 && la > 42),   // v249: golden tile aren't normally in the Gulf of Maine (NOAA longline survey, 2026); West Coast swords are a California fishery, with no record we could find of a rod fishery off Oregon or Washington
   cod: (la, lo) => la > 39.2 && la < 47.5 && lo < -60, had: (la, lo) => la > 40.3 && la < 47.5 && lo > -71 && lo < -60, pol: (la, lo) => la > 40.3 && la < 47.5 && lo > -72.3 && lo < -60 };   // v233
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
@@ -10076,7 +10080,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); });
   // ---------- v205: the chat opens by asking what you're after and where you're leaving from (no question is used up until it has both) ----------
   const POP = ['yellowfin', 'bluefin', 'mahi', 'wahoo', 'bigeye', 'dorado', 'sailA', 'sailP', 'white', 'blue', 'blueP', 'striped', 'striper', 'kingmack', 'cobia', 'reddrum', 'snook', 'tarpon'];
-  const IDEAS = ["Where's the nearest temp break to my inlet?", 'How do the seas look tomorrow morning?', "I'm out here and the water doesn't look right. Which way?"];
+  const IDEAS = ["Where's the nearest temp break to my inlet?", 'Any lesser-known bottom spots near my inlet? Small ledges and wrecks the crowds skip.', 'How do the seas look tomorrow morning?', "I'm out here and the water doesn't look right. Which way?"];
   const chip = (txt, act, v, on) => `<button type="button" class="ask-chip${on ? ' on' : ''}" data-act="${act}" data-v="${sx(v ?? '')}">${sx(txt)}</button>`;
   const fishList = () => [...$('species').options].map((o) => [o.value, o.textContent]);
   function fishChips(all) {
@@ -10119,7 +10123,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   // what anglers type for a fish, by species key (first one scored in their area wins)
   const ALIAS = { yellowfin: 'yft|atun aleta amarilla|aleta amarilla|atum amarelo|albacora laje', bluefin: 'bft|atun rojo|atun azul|atum azul|giants', bigeye: 'bet|patudo', mahi: 'dolphin|dorado|dourado|mahi mahi', dorado: 'dolphin|mahi|dourado|mahi mahi',
-    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
+    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', mangrove: 'mangrove|mangroves|mango|mangos|gray snapper|grey snapper|pargo prieto|caranha', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
   // something typed while the chat is asking: an answer if it reads like one, otherwise it's their own question
   function guided(q) {
     const g = ASK.guide; if (!g) return false;

@@ -5,6 +5,8 @@
  *      which were filled in between old soundings.
  *   2. NOAA NCEI sonar mosaics: the gridded surveys (BAG) and raw multibeam (~90 m, worldwide), laid over water the first source only filled in.
  *   3. GMRT (Lamont-Doherty): multibeam sonar for the rest of the world, ~60 to 100 m where a ship has mapped it.
+ *   3b. v275: volunteer boat sonar (NOAA Crowdsourced Bathymetry, gridded by csb.py to ~110 m cells on our tile bucket):
+ *      where the bottom was only filled in, the surface is nudged toward what boats really read, smoothly, never over a survey.
  *   4. NOAA NCEI DEM mosaic: everywhere, coarse offshore. It answers in half a second, so it draws first and the others sharpen it.
  */
 (() => {
@@ -12,8 +14,12 @@
 const S3 = 'https://noaa-ocs-nationalbathymetry-pds.s3.amazonaws.com/';
 const NCEI = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/', DEM = 'DEM_mosaics/DEM_all', BAG = 'bag_bathymetry', MB = 'multibeam_mosaic';
 const GMRT = 'https://www.gmrt.org/services/GridServer';
+const CSB = 'https://breakline-tiles.tcsudbrink.workers.dev/csb/';
 const FM = 1.8288, D2R = Math.PI / 180, clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = (lo) => ((((lo + 180) % 360) + 360) % 360) - 180;
+// v275: every request gets its own time limit, so a stalled server falls back to the next source instead of leaving
+// "Loading the bottom…" up for minutes (Tyler, Dec 11: NOAA's image server hung)
+const within = (sig, ms) => { try { return AbortSignal.any([sig, AbortSignal.timeout(ms)].filter(Boolean)); } catch (e) { return sig; } };
 
 // ---------- lat/lon to UTM meters (GRS80) ----------
 function utm(lat, lon, zone) {
@@ -28,7 +34,7 @@ function utm(lat, lon, zone) {
 // ---------- a small reader for NOAA's GeoTIFFs: only the header and the blocks under the box ----------
 const inflate = async (buf) => new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
 async function range(url, a, n, sig) {
-  const r = await fetch(url, { headers: { Range: `bytes=${a}-${a + n - 1}` }, signal: sig });
+  const r = await fetch(url, { headers: { Range: `bytes=${a}-${a + n - 1}` }, signal: within(sig, 15000) });
   if (r.status === 206) return r.arrayBuffer();
   try { r.body?.cancel(); } catch { /* done with it */ }
   const e = new Error(`tile ${r.status}`); e.status = r.status; throw e;
@@ -74,7 +80,7 @@ const SRC = new Map();
 function sources(url, sig) {
   if (SRC.has(url)) return SRC.get(url);
   const p = (async () => {
-    const d = new DOMParser().parseFromString(await (await fetch(`${url}.aux.xml`, { signal: sig })).text(), 'text/xml'), t = d.querySelector('GDALRasterAttributeTable'), m = new Map(); if (!t) return m;
+    const d = new DOMParser().parseFromString(await (await fetch(`${url}.aux.xml`, { signal: within(sig, 10000) })).text(), 'text/xml'), t = d.querySelector('GDALRasterAttributeTable'), m = new Map(); if (!t) return m;
     const N = [...t.querySelectorAll('FieldDefn > Name')].map((x) => x.textContent), iv = N.indexOf('value'), ic = N.indexOf('bathy_coverage'), iy = N.indexOf('survey_date_end'), id = N.indexOf('source_survey_id');
     for (const r of t.querySelectorAll('Row')) { const f = r.querySelectorAll('F'); 
       // sonar = multibeam or lidar that covered the bottom. Old lead-line and single-beam surveys, and anything named ".interpolated", were filled in between soundings
@@ -93,7 +99,7 @@ const urlOf = (r) => `${S3}BlueTopo/${r[0]}/BlueTopo_${r[0]}_${r[1]}.tiff`;
 async function openTile(r, sig) {
   try { return await tiff(urlOf(r), sig); } catch (e) {
     if (e.status !== 404 && e.status !== 403) throw e;
-    const x = await (await fetch(`${S3}?list-type=2&prefix=BlueTopo/${r[0]}/`, { signal: sig })).text(), m = [...x.matchAll(/_(\d{8})\.tiff</g)].pop(); if (!m) throw e;
+    const x = await (await fetch(`${S3}?list-type=2&prefix=BlueTopo/${r[0]}/`, { signal: within(sig, 10000) })).text(), m = [...x.matchAll(/_(\d{8})\.tiff</g)].pop(); if (!m) throw e;
     r[1] = +m[1]; return tiff(urlOf(r), sig);
   }
 }
@@ -111,7 +117,7 @@ function bil(v, nx, ny, x, y) {
 }
 async function fromNcei(svc, B, sig) {
   const N = B.N, w = wrap(B.w), e = w + B.dLon * (N - 1), n = B.s + B.dLat * (N - 1), hx = B.dLon / 2, hy = B.dLat / 2;
-  const r = await fetch(`${NCEI}${svc}/ImageServer/exportImage?bbox=${(w - hx).toFixed(6)},${(B.s - hy).toFixed(6)},${(e + hx).toFixed(6)},${(n + hy).toFixed(6)}&bboxSR=4326&imageSR=4326&size=${N},${N}&format=bsq&pixelType=F32&interpolation=RSP_CubicConvolution&f=image`, { signal: sig });
+  const r = await fetch(`${NCEI}${svc}/ImageServer/exportImage?bbox=${(w - hx).toFixed(6)},${(B.s - hy).toFixed(6)},${(e + hx).toFixed(6)},${(n + hy).toFixed(6)}&bboxSR=4326&imageSR=4326&size=${N},${N}&format=bsq&pixelType=F32&interpolation=RSP_CubicConvolution&f=image`, { signal: within(sig, svc === DEM ? 10000 : 14000) });
   const buf = await r.arrayBuffer(); if (buf.byteLength < N * N * 4) throw new Error('no depth');
   const raw = new Float32Array(buf, 0, N * N), z = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const v = raw[(N - 1 - j) * N + i]; z[j * N + i] = Math.abs(v) < 12000 && (svc === DEM || v < -1) ? v : NaN; }
@@ -128,11 +134,60 @@ function lay(F, src, shallowest) {
   return n;
 }
 
+// ---------- v275: volunteer boat sonar ----------
+let csbIdx = null; const csbTiles = new Map();
+const csbIndex = () => (csbIdx ||= fetch(`${CSB}index.json`, { signal: within(null, 8000) }).then((r) => (r.ok ? r.json() : null)).then((j) => j?.csb || null).catch(() => { csbIdx = null; return null; }));
+function csbTile(ver, name) {
+  const key = `${ver}/${name}`; if (csbTiles.has(key)) return csbTiles.get(key);
+  const p = fetch(`${CSB}${key}.gz`, { signal: within(null, 10000) }).then((r) => { if (!r.ok) throw new Error(`csb ${r.status}`); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })
+    .then((b) => new DataView(b)).catch((e) => { csbTiles.delete(key); throw e; });
+  csbTiles.set(key, p); if (csbTiles.size > 40) csbTiles.delete(csbTiles.keys().next().value);
+  return p;
+}
+// the boat soundings that fall in the box: z (m, negative down; NaN where no boat has been), one value per box cell
+async function fromCsb(B, sig) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const ix = await csbIndex(); if (!ix || sig?.aborted) return null;
+  const N = B.N, w = wrap(B.w), e = w + B.dLon * (N - 1), n = B.s + B.dLat * (N - 1), want = [];
+  for (let a = Math.floor(B.s); a <= Math.floor(n); a++) for (let b = Math.floor(w); b <= Math.floor(e); b++) if (ix.tiles[`${a}_${b}`]) want.push([a, b]);
+  if (!want.length) return null;
+  const sum = new Float32Array(N * N), cnt = new Float32Array(N * N); let hits = 0;
+  for (const [a, b] of want) {
+    const dv = await csbTile(ix.ver, `${a}_${b}`).catch(() => null); if (!dv || sig?.aborted) continue;
+    for (let o = 0; o + 7 <= dv.byteLength; o += 7) {
+      const la = a + (dv.getUint16(o, true) + 0.5) / 1000, lo = b + (dv.getUint16(o + 2, true) + 0.5) / 1000;
+      const x = Math.round((lo - w) / B.dLon), y = Math.round((la - B.s) / B.dLat); if (x < 0 || y < 0 || x >= N || y >= N) continue;
+      const k = y * N + x, c = Math.min(10, dv.getUint8(o + 6)); sum[k] -= dv.getUint16(o + 4, true) / 10 * c; cnt[k] += c; hits++;
+    }
+  }
+  if (!hits) return null;
+  const z = new Float32Array(N * N).fill(NaN); for (let k = 0; k < z.length; k++) if (cnt[k]) z[k] = sum[k] / cnt[k];
+  return { z, hits };
+}
+// nudge the filled-in bottom toward the boat soundings. Boats run lines, so the differences are spread a few hundred
+// metres either side and faded out, instead of pasting tracks in (that would shade as stripes that aren't on the bottom).
+// Cells a full survey mapped (F.ok) are never touched. Returns the share of filled-in water that moved.
+function nudge(F, C, cell) {
+  const N = Math.sqrt(F.z.length), r = Math.max(2, Math.round(250 / cell)), d = new Float32Array(N * N), m = new Float32Array(N * N);
+  let n = 0; for (let k = 0; k < d.length; k++) { const c = C.z[k], f = F.z[k]; if (!F.ok[k] && c === c && c < -1 && f === f && Math.abs(c - f) < Math.max(40, -0.5 * f)) { d[k] = c - f; m[k] = 1; n++; } }
+  if (n < 3) return 0;
+  const blur = (v) => { const t = new Float32Array(v.length), q = 2 * r + 1;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let j = 0; j < N; j++) { let s = 0; for (let i = -r; i <= r; i++) s += v[j * N + clamp(i, 0, N - 1)]; for (let i = 0; i < N; i++) { t[j * N + i] = s / q; s += v[j * N + Math.min(N - 1, i + r + 1)] - v[j * N + Math.max(0, i - r)]; } }
+      for (let i = 0; i < N; i++) { let s = 0; for (let j = -r; j <= r; j++) s += t[clamp(j, 0, N - 1) * N + i]; for (let j = 0; j < N; j++) { v[j * N + i] = s / q; s += t[Math.min(N - 1, j + r + 1) * N + i] - t[Math.max(0, j - r) * N + i]; } }
+    }
+    return v; };
+  blur(d); blur(m);
+  let moved = 0, open = 0;
+  for (let k = 0; k < d.length; k++) { if (F.ok[k] || F.z[k] !== F.z[k] || F.z[k] > -0.3) continue; open++; const W = m[k]; if (W > 1e-4) { const a = Math.min(1, W * (2 * r + 1)); F.z[k] += a * d[k] / W; if (a > 0.5) moved++; } }
+  return open ? moved / open : 0;
+}
+
 async function fromGmrt(B, sig) {
   const N = B.N, w0 = wrap(B.w), p = 0.01;
   const get = async (layer) => {
     const q = new URLSearchParams({ minlongitude: (w0 - p).toFixed(4), maxlongitude: (w0 + B.dLon * (N - 1) + p).toFixed(4), minlatitude: (B.s - p).toFixed(4), maxlatitude: (B.s + B.dLat * (N - 1) + p).toFixed(4), format: 'esriascii', resolution: B.nm > 14 ? 'high' : 'max', layer });
-    const r = await fetch(`${GMRT}?${q}`, { signal: sig }); if (!r.ok) throw new Error(`gmrt ${r.status}`);
+    const r = await fetch(`${GMRT}?${q}`, { signal: within(sig, 15000) }); if (!r.ok) throw new Error(`gmrt ${r.status}`);
     const L = (await r.text()).split(/\r?\n/), H = {}; let k = 0;
     while (/^(ncols|nrows|xll|yll|cell|nodata)/i.test(L[k] || '')) { const [a, b] = L[k++].trim().split(/\s+/); H[a.toLowerCase()] = +b; }
     const nx = H.ncols, ny = H.nrows, v = new Float32Array(nx * ny).fill(NaN); if (!(nx > 1 && ny > 1)) throw new Error('gmrt: no grid');
@@ -306,7 +361,7 @@ function open(o) {
     const pct = w ? Math.round(100 * s / w) : 0, [y, yn] = [...ys].sort((a, b) => b[1] - a[1])[0] || [];
     if (info.kind === 'dem') return tx("Only rough depth data here right now, so ledges and wrecks won't show.");
     const who = info.kind === 'blue' ? tx('NOAA sonar surveys and soundings, up to {n} m detail.', { n: Math.round(Math.max(info.res, B.cell)) }) : tx('Ship sonar from GMRT and NOAA, about {n} m detail.', { n: Math.round(Math.max(60, B.cell)) });
-    return `${who} ${pct >= 90 ? (yn > s / 2 ? tx('Fully mapped by sonar, mostly in {y}.', { y }) : tx('Fully mapped by sonar.')) : pct >= 5 ? tx('{p}% of this box was fully mapped by sonar. The rest is filled in, so ledges there can be missing.', { p: pct }) : tx('Not fully mapped by sonar yet: the shape is filled in between soundings, so ledges can be missing.')} ${tx('Not for navigation.')}`;
+    return `${who} ${pct >= 90 ? (yn > s / 2 ? tx('Fully mapped by sonar, mostly in {y}.', { y }) : tx('Fully mapped by sonar.')) : pct >= 5 ? tx('{p}% of this box was fully mapped by sonar. The rest is filled in, so ledges there can be missing.', { p: pct }) : tx('Not fully mapped by sonar yet: the shape is filled in between soundings, so ledges can be missing.')}${pct < 90 && info.vol >= 0.02 ? ` ${tx('Volunteer boat sonar sharpened {p}% of the filled-in part.', { p: Math.max(2, Math.round(100 * info.vol)) })}` : ''} ${tx('Not for navigation.')}`;
   }
   async function load(nm) {
     const my = ++run; V.ac.abort(); V.ac = new AbortController(); const sig = V.ac.signal, live = () => my === run && V?.el === el;
@@ -315,14 +370,14 @@ function open(o) {
     $('.msg').hidden = false; $('.msg').textContent = tx('Loading the bottom…'); $('.src').textContent = ''; kick();
     let base = null, fine = null; const soft = (what) => (e) => { if (live()) console.warn(`3-D bottom, ${what}`, e.message); return null; };
     const rough = fromNcei(DEM, B, sig).then((z) => { base = z; if (live() && !fine) { setZ(z.slice(), new Uint8Array(N * N), null); $('.src').textContent = tx('Rough depth first. Loading the detailed survey…'); } }).catch(soft('rough'));
-    const sonar = [BAG, MB].map((q) => fromNcei(q, B, sig).catch(soft(q)));
+    const sonar = [BAG, MB].map((q) => fromNcei(q, B, sig).catch(soft(q))), boats = fromCsb(B, sig).catch(soft('boats'));
     const b = typeof DecompressionStream === 'undefined' ? null : await fromBlue(B, sig).catch(soft('NOAA')); if (!live()) return;
     if (b && b.have > N * N * 0.5) { fine = b; info = { kind: 'blue', res: b.res }; }
     else {
       const g = await fromGmrt(B, sig).catch(soft('GMRT')); if (!live()) return;
       if (g) { fine = g; info = { kind: 'gmrt' }; if (b) for (let k = 0; k < g.z.length; k++) if (b.ok[k]) { g.z[k] = b.z[k]; g.ok[k] = 1; } } else if (b) { fine = b; info = { kind: 'blue', res: b.res }; }
     }
-    if (fine) { const [g1, g2] = await Promise.all(sonar); if (!live()) return; if (g1) lay(fine, g1, -3); if (g2) lay(fine, g2, -60); }   // raw multibeam is too rough to trust on the shallow shelf
+    if (fine) { const [g1, g2] = await Promise.all(sonar); if (!live()) return; if (g1) lay(fine, g1, -3); if (g2) lay(fine, g2, -60); const c = await boats; if (!live()) return; info.vol = c ? nudge(fine, c, B.cell) : 0; }   // raw multibeam is too rough to trust on the shallow shelf
     if (!fine || fine.z.some((v) => v !== v)) { await rough; if (!live()) return; if (fine && base) for (let k = 0; k < base.length; k++) if (fine.z[k] !== fine.z[k]) fine.z[k] = base[k]; }
     if (fine) setZ(fine.z, fine.ok, fine.yr || null);
     if (!Z) { $('.msg').hidden = false; $('.msg').textContent = tx("Couldn't load the bottom. Check your signal and try again."); return; }
@@ -409,10 +464,10 @@ async function depthBox(lat, lon, nm, N, sig) {
     if (g) { fine = g; kind = 'gmrt'; if (b) for (let k = 0; k < g.z.length; k++) if (b.ok[k]) { g.z[k] = b.z[k]; g.ok[k] = 1; } } else if (b) { fine = b; kind = 'blue'; }
   }
   if (!fine) return null;
-  const [g1, g2] = await Promise.all([BAG, MB].map((q) => fromNcei(q, B, sig).catch(() => null)));
-  if (g1) lay(fine, g1, -3); if (g2) lay(fine, g2, -60);
+  const [g1, g2, c] = await Promise.all([...[BAG, MB].map((q) => fromNcei(q, B, sig).catch(() => null)), fromCsb(B, sig).catch(() => null)]);
+  if (g1) lay(fine, g1, -3); if (g2) lay(fine, g2, -60); const vol = c ? nudge(fine, c, B.cell) : 0;
   let ok = 0; for (let k = 0; k < fine.ok.length; k++) ok += fine.ok[k];
-  return { ...B, z: fine.z, ok: fine.ok, kind, sonar: ok / fine.ok.length };
+  return { ...B, z: fine.z, ok: fine.ok, kind, sonar: ok / fine.ok.length, vol };
 }
-window.BL3D = { open, close, depthBox, get view() { return V?.dbg; } };
+window.BL3D = { open, close, depthBox, fromCsb, nudge, get view() { return V?.dbg; } };
 })();

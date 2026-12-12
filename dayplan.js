@@ -16,6 +16,7 @@ const H = 3600e3, MIN = 60e3;
 const $id = (i) => document.getElementById(i);
 const DP = { day: 0, plan: null, list: null, key: '', no: { bot: [], top: [], deep: [] }, tok: 0, skip: {}, layer: L.layerGroup().addTo(map) };
 const OPT = { out: true, troll: true, home: true, bot: 'best', top: 'best', leave: '', back: '16:00', drop: 1, deep: false, dp: 'best', deepH: 2, how: 'troll', ...store.get('dayOpt', {}) };
+if (OPT.botOn == null) OPT.botOn = !!(OPT.out || OPT.home);   // v276: one yes/no replaces the out / home ticks
 const kite = () => OPT.how === 'kite';     // v260: the surface stops are fished by trolling or kite fishing (Steve: "plan the drifts")
 const topWord = (s) => (s.dk === 'kite' ? 'Kite fish' : 'Troll');
 const saveOpt = () => store.set('dayOpt', OPT);
@@ -87,7 +88,7 @@ function choices(grp) {                                             // every fis
 }
 const OPTK = { bot: 'bot', top: 'top', deep: 'dp' };
 const LAST = new Set(['falsealb', 'bonito', 'mako', 'spanish']);                 // few people plan a day around these: "Best" uses them only when nothing else is in season
-const noBot = () => !choices('bot').length, noDeep = () => !choices('deep').length, wantOut = () => OPT.out && !noBot(), wantHome = () => OPT.home && !noBot();   // we don't score any bottom fish on that coast (the Pacific so far)
+const noBot = () => !choices('bot').length, noDeep = () => !choices('deep').length, wantOut = () => OPT.botOn && !noBot(), wantHome = () => OPT.botOn && !noBot();   // we don't score any bottom fish on that coast (the Pacific so far)
 // what this plan really does: a part you ticked is left out when nothing scores well for it (DP.skip)
 const doOut = () => wantOut() && !DP.skip.bot, doHome = () => wantHome() && !DP.skip.bot, doTroll = () => OPT.troll && !DP.skip.top;
 const poolOf = (grp, d) => {
@@ -164,9 +165,11 @@ function between(a, b) {                                            // nm from s
 
 // ---------- putting the day together ----------
 // value of fishing one stop from a to b: score (squared, so a better spot is worth some running) x the hours, weighted by feeding time
+// v276: when the forecast has the wind building through the day (DP.late), an afternoon hour far offshore is worth less,
+// so the far water comes first and the drops close to the inlet are saved for the ride home
 function worth(x, a, b, sun) {
-  let v = 0; const q = (x.s / 100) ** 2;
-  for (let t = a; t < b - 1; t += 15 * MIN) { const f = Math.min(1, (b - t) / (15 * MIN)); v += q * 0.25 * f * bite(x.k, t, sun); }
+  let v = 0; const q = (x.s / 100) ** 2, far = DP.late ? clamp(((x.home || 0) - 8) / 20, 0, 1) : 0;
+  for (let t = a; t < b - 1; t += 15 * MIN) { const f = Math.min(1, (b - t) / (15 * MIN)), late = far ? 1 - 0.35 * far * clamp((hourOf(t) - 12) / 3, 0, 1) : 1; v += q * 0.25 * f * bite(x.k, t, sun) * late; }
   return v;
 }
 // keep = cells that must stay, by slot: { out, top, deep, home }. A midday drop splits the trolling: troll, drop, troll again.
@@ -201,10 +204,12 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
       if (keep.deep && X && X.c !== keep.deep) continue;
       nearX = true;
       const hub = T || X, cand = near(B0, hub, X ? 7 : hub ? 12 : 40);
-      for (const a of doOut() ? cand : [null]) for (const b of doHome() ? cand : [null]) {
+      // v276: the planner decides: a drop on the way out, on the way home, or both, whichever makes the better day (at least one)
+      for (const a of doOut() ? [null, ...cand] : [null]) for (const b of doHome() ? [null, ...cand] : [null]) for (const dl of (a || b) && (T || X) ? [0.75, 1, 1.5] : [1]) {
+        if ((doOut() || doHome()) && !a && !b) continue;
         if ((a && b && (a === b || between(a, b) < 2)) || (a && X && between(a, X) < 1) || (b && X && between(b, X) < 1) || (keep.out && a?.c !== keep.out) || (keep.home && b?.c !== keep.home)) continue;
         nearB = true;
-        const go = (mid, lens) => tryIt([a && { ...a, slot: 'out' }, ...mid, b && { ...b, slot: 'home' }].filter(Boolean), [a && OPT.drop, ...lens, b && OPT.drop].filter((x) => x != null));
+        const go = (mid, lens) => tryIt([a && { ...a, slot: 'out' }, ...mid, b && { ...b, slot: 'home' }].filter(Boolean), [a && dl, ...lens, b && dl].filter((x) => x != null));
         const t = T && { ...T, slot: 'top' }, x = X && { ...X, slot: 'deep' };
         if (t && x) { for (const f of [0.15, 0.3, 0.45, 0.6, 0.75]) go([t, x, t], [{ f }, OPT.deepH, { f: 1 - f }]); go([t, x], [{ f: 1 }, OPT.deepH]); go([x, t], [OPT.deepH, { f: 1 }]); }
         else if (t) go([t], [{ f: 1 }]);
@@ -223,7 +228,7 @@ async function build(keep) {
   $id('dayOut').innerHTML = ''; $id('dayPanel').classList.remove('done'); msg.className = 'hint'; DP.plan = null; DP.skip = {}; store.set('dayPlan', null); clearMap();
   const bad = (t) => { if (live()) { msg.textContent = t; msg.className = 'hint err'; $id('dayGo').disabled = false; } };
   if (noDeep()) OPT.deep = false;
-  if (!doOut() && !doTroll() && !doHome() && !OPT.deep) return bad(tx('Tick at least one: a bottom drop or trolling.'));
+  if (!doOut() && !doTroll() && !doHome() && !OPT.deep) return bad(tx('Say yes to bottom fishing, trolling or both.'));
   if (!home()) return bad(tx('Pick a home port first.'));
   if (back - leave < 2 * H) return bad(d === 0 && leave > atClock(d, OPT.leave || autoLeave(d)) ? tx('Not enough of today is left. Pick another day, or get back later.') : tx('Give it at least two hours between leaving and getting back.'));
   $id('dayGo').disabled = true;
@@ -246,6 +251,7 @@ async function build(keep) {
       } DP.key = key; DP.at = Date.now();
     }
     say(tx('Fitting the day together…')); await wait(0);
+    { const o = await Promise.race([olLoad().catch(() => null), wait(5000)]); if (!live()) return; const w = o?.port === S.home ? o.days.find((x) => x.ymd === ymdOf(d)) : null; DP.late = !!w?.why?.some((t) => /^wind building/.test(t)); }
     // one half came up empty: plan the other and say so
     if (doTroll() && !DP.list.tops.length && (DP.list.bots.length || (OPT.deep && DP.list.deeps.length))) DP.skip.top = true;
     else if ((doOut() || doHome()) && !DP.list.bots.length && DP.list.tops.length) DP.skip.bot = true;
@@ -267,7 +273,7 @@ async function build(keep) {
     const w = ol?.port === S.home ? ol.days.find((x) => x.ymd === ymdOf(d)) : null, p = home();
     // v250: the next good day after the one picked, else the closest one before it (Monday said "nothing better" with a good Sunday ahead)
     const nd = w && w.cls === 'poor' ? [d + 1, d + 2, d + 3, d + 4, d + 5, d + 6, d - 1, d - 2, d - 3, d - 4, d - 5].filter((i) => i > 0 && i < 7).find((i) => ol.days.some((x) => x.ymd === ymdOf(i) && x.cls !== 'poor' && !(x.warnRank > 0))) : null;      // the next day worth planning
-    DP.plan = { tip, skip: { ...DP.skip }, home: [p[0], p[1], p[2]], off: off(), ymd: ymdOf(d), leave, end: r.end, nm: r.nm, legs: r.legs, kts: BOAT.kts, gph: BOAT.gph, sun,
+    DP.plan = { tip, late: DP.late, skip: { ...DP.skip }, home: [p[0], p[1], p[2]], off: off(), ymd: ymdOf(d), leave, end: r.end, nm: r.nm, legs: r.legs, kts: BOAT.kts, gph: BOAT.gph, sun,
       wx: w ? { label: w.label, cls: w.cls, seas: BLOutlook.seasTxt(w), wind: BLOutlook.windTxt(w), warn: w.warn || '', rank: w.warnRank || 0, at: ol.at, next: nd ?? null } : null,
       stops: r.stops.map((x, i) => ({ lat: +x.lat.toFixed(5), lon: +x.lon.toFixed(5), k: x.k, c: x.c, grp: x.grp, slot: x.slot, s: Math.round(x.s), fm: x.fm, a: r.plan[i][0], b: r.plan[i][1] })) };
     if (DP.plan.stops.some((s) => s.grp !== 'top' || kite())) { say(tx('Planning the drifts…')); await planDrifts(DP.plan, live); if (!live()) return; }
@@ -375,7 +381,7 @@ function show(fit) {
   const wx = P.wx ? `<p class="dp-wx ol-${P.wx.cls}">${P.wx.warn ? `<b>NOAA ${esc(P.wx.warn)}.</b> ` : ''}<b>${esc(tx(P.wx.label))}</b>: ${esc(P.wx.seas)} · ${esc(P.wx.wind)}</p>${stay ? `<p class="dp-tip dp-stay"><b>${tx("We'd stay in.")}</b> ${tx('The plan below is only for a day with better weather.')}${P.wx.next != null ? `<button data-a="day" data-d="${P.wx.next}">${tx('Plan {d} instead', { d: esc(dayName(P.wx.next, true)) })}</button>` : ` ${tx('Nothing better in the 7-day forecast yet.')}`}</p>` : ''}` : `<p class="hint">${tx("Couldn't get the seas and wind for that day. Check the marine forecast before you go.")}</p>`;
   const when = new Date(`${P.ymd}T12:00:00Z`).toLocaleDateString(lang(), { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
   $id('dayPanel').classList.add('done'); $id('dayPanel').scrollTop = 0;
-  el.innerHTML = `<p class="dp-head"><b>${esc(when)}</b><button data-a="change">${tx('Change')}</button></p>${wx}${stay ? `<details class="dp-any"${DP.any === P.ymd ? ' open' : ''}><summary>${tx('Show the plan anyway')}</summary>` : ''}<ol class="dp-list">${row(hm(P.leave), `<b>${tx('Leave {p}', { p: esc(P.home[0]) })}</b>`)}${P.stops.map((s, i) => (L0[i].nm < 0.5 ? '' : run(L0[i], i ? P.stops[i - 1].b : P.leave, s.a)) + row(`${hm(s.a)}`, `<b>${i + 1}. ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom fish')}: ${esc(tx(label(s.k)))}</b> <span class="dp-s">${s.s}/100</span>
+  el.innerHTML = `<p class="dp-head"><b>${esc(when)}</b><button data-a="change">${tx('Change')}</button></p>${wx}${P.late && !stay ? `<p class="hint">${tx('The wind builds in the afternoon, so the far water comes first and the close drops wait for the ride home.')}</p>` : ''}${stay ? `<details class="dp-any"${DP.any === P.ymd ? ' open' : ''}><summary>${tx('Show the plan anyway')}</summary>` : ''}<ol class="dp-list">${row(hm(P.leave), `<b>${tx('Leave {p}', { p: esc(P.home[0]) })}</b>`)}${P.stops.map((s, i) => (L0[i].nm < 0.5 ? '' : run(L0[i], i ? P.stops[i - 1].b : P.leave, s.a)) + row(`${hm(s.a)}`, `<b>${i + 1}. ${tx(s.grp === 'top' ? topWord(s) : s.grp === 'deep' ? 'Deep drop' : 'Bottom fish')}: ${esc(tx(label(s.k)))}</b> <span class="dp-s">${s.s}/100</span>
       <small>${tx('Until {t}', { t: hm(s.b) })} (${dur(r5(s.b) - r5(s.a))}) · ${fmtLL(s.lat, s.lon)} · ${fmTxt(s.fm)}</small>${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}
       ${shutLine(s, P)}${rareLine(s)}${driftList(s)}<small class="dp-why">${s.s < 50 ? `<b>${tx('Slow: this is the best we could find for them.')}</b> ` : ''}${esc(timing(s, P.sun))}</small>
       <span class="dp-btns"><button data-i="${i}" data-a="why">${tx('Why here')}</button>${s.grp !== 'top' ? `<button data-i="${i}" data-a="3d">${tx('3-D bottom')}</button>` : ''}<button data-i="${i}" data-a="next">${tx('Another spot')}</button></span>`, s.grp)).join('')}${run(L0[L0.length - 1], P.stops[P.stops.length - 1].b, P.end)}${row(hm(P.end), `<b>${tx('Back at the dock')}</b>`)}</ol>${P.skip?.far ? `<p class="dp-tip">${tx('The trolling water is too far for this day: about {h} of running. So this is a bottom day. Get back later or speed up to add it.', { h: dur(P.skip.far * H) })}</p>` : P.skip?.top ? `<p class="dp-tip">${tx('Nothing to troll for scores well inside your run, so this is a bottom day.')}</p>` : P.skip?.bot ? `<p class="dp-tip">${tx('No bottom spot scores well close enough, so this is a trolling day.')}</p>` : ''}${P.tip ? `<p class="dp-tip">${tx('<b>{f} water scoring {s}/100</b> is close by, about {n} nm more running. Drop for them at midday?', { f: esc(tx(label(P.tip.k))), s: P.tip.s, n: P.tip.nm })} <button data-a="deep">${tx('Add a midday drop')}</button></p>` : ''}
@@ -418,34 +424,30 @@ function form() {
     <div class="row2"><span class="lbl">${tx('Leaving from')}</span><button type="button" class="port-btn" id="dayPort">${esc(S.home || tx('Pick a port'))}</button></div>
     <div class="dp-two"><label>${tx('Leave')}<input type="time" id="dayLeave" step="900" value="${OPT.leave || autoLeave(d)}"></label><label>${tx('Back by')}<input type="time" id="dayBack" step="900" value="${OPT.back}"></label></div>
     <div class="dp-two"><label>${tx('Cruise, kt')}<input type="number" id="dayKts" min="3" max="80" value="${BOAT.kts}"></label><label>${tx('Max run, nm')}<input type="number" id="dayRun" min="20" max="200" step="5" value="${S.maxRun}"></label></div>
-    ${noBot() ? '' : `<div class="row2"><span class="lbl">${tx('Bottom fishing?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-yn="${v}" class="${!!v === (wantOut() || wantHome()) ? 'on' : ''}" aria-pressed="${!!v === (wantOut() || wantHome())}">${tx(l)}</button>`).join('')}</span></div>`}
-    <label${!noBot() && !(wantOut() || wantHome()) ? ' hidden' : ''}><input type="checkbox" id="dayA"${wantOut() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way out')}</label>
-    <label><input type="checkbox" id="dayT"${OPT.troll ? ' checked' : ''}> ${tx('Fish the surface')}</label>
+    ${noBot() ? `<p class="hint">${tx("We don't score reef and bottom fish on this coast yet.")}</p>` : `<div class="row2"><span class="lbl">${tx('Bottom fishing?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-yn="${v}" class="${!!v === OPT.botOn ? 'on' : ''}" aria-pressed="${!!v === OPT.botOn}">${tx(l)}</button>`).join('')}</span></div>`}
+    <div class="row2"${wantOut() ? '' : ' hidden'}><span class="lbl">${tx('Bottom fish')}</span><select id="dayBot">${opt('bot')}</select></div>
+    ${noDeep() || !wantOut() ? '' : `<label><input type="checkbox" id="dayX"${OPT.deep ? ' checked' : ''}> ${tx('Midday deep drop: sword or golden tile')}</label>`}
+    ${`<div class="row2"><span class="lbl">${tx('Troll?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-tr="${v}" class="${!!v === OPT.troll ? 'on' : ''}" aria-pressed="${!!v === OPT.troll}">${tx(l)}</button>`).join('')}</span></div>`}
     <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('How')}</span><select id="dayHow"><option value="troll"${kite() ? '' : ' selected'}>${tx('Troll')}</option><option value="kite"${kite() ? ' selected' : ''}>${tx('Kite fish (plan the drifts)')}</option></select></div>
-    ${noDeep() ? '' : `<label><input type="checkbox" id="dayX"${OPT.deep ? ' checked' : ''}> ${tx('Midday deep drop: sword or golden tile')}</label>`}
-    <label${!noBot() && !(wantOut() || wantHome()) ? ' hidden' : ''}><input type="checkbox" id="dayB"${wantHome() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way home')}</label>
-    ${noBot() ? `<p class="hint">${tx("We don't score reef and bottom fish on this coast yet.")}</p>` : ''}
-    <div class="row2"${wantOut() || wantHome() ? '' : ' hidden'}><span class="lbl">${tx('Bottom fish')}</span><select id="dayBot">${opt('bot')}</select></div>
-    <div class="row2"${(wantOut() || wantHome()) && (OPT.troll || OPT.deep) ? '' : ' hidden'}><span class="lbl">${tx('Each drop')}</span><select id="dayDrop">${[0.5, 0.75, 1, 1.5, 2, 3].map((h) => `<option value="${h}"${OPT.drop === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>
     ${OPT.deep && !noDeep() ? `<div class="row2"><span class="lbl">${tx('Deep drop for')}</span><select id="dayDp">${opt('deep')}</select></div>
     <div class="row2"><span class="lbl">${tx('Deep drop time')}</span><select id="dayDH">${[1, 1.5, 2, 3, 4].map((h) => `<option value="${h}"${OPT.deepH === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>` : ''}
     <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx(kite() ? 'Kite fish for' : 'Troll for')}</span><select id="dayTop">${opt('top')}</select></div>`;
   const q = (id, f) => { $id(id).onchange = () => { f($id(id)); saveOpt(); }; };
   $id('dayForm').querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => { DP.day = +b.dataset.d; form(); }; });
-  // v265 (Tyler: "just say whether you want to go bottom fishing yes / no"): one tap turns both bottom drops on or off; Yes brings back the last pair
+  // v276 (Tyler: "when to leave, when to return, do you want to bottom fish, do you want to troll, then it plans your day"): two yes/no
+  // questions; where and how long to drop (on the way out, on the way home or both) is the planner's call
   $id('dayForm').querySelectorAll('[data-yn]').forEach((b) => { b.onclick = () => {
-    if (b.dataset.yn === '1') { if (!OPT.out && !OPT.home) { const w = OPT.botWas || { out: true, home: true }; OPT.out = w.out; OPT.home = w.home; if (!OPT.out && !OPT.home) OPT.out = OPT.home = true; } }
-    else if (OPT.out || OPT.home) { OPT.botWas = { out: OPT.out, home: OPT.home }; OPT.out = OPT.home = false; }
+    OPT.botOn = b.dataset.yn === '1'; if (!OPT.botOn) OPT.deep = false;
     saveOpt(); form();
   }; });
   $id('dayPort').onclick = (e) => { e.stopPropagation(); $id('dayPanel').hidden = true; $id('homeTop').click(); };
   q('dayLeave', (x) => { OPT.leave = x.value === autoLeave(DP.day) ? '' : x.value; }); q('dayBack', (x) => { OPT.back = x.value || '16:00'; x.value = OPT.back; });
   q('dayKts', (x) => { $id('rtKts').value = x.value; $id('rtKts').onchange(); x.value = BOAT.kts; });
   q('dayRun', (x) => { const n = clamp(Math.round((+x.value || 60) / 5) * 5, 20, 200), m = $id('maxRun'); x.value = n; m.value = n; m.oninput(); m.onchange(); });
-  q('dayA', (x) => { OPT.out = x.checked; form(); }); q('dayT', (x) => { OPT.troll = x.checked; form(); }); q('dayB', (x) => { OPT.home = x.checked; form(); });
+  $id('dayForm').querySelectorAll('[data-tr]').forEach((b) => { b.onclick = () => { OPT.troll = b.dataset.tr === '1'; saveOpt(); form(); }; });
   if ($id('dayX')) q('dayX', (x) => { OPT.deep = x.checked; form(); });
   if ($id('dayDp')) { q('dayDp', (x) => { OPT.dp = x.value; }); q('dayDH', (x) => { OPT.deepH = +x.value; }); }
-  q('dayHow', (x) => { OPT.how = x.value; form(); }); q('dayBot', (x) => { OPT.bot = x.value; }); q('dayDrop', (x) => { OPT.drop = +x.value; }); q('dayTop', (x) => { OPT.top = x.value; });
+  q('dayHow', (x) => { OPT.how = x.value; form(); }); q('dayBot', (x) => { OPT.bot = x.value; }); q('dayTop', (x) => { OPT.top = x.value; });
 }
 function open() { map.closePopup(); form(); $id('dayTitle').textContent = tx('Plan my day'); $id('dayGo').textContent = tx('Plan it'); $id('dayPanel').hidden = false; $id('dayPanel').scrollTop = 0; $id('dayChip').hidden = true; }
 $id('dayClose').onclick = () => { $id('dayPanel').hidden = true; };

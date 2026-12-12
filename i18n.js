@@ -373,6 +373,11 @@
         'Bottom fishing?': 'Pesca de fundo?', 'Yes': 'Sim', 'No': 'Não',
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
+        "Troll?": "¿Curricán?",
+        "Say yes to bottom fishing, trolling or both.": "Diga sí a pesca de fondo, curricán o ambos.",
+        "The wind builds in the afternoon, so the far water comes first and the close drops wait for the ride home.": "El viento sube por la tarde, así que primero el agua lejana y las paradas cercanas quedan para la vuelta.",
+        "Any lesser-known bottom spots near my inlet? Small ledges and wrecks the crowds skip.": "¿Hay puntos de fondo poco conocidos cerca de mi inlet? Pequeñas cornisas y naufragios que la gente pasa por alto.", "Mangrove snapper": "Pargo prieto (mangrove)",
+        "Volunteer boat sonar sharpened {p}% of the filled-in part.": "El sonar de barcos voluntarios afinó el {p}% de la parte rellenada.",
         "That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.": "Eso no quiere decir que vayan a estar ahí, pero son las mejores condiciones que encontramos en la carta para {f}.",
         "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape.": "El aleta amarilla rara vez se pesca del lado de Florida de la Corriente aquí: el atún que normalmente se pesca es aleta negra. Por eso los puntos solo están en las Bahamas o cerca de la boya Canaveral East (41010), a 120 millas del cabo.",
         "Catch reports": "Reportes de pesca",
@@ -629,6 +634,11 @@
       STR: {
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
+        "Troll?": "Corrico?",
+        "Say yes to bottom fishing, trolling or both.": "Diga sim para pesca de fundo, corrico ou os dois.",
+        "The wind builds in the afternoon, so the far water comes first and the close drops wait for the ride home.": "O vento aumenta à tarde, então a água mais longe vem primeiro e as paradas perto ficam para a volta.",
+        "Any lesser-known bottom spots near my inlet? Small ledges and wrecks the crowds skip.": "Algum ponto de fundo pouco conhecido perto do meu inlet? Pequenas lajes e naufrágios que a multidão ignora.", "Mangrove snapper": "Caranha (mangrove snapper)",
+        "Volunteer boat sonar sharpened {p}% of the filled-in part.": "O sonar de barcos voluntários refinou {p}% da parte preenchida.",
         "That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.": "Isso não quer dizer que eles vão estar lá, mas são as melhores condições que encontramos na carta para {f}.",
         "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape.": "A albacora-laje raramente é pescada do lado da Flórida da Corrente aqui: o atum que você costuma pescar é a albacorinha. Por isso os pontos ficam só nas Bahamas ou perto da boia Canaveral East (41010), a 120 milhas do cabo.",
         "Catch reports": "Relatos de pesca",

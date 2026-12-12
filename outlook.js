@@ -322,6 +322,10 @@
       if (cx?.back && cx.back.rate === 'nogo') { score -= 25; why.push('a rough inlet coming home'); }
       else if (cx?.back && cx.back.rate === 'caution') score -= 6;
       score = Math.max(0, Math.min(100, Math.round(score)));
+      // v276 (Tyler): "Stay in" only for a day nobody would go: 8 ft seas or a 30 kt blow. A bumpy 3-6 ft day is
+      // "Fishable, bumpy" and still gets planned. Someone who set their own seas limit in Settings gets theirs.
+      const stayH = limits && limits.seas != null && limits.seas !== DEFAULT_LIMITS.seas ? limits.seas : 8;
+      if (score < 45 && !((hMax != null && hMax >= stayH) || wMax >= 30)) score = 45;
       const lab = labelOf(score);
       out.push({ ymd, day: dayTxt(ymd), score, label: lab[1], cls: lab[2],
         seas: hMax != null ? [hMin, hMax] : null, per, wind: [wMin, wMax], wdir: wdAvg, wdirTxt: card(wdAvg), rain: rainMax, wet, why, cross: cx });
@@ -510,7 +514,7 @@
   // and blueline May 1-Sep 1, golden closed Mar 27; Gulf gag Sep, amberjack Sep 1-Oct 13; Mid-Atlantic sea bass May 1-Dec 31.
   const SEASON = {
     north: { yellowfin: [5, 12], bigeye: [6, 12], mahi: [6, 10], white: [6, 10.22], blue: [6, 10.22], sailA: [7, 9], blackfin: [6, 11], wahoo: [7, 11], kingmack: [6, 10], spanish: [6, 9], cobia: [5, 9], amberjack: [6, 10], falsealb: [6, 11], bonito: [5, 11] },
-    obx: { bluefin: [11, 4], mahi: [5, 10], white: [5, 10], blue: [5, 10], sailA: [6, 9], spanish: [4, 10], cobia: [5, 9], falsealb: [4, 12], bonito: [4, 11] },
+    obx: { mangrove: [6, 10], bluefin: [11, 4], mahi: [5, 10], white: [5, 10], blue: [5, 10], sailA: [6, 9], spanish: [4, 10], cobia: [5, 9], falsealb: [4, 12], bonito: [4, 11] },
     south: { bluefin: [12, 4] }, gulf: {},
   };
   const RULES = {
