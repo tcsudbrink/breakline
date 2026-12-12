@@ -162,3 +162,14 @@ footer .brand { font-size: 16px; }
   .nav .cta { flex-shrink: 0; }
   .nav .cta .btn { padding: 8px 12px; font-size: 14px; }
 }
+
+/* Ad landing pages (landing/build.py, 2026-12-12): the example pick under the headline + portrait phone heroes */
+.pick-card { margin: 0 0 22px; padding: 14px 16px; max-width: 30em; border: 1px solid rgba(53, 194, 255, 0.35); border-radius: 12px; background: rgba(12, 26, 41, 0.85); }
+.pick-card p { margin: 0; }
+.pick-where { color: var(--muted); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; font-weight: 700; }
+.pick-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 6px 0 4px !important; font-size: 19px; }
+.pick-main b { color: #ffd34d; font-size: 22px; }
+.pick-main span { color: var(--text); font-weight: 700; }
+.pick-why { color: #c4d1de; font-size: 15px; }
+.hero-shot.tall { max-width: 400px; width: 100%; justify-self: center; transform: none; border-radius: 26px; }
+.landing .plans .btn.ghost { margin-top: auto; }

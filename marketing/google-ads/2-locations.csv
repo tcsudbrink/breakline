@@ -1,7 +1,4 @@
-Campaign,Campaign Status,Campaign Type,Networks,Budget,Budget type,Bid Strategy Type,Languages,EU political ads,Location,Ad Group,Ad Group Status,Max CPC,Keyword,Criterion Type,Status,Ad type,Final URL,Path 1,Path 2,Headline 1,Headline 2,Headline 3,Headline 4,Headline 5,Headline 6,Headline 7,Headline 8,Headline 9,Headline 10,Headline 11,Headline 12,Headline 13,Headline 14,Headline 15,Description 1,Description 2,Description 3,Description 4
-Breakline - Search - Winter South,,,,,,,,,"Florida, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-Breakline - Search - Winter South,,,,,,,,,"Alabama, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-Breakline - Search - Winter South,,,,,,,,,"Mississippi, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-Breakline - Search - Winter South,,,,,,,,,"Louisiana, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-Breakline - Search - Winter South,,,,,,,,,"Texas, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
-Breakline - Search - Winter South,,,,,,,,,Puerto Rico,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+Campaign,Location,Ad Group,Ad Group Status,Max CPC,Keyword,Criterion Type,Status,Ad type,Final URL,Path 1,Path 2,Headline 1,Headline 2,Headline 3,Headline 4,Headline 5,Headline 6,Headline 7,Headline 8,Headline 9,Headline 10,Headline 11,Headline 12,Headline 13,Headline 14,Headline 15,Description 1,Description 2,Description 3,Description 4
+Breakline - Search - Winter South,"North Carolina, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+Breakline - Search - Winter South,"South Carolina, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+Breakline - Search - Winter South,"Georgia, United States",,,,,,,,,,,,,,,,,,,,,,,,,,,,,

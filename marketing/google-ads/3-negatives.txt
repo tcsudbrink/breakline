@@ -2,31 +2,113 @@ jobs
 job
 salary
 career
+hiring
 navionics
 nautical chart
 navigation
 depth chart
+nfl
+football
+fantasy
 lake
 lakes
+river
+pond
+creek
 freshwater
 bass
 crappie
 walleye
+trout
+catfish
+carp
 ice fishing
-fishing license
+fly fishing
+pier
+kayak
+license
+regulations
 fishing report
 charter
 charters
-boat rental
 rental
+rent
+for sale
+used
+rod
+reel
+lure
+lures
+tackle
 recipe
+recipes
+cook
+cooking
+grill
+sushi
+poke
+canned
+steak
+price per pound
+mercury
 seafood
 restaurant
 aquarium
 fish tank
+pet
 minecraft
-game
+video game
 stardew
+animal crossing
+toy
 tattoo
+drawing
+coloring
+wallpaper
+clipart
+png
+shirt
+hat
+sticker
+decal
+wicked tuna
+episode
+tv show
+netflix
+youtube
+video
 weather radar
 hurricane
+el nino
+la nina
+climate change
+global warming
+cancun
+punta cana
+beach
+surf
+surfing
+swim
+swimming
+scuba
+gulfstream park
+racing
+casino
+jet
+aircraft
+g650
+g700
+aerospace
+stock
+definition
+meaning
+worksheet
+homework
+quiz
+kids
+explosion
+deepwater horizon
+spill
+cruise
+hotel
+resort
