@@ -769,7 +769,9 @@ def main():
             try:
                 src = (src_saved(key, day, box) if a.test_src == "saved" else src_mur(day) if key == "sst" else src_cmems(key, day))
             except Exception as ex:  # noqa: BLE001
-                print(f"{key} {day}: not available ({str(ex)[:120]})", flush=True)
+                # a day newer than what we have that should be out by now (sst: yesterday) is a warning, so it shows on the run page
+                late = key == "sst" and day == (today - dt.timedelta(days=1)).isoformat() and dt.datetime.now(dt.timezone.utc).hour >= 12
+                print(f"{'::warning::' if late else ''}{key} {day}: not available ({str(ex)[:120]})", flush=True)
                 continue
             day = src.time[:10]                            # the data's own date (a source can answer with an older day)
             if any(d.get("stamp") == src.stamp for d in lay["days"].values()) and not a.force:
