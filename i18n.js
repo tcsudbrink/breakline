@@ -371,6 +371,18 @@
         "Fish the surface": "Pescar en superficie", "How": "Cómo", "Kite fish (plan the drifts)": "Con cometa (planear las derivas)", "Kite fish for": "Cometa para", "Kite fish": "Pesca con cometa", "Planning the drifts…": "Planeando las derivas…", "Drift {n}": "Deriva {n}", "The boat barely drifts here ({k} kt), so plan one long drift and bump the motor to work the spot.": "El bote apenas deriva aquí ({k} nudos), así que planea una deriva larga y da toques de motor para trabajar el punto.", "{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.": "{n} derivas de unos {m} min, derivando a {k} nudos hacia el {d}. Entre derivas, recoge, vuelve {x} millas arriba y pon las cometas otra vez.",
         'Bottom fishing?': '¿Pesca de fondo?', 'Yes': 'Sí', 'No': 'No',
         'Bottom fishing?': 'Pesca de fundo?', 'Yes': 'Sim', 'No': 'Não',
+        // v266: rarely caught here
+        "Rarely caught here.": "Rara vez se pesca aquí.",
+        "Scores below rate the water only.": "Los puntajes de abajo solo califican el agua.",
+        "Rarely caught here: the water scores {w}, the score is cut for the odds.": "Rara vez se pesca aquí: el agua da {w}, el puntaje baja por las probabilidades.",
+        "Yellowfin are rarely caught off Southeast Florida and the Keys. The water can look right, but blackfin are the tuna you usually catch here.": "El atún aleta amarilla rara vez se pesca frente al sureste de Florida y los Cayos. El agua puede verse bien, pero aquí el atún que se suele pescar es el aleta negra.",
+        "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like.": "El patudo rara vez se pesca frente al sureste de Florida y los Cayos, sin importar cómo se vea el agua.",
+        // v266: rarely caught here
+        "Rarely caught here.": "Raramente pescado aqui.",
+        "Scores below rate the water only.": "As pontuações abaixo avaliam só a água.",
+        "Rarely caught here: the water scores {w}, the score is cut for the odds.": "Raramente pescado aqui: a água dá {w}, a pontuação cai pelas chances.",
+        "Yellowfin are rarely caught off Southeast Florida and the Keys. The water can look right, but blackfin are the tuna you usually catch here.": "A albacora-laje raramente é pescada no sudeste da Flórida e nas Keys. A água pode parecer boa, mas aqui o atum comum é o blackfin.",
+        "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like.": "A albacora-bandolim raramente é pescada no sudeste da Flórida e nas Keys, seja como for a água.",
         // v264 (round 18): Where to fish reasons, Best times, Settings and the spot popup
         'on a temp break': 'en un quiebre de temperatura',
         'color edge': 'borde de color',

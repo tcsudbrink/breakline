@@ -4073,6 +4073,7 @@ const onBottom = (k) => !!SPECIES[k].bottom || k === 'amberjack';       // reef 
 const homeLL = () => { const p = PORTS.find((x) => x[0] === S.home), c = map.getCenter(); return p ? [p[1], p[2]] : [c.lat, c.lng]; };
 const seasonOff = (k) => window.BLOutlook?.offSeason(k, ...homeLL(), S.date || undefined) || null;
 const inSeason = (k) => !seasonOff(k) && !window.BLOutlook?.mostlyClosed(k, ...homeLL(), S.date || undefined);
+const rareNow = (k) => (k && !String(k).startsWith('mix:') && window.BLOutlook?.rareHere?.(k, ...homeLL())) || null;   // v266: water can be right for a fish that is seldom caught there
 const anyKey = () => `${S.species}|${S.home}`;
 // the fish you picked isn't around now: no picks and no heat map, just when they are. "Score it anyway" brings them back.
 // v222 (round 14: "Grand Isle red snapper gets picks though the season is closed"): a closed season counts the same way
@@ -4214,7 +4215,8 @@ function rankRow({ k, o }) {
   if (!edges.length) bad.push([0.35, tx('no strong edge close by')]);
   bad.sort((a, b) => b[0] - a[0]);
   const why = s.score >= 65 ? good.slice(0, 3) : s.score >= 50 ? [...good.slice(0, 2), ...bad.slice(0, 1).map((x) => x[1])] : bad.length ? bad.slice(0, 2).map((x) => x[1]) : good.slice(0, 2);
-  return { k, s: s.score, nm: hp ? rangeBearing([hp[1], hp[2]], [s.lat, s.lon])[0] : NaN, why: why.join(', '), lat: s.lat, lon: s.lon, T: d.T };
+  const rr = rareNow(k);   // v266: rarely caught here: rank it by its odds, not just its water, and say so
+  return { k, s: rr ? Math.round(s.score * rr.f) : s.score, water: s.score, f: rr ? rr.f : 1, nm: hp ? rangeBearing([hp[1], hp[2]], [s.lat, s.lon])[0] : NaN, why: why.join(', '), lat: s.lat, lon: s.lon, T: d.T };
 }
 // nothing in the run scores over 25: say which thing rules it out, if one does
 function rankNone(o, sp, deg) {
@@ -4246,7 +4248,7 @@ async function rankNormal(list) {
   for (const x of list) {
     if (onBottom(x.k) || !x.s || x.norm != null || !depthsIn(x.k)) continue;
     await new Promise((z) => setTimeout(z, 0)); if (my !== RANK.tok || RANK.list !== list) return;
-    const o = inBox(box, () => scoreFish(x.k, true, null, c)); x.norm = o?.fishSpots?.[0]?.score || 0;
+    const o = inBox(box, () => scoreFish(x.k, true, null, c)); x.norm = Math.round((o?.fishSpots?.[0]?.score || 0) * (x.f || 1));
     const v = x.lat === x.lat ? climAt(c, x.lat, x.lon) : NaN; x.anom = x.T === x.T && v === v ? x.T - v : NaN;
     if (RANK.on) paintRank();
   }
@@ -4265,7 +4267,7 @@ function paintRank() {
   const L0 = RANK.list, busy = RANK.run && RANK.run !== RANK.key;
   if (RANK.away) { el.innerHTML = `<p class="hint">${tx("You're looking outside your run")}. ${tx('Spots are scored out of {p}', { p: esc(S.home) })}.</p>`; return; }
   if (!L0) { el.innerHTML = `<p class="hint">${tx('Scoring each fish… {a} of {b}', { a: RANK.n, b: RANK.of })}</p>`; return; }
-  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small>${rankVs(x)}</span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
+  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small>${x.f < 1 ? `<small class="rk-v s">${esc(tx('Rarely caught here: the water scores {w}, the score is cut for the odds.', { w: x.water }))}</small>` : ''}${rankVs(x)}</span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
   const part = (bot) => { const r = L0.filter((x) => onBottom(x.k) === bot).sort((a, c) => c.s - a.s || (a.nm || 999) - (c.nm || 999)); return r.length ? `<h4>${tx(bot ? 'Bottom fish' : 'Surface fish')}</h4><ol>${r.map(row).join('')}</ol>` : ''; };
   const bot = S.mix ? S.mix === 'bot' : onBottom(S.species), [la, lo] = homeLL();
   const off = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => !SPECIES[k].inshore && !inSeason(k)).map((k) => tx(SPECIES[k].label)), sword = speciesFor(spOcean, la, lo).some(([k]) => k === 'swordD' || k === 'swordN');
@@ -4582,7 +4584,8 @@ function renderSpots() {
   const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => s.score)) < 50;
   { const n = $('weakNote'); n.hidden = !weak; if (weak) n.textContent = tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.'); }
   const shutAny = !S.mix && S.anyway === anyKey() && S.fishSpots?.length ? shutNow(S.species) : null;   // v261: scored anyway, the closure still shows
-  el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
+  const rare = !S.mix && S.fishSpots?.length ? rareNow(S.species) : null;   // v266: the water scores, but the fish seldom shows up here
+  el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + (rare ? `<li class="off rare"><small><b>${tx('Rarely caught here.')}</b> ${esc(tx(rare.note))} ${tx('Scores below rate the water only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
     return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || `<li><small>${(S.fishDepth?.[0] || S.fishDepth?.[1]) ? tx('Nothing scores well inside your depth limits. Check Min and Max depth, or try another species or a longer run.') : tx('Nothing scores well in range. Try another species or a longer run.')}</small></li>`);

@@ -537,6 +537,14 @@
     if (k === 'mako' || k === 'snapper') return true;
     const w = RULES[c][k]; return !!w && !during(w, ymd || today());
   }
+  // v266 (Tyler: "Yellowfin tuna are rarely caught in Stuart"): water can score high for a fish that seldom shows up there.
+  // [fish, south, north, west, east, how much of the score to keep, why]. Southeast Florida, the Keys and the near Bahamas:
+  // blackfin are the everyday tuna; a yellowfin is a lucky fish (Florida Sportsman; Palm Beach and Stuart charter reports).
+  const RARE = [
+    ['yellowfin', 24.3, 28.3, -81.9, -78.7, 0.6, "Yellowfin are rarely caught off Southeast Florida and the Keys. The water can look right, but blackfin are the tuna you usually catch here."],
+    ['bigeye', 24.3, 28.3, -81.9, -78.7, 0.5, "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like."],
+  ];
+  function rareHere(k, la, lo) { const r = RARE.find((x) => x[0] === k && la >= x[1] && la <= x[2] && lo >= x[3] && lo <= x[4]); return r ? { f: r[5], note: r[6] } : null; }
   // v222: red snapper seasons the states have closed for the year. [name, south, north, west, east, closed from, recheck on, opens (only when the date is set)]: after
   // the recheck date nothing is called closed until someone looks again. Checked 2026-12-10: Louisiana's private season ended Sep 7 (final
   // landings are over its share), Mississippi closed Sep 28 to May 22, Alabama closed Nov 16. Left alone on purpose: Florida is open
@@ -632,7 +640,7 @@
   }
 
   globalThis.BLOutlook = {
-    offSeason, mostlyClosed, closedNow, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, waters, WATERS, NOCOD,
+    offSeason, mostlyClosed, closedNow, rareHere, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, waters, WATERS, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     wxIndex, wxCell, fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
     patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing,
