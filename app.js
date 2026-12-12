@@ -2082,6 +2082,8 @@ function spotsNear(lat, lon, nm = 1.5) {
 // ---------- v257: Gulf oil and gas platforms (data/rigs.json, built by build_rigs.py from the government's monthly list) ----------
 // [lat, lon, name or '', depth in meters, area and block], deepest first. They used to be unnamed dots, off until you found the checkbox.
 let RIGS = null, RIGLBL = [];
+// v275: the Florida sword features come with the chart when home is in their box, then the picks are redone if swords are up
+firstDraw.then(() => { const h = homeLL(); return h && inSwf(h[0], h[1]) ? loadSwf() : null; }).then(() => { if (SWF.hash && S.prod === 'fish' && S.species === 'swordD' && S.data.sst) { try { buildFish(); } catch (e) { console.warn('swords', e); } } }).catch(() => {});
 const rigsReady = firstDraw.then(() => fetch('data/rigs.json')).then((r) => r.json()).then((d) => { RIGS = d.rows; if (S.prod === 'fish' && SPECIES[S.species]?.rig && S.data.sst && rigsInRun()) { try { buildFish(); } catch (e) { console.warn('rigs', e); } } chart?.draw(); }).catch(() => {});
 const RIG_DEEP = 300;                                          // meters: the shallowest rig in the yellowfin tagging study stood in 304
 const rigName = (r) => (r[2] ? tx('{n} rig', { n: r[2] }) : tx('{n} platform', { n: r[4] }));
@@ -3792,6 +3794,27 @@ function buildFish() {
   if (mixOn()) mixFish(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
 }
+// v275 (Tyler: daytime swords off Palm Beach, Stuart, Fort Pierce): captains drop in 1,200-1,800 ft on humps, ridges and
+// ledges with sharp relief, and most bites come within a quarter mile of the front or back of one (Funt, Florida Sportsman;
+// Panos, Sport Fishing; Boyle, In The Spread; Marlin 2018: Stuart 20-25 mi out in 1,300-1,500 ft). The chart's depth grid
+// is miles wide out there, so the features were found once from NOAA's multibeam mosaic (~110 m, qa/swd-feat.py, not in the repo):
+// data/sword_fl.json, Fort Pierce to Key West. [lat, lon, depth ft, relief ft against the 1.5 nm around it, 1 rise / -1 low]
+const SWF = { p: null, hash: null }, SWF_BOX = [24.2, 28.9, -81.4, -79.3];
+const inSwf = (la, lo) => la > SWF_BOX[0] && la < SWF_BOX[1] && lo > SWF_BOX[2] && lo < SWF_BOX[3];
+const loadSwf = () => (SWF.p ||= fetch('data/sword_fl.json?v=275').then((r) => r.json()).then((j) => {
+  const h = new Map(); for (const r of j.rows) { const key = `${Math.floor(r[0] * 20)}|${Math.floor(r[1] * 20)}`; if (!h.has(key)) h.set(key, []); h.get(key).push(r); } SWF.hash = h;
+}).catch(() => { SWF.p = null; }));
+// how good a feature is for a daytime drop: relief (20 ft adds nothing, 150+ ft is full), depth (1,300-1,800 ft best), and
+// a low spot (a hole, the foot of a wall) a bit less than a rise
+const swfWorth = (r) => clamp((r[3] - 20) / 130, 0, 1) * (r[2] < 1300 ? 0.35 + 0.65 * clamp((r[2] - 1100) / 200, 0, 1) : r[2] > 1800 ? Math.max(0.35, 1 - 0.65 * (r[2] - 1800) / 600) : 1) * (r[4] > 0 ? 1 : 0.85);
+function swfNear(la, lo, nm) {
+  if (!SWF.hash) return null; const a = Math.floor(la * 20), b = Math.floor(lo * 20), cl = Math.cos(la * Math.PI / 180); let best = null;
+  for (let x = a - 1; x <= a + 1; x++) for (let y = b - 1; y <= b + 1; y++) for (const r of SWF.hash.get(`${x}|${y}`) || []) {
+    const d = Math.hypot((r[0] - la) * 60, (r[1] - lo) * 60 * cl); if (d > nm) continue;
+    const w = swfWorth(r) * (d <= 0.3 ? 1 : 1 - 0.5 * (d - 0.3) / Math.max(0.01, nm - 0.3)); if (!best || w > best.w) best = { r, w, d };
+  }
+  return best;
+}
 function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: score it on a normal day's temps (v262)            // rank(cell, score): pick and order the spots by this instead
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[spk] || SPECIES.yellowfin, spk);   // nudged by your logged catches
   if (!sst) return null;
@@ -3817,7 +3840,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || winterSal(sp) ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank && !clim) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -4029,6 +4052,12 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   // Fort Pierce, Stuart, Palm Beach): on Florida's side the tuna are blackfin, so yellowfin picks from these ports are only in
   // the Bahamas' water or within 25 nm of NDBC buoy 41010 (Canaveral East, 120 nm off the Cape).
   const yfAway = spk === 'yellowfin' && !!home && home[1] > 26.0 && home[1] < 28.0 && home[2] > -80.6 && home[2] < -79.9 && !!B0?.waters;
+  // v275: Florida daytime swords: the relief under the boat, from data/sword_fl.json (loaded with the depths)
+  if (spk === 'swordD' && !SWF.p && home && inSwf(home[1], home[2])) loadSwf().then(() => { if (SWF.hash && S.prod === 'fish' && S.species === 'swordD') buildFish(); });
+  const swFL = spk === 'swordD' && !!SWF.hash && !!home && inSwf(home[1], home[2]);
+  // swDep: the feature's own depth (fm). The grid's depth is a ~1 nm average and reads a wall at 1,336 ft as 1,100 ft (Stuart)
+  const swRel = swFL ? new Float32Array(g.nx * g.ny) : null, swDep = swFL ? new Float32Array(g.nx * g.ny) : null;
+  if (swRel) for (let k = 0; k < swRel.length; k++) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; if (inSwf(la, lo)) { const b = swfNear(la, lo, 0.9); swRel[k] = b ? b.w : 0; if (b && b.w > 0.3) swDep[k] = b.r[2] / 6; } }
   const TT = clim ? normTemps(g, T, clim) : T;
   const cell = (k, rec) => {
     if (yfAway) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; if (B0.waters(home, la, lo) !== 'bs' && rangeBearing([28.878, -78.467], [la, lo])[0] > 25) return NaN; }
@@ -4037,13 +4066,13 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (usOnly && B0.waters(home, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) return NaN;
     if (noCuba) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat; if (la < 25.3 && B0.waters(home, la, g.lon0 + (k % g.nx) * g.dlon) === 'cu') return NaN; }
     if (!(dep[k] < 0) || (TT[k] !== TT[k] && sp.surfW !== 0)) return NaN;   // surfW 0 = surface temp plays no part, so it can be missing
-    const fm = -dep[k] / FATHOM, tfS = tempFit(TT[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && TT[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
+    const fm = swDep && swDep[k] ? swDep[k] : -dep[k] / FATHOM, tfS = tempFit(TT[k], sp.t), tf0 = sp.surfW === 0 ? 1 : sp.surfW != null && !(sp.coldS && TT[k] < sp.t[1]) ? 1 - sp.surfW * (1 - tfS) : tfS, bw = sp.botW || 0.4;
     // the water the fish actually swims in: temp at their feeding depth, or on the bottom for bottom fish
     const sf = Tsub[k] === Tsub[k] ? tempFit(Tsub[k], subWin) : NaN, bf = Tbot[k] === Tbot[k] ? tempFit(Tbot[k], sp.bot) : NaN;
     const sfU = sf === sf ? sf : fS ? fS.fit(k) : NaN, bfU = bf === bf ? bf : fB ? fB.fit(k) : NaN;
     const mS = sfU === sfU ? 0.55 + 0.45 * sfU : 1, mB = bfU === bfU ? 1 - bw + bw * bfU : 1, tf = tf0 * mS * mB;
     const pcC = chlE[k] === chlE[k] ? Math.min(1, chlE[k] / nc) : NaN, pp = plkE && plkE[k] === plkE[k] ? Math.min(1, plkE[k] / np) : 0;
-    const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
+    const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = swRel ? Math.max(0.3 * Math.min(1, (bot[k] || 0) / nbo), swRel[k]) : Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
     const ph = hard ? hard[k] : 0;
     const pf = W.frt && frtE && frtE[k] === frtE[k] ? clamp(frtE[k] / nf, 0, 1) : NaN, pl = W.sal && salE && salE[k] === salE[k] ? Math.min(1, salE[k] / nl) : NaN;
     // no front or salinity reading here: the rest carries the score, as if that layer weren't part of it
@@ -4082,13 +4111,15 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (sp.fmMax && fm > sp.fmMax) { if (probe) return NaN; s *= 0.25; }
     if (sp.fmBest) { const a = bass ? bass[1] : sp.fmBest[0], b = bass ? 75 : sp.fmBest[1]; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - fm0) / Math.max(1, a - fm0)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
     if (sp.deepOff) s *= 1 - sp.deepOff * clamp((fm - 50) / 50, 0, 1);
+    if (swFL && fm > 300) s *= Math.max(0.3, 1 - (fm - 300) / 120);   // v275: Florida's daytime drop is 1,200-1,800 ft; 2,400 ft keeps a fifth
+    if (swFL && B0.waters(home, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) === 'bs') s *= 0.8;   // v275: Florida boats work their own side; the Bahamas edge needs their permit
     if (s < s1 * 0.99) on2('depth');
     // Strong current is hard to fish (lines blow out, drift too fast): full credit to 1.2 kt, tapering hard after that.
     // Edges of the Stream still score; the middle of it doesn't.
     // v130: swordfish are fished IN the Stream (Florida's daytime deep drop off Miami and the Keys is right under it, with
     // heavy weights and electric reels; night drifts ride it too): curOk = current they're fished in at full credit.
     const kt = cur[k];
-    if (kt === kt) { s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : Math.max(0.05, 0.15 - 0.2 * (kt - 2.5)); on2('cur'); }
+    if (kt === kt) { s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : Math.max(0.05, 0.15 - 0.2 * (kt - 2.5)); if (swFL && kt > 3.2) s *= Math.max(0.45, 1 - 0.3 * (kt - 3.2)); on2('cur'); }   // v275: the 3.5 kt core of the Stream is a hard day's drop; captains work its edge
     return s;
   };
   for (let k = 0; k < n; k++) score[k] = cell(k);
@@ -4116,7 +4147,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (home && runNm(k, la, lo) > S.maxRun) continue;
     if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 8)) continue;
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
-    const fmK = -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
+    const fmK = swDep && swDep[k] ? swDep[k] : -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
     const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, ox, ml, md, gb } = rec, rig = pg > 0.02 ? rigBest(la, lo, sp.rigOut) : null;
     let weed = null;                                             // the sighting that counted
@@ -4130,10 +4161,15 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (rec.prip > 0.5) why.push('on a rip over the reef');
     if (md > 0.75) why.push('mud bottom');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
-    why.push(fmTxt(-dep[k] / FATHOM));
-    if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(-dep[k] / FATHOM * 6 / 50) * 50).toLocaleString()} ft`);
+    why.push(fmTxt(fmK));
+    if (sp.drop) why.push(`baits on the bottom at ~${(Math.round(fmK * 6 / 50) * 50).toLocaleString()} ft`);
     if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
-    spots.push({ lat: la, lon: lo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: -dep[k] / FATHOM, pb, pc, po, pe, ph,
+    // v275: put a Florida sword pick on the feature itself, a little down-current of it (where captains say the bites come)
+    let pla = la, plo = lo;
+    if (swFL) { const f = swfNear(la, lo, 1.3); if (f && f.w > 0.15) { const c = curAt(f.r[0], f.r[1]), sp0 = c ? Math.hypot(c[0], c[1]) : 0, ue = sp0 > 0.05 ? c[0] / sp0 : 0, vn = sp0 > 0.05 ? c[1] / sp0 : 1;
+      pla = f.r[0] + vn * 0.15 / 60; plo = f.r[1] + ue * 0.15 / 60 / Math.cos(f.r[0] * Math.PI / 180);
+      why.unshift(f.r[4] > 0 ? `just down-current of a ${f.r[3]} ft rise in ${f.r[2].toLocaleString()} ft` : `by a ${f.r[3]} ft drop-off in ${f.r[2].toLocaleString()} ft`); } }
+    spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
@@ -4242,6 +4278,7 @@ async function loadDepths(keys) {
   for (const x of ['frt', 'sal']) if (keys.some((k) => SPECIES[k].w[x]) && !covers(S.data[`fx_${x}`], FX[x].res, FX[x].cells)) jobs.push(loadFx(x, 0).then((g) => { if (S.date === day) S.data[`fx_${x}`] = g; }));
   for (const x of ['mld']) if (keys.some((k) => SPECIES[k].mld) && !covers(S.data[`fx_${x}`], FX[x].res, FX[x].cells)) jobs.push(loadFx(x, 0).then((g) => { if (S.date === day) S.data[`fx_${x}`] = g; }));
   if (keys.some((k) => SPECIES[k].weed) && !weedHas(S.data.fx_weed)) jobs.push(loadWeedPicks().then((g) => { if (S.date === day) S.data.fx_weed = g; }));
+  if (keys.includes('swordD')) jobs.push(loadSwf());
   if (keys.some((k) => SPECIES[k].bot) && !covers(S.data.fx_bot, FX.bot.res, FX.bot.cells)) jobs.push(loadFx('bot', 0).then((g) => { if (S.date === day) S.data.fx_bot = g; }));
   await Promise.race([Promise.allSettled(jobs), new Promise((z) => setTimeout(z, 9000))]);     // never hold the picks for a slow server
 }
@@ -4666,7 +4703,7 @@ function renderSpots() {
   PN_HOOK.hold?.();   // v205: while someone is stepping through the spots, a pan must not renumber them
   const el = $('spotList'); if (!el) return;
   const how = $('fishHow');
-  if (how) { how.dataset.def ||= how.textContent; how.textContent = S.species === 'swordD' ? 'Daytime swords: scored only on bottom temp, the wall (steep bottom) and depth, best 250 to 400 fm and nothing under 200 fm. Surface temp does not count. Stream current is fine: the Florida drop is fished in it. A starting point, not a promise.' : S.mix === 'top' ? 'The best water in range for any fish you troll or cast to, with the fish that fits each spot. Every one is scored on its own temps, breaks, color, depth and current. Check seasons and limits before you go.' : S.mix === 'bot' ? 'The best bottom in range for any reef, wreck or deep-drop fish, with the fish that fits each spot. Scored on bottom temp, hard bottom, depth and current. Check seasons and limits before you go.' : how.dataset.def; }
+  if (how) { how.dataset.def ||= how.textContent; how.textContent = S.species === 'swordD' ? 'Daytime swords: scored only on bottom temp, the wall (steep bottom) and depth, best 250 to 400 fm and nothing under 200 fm. Surface temp does not count. Stream current is fine: the Florida drop is fished in it. Fort Pierce to the Keys: humps, ridges and drop-offs with 100+ ft of relief in 1,200 to 1,800 ft score highest, and the pick sits just down-current of the feature. A starting point, not a promise.' : S.mix === 'top' ? 'The best water in range for any fish you troll or cast to, with the fish that fits each spot. Every one is scored on its own temps, breaks, color, depth and current. Check seasons and limits before you go.' : S.mix === 'bot' ? 'The best bottom in range for any reef, wreck or deep-drop fish, with the fish that fits each spot. Scored on bottom temp, hard bottom, depth and current. Check seasons and limits before you go.' : how.dataset.def; }
   const home = PORTS.find((x) => x[0] === S.home);
   // v240: 25 out of 100 is not a tip. When even the best spot is weak, say so first (50 is the same line the planner uses)
   const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => s.score)) < 50;
