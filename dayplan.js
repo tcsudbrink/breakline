@@ -234,7 +234,7 @@ async function build(keep) {
   $id('dayOut').innerHTML = ''; $id('dayPanel').classList.remove('done'); msg.className = 'hint'; DP.plan = null; DP.skip = {}; store.set('dayPlan', null); clearMap();
   const bad = (t) => { if (live()) { msg.textContent = t; msg.className = 'hint err'; $id('dayGo').disabled = false; } };
   if (noDeep()) OPT.deep = false;
-  if (!doOut() && !doTroll() && !doHome() && !OPT.deep) return bad(tx('Say yes to bottom fishing, trolling or both.'));
+  if (!doOut() && !doTroll() && !doHome() && !OPT.deep) return bad(tx('Say yes to bottom fishing, surface fishing or both.'));
   if (!home()) return bad(tx('Pick a home port first.'));
   if (back - leave < 2 * H) return bad(d === 0 && leave > atClock(d, OPT.leave || autoLeave(d)) ? tx('Not enough of today is left. Pick another day, or get back later.') : tx('Give it at least two hours between leaving and getting back.'));
   $id('dayGo').disabled = true;
@@ -451,12 +451,12 @@ function form() {
     ${noBot() ? `<p class="hint">${tx("We don't score reef and bottom fish on this coast yet.")}</p>` : `<div class="row2"><span class="lbl">${tx('Bottom fishing?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-yn="${v}" class="${!!v === OPT.botOn ? 'on' : ''}" aria-pressed="${!!v === OPT.botOn}">${tx(l)}</button>`).join('')}</span></div>`}
     <div class="row2"${wantOut() ? '' : ' hidden'}><span class="lbl">${tx('Bottom fish')}</span><select id="dayBot">${opt('bot')}</select></div>
     ${noDeep() || !wantOut() ? '' : `<label><input type="checkbox" id="dayX"${OPT.deep ? ' checked' : ''}> ${tx('Midday deep drop: sword or golden tile')}</label>`}
-    ${`<div class="row2"><span class="lbl">${tx('Troll?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-tr="${v}" class="${!!v === OPT.troll ? 'on' : ''}" aria-pressed="${!!v === OPT.troll}">${tx(l)}</button>`).join('')}</span></div>`}
-    ${OPT.troll && wantOut() ? `<div class="row2"><span class="lbl">${tx('More time for')}</span><span class="bt-tabs dp-yn">${[['bot', 'Bottom'], ['even', 'Even'], ['troll', 'Trolling']].map(([v, l]) => `<button type="button" data-pf="${v}" class="${(OPT.pref || 'even') === v ? 'on' : ''}" aria-pressed="${(OPT.pref || 'even') === v}">${tx(l)}</button>`).join('')}</span></div>` : ''}
-    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('How')}</span><select id="dayHow"><option value="troll"${kite() ? '' : ' selected'}>${tx('Troll')}</option><option value="kite"${kite() ? ' selected' : ''}>${tx('Kite fish (plan the drifts)')}</option></select></div>
     ${OPT.deep && !noDeep() ? `<div class="row2"><span class="lbl">${tx('Deep drop for')}</span><select id="dayDp">${opt('deep')}</select></div>
     <div class="row2"><span class="lbl">${tx('Deep drop time')}</span><select id="dayDH">${[1, 1.5, 2, 3, 4].map((h) => `<option value="${h}"${OPT.deepH === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>` : ''}
-    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx(kite() ? 'Kite fish for' : 'Troll for')}</span><select id="dayTop">${opt('top')}</select></div>`;
+    ${`<div class="row2"><span class="lbl">${tx('Surface fishing?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-tr="${v}" class="${!!v === OPT.troll ? 'on' : ''}" aria-pressed="${!!v === OPT.troll}">${tx(l)}</button>`).join('')}</span></div>`}
+    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('How')}</span><select id="dayHow"><option value="troll"${kite() ? '' : ' selected'}>${tx('Trolling')}</option><option value="kite"${kite() ? ' selected' : ''}>${tx('Kite fishing (plan the drifts)')}</option></select></div>
+    <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('Surface fish')}</span><select id="dayTop">${opt('top')}</select></div>
+    ${OPT.troll && wantOut() ? `<div class="row2"><span class="lbl">${tx('More time for')}</span><span class="bt-tabs dp-yn">${[['bot', 'Bottom'], ['even', 'Even'], ['troll', 'Surface']].map(([v, l]) => `<button type="button" data-pf="${v}" class="${(OPT.pref || 'even') === v ? 'on' : ''}" aria-pressed="${(OPT.pref || 'even') === v}">${tx(l)}</button>`).join('')}</span></div>` : ''}`;
   const q = (id, f) => { $id(id).onchange = () => { f($id(id)); saveOpt(); }; };
   $id('dayForm').querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => { DP.day = +b.dataset.d; form(); }; });
   // v276 (Tyler: "when to leave, when to return, do you want to bottom fish, do you want to troll, then it plans your day"): two yes/no
