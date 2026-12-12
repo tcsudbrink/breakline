@@ -377,6 +377,20 @@ function text(P) {
   out.push(`${hm(P.end)} ${tx('Back at the dock')}. ${P.nm.toFixed(0)} nm, ${dur(P.nm / P.kts * H)} ${tx('of running')}`); return out.join('\n');
 }
 function show(fit) {
+  // v292: a saved plan kept the weather verdict it was made with (Tyler kept seeing "Stay in" at 4 ft after the 8 ft change).
+  // Re-read the Outlook for that day once per opening and redraw if the verdict moved.
+  { const P = DP.plan;
+    if (P?.wx && !P.wxFresh) {
+      P.wxFresh = true;
+      Promise.race([olLoad().catch(() => null), wait(5000)]).then((ol) => {
+        const w = ol && ol.port === P.home?.[0] ? ol.days.find((x) => x.ymd === P.ymd) : null;
+        if (!w || DP.plan !== P) return;
+        const nx = { ...P.wx, label: w.label, cls: w.cls, seas: BLOutlook.seasTxt(w), wind: BLOutlook.windTxt(w), warn: w.warn || '', rank: w.warnRank || 0 };
+        if (nx.cls !== 'poor') nx.next = null;
+        if (JSON.stringify(nx) === JSON.stringify(P.wx)) return;
+        P.wx = nx; store.set('dayPlan', { ...P, wxFresh: undefined }); if (!$id('dayPanel').hidden) show(false);
+      });
+    } }
   const P = DP.plan, L0 = legs(P), el = $id('dayOut'), today = P.ymd === new Date(Date.now() + P.off).toISOString().slice(0, 10);
   const row = (t, html, cls = '') => `<li class="${cls}"><time>${t}</time><div>${html}</div></li>`;
   const run = (l, t0, t1) => row('', `${l.nm.toFixed(0)} nm ${l.round ? tx('around the land') : `@ ${Math.round(l.brg)}°T`} · ${dur(r5(t1) - r5(t0))}`, 'run');
