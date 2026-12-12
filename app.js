@@ -7023,6 +7023,10 @@ function readings(lat, lon) {
   const add = (k, g, f, why) => { const v = sample(g, lat, lon); if (v === v) r.push([k, f(v), why && why(v, g)]); };
   add('Water temp', D.sst, PRODUCTS.sst.fmt, (v, g) => INFO.temp(v, spread(g, lat, lon, 0.03)));
   add('Hourly temp', D.goes, PRODUCTS.goes.fmt, (v) => INFO.hourly(v, sample(D.sst, lat, lon)));
+  // v282 (Tyler: "Move depth and current up to below temperature")
+  const z = depthAt(lat, lon); if (z === z) r.push(['Depth', z >= 0 ? tx(shoreline(lat, lon, z) ? 'shoreline' : 'land') : depthTxt(z)]);
+  const c = curAt(lat, lon, true);
+  if (c) { const kt = Math.hypot(c[0], c[1]) * 1.94384; r.push(['Current', `${kt.toFixed(2)} kt toward ${Math.round((Math.atan2(c[0], c[1]) * 180 / Math.PI + 360) % 360)}° (${c[2]})`, INFO.cur(kt)]); }
   add('Chlorophyll', D.chl, PRODUCTS.chl.fmt, (v, g) => INFO.chl(v, spread(g, lat, lon, 0.04, true)));
   add('Altimetry', D.ssh, (v) => `${PRODUCTS.ssh.fmt(v)} <small>${Math.abs(v) < 4 ? 'near normal' : v > 0 ? 'high · downwelling' : 'low · upwelling'}</small>`, (v, g) => INFO.ssh(v, spread(g, lat, lon, 0.25)));
   add('Mixed layer', D.mld, PRODUCTS.mld.fmt, (v) => INFO.mld(v));
@@ -7032,10 +7036,7 @@ function readings(lat, lon) {
   add('Salinity', D.sss, PRODUCTS.sss.fmt, (v) => INFO.sss(v));
   add('Oxygen', D.o2, PRODUCTS.o2.fmt, (v) => INFO.o2(v));
   add('Hot-spot score', D.fish, PRODUCTS.fish.fmt, (v) => INFO.score(v));
-  const z = depthAt(lat, lon); if (z === z) r.push(['Depth', z >= 0 ? tx(shoreline(lat, lon, z) ? 'shoreline' : 'land') : depthTxt(z)]);
   const sb = seabedRow(lat, lon); if (sb) r.push(sb);
-  const c = curAt(lat, lon, true);
-  if (c) { const kt = Math.hypot(c[0], c[1]) * 1.94384; r.push(['Current', `${kt.toFixed(2)} kt toward ${Math.round((Math.atan2(c[0], c[1]) * 180 / Math.PI + 360) % 360)}° (${c[2]})`, INFO.cur(kt)]); }
   for (const [d, b, sp] of spotsNear(lat, lon)) {
     r.push([sp[3] === 'reef' ? 'Reef' : INSHORE_KINDS.has(sp[3]) ? sp[3][0].toUpperCase() + sp[3].slice(1) : 'Spot', `${sp[2]}${sp[6] ? ` · ${sp[6]}` : ''} · ${d.toFixed(2)} nm @ ${Math.round(b)}°T <small>(${sp[4]})</small>`, INFO.spot(sp[3])]);
   }
