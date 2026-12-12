@@ -10358,18 +10358,23 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
           return;
         }
         ASK.msgs.push({ role: 'assistant', content: r.content });
-        for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', `${tx('Working')}…`); }
+        // v295: text written alongside a tool call is the model's working ("Need read_point on a few picks…"), not an answer
+        if (r.stop_reason !== 'tool_use') for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', `${tx('Working')}…`); }
         if (r.stop_reason === 'refusal') { add('ask-msg bot', "I can't help with that one. Ask me about the water, a spot or a trip."); break; }
         if (r.stop_reason === 'pause_turn') continue;
         if (r.stop_reason !== 'tool_use') break;
-        const results = [];
-        for (const b of r.content.filter((x) => x.type === 'tool_use')) {
-          step.remove(); step = add('ask-step', `${tx(TOOL_LABEL[b.name] || 'Working')}…`);
+        const calls = r.content.filter((x) => x.type === 'tool_use');
+        const run1 = async (b) => {
           let out;
           try { out = TOOLS[b.name] ? await Promise.race([TOOLS[b.name](b.input || {}), sleep(35e3).then(() => ({ error: 'The chart is still loading (NOAA is slow). Answer from what you already have, or say to try again in a minute.' }))]) : { error: 'unknown tool' }; }
           catch (e) { console.warn('ask tool', b.name, e); out = { error: e.message || String(e) }; }
-          results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out?.error ? { is_error: true } : {}) });
-        }
+          return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out?.error ? { is_error: true } : {}) };
+        };
+        // v295: several read_point calls on spots already on screen run at once (they only read), so a 4-spot look takes one wait
+        const together = calls.length > 1 && calls.every((b) => b.name === 'read_point' && inView(+b.input?.lat, +b.input?.lon));
+        let results = [];
+        if (together) { step.remove(); step = add('ask-step', `${tx(TOOL_LABEL.read_point)}…`); results = await Promise.all(calls.map(run1)); }
+        else for (const b of calls) { step.remove(); step = add('ask-step', `${tx(TOOL_LABEL[b.name] || 'Working')}…`); results.push(await run1(b)); }
         ASK.msgs.push({ role: 'user', content: results });
         step.remove(); step = add('ask-step', `${tx('Thinking')}…`);
       }
