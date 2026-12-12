@@ -2,7 +2,8 @@
 // Deployed by .github/workflows/tiles.yml (wrangler deploy --config worker/wrangler.toml) to
 // https://breakline-tiles.<account subdomain>.workers.dev. Only tile paths are served; anything else is a 404.
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS' };
-const KEY = /^((wx\/)?index\.json|[a-z]+\/\d{8}(\d\d)?\/(meta\.json|\d{1,2}\/\d{1,5}\/\d{1,5}\.gz))$/;
+// v275: csb/ = volunteer boat sonar cells (csb.py): csb/index.json and csb/YYYYMMDD/<lat>_<lon>.gz
+const KEY = /^((wx\/|csb\/)?index\.json|[a-z]+\/\d{8}(\d\d)?\/(meta\.json|\d{1,2}\/\d{1,5}\/\d{1,5}\.gz)|csb\/\d{8}\/-?\d{1,2}_-?\d{1,3}\.gz)$/;
 
 export default {
   async fetch(req, env) {
