@@ -9,7 +9,7 @@
   const angDiff = (a, b) => { const d = Math.abs(((a - b) % 360) + 360) % 360; return d > 180 ? 360 - d : d; };
   const CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const card = (d) => CARD[Math.round((((d % 360) + 360) % 360) / 22.5) % 16];
-  const DEFAULT_LIMITS = { seas: 4, wind: 18 };
+  const DEFAULT_LIMITS = { seas: 8, wind: 18 };   // v287 (Tyler: "still yelling at me for 3 ft seas - change that to 8"); was 4
   // Two different scores (Tyler 2026-12-05): WEATHER (seas, wind, rain, the inlet: can you get out there and be
   // comfortable) and FISHING (the water, the barometer, the moon, the tide, your own patterns: will they bite).
   const LABELS = [[80, 'Great weather', 'great'], [62, 'Good weather', 'good'], [45, 'Fishable, bumpy', 'fair'], [0, 'Stay in', 'poor']];

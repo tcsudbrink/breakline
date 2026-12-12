@@ -374,6 +374,10 @@
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
         "Barometer": "Barómetro",
+        "More time for": "Más tiempo para",
+        "Bottom": "Fondo",
+        "Even": "Igual",
+        "Trolling": "Curricán",
         "as scored at {t}": "según la puntuación de las {t}",
         "barometer": "barómetro",
         "Remove drift line": "Quitar la línea de deriva",
@@ -646,6 +650,10 @@
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
         "Barometer": "Barômetro",
+        "More time for": "Mais tempo para",
+        "Bottom": "Fundo",
+        "Even": "Igual",
+        "Trolling": "Corrico",
         "as scored at {t}": "conforme a pontuação das {t}",
         "barometer": "barômetro",
         "Remove drift line": "Remover a linha de deriva",

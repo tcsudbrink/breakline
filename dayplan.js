@@ -15,7 +15,7 @@ const { map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom,
 const H = 3600e3, MIN = 60e3;
 const $id = (i) => document.getElementById(i);
 const DP = { day: 0, plan: null, list: null, key: '', no: { bot: [], top: [], deep: [] }, tok: 0, skip: {}, layer: L.layerGroup().addTo(map) };
-const OPT = { out: true, troll: true, home: true, bot: 'best', top: 'best', leave: '', back: '16:00', drop: 1, deep: false, dp: 'best', deepH: 2, how: 'troll', ...store.get('dayOpt', {}) };
+const OPT = { out: true, troll: true, home: true, bot: 'best', top: 'best', leave: '', back: '16:00', drop: 1, deep: false, dp: 'best', deepH: 2, how: 'troll', pref: 'even', ...store.get('dayOpt', {}) };
 if (OPT.botOn == null) OPT.botOn = !!(OPT.out || OPT.home);   // v276: one yes/no replaces the out / home ticks
 const kite = () => OPT.how === 'kite';     // v260: the surface stops are fished by trolling or kite fishing (Steve: "plan the drifts")
 const topWord = (s) => (s.dk === 'kite' ? 'Kite fish' : 'Troll');
@@ -180,6 +180,9 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
   const kept = new Set(Object.values(keep)), ok = (grp, x) => kept.has(x.c) || !DP.no[grp].some((y) => rangeBearing([x.lat, x.lon], y)[0] < 3);
   const pick = (grp, list) => list.filter((x) => ok(grp, x)).map((x) => ({ ...x, grp }));
   const B0 = doOut() || doHome() ? pick('bot', L0.bots) : [], T0 = doTroll() ? pick('top', L0.tops) : [null], X0 = deep ? pick('deep', L0.deeps) : [null];
+  // v287 (Tyler: "for preference of bottom fishing vs. trolling ask that too"): with both on, the one they'd rather do counts more
+  const both = doTroll() && (doOut() || doHome()), pf = both ? OPT.pref || 'even' : '', wB = pf === 'bot' ? 1.6 : pf === 'even' ? 1.3 : 1, wT = pf === 'troll' ? 1.6 : 1;
+  const DL = pf === 'bot' ? [1, 1.5, 2] : pf === 'troll' ? [0.75] : pf === 'even' ? [1, 1.5] : [0.75, 1, 1.5];   // even: an hour or more on the bottom
   const tryIt = (stops, lens) => {                                  // lens: hours at each stop, or { f } = a share of whatever is left
     let nm = stops[0].home; for (let i = 1; i < stops.length; i++) nm += between(stops[i - 1], stops[i]); nm += stops[stops.length - 1].home;
     if (!(nm < 1e5)) return;
@@ -189,7 +192,7 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
     let t = leave, v = -nm * 0.01, at = null; const plan = [];
     stops.forEach((x, i) => {
       t += (at ? between(at, x) : x.home) / kt * H; const a = t, b = t + len[i] * H;
-      v += worth(x, a, b, sun); plan.push([a, b]); t = b; at = x;
+      v += worth(x, a, b, sun) * (x.grp === 'bot' ? wB : x.grp === 'top' ? wT : 1); plan.push([a, b]); t = b; at = x;
       if (x.slot === 'deep' && noon) { const h = hourOf((a + b) / 2); if (h < 10.5 || h > 15) v = -1e9; }
     });
     if (v < -1e8) { close ??= nm / kt; return; }
@@ -205,7 +208,7 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
       nearX = true;
       const hub = T || X, cand = near(B0, hub, X ? 7 : hub ? 12 : 40);
       // v276: the planner decides: a drop on the way out, on the way home, or both, whichever makes the better day (at least one)
-      for (const a of doOut() ? [null, ...cand] : [null]) for (const b of doHome() ? [null, ...cand] : [null]) for (const dl of (a || b) && (T || X) ? [0.75, 1, 1.5] : [1]) {
+      for (const a of doOut() ? [null, ...cand] : [null]) for (const b of doHome() ? [null, ...cand] : [null]) for (const dl of (a || b) && (T || X) ? DL : [1]) {
         if ((doOut() || doHome()) && !a && !b) continue;
         if ((a && b && (a === b || between(a, b) < 2)) || (a && X && between(a, X) < 1) || (b && X && between(b, X) < 1) || (keep.out && a?.c !== keep.out) || (keep.home && b?.c !== keep.home)) continue;
         nearB = true;
@@ -428,6 +431,7 @@ function form() {
     <div class="row2"${wantOut() ? '' : ' hidden'}><span class="lbl">${tx('Bottom fish')}</span><select id="dayBot">${opt('bot')}</select></div>
     ${noDeep() || !wantOut() ? '' : `<label><input type="checkbox" id="dayX"${OPT.deep ? ' checked' : ''}> ${tx('Midday deep drop: sword or golden tile')}</label>`}
     ${`<div class="row2"><span class="lbl">${tx('Troll?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-tr="${v}" class="${!!v === OPT.troll ? 'on' : ''}" aria-pressed="${!!v === OPT.troll}">${tx(l)}</button>`).join('')}</span></div>`}
+    ${OPT.troll && wantOut() ? `<div class="row2"><span class="lbl">${tx('More time for')}</span><span class="bt-tabs dp-yn">${[['bot', 'Bottom'], ['even', 'Even'], ['troll', 'Trolling']].map(([v, l]) => `<button type="button" data-pf="${v}" class="${(OPT.pref || 'even') === v ? 'on' : ''}" aria-pressed="${(OPT.pref || 'even') === v}">${tx(l)}</button>`).join('')}</span></div>` : ''}
     <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('How')}</span><select id="dayHow"><option value="troll"${kite() ? '' : ' selected'}>${tx('Troll')}</option><option value="kite"${kite() ? ' selected' : ''}>${tx('Kite fish (plan the drifts)')}</option></select></div>
     ${OPT.deep && !noDeep() ? `<div class="row2"><span class="lbl">${tx('Deep drop for')}</span><select id="dayDp">${opt('deep')}</select></div>
     <div class="row2"><span class="lbl">${tx('Deep drop time')}</span><select id="dayDH">${[1, 1.5, 2, 3, 4].map((h) => `<option value="${h}"${OPT.deepH === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>` : ''}
@@ -440,6 +444,7 @@ function form() {
     OPT.botOn = b.dataset.yn === '1'; if (!OPT.botOn) OPT.deep = false;
     saveOpt(); form();
   }; });
+  $id('dayForm').querySelectorAll('[data-pf]').forEach((b) => { b.onclick = () => { OPT.pref = b.dataset.pf; saveOpt(); form(); }; });
   $id('dayPort').onclick = (e) => { e.stopPropagation(); $id('dayPanel').hidden = true; $id('homeTop').click(); };
   q('dayLeave', (x) => { OPT.leave = x.value === autoLeave(DP.day) ? '' : x.value; }); q('dayBack', (x) => { OPT.back = x.value || '16:00'; x.value = OPT.back; });
   q('dayKts', (x) => { $id('rtKts').value = x.value; $id('rtKts').onchange(); x.value = BOAT.kts; });

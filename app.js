@@ -10444,7 +10444,7 @@ function olSettingsUi() {
   $('olGood').checked = !!N.good; $('olMin').value = String(N.min); $('olRepD').checked = !!N.daily; $('olRepW').checked = !!N.weekly; $('olRepM').checked = !!N.monthly; $('olRepQ').checked = !!N.quarterly; $('olRepY').checked = N.wrapped !== false;
   $('olSignin').hidden = !!ACCT.user;
 }
-const olSaveLimits = () => { store.set('limits', { seas: clamp(+$('olSeas').value || 4, 1, 15), wind: clamp(+$('olWind').value || 18, 8, 40) }); olLoad(true).then(() => { renderOutlook(); paintOlChip(); }); renderOutlook(); };
+const olSaveLimits = () => { store.set('limits', { seas: clamp(+$('olSeas').value || 8, 1, 15), wind: clamp(+$('olWind').value || 18, 8, 40) }); olLoad(true).then(() => { renderOutlook(); paintOlChip(); }); renderOutlook(); };
 $('olSeas').onchange = olSaveLimits; $('olWind').onchange = olSaveLimits;
 for (const id of ['olGood', 'olMin', 'olRepD', 'olRepW', 'olRepM', 'olRepQ', 'olRepY']) $(id).onchange = () => store.set('notify', { good: $('olGood').checked, min: +$('olMin').value, daily: $('olRepD').checked, weekly: $('olRepW').checked, monthly: $('olRepM').checked, quarterly: $('olRepQ').checked, wrapped: $('olRepY').checked });
 // past reports (made by the server, kept in user_reports)
