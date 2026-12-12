@@ -2100,7 +2100,9 @@ function spotsNear(lat, lon, nm = 1.5) {
 // [lat, lon, name or '', depth in meters, area and block], deepest first. They used to be unnamed dots, off until you found the checkbox.
 let RIGS = null, RIGLBL = [];
 // v275: the Florida sword features come with the chart when home is in their box, then the picks are redone if swords are up
-firstDraw.then(() => { const h = homeLL(); return h && inSwf(h[0], h[1]) ? loadSwf() : null; }).then(() => { if (SWF.hash && S.prod === 'fish' && S.species === 'swordD' && S.data.sst) { try { buildFish(); } catch (e) { console.warn('swords', e); } } }).catch(() => {});
+firstDraw.then(() => { const h = homeLL(); return Promise.all([h && inSwf(h[0], h[1]) ? loadSwf() : null, h && inBoxLL(BTF_BOX, h[0], h[1]) ? loadBtf() : null]); }).then(() => {
+  if (S.prod === 'fish' && S.data.sst && ((SWF.hash && S.species === 'swordD') || (BTF.hash && (S.mix === 'bot' || onBottom(S.species))))) { try { buildFish(); } catch (e) { console.warn('relief', e); } }
+}).catch(() => {});
 const rigsReady = firstDraw.then(() => fetch('data/rigs.json')).then((r) => r.json()).then((d) => { RIGS = d.rows; if (S.prod === 'fish' && SPECIES[S.species]?.rig && S.data.sst && rigsInRun()) { try { buildFish(); } catch (e) { console.warn('rigs', e); } } chart?.draw(); }).catch(() => {});
 const RIG_DEEP = 300;                                          // meters: the shallowest rig in the yellowfin tagging study stood in 304
 const rigName = (r) => (r[2] ? tx('{n} rig', { n: r[2] }) : tx('{n} platform', { n: r[4] }));
@@ -3823,15 +3825,37 @@ function buildFish() {
 // ledges with sharp relief, and most bites come within a quarter mile of the front or back of one (Funt, Florida Sportsman;
 // Panos, Sport Fishing; Boyle, In The Spread; Marlin 2018: Stuart 20-25 mi out in 1,300-1,500 ft). The chart's depth grid
 // is miles wide out there, so the features were found once from NOAA's multibeam mosaic (~110 m, qa/swd-feat.py, not in the repo):
-// data/sword_fl.json, Fort Pierce to Key West. [lat, lon, depth ft, relief ft against the 1.5 nm around it, 1 rise / -1 low]
-const SWF = { p: null, hash: null }, SWF_BOX = [24.2, 28.9, -81.4, -79.3];
-const inSwf = (la, lo) => la > SWF_BOX[0] && la < SWF_BOX[1] && lo > SWF_BOX[2] && lo < SWF_BOX[3];
-const loadSwf = () => (SWF.p ||= fetch('data/sword_fl.json?v=275').then((r) => r.json()).then((j) => {
-  const h = new Map(); for (const r of j.rows) { const key = `${Math.floor(r[0] * 20)}|${Math.floor(r[1] * 20)}`; if (!h.has(key)) h.set(key, []); h.get(key).push(r); } SWF.hash = h;
-}).catch(() => { SWF.p = null; }));
-// how good a feature is for a daytime drop: relief (20 ft adds nothing, 150+ ft is full), depth (1,300-1,800 ft best), and
+// v275/v299: daytime sword relief files. Row = [lat, lon, depth ft, relief ft against the 1.5 nm around it, 1 rise / -1 low].
+// Florida (Fort Pierce to Key West) and the mid-Atlantic (Oregon Inlet to Ocean City MD and the south Jersey canyons).
+// lo / best: the depth (ft) where a feature starts to count, and the band that counts in full. Mid-Atlantic captains drop in
+// about 900-2,000 ft on the shelf edge and the canyon walls (qa/species-evidence.md).
+const SWFILES = [{ box: [24.2, 28.9, -81.4, -79.3], url: 'data/sword_fl.json?v=275', lo: 1100, best: [1300, 1800] },
+  { box: [35.0, 39.8, -76.6, -72.4], url: 'data/sword_ma.json?v=299', lo: 900, best: [1000, 1800] }];
+const inBoxLL = (b, la, lo) => la > b[0] && la < b[1] && lo > b[2] && lo < b[3];
+const SWF = { p: null, hash: null };
+const inSwf = (la, lo) => SWFILES.some((f) => inBoxLL(f.box, la, lo));
+const relHash = (files) => Promise.all(files.map((f) => fetch(f.url).then((r) => r.json()).then((j) => j.rows.map((r) => { r[5] = f; return r; })))).then((L) => {
+  const h = new Map(); for (const rows of L) for (const r of rows) { const key = `${Math.floor(r[0] * 20)}|${Math.floor(r[1] * 20)}`; if (!h.has(key)) h.set(key, []); h.get(key).push(r); }
+  return h;
+});
+const loadSwf = () => (SWF.p ||= relHash(SWFILES).then((h) => { SWF.hash = h; }).catch(() => { SWF.p = null; }));
+// how good a feature is for a daytime drop: relief (20 ft adds nothing, 150+ ft is full), depth (the file's best band), and
 // a low spot (a hole, the foot of a wall) a bit less than a rise
-const swfWorth = (r) => clamp((r[3] - 20) / 130, 0, 1) * (r[2] < 1300 ? 0.35 + 0.65 * clamp((r[2] - 1100) / 200, 0, 1) : r[2] > 1800 ? Math.max(0.35, 1 - 0.65 * (r[2] - 1800) / 600) : 1) * (r[4] > 0 ? 1 : 0.85);
+const swfWorth = (r) => { const f = r[5]; return clamp((r[3] - 20) / 130, 0, 1) * (r[2] < f.best[0] ? 0.35 + 0.65 * clamp((r[2] - f.lo) / (f.best[0] - f.lo), 0, 1) : r[2] > f.best[1] ? Math.max(0.35, 1 - 0.65 * (r[2] - f.best[1]) / 600) : 1) * (r[4] > 0 ? 1 : 0.85); };
+// v299: Florida bottom-fish relief (data/bottom_fl.json): ledges, humps and pinnacles in 30-1,000 ft from NOAA's depth surveys,
+// Atlantic, Keys and Gulf. Row = [lat, lon, depth ft, relief ft against the 0.4 nm around it, 1 rise / -1 low].
+const BTF = { p: null, hash: null }, BTF_BOX = [24.2, 30.8, -87.7, -79.3];
+const loadBtf = () => (BTF.p ||= relHash([{ url: 'data/bottom_fl.json?v=299' }]).then((h) => { BTF.hash = h; }).catch(() => { BTF.p = null; }));
+// relief counts in full at 10 ft or 5% of the depth (a 6 ft ledge in 60 ft is a lot, in 400 ft it's a bump); only in this fish's depths
+const btfWorth = (r, lo, hi) => (r[2] < lo || r[2] > hi ? 0 : clamp(r[3] / Math.max(10, 0.05 * r[2]), 0, 1) * (r[4] > 0 ? 1 : 0.8));
+function btfNear(la, lo, nm, dlo, dhi) {
+  if (!BTF.hash) return null; const a = Math.floor(la * 20), b = Math.floor(lo * 20), cl = Math.cos(la * Math.PI / 180); let best = null;
+  for (let x = a - 1; x <= a + 1; x++) for (let y = b - 1; y <= b + 1; y++) for (const r of BTF.hash.get(`${x}|${y}`) || []) {
+    const d = Math.hypot((r[0] - la) * 60, (r[1] - lo) * 60 * cl); if (d > nm) continue;
+    const w = btfWorth(r, dlo, dhi) * (d <= 0.2 ? 1 : 1 - 0.6 * (d - 0.2) / Math.max(0.01, nm - 0.2)); if (w > 0 && (!best || w > best.w)) best = { r, w, d };
+  }
+  return best;
+}
 function swfNear(la, lo, nm) {
   if (!SWF.hash) return null; const a = Math.floor(la * 20), b = Math.floor(lo * 20), cl = Math.cos(la * Math.PI / 180); let best = null;
   for (let x = a - 1; x <= a + 1; x++) for (let y = b - 1; y <= b + 1; y++) for (const r of SWF.hash.get(`${x}|${y}`) || []) {
@@ -3865,7 +3889,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || winterSal(sp) ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank && !clim) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -4080,9 +4104,20 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   // v275: Florida daytime swords: the relief under the boat, from data/sword_fl.json (loaded with the depths)
   if (spk === 'swordD' && !SWF.p && home && inSwf(home[1], home[2])) loadSwf().then(() => { if (SWF.hash && S.prod === 'fish' && S.species === 'swordD') buildFish(); });
   const swFL = spk === 'swordD' && !!SWF.hash && !!home && inSwf(home[1], home[2]);
+  // v299: mid-Atlantic daytime swords are dropped from about 900 ft on the shelf edge (Marlin: 900-1,400 ft; FishTalk: 1,000-2,000 ft)
+  const swMA = spk === 'swordD' && !!home && inBoxLL(SWFILES[1].box, home[1], home[2]);
   // swDep: the feature's own depth (fm). The grid's depth is a ~1 nm average and reads a wall at 1,336 ft as 1,100 ft (Stuart)
   const swRel = swFL ? new Float32Array(g.nx * g.ny) : null, swDep = swFL ? new Float32Array(g.nx * g.ny) : null;
   if (swRel) for (let k = 0; k < swRel.length; k++) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; if (inSwf(la, lo)) { const b = swfNear(la, lo, 0.9); swRel[k] = b ? b.w : 0; if (b && b.w > 0.3) swDep[k] = b.r[2] / 6; } }
+  // v299: Florida bottom fish: surveyed ledges, humps and pinnacles in this fish's depths count as hard bottom in full (a 10 ft
+  // ledge is hard bottom whether or not anyone charted it), and as bottom shape the ~1 nm depth grid is too coarse to see.
+  // Fish scored on bottom shape alone (blueline tilefish) get it there. Golden tilefish live on mud, so not them.
+  const btOn = onBottom(spk) && !sp.mud && !!home && inBoxLL(BTF_BOX, home[1], home[2]);
+  if (btOn && !BTF.p) loadBtf().then(() => { if (BTF.hash && S.prod === 'fish' && (S.mix || onBottom(S.species))) buildFish(); });
+  const btR = Math.max(0.4, 0.75 * Math.abs(g.dlat) * 60), btLo = zLo * 6, btHi = Math.min(zHi * 6, 1000);
+  const btRel = btOn && BTF.hash ? new Float32Array(n) : null, hardC = btRel && hard ? hard.slice() : null;
+  if (btRel) for (let k = 0; k < n; k++) { if (!(dep[k] < 0)) continue; const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; if (!inBoxLL(BTF_BOX, la, lo)) continue; const b = btfNear(la, lo, btR, btLo, btHi); if (b) btRel[k] = b.w; }
+  if (btRel && hard) for (let k = 0; k < n; k++) if (btRel[k] > hard[k]) hard[k] = btRel[k];
   const TT = clim ? normTemps(g, T, clim) : T;
   const cell = (k, rec) => {
     if (yfAway) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; if (B0.waters(home, la, lo) !== 'bs' && rangeBearing([28.878, -78.467], [la, lo])[0] > 25) return NaN; }
@@ -4097,7 +4132,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     const sfU = sf === sf ? sf : fS ? fS.fit(k) : NaN, bfU = bf === bf ? bf : fB ? fB.fit(k) : NaN;
     const mS = sfU === sfU ? 0.55 + 0.45 * sfU : 1, mB = bfU === bfU ? 1 - bw + bw * bfU : 1, tf = tf0 * mS * mB;
     const pcC = chlE[k] === chlE[k] ? Math.min(1, chlE[k] / nc) : NaN, pp = plkE && plkE[k] === plkE[k] ? Math.min(1, plkE[k] / np) : 0;
-    const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = swRel ? Math.max(0.3 * Math.min(1, (bot[k] || 0) / nbo), swRel[k]) : Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
+    const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = swRel ? Math.max(0.3 * Math.min(1, (bot[k] || 0) / nbo), swRel[k]) : btRel ? Math.max(Math.min(1, (bot[k] || 0) / nbo), W.hard ? 0.4 * btRel[k] : btRel[k]) : Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
     const ph = hard ? hard[k] : 0;
     const pf = W.frt && frtE && frtE[k] === frtE[k] ? clamp(frtE[k] / nf, 0, 1) : NaN, pl = W.sal && salE && salE[k] === salE[k] ? Math.min(1, salE[k] / nl) : NaN;
     // no front or salinity reading here: the rest carries the score, as if that layer weren't part of it
@@ -4131,7 +4166,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
     // v221: surface fish fade out over the shallower half of their minimum depth (it was a straight 75% off one foot inside it)
-    const bass = sp.winSal && winterSal(sp) ? bassDepth(g.lat0 + Math.floor(k / g.nx) * g.dlat) : null, fm0 = bass ? bass[0] : sp.fm;
+    const bass = sp.winSal && winterSal(sp) ? bassDepth(g.lat0 + Math.floor(k / g.nx) * g.dlat) : null, fm0 = bass ? bass[0] : swMA ? 150 : sp.fm;
     if (fm < fm0) { if (sp.fmHard) return NaN; s *= sp.bottom ? 0.25 : Math.max(0.25, 1 - 1.5 * (1 - fm / fm0)); }   // fmHard: too shallow to drop for them at all
     if (sp.fmMax && fm > sp.fmMax) { if (probe) return NaN; s *= 0.25; }
     if (sp.fmBest) { const a = bass ? bass[1] : sp.fmBest[0], b = bass ? 75 : sp.fmBest[1]; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - fm0) / Math.max(1, a - fm0)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
@@ -4228,10 +4263,16 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (swFL) { const f = swfNear(la, lo, 1.3); if (f && f.w > 0.15) { const c = curAt(f.r[0], f.r[1]), sp0 = c ? Math.hypot(c[0], c[1]) : 0, ue = sp0 > 0.05 ? c[0] / sp0 : 0, vn = sp0 > 0.05 ? c[1] / sp0 : 1;
       pla = f.r[0] + vn * 0.15 / 60; plo = f.r[1] + ue * 0.15 / 60 / Math.cos(f.r[0] * Math.PI / 180);
       why.unshift(f.r[4] > 0 ? `just down-current of a ${f.r[3]} ft rise in ${f.r[2].toLocaleString()} ft` : `by a ${f.r[3]} ft drop-off in ${f.r[2].toLocaleString()} ft`); } }
+    // v299: a Florida bottom pick that the depth survey made (not a charted reef or wreck) goes on the ledge itself
+    let fmP = fmK;
+    if (btRel && btRel[k] > 0.3 && !(hardC && hardC[k] >= 0.6)) { const f = btfNear(la, lo, btR, btLo, btHi); if (f) { pla = f.r[0]; plo = f.r[1]; fmP = f.r[2] / 6;
+      const iD = why.indexOf(fmTxt(fmK)); if (iD >= 0) why[iD] = fmTxt(fmP);
+      why.unshift(f.r[4] > 0 ? `on a ${f.r[3]} ft ledge or hump in ${f.r[2]} ft (NOAA depth survey, not a charted spot)` : `at the foot of a ${f.r[3]} ft ledge in ${f.r[2]} ft (NOAA depth survey, not a charted spot)`); } }
     spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), zone: zoneOf(k, score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
+    if (fmP !== fmK) spots[spots.length - 1].d.fm = fmP;
     if (spots.length >= 8) break;
   }
   const fishGrid = { ...g, v: score, date: (S.data.goes?.date || sst.date), times: S.data.goes?.times?.slice(-1) };
