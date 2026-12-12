@@ -3511,7 +3511,7 @@ const SPECIES = {
   // Bottom fish. Surface temp barely matters (surfW); bottom temp and hard bottom (reefs, wrecks, rock, ledges from the
   // spots and wreck charts: w.hard) carry the score. region: se = Hatteras south + the Gulf, bsb = the Carolinas north.
   snapper: { label: 'Red snapper', ocean: 'atl', region: 'usse', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [11, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [57, 64, 82, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
-  gag: { label: 'Gag grouper', ocean: 'atl', region: 'usse', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 60, 75, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
+  gag: { label: 'Gag grouper', ocean: 'atl', region: 'gagN', bottom: true, t: [58, 64, 84, 88], fm: 5, fmBest: [8, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [56, 60, 75, 82], w: { brk: 0.05, chl: 0.05, bot: 0.35, eddy: 0, hard: 0.55 } },
   redgrouper: { label: 'Red grouper', ocean: 'atl', region: 'se', bottom: true, t: [60, 66, 86, 90], fm: 8, fmBest: [15, 40], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [58, 63, 78, 86], w: { brk: 0.05, chl: 0.05, bot: 0.4, eddy: 0, hard: 0.5 } },   // v237: was picking 31 ft off the beach. 95% of the commercial catch came from 90-240 ft (SEDAR12-DW-03) and the average trapped fish reaches 20 in near 107 ft (from SEDAR42-DW-15)
   trigger: { label: 'Gray triggerfish', ocean: 'atl', region: 'usse', bottom: true, t: [62, 68, 86, 90], fm: 6, fmBest: [10, 45], surfW: 0.15, botW: 0.5, structW: 0.85, bot: [57, 68, 84, 88], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   // v276 (Tyler): mangrove (gray) snapper. Wrecks, reefs and ledges from the beach out to ~20 fm, best 10-120 ft; cold-shy (slow under
@@ -3725,7 +3725,8 @@ async function loadFx(k, lev) {
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
 const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6,
-  usse: (la, lo) => la > 24.3 && la < 35.6 && !(la < 27.4 && lo > -79.6),   // v261 (round 18): red snapper, gag and triggerfish are US Gulf and Southeast fish, not Caribbean Mexico or the Bahamas
+  usse: (la, lo) => la > 24.3 && la < 35.6 && !(la < 27.4 && lo > -79.6),
+  gagN: (la, lo) => la > 24.3 && la < 36.0 && !(la < 27.4 && lo > -79.6),   // v303 (Tyler: "there are some grouper in Hatteras"): gag up through Oregon Inlet (35.8N); OBX charters list it   // v261 (round 18): red snapper, gag and triggerfish are US Gulf and Southeast fish, not Caribbean Mexico or the Bahamas
   bsb: (la) => la > 32,
   mang: (la, lo) => la > 17 && la < 35.6 && lo < -64 && lo > -98,   // v276: Florida, the Gulf, the Bahamas and Caribbean, the Carolinas in summer
   gt: (la) => la < 42, sword: (la, lo) => !(lo < -115 && lo > -150 && la > 42),   // v249: golden tile aren't normally in the Gulf of Maine (NOAA longline survey, 2026); West Coast swords are a California fishery, with no record we could find of a rod fishery off Oregon or Washington

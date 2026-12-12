@@ -4,7 +4,7 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v302', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v303', DATA = 'breakline-data-v2';
 // v199: the shell's versioned files follow APP. They were hard-coded at ?v=165, so since v166 the precache never held
 // the app.js/style.css the page asks for; an offline reload only worked if a normal load had happened to cache them
 const V = APP.split('-v').pop();
