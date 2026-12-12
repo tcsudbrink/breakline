@@ -84,6 +84,7 @@
   <a href="#alerts">Water alerts</a>
   <a href="#times">Best times and tides</a>
   <h4>On the boat</h4>
+  <a href="#outlook">Outlook: go or stay in</a>
   <a href="#plan">Plan my day</a>
   <a href="#trip">Track my day</a>
   <a href="#spots">Spots and GPX</a>
@@ -110,7 +111,7 @@
   <ol>
     <li>Go to <a href="/app?signup">breaklinefishing.com/app</a> and create your account. Pick your home port on the sign-up form.</li>
     <li>Your home port sits at the top left of the chart, with the inlet call beside it: <b>Go</b>, <b>Caution</b> or <b>No-go</b>. Tap it to change ports or see today's tides at that inlet. Range, bearing, run limits and Where to fish are all measured from it, so change it whenever you trailer somewhere else.</li>
-    <li>Use <span class="btnlbl">Jump to…</span> beside it to fly to any fishing area: the canyons, the Gulf Stream off Hatteras, the Bahamas, Cabo, Costa Rica and more. Breakline picks a home port in that area so runs and spots are measured from there, and a note at the top lets you keep your own with one tap. Just sliding the chart around doesn't change your port unless you tick the box for it in Settings.</li>
+    <li>Use <span class="btnlbl">Jump to…</span> beside it to fly to any fishing area: the canyons, the Gulf Stream off Hatteras, the Bahamas, Cabo, Costa Rica and more. Type in the search box to find an area or a port by name ("Ocean City", "Costa", "Kona"). Picking an area makes its usual port your home port; picking a port makes that port your home. Either way, a note at the top lets you keep your old port with one tap. The areas you jump to and look at most are listed first under <b>Your areas</b>. Just sliding the chart around doesn't change your port unless you tick the box for it in Settings.</li>
     <li>Pick a chart: <span class="btnlbl">Temp</span>, <span class="btnlbl">Hourly</span>, <span class="btnlbl">Color</span>, <span class="btnlbl">Altimetry</span>, <span class="btnlbl">Currents</span>, <span class="btnlbl">Bottom temp</span>, <span class="btnlbl">Plankton</span>, <span class="btnlbl">Clarity</span>, <span class="btnlbl">Bottom</span> and so on. On a computer the charts fill two columns down the left under <b>CHARTS</b>, and the tools (<span class="btnlbl">Ask</span>, <span class="btnlbl">Layers</span>, <span class="btnlbl">Spots</span>, <span class="btnlbl">Trip</span>, <span class="btnlbl">Find water</span>, <span class="btnlbl">Settings</span>) sit in their own column under <b>TOOLS</b>. On a phone the charts scroll along the bottom and the tools sit in a row under them. One chart shows at a time, like the paid chart services, and one panel opens at a time so the chart stays clear.</li>
     <li><b>Put it on your phone:</b> on iPhone, open the site in Safari, tap Share, then <b>Add to Home Screen</b>. On Android, open it in Chrome, tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>. It then opens full screen like an app.</li>
   </ol>
@@ -295,7 +296,7 @@
   <ol>
     <li>Tap <span class="btnlbl">Layers</span> on the left.</li>
     <li>Tick what you want: temperature breaks (first on the list), weedlines, isotherms every 1°F, eddy rings, currents, depth lines, drop-offs, fishing spots and reefs, wrecks and fish havens, place names, live buoys and inlets.</li>
-    <li>Weedlines are colored by the day the satellite saw them: <b style="color:#fff15a">yellow</b> is the newest day, <b style="color:#ff9f1c">orange</b> the day before, <b style="color:#ff4d4d">red</b> the day before that, and <b style="color:#c9d3dd">gray</b> earlier this week. The map key lists the actual dates. They need you zoomed in to the offshore water; if none show, the key says why: zoom in further, you are outside satellite coverage, or no weed was seen this week.</li>
+    <li>Weedlines are colored by the day the satellite saw them: <b style="color:#fff15a">yellow</b> is the newest day, <b style="color:#ff9f1c">orange</b> the day before, <b style="color:#ff4d4d">red</b> the day before that, and <b style="color:#c9d3dd">gray</b> earlier this week. The map key lists the actual dates. They need you zoomed in to the offshore water; if none show, the key says why: zoom in further, you are outside satellite coverage, or no weed was seen this week. Weedlines cover the Atlantic, the Gulf of Mexico and the Caribbean only: sargassum doesn't grow in the Pacific, so neither the weed dots nor the dashed likely weedlines show there.</li>
     <li>When you are zoomed out, spots and reefs bunch into green numbered circles and only the clearest names show. Zoom in and they spread out with their names.</li>
     <li>Under <b>Grid</b>, pick lat/long, Loran TDs, both or none.</li>
   </ol>
@@ -322,17 +323,19 @@
   <ol>
     <li>Tap <span class="btnlbl">Where to fish</span>. On a phone or tablet it first asks what you're fishing for and where you're leaving from; on a computer both are at the top of the list.</li>
     <li>Pick your species. The list follows your home port (Atlantic, Gulf or Pacific species, plus inshore fish like flounder, stripers, redfish and snook).</li>
-    <li>Not sure which fish to set up for? Tap <span class="btnlbl">Rank the fish</span> (on a phone, <b>Not sure? Rank the fish</b>). Every fish in season is listed, best first, with its score, Good, Fair or Slow, and why: in its temp range, on a temp break, too cool at 150 ft, too much current. Surface and bottom fish are listed apart. Tap one to see its spots. It rates the water, not the bite.</li>
+    <li>Not sure which fish to set up for? Tap <span class="btnlbl">Rank the fish</span> (on a phone, <b>Not sure? Rank the fish</b>). Every fish in season is listed, best first, with its score, Good, Fair or Slow, and why: in its temp range, on a temp break, too cool at 150 ft, too much current. Surface and bottom fish are listed apart. Tap one to see its spots. It rates the water, not the bite. Each fish also says how today compares with a normal day for this time of year, and when the water is unusually warm or cool it says by how much (for example "water 2.8°F warmer than usual"), from NOAA Coral Reef Watch's daily temperature anomaly map.</li>
     <li>Kite fishing or drifting baits? Tap a spot (or any water) and then <span class="btnlbl">Drift or troll line from here</span>. Breakline works out where the current and wind will carry the boat and draws it: a green dot to start, up-current, so the drift takes you over the spot, a dot every 15 minutes, and a red dot to pick up where the water stops scoring. <b>Troll line instead</b> draws a run along the temp break through the spot, starting at the up-current end. <b>Save start and end as spots</b> puts both in your GPS list. It assumes a boat that drifts about 1 kt in 20 kt of wind, so a drift sock or a heavier boat will go slower.</li>
     <li>Don't care which fish? Pick <b>Surface action</b> or <b>Bottom action</b> at the top of the list. Breakline scores every fish in that group and marks the best water overall, with the fish that fits each spot.</li>
     <li>Never fish for something, like false albacore? Tap <span class="btnlbl">Leave out fish I don't want</span> under the species (or go to Settings, <b>Fish you go for</b>) and uncheck it. It stays out of the list, the suggestions, Ask Breakline and your emails until you check it again.</li>
     <li>If your fish is slow (nothing scores 50 or better), Breakline suggests the fish that scores best in range. Tap it to switch. Check the season and limits first.</li>
     <li>Targeting marlin or sailfish? Each spot lists any mahi, tuna or wahoo water within 5 nm. Turn on <b>Near mahi, tuna or wahoo too</b> to see only the spots that have both.</li>
     <li>On the US Atlantic coast, Breakline won't recommend a fish that has usually left for the season, like white marlin off Ocean City after the first week of October. It shows their typical season and suggests something that is around. Tap <b>Score it anyway</b> if you know better.</li>
-    <li>Set <b>Max run</b> to how far you'll go, and a depth range if you want one.</li>
+    <li>Set <b>Max run</b> to how far you'll go, and a depth range if you want one. The depth range is saved separately for each fish, so a 20-60 fathom limit for sailfish doesn't hide your blue marlin water. When you switch fish, the boxes show that fish's own range (empty means no limit).</li>
+    <li>Offshore fish (billfish, tuna, mahi, wahoo, swordfish) are never picked right off the beach. Inside 3 nm of land a pick has to be in 100 fathoms or more, so a steep island like Kona keeps its close-in water. Off the Pacific coast from Mexico to Peru, a pick inside 15 nm of land has to be in 50 fathoms or more. Blue marlin are never picked shallower than 20 fathoms and white marlin never shallower than 15, and even there only when that water beats everything deeper by a wide margin.</li>
     <li>The chart turns into a heat map (yellow is best) with up to 8 numbered yellow circles. The list says why each one scored well and how far it is from your port.</li>
     <li>Inshore species pick from inlets, jetties, piers, reefs, shoals and drop-offs on screen, with the tides at the nearest station for each one.</li>
     <li>Tap <span class="btnlbl">▶ Next 12 h</span> at the top to watch the picks move over the next 12 hours. Breakline drifts the water forward with the current forecast and re-scores every spot every 2 hours, so you can see where the best water will be when you get there. Tap <span class="btnlbl">■</span> or drag the map to stop.</li>
+    <li>Off Florida, bottom fish like grouper, snapper and triggerfish also get ledges and humps found in NOAA's depth surveys, not just charted reefs. Up to 3 of the 8 picks can be one, labeled <b>NOAA depth survey, not a charted spot</b>, so check it on your sounder.</li>
     <li><b>Daytime swordfish</b> are scored the way people actually catch them on the drop: bottom temperature, the wall (steep bottom) and depth only. Surface temp counts for nothing, nothing shallower than 200 fathoms is a pick, picks can sit in the Gulf Stream itself (off South Florida that is where the drop is), and when two spots score close, the shorter run wins.</li>
   </ol>
   <p class="tip"><b>Tip:</b> log your catches with <a href="#trip">Track my day</a>. After three or more of a species, the scoring tunes itself to the water you actually caught them in.</p>
@@ -383,7 +386,7 @@
   <ol>
     <li>Tap the spot you were fishing and choose <span class="btnlbl">Find this water again</span>. Find your water opens with that spot's temp, color, depth and break filled in. You can also start from any search you built yourself.</li>
     <li>Tap <span class="btnlbl">🔔 Save as alert</span>, name it, and set the smallest patch worth hearing about (5 square miles to start).</li>
-    <li>Breakline re-checks it every time new charts arrive, usually every 10 to 20 minutes. When the water shows up, you get an email with how much there is, where, and a button that opens the chart right on it.</li>
+    <li>Breakline re-checks it every time new charts arrive, usually every 10 to 20 minutes. When the water shows up, you get an email with how much there is, where, and a button that opens the chart right on it. Turn on <b>Notifications on this device</b> (in the Outlook or Settings) to get it as a phone notification too.</li>
     <li>Your alerts are listed under <b>Your water alerts</b>, showing whether each is matching now. Use <span class="btnlbl">Show</span>, <span class="btnlbl">Pause</span> or <span class="btnlbl">Delete</span>.</li>
   </ol>
   <p class="tip"><b>Tip:</b> while the water stays, you get at most one email a day, so a big patch won't flood your inbox.</p>
@@ -402,6 +405,23 @@
 </section>
 
 <p class="group">On the boat</p>
+
+<section class="tut" id="outlook">
+  <h2>Outlook: go or stay in</h2>
+  <p class="for">Whether to go, and which day: the inlet call, NOAA's warnings, and a weather score and a fishing score for each day of the week.</p>
+  <ol>
+    <li>Tap the <b>Outlook</b> chip under your home port. It shows the inlet now (<b>Go</b>, <b>Caution</b> or <b>No-go</b>) and tomorrow's weather and fishing scores at a glance.</li>
+    <li>At the top: the inlet for the next 48 hours, hour by hour, in green, amber and red against your boat's limits. Tap an hour for the seas, wind and tide. <b>Best times through the inlet</b> picks the easiest window to go out and come back today and tomorrow.</li>
+    <li>Any NOAA marine warning or advisory within about 45 nm is listed first, in NOAA's own words.</li>
+    <li>Each day gets two scores out of 100. The round one is <b>weather</b>: seas, wind, rain and the inlet, for the fishing day (6 AM to 3 PM), offshore of your inlet (the panel says how far out). The square one is <b>fishing</b> for the fish you picked: the water, the pressure trend, the tides and the moon. Under each day are the seas, wind, rain, barometer and the best time through the inlet.</li>
+    <li>Weather labels: <b>Great</b> (80+), <b>Good</b> (62+), <b>Fishable, bumpy</b> (45+) and <b>Stay in</b>. A day only gets <b>Stay in</b> for 8 ft seas or 35 kt of wind, or a NOAA warning. A bumpy 3-6 ft day still gets a plan. If you set your own seas limit higher than 8 ft, yours is used.</li>
+    <li>The <b>Barometer</b> line shows the pressure now and at 7 AM tomorrow, in inches and millibars, and whether it's rising or falling. A falling barometer ahead of a front often turns fish on.</li>
+    <li>Set what counts as rough for your boat under <b>My boat's limits</b> (max seas and wind).</li>
+    <li><b>Your fish patterns</b> shows what your logged catches have in common (temperature, depth, breaks, time of day, moon) after 3 catches of a species.</li>
+    <li>Under <b>Alerts &amp; reports by email</b>, ask to hear when a good weather day is coming, and get a daily, weekly, monthly or quarterly report. Tap <span class="btnlbl">Turn on</span> beside <b>Notifications on this device</b> to get them on your phone as well.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> the Outlook is a guide from NOAA's wind, wave and tide forecasts, not a ruling. The bar itself isn't modeled: always look at it yourself and follow Coast Guard restrictions.</p>
+</section>
 
 <section class="tut" id="plan">
   <h2>Plan my day</h2>
