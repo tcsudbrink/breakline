@@ -7608,7 +7608,8 @@ function drawDrift(r) {
     } }
   dot(r.pts[0], '#3ce07a', tx('Start'));
   dot(r.pts[r.pts.length - 1], '#ff5a5a', tx(r.kind === 'drift' ? 'Pick up' : 'End'));
-  status(tx(r.kind === 'drift' ? 'Drift line on the chart. Tap here to clear it.' : 'Troll line on the chart. Tap here to clear it.'), false, () => clearDrift());
+  { const m = tx(r.kind === 'drift' ? 'Drift line on the chart. Tap here to clear it.' : 'Troll line on the chart. Tap here to clear it.');
+    ST.hold = 0; status(m, false, () => clearDrift()); ST.hold = Date.now() + 12000; ST.holdMsg = m; }   // v306: a chart finishing used to wipe it at once
 }
 function driftHtml(r) {
   const a = r.pts[0], b = r.pts[r.pts.length - 1];
@@ -7704,6 +7705,13 @@ function openRoute(r) {
   MEAS.on = true; MEAS.btn.classList.add('on'); $('measureBar').hidden = false;
   MEAS.pts = r.pts.map((x) => x.slice()); MEAS.name = r.name; MEAS.id = r.id; drawMeasure();
   if (MEAS.pts.length) map.fitBounds(L.latLngBounds(MEAS.pts.map((x) => [x[0], x[1]])).pad(0.2));
+  // v306 (round 21): a saved day plan says what the forecast for its day is now, "We'd stay in" included
+  const ymd = /^\S.*?(\d{4}-\d\d-\d\d)/.exec(r.name || '')?.[1];
+  if (ymd && typeof olLoad === 'function') Promise.race([olLoad().catch(() => null), new Promise((ok) => setTimeout(ok, 6000))]).then((o) => {
+    const w = o?.days?.find((x) => x.ymd === ymd); if (!w || MEAS.id !== r.id) return;
+    const t = `${w.cls === 'poor' ? `${tx("We'd stay in.")} ` : ''}${w.warn ? `NOAA ${w.warn}. ` : ''}${tx(w.label)}: ${BLOutlook.seasTxt(w)} · ${BLOutlook.windTxt(w)} (${o.port})`;
+    status(t, w.cls === 'poor'); setTimeout(() => { if ($('status').textContent === t) status(''); }, 12000);
+  });
 }
 $('rtKts').value = BOAT.kts; $('rtGph').value = BOAT.gph || '';
 $('rtKts').onchange = () => { BOAT.kts = clamp(+$('rtKts').value || 25, 3, 80); $('rtKts').value = BOAT.kts; store.set('boat', BOAT); drawLegs(); drawRoutes(); navUpdate(); };
@@ -10277,8 +10285,9 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       goTo(lat, lon, zoom ?? 8); setLayer('ana'); await settle();
       document.querySelector('#anaSeg [data-v="tom"]')?.click();
       const t0 = Date.now(); let txt = '';
-      while (Date.now() - t0 < 40e3) { txt = $('anaTom').innerText.trim(); if (txt && !/loading…|loading\.\.\.|^(working|moving)/i.test(txt)) break; await sleep(800); }
-      return { tomorrow: txt.slice(0, 4000) || 'The tomorrow view did not finish loading. Try again.' };
+      // v306 (round 21: 53 s at Ocean City): wait 15 s, not 40, then answer from today's charts
+      while (Date.now() - t0 < 15e3) { txt = $('anaTom').innerText.trim(); if (txt && !/loading…|loading\.\.\.|^(working|moving)/i.test(txt)) break; await sleep(800); }
+      return txt && !/loading…|loading\.\.\.|^(working|moving)/i.test(txt) ? { tomorrow: txt.slice(0, 4000) } : { error: "Tomorrow's view is still loading. Answer from today's charts and the forecast, and say tomorrow's breaks may have moved a little." };
     },
     async forecast({ lat, lon }) {
       try { return { position: fmtLL(lat, lon), forecast: plain(await spotForecast(lat, lon)).slice(0, 4000) }; }
@@ -10291,7 +10300,8 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       PN.setAsk(ASK.turn.slice(), i);
       // v205: on a phone the readout closed the chat before the answer arrived. The spot buttons under the answer open it instead
       PN.select(i, { details: innerWidth > 1024, zoom: ASK.turn.some((x) => x.n) ? undefined : Math.max(map.getZoom(), 9) });
-      return { shown: true, position: fmtLL(lat, lon), from_home: where(lat, lon) };
+      // v306 (round 21: Fort Pierce got only "I pinned pick 3 on the chart."): a one-line reply is not an answer
+      return { shown: true, position: fmtLL(lat, lon), from_home: where(lat, lon), ...(ASK.said < 200 ? { note: 'The person has only seen a line or two from you. Write the full answer now: each spot you recommend with its depth, position, distance and heading, the structure near it, why it, and how to fish it.' } : {}) };
     },
   };
 
@@ -10445,7 +10455,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     add('ask-msg me', sx(q.trim()));
     const start = ASK.msgs.length;
     ASK.msgs.push({ role: 'user', content: [{ type: 'text', text: `${ctxLine()}\n\n${q.trim()}` }] });
-    let step = add('ask-step', `${tx('Thinking')}…`), answered = false;
+    let step = add('ask-step', `${tx('Thinking')}…`), answered = false; ASK.said = 0;
     try {
       for (let round = 0; round < 10; round++) {
         const r = await post();
@@ -10461,7 +10471,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         // v295/296: text next to a data lookup is the model's working ("Need read_point on a few picks…"), so it stays hidden;
         // text next to show_on_map / view_area is the answer itself (the map move comes last), so it shows
         const shown = r.stop_reason !== 'tool_use' || r.content.filter((x) => x.type === 'tool_use').every((x) => x.name === 'show_on_map' || x.name === 'view_area');
-        if (shown) for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', `${tx('Working')}…`); }
+        if (shown) for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; ASK.said += b.text.trim().length; step = add('ask-step', `${tx('Working')}…`); }
         if (r.stop_reason === 'refusal') { add('ask-msg bot', "I can't help with that one. Ask me about the water, a spot or a trip."); break; }
         if (r.stop_reason === 'pause_turn') continue;
         if (r.stop_reason !== 'tool_use') break;
@@ -10505,7 +10515,7 @@ const olLimits = () => {
 const olNotify = () => ({ good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, wrapped: true, ...store.get('notify', {}) });
 const olTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; } };
 if (olTz() && store.get('tz', null) !== olTz()) store.set('tz', olTz());
-const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json?v=300').then((r) => r.json()).catch(() => ({})));
+const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json?v=306').then((r) => r.json()).catch(() => ({})));
 const RATE_TXT = { go: 'Go', caution: 'Caution', nogo: 'No-go' };
 // v200: the inlet go / no-go call is a Settings choice, off unless turned on (Tyler, 2026-12-08). Off, the Outlook chip
 // and panel keep the weather and fishing scores and drop the inlet call, its colours and the home-port dot
@@ -10605,6 +10615,8 @@ function renderOutlook() {
     + `<p class="hint">${al.ok ? (al.list.length ? '' : tx('No NOAA marine warnings or advisories within about 45 nm right now. "Small craft should exercise caution" is only in the zone forecast, so read it before you go.') + ' ') : "Couldn't check all of NOAA's marine warnings just now. Read the zone forecast before you go. "}<a href="https://forecast.weather.gov/MapClick.php?lat=${zla.toFixed(3)}&lon=${zlo.toFixed(3)}" target="_blank" rel="noopener">NOAA zone forecast</a></p>` : '';
   $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
     + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
+    // v306 (round 21: the v283 barometer line never showed): now vs 7 AM tomorrow, in inches and mb, with the trend
+    + (() => { const ty = new Date(Date.now() + ((d.lon ?? -75) / 15) * 3600e3).toISOString().slice(0, 10), tm = d.days.find((x) => x.ymd > ty)?.ymd, t = BLOutlook.baroTxt?.(d.pres, tm, d.lon); return t ? `<p class="hint ol-baro"><b>${tx('Barometer')}:</b> ${esc(t)}</p>` : ''; })()
     + d.days.map((x) => `<div class="ol-day"><span class="ol-lab"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><em>Weather</em></span><span class="ol-lab"><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><em>Fishing</em></span><div><b>${x.ymd === today ? 'Today' : x.day}</b>${x.earlier ? ` <small class="dim">(${tx('as scored at {t}', { t: BLOutlook.hmTxt(x.earlier, tz, d.lon) })})</small>` : ''} · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
     + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.fish?.baro ? ` · ${tx('barometer')} ${BLOutlook.baroCard(x.fish.baro)} <span class="dim">(7 AM)</span>` : ''}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim"><b>Weather:</b> ${esc([...(x.nwarn ? [x.warn] : []), ...x.why.slice(x.nwarn || 0)].join('; '))}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim"><b>Fishing:</b> ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
     : '<p class="hint">No forecast days yet.</p>');
@@ -10879,6 +10891,9 @@ function growPop(pop) {
   const cap = innerWidth <= 700 ? Math.max(210, Math.min(innerHeight * 0.46, innerHeight - 330)) : Infinity;
   c.style.setProperty('max-height', `${Math.min(cap, Math.max(220, room))}px`, 'important'); c.style.overflow = 'auto';
   const ap = pop.options.autoPan; pop.options.autoPan = ap !== false && room < 220; pop.update(); pop.options.autoPan = ap;
+  // v306 (round 21, 960 x 536: the drift section ran past the right edge): slide the chart sideways so a grown popup fits
+  const r = pop.getElement()?.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect();
+  if (r) { const dx = r.right > m.right - 8 ? r.right - m.right + 8 : r.left < m.left + 8 ? r.left - m.left - 8 : 0; if (dx) map.panBy([dx, 0], { animate: false }); }
 }
 // v141: the desktop rail never scrolls: tighten it a step at a time, only as far as this window needs
 function fitRail() {

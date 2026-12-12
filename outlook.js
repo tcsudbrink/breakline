@@ -170,7 +170,10 @@
     if (!usWater(lat, lon)) return null;
     const b = (sea ?? 90) * Math.PI / 180;
     const one = async (nm) => {
-      const la = lat + nm / 60 * Math.cos(b), lo = lon + nm / 60 * Math.sin(b) / Math.cos(lat * Math.PI / 180), ac = new AbortController(), to = setTimeout(() => ac.abort(), 5000);
+      const la = lat + nm / 60 * Math.cos(b), lo = lon + nm / 60 * Math.sin(b) / Math.cos(lat * Math.PI / 180);
+      // v306: Neah Bay's sea bearing crosses into Canadian water in the Strait of Juan de Fuca (NOAA answers 400 there): skip those
+      if (!usWater(la, lo) || (lo < -122.5 && lo > -125.3 && la > 48.48)) return [];
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 5000);
       try { const r = await fetch(`https://api.weather.gov/alerts/active?point=${la.toFixed(3)},${lo.toFixed(3)}`, { signal: ac.signal }); return r.ok ? (await r.json()).features || [] : r.status === 400 ? [] : null; }   // v301: 400 = the point is outside NOAA's zones (Neah Bay's 45 nm reaches Canada): nothing to warn of there, not a failure
       catch (e) { return null; } finally { clearTimeout(to); }
     };
@@ -461,7 +464,7 @@
     return k < 0 ? null : pres.p[k];
   }
   // "30.12 in, falling" for a day card
-  const baroCard = (b) => (b ? `${(b.p * 0.02953).toFixed(2)} in${b.dp == null ? '' : b.dp <= -6 ? ', dropping fast' : b.dp <= -1.5 ? ', falling' : b.dp < 1.5 ? ', steady' : b.dp < 5 ? ', rising' : ', rising sharply'}` : '');
+  const baroCard = (b) => (b ? `${(b.p * 0.02953).toFixed(2)} in (${Math.round(b.p)} mb)${b.dp == null ? '' : b.dp <= -6 ? ', dropping fast' : b.dp <= -1.5 ? ', falling' : b.dp < 1.5 ? ', steady' : b.dp < 5 ? ', rising' : ', rising sharply'}` : '');
   function presTrend(pres, t) {
     if (!pres?.hours?.length) return null;
     const at = (x) => { let k = -1, bd = 5400e3; pres.hours.forEach((h, i) => { const d = Math.abs(h - x); if (d < bd && pres.p[i] != null) { bd = d; k = i; } }); return k < 0 ? null : pres.p[k]; };
@@ -685,7 +688,7 @@
     if (la >= 23.925 && la < 28.286 && lo > -81.215 && lo < -70) { const i = L_BS.findIndex((p, j) => j && la <= p[0]), a = L_BS[i - 1], b = L_BS[i]; return lo > a[1] + (b[1] - a[1]) * (la - a[0]) / ((b[0] - a[0]) || 1) ? 'bs' : null; }
     return null;
   }
-  const WATERS = { mx: "In Mexico's water: you need their fishing permit, and their rules apply.", bs: "In the Bahamas' water: you need their fishing permit, and their rules apply." };
+  const WATERS = { mx: "Mexico water: permit needed, local rules apply.", bs: "Bahamas water: permit needed, local rules apply." };
   const areaAt = (la, lo, ymd) => shutAreas(ymd).find((a) => inPoly(a[4], la, lo)) || null;
   // spot: la/lo is a fishing spot, not the home port. A port is on the beach, so a closure past state water still counts for it (picks go farther out).
   function closedNow(k, la, lo, ymd, spot) {

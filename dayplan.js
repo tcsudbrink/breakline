@@ -257,21 +257,25 @@ async function build(keep) {
       } DP.key = key; DP.at = Date.now();
     }
     say(tx('Fitting the day together…')); await wait(0);
-    { const o = await Promise.race([olLoad().catch(() => null), wait(5000)]); if (!live()) return; const w = o?.port === S.home ? o.days.find((x) => x.ymd === ymdOf(d)) : null; DP.late = !!w?.why?.some((t) => /^wind building/.test(t)); }
+    // v306 (round 21: a ticked deep drop on a 6-14 ft day said "No sword water" instead of "Stay in"): on a stay-in day, any
+    // reason the plan can't be made gives way to the weather verdict
+    let poor = null;
+    { const o = await Promise.race([olLoad().catch(() => null), wait(5000)]); if (!live()) return; const w = o?.port === S.home ? o.days.find((x) => x.ymd === ymdOf(d)) : null; DP.late = !!w?.why?.some((t) => /^wind building/.test(t)); if (w?.cls === 'poor') poor = w; }
+    const nope = (m) => bad(poor ? `${tx("We'd stay in.")} ${poor.warn ? `NOAA ${poor.warn}. ` : ''}${tx(poor.label)}: ${BLOutlook.seasTxt(poor)} · ${BLOutlook.windTxt(poor)}` : m);
     // one half came up empty: plan the other and say so
     if (doTroll() && !DP.list.tops.length && (DP.list.bots.length || (OPT.deep && DP.list.deeps.length))) DP.skip.top = true;
     else if ((doOut() || doHome()) && !DP.list.bots.length && DP.list.tops.length) DP.skip.bot = true;
-    if (doTroll() && !DP.list.tops.length) return bad(tx('No trolling water scores well inside {n} nm. Try a longer run or another fish.', { n: S.maxRun }));
-    if ((doOut() || doHome()) && !DP.list.bots.length) return bad(tx('No bottom spot scores well inside {n} nm. Try a longer run or another fish.', { n: S.maxRun }));
-    if (OPT.deep && !DP.list.deeps.length) return bad(tx('No sword or golden tile water scores well inside {n} nm. Try a longer run, or untick the midday drop.', { n: S.maxRun }));
+    if (doTroll() && !DP.list.tops.length) return nope(tx('No trolling water scores well inside {n} nm. Try a longer run or another fish.', { n: S.maxRun }));
+    if ((doOut() || doHome()) && !DP.list.bots.length) return nope(tx('No bottom spot scores well inside {n} nm. Try a longer run or another fish.', { n: S.maxRun }));
+    if (OPT.deep && !DP.list.deeps.length) return nope(tx('No sword or golden tile water scores well inside {n} nm. Try a longer run, or untick the midday drop.', { n: S.maxRun }));
     let r = bestDay(DP.list, leave, back, sun, keep);
     if (r.none && keep) r = bestDay(DP.list, leave, back, sun);   // nothing else fits with the other stops: let them move too
     if (r.none && (DP.no.bot.length || DP.no.top.length || DP.no.deep.length)) { DP.no = { bot: [], top: [], deep: [] }; r = bestDay(DP.list, leave, back, sun); }   // been through them all: start over
     if (r.none === 'bot' && doTroll() && !OPT.deep) { DP.skip.bot = true; r = bestDay(DP.list, leave, back, sun); }
     if (r.none === 'time' && doTroll() && !OPT.deep && DP.list.bots.length && (doOut() || doHome())) { const run = r.run; DP.skip.top = true; const q = bestDay(DP.list, leave, back, sun); if (q.none) DP.skip.top = false; else { r = q; DP.skip.far = run; } }
-    if (r.none === 'time') return bad(tx("That's not enough time: the running alone takes about {h}. Get back later, speed up, or drop a stop.", { h: dur(r.run * H) }));
-    if (r.none === 'deep') return bad(tx('The sword and golden tile water is too far from the trolling water. Untick one, or try a longer run.'));
-    if (r.none) return bad(tx('No bottom spots are close to the trolling water. Try only one of them, or a longer run.'));
+    if (r.none === 'time') return nope(tx("That's not enough time: the running alone takes about {h}. Get back later, speed up, or drop a stop.", { h: dur(r.run * H) }));
+    if (r.none === 'deep') return nope(tx('The sword and golden tile water is too far from the trolling water. Untick one, or try a longer run.'));
+    if (r.none) return nope(tx('No bottom spots are close to the trolling water. Try only one of them, or a longer run.'));
     // not asked for, but worth knowing: a good sword or golden tile spot close to the route
     let tip = null;
     if (!OPT.deep && doTroll() && DP.list.deeps.length && !r.stops.some((x) => x.k === 'golden')) { const q = bestDay(DP.list, leave, back, sun, Object.fromEntries(r.stops.map((x) => [x.slot, x.c])), true), x = q.stops?.find((y) => y.slot === 'deep'); if (x && x.s >= 60 && q.nm - r.nm <= 20) tip = { k: x.k, s: Math.round(x.s), nm: Math.max(1, Math.round(q.nm - r.nm)) }; }

@@ -890,7 +890,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 @media (min-width: 641px) and (max-width: 1024px) {
   #status { left: calc(var(--rail) + (100% - var(--rail)) / 2); max-width: calc(100% - var(--rail) - 24px); }
   .panel:not(#locHelp) { top: max(162px, var(--stackB, 162px)); max-height: calc(100% - max(162px, var(--stackB, 162px)) - 140px); }
-  body.pp-open #status { visibility: hidden; }
+  body.pp-open #status:not(.retry) { visibility: hidden; }   /* v306: "Drift line on the chart. Tap here to clear it." stays */
   #lgTitle { flex-direction: column; gap: 1px; }
   #lgTitle > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
