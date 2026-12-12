@@ -3470,7 +3470,7 @@ const SPECIES = {
   striped: { label: 'Striped marlin', ocean: ['pac', 'cal', 'haw', 'aus', 'ind'], t: [62, 69, 81, 87], fm: 50, w: { brk: 0.4, chl: 0.25, bot: 0.25, eddy: 0.1 } },
   blueP: { label: 'Blue marlin', ocean: ['pac', 'haw', 'aus', 'ind'], t: [74, 77, 86, 90], fm: 100, w: { brk: 0.35, chl: 0.1, bot: 0.25, eddy: 0.3 } },
   black: { label: 'Black marlin', ocean: ['pac', 'aus', 'ind'], t: [75, 78, 85, 89], fm: 30, w: { brk: 0.3, chl: 0.2, bot: 0.4, eddy: 0.1 } },
-  sailP: { label: 'Sailfish', ocean: ['pac', 'aus', 'ind'], t: [77, 80, 86, 90], fm: 20, w: { brk: 0.4, chl: 0.3, bot: 0.2, eddy: 0.1 } },
+  sailP: { label: 'Sailfish', ocean: ['pac', 'aus', 'ind'], t: [77, 80, 88, 91], fm: 20, w: { brk: 0.4, chl: 0.3, bot: 0.2, eddy: 0.1 } },
   // Hawaii, California, Australia, Africa (v52)
   spear: { label: 'Shortbill spearfish', ocean: ['haw'], t: [72, 75, 82, 86], fm: 100, w: { brk: 0.35, chl: 0.15, bot: 0.3, eddy: 0.2 } },
   bluefinP: { label: 'Pacific bluefin', ocean: ['cal'], t: [55, 62, 70, 77], fm: 40, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.15 } },
@@ -3833,6 +3833,17 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     // v185: the hourly reading and the daily fill disagree by ~1 F, so where they meet (the edge of the hourly window off
     // Guatemala, cloud edges) the step scored as a temp break and the cooler side won on temp: picks lined up on the
     // seam. Blend hourly into daily over ~10 nm from the nearest daily-only cell so there is no step.
+    // v268 (Quepos captains, Dec 10-11 2026: 25+ sailfish raised where the 6 PM hourly read 90-91 F and the daily map 87-88 F):
+    // on calm, sunny afternoons the top millimetre of the water heats 2-4 F above the water the fish swim in, all across the
+    // area at once. Where the hourly runs warmer than the daily map over most of the water, take that across-the-board
+    // difference off (a real break is local, so it survives). Only the warm side: a cold hourly reading is a real change.
+    let skin = 0;
+    if (nh > 50) {
+      const d = []; for (let k = 0; k < n; k++) if (hourly[k] && dep[k] < 0 && Td[k] === Td[k]) d.push(T[k] - Td[k]);
+      d.sort((a, b) => a - b); const m = d[d.length >> 1];
+      if (m > 1) { skin = m; for (let k = 0; k < n; k++) if (hourly[k]) T[k] -= m; }
+    }
+    FISH_IN.skin = skin;
     if (nh && nh < nw) {
       const far = distNm(g, (k) => !hourly[k] && Td[k] === Td[k]);
       for (let k = 0; k < n; k++) if (hourly[k] && Td[k] === Td[k]) { const w = clamp(far[k] / 10, 0, 1); T[k] = Td[k] + w * (T[k] - Td[k]); }
@@ -4300,7 +4311,7 @@ function paintRank() {
   const L0 = RANK.list, busy = RANK.run && RANK.run !== RANK.key;
   if (RANK.away) { el.innerHTML = `<p class="hint">${tx("You're looking outside your run")}. ${tx('Spots are scored out of {p}', { p: esc(S.home) })}.</p>`; return; }
   if (!L0) { el.innerHTML = `<p class="hint">${tx('Scoring each fish… {a} of {b}', { a: RANK.n, b: RANK.of })}</p>`; return; }
-  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small>${x.f < 1 ? `<small class="rk-v s">${esc(tx('Rarely caught here: the water scores {w}, the score is cut for the odds.', { w: x.water }))}</small>` : ''}${rankVs(x)}</span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
+  const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small>${x.f < 1 ? `<small class="rk-v s">${esc(tx(x.f <= 0.6 ? 'Rarely caught here: the water scores {w}, the score is cut for the odds.' : 'Not often caught here: the water scores {w}, the score is cut for the odds.', { w: x.water }))}</small>` : ''}${rankVs(x)}</span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
   const part = (bot) => { const r = L0.filter((x) => onBottom(x.k) === bot).sort((a, c) => c.s - a.s || (a.nm || 999) - (c.nm || 999)); return r.length ? `<h4>${tx(bot ? 'Bottom fish' : 'Surface fish')}</h4><ol>${r.map(row).join('')}</ol>` : ''; };
   const bot = S.mix ? S.mix === 'bot' : onBottom(S.species), [la, lo] = homeLL();
   const off = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => !SPECIES[k].inshore && !inSeason(k)).map((k) => tx(SPECIES[k].label)), sword = speciesFor(spOcean, la, lo).some(([k]) => k === 'swordD' || k === 'swordN');
@@ -4618,7 +4629,7 @@ function renderSpots() {
   { const n = $('weakNote'); n.hidden = !weak; if (weak) n.textContent = tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.'); }
   const shutAny = !S.mix && S.anyway === anyKey() && S.fishSpots?.length ? shutNow(S.species) : null;   // v261: scored anyway, the closure still shows
   const rare = !S.mix && S.fishSpots?.length ? rareNow(S.species) : null;   // v266: the water scores, but the fish seldom shows up here
-  el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + (rare ? `<li class="off rare"><small><b>${tx('Rarely caught here.')}</b> ${esc(tx(rare.note))} ${tx('Scores below rate the water only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
+  el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + (rare ? `<li class="off rare"><small><b>${tx(rare.head)}</b> ${esc(tx(rare.note))} ${tx('Scores below rate the water only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
     return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || `<li><small>${(S.fishDepth?.[0] || S.fishDepth?.[1]) ? tx('Nothing scores well inside your depth limits. Check Min and Max depth, or try another species or a longer run.') : tx('Nothing scores well in range. Try another species or a longer run.')}</small></li>`);

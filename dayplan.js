@@ -326,7 +326,7 @@ function driftList(s) {
 }
 // v266: a fish that is seldom caught here (yellowfin off Stuart): "Best" skips it, and a hand pick says so on the stop
 const rare = (k) => { const p = home(); return window.BLOutlook?.rareHere?.(k, p[1], p[2]) || null; };
-function rareLine(s) { const r = rare(s.k); return r ? `<small class="dp-why dp-shut"><b>${tx('Rarely caught here.')}</b> ${esc(tx(r.note))}</small>` : ''; }
+function rareLine(s) { const r = rare(s.k); return r ? `<small class="dp-why dp-shut"><b>${tx(r.head)}</b> ${esc(tx(r.note))}</small>` : ''; }
 // v261 (round 18): a fish picked by hand can be closed. Plan it, but say so on the stop.
 function shutLine(s, P) {
   const B = window.BLOutlook, p = home(), o = B?.closedNow?.(s.k, s.lat, s.lon, P.ymd, true) || B?.closedNow?.(s.k, p[1], p[2], P.ymd); if (!o) return '';

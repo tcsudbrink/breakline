@@ -543,8 +543,30 @@
   const RARE = [
     ['yellowfin', 24.3, 28.3, -81.9, -78.7, 0.6, "Yellowfin are rarely caught off Southeast Florida and the Keys. The water can look right, but blackfin are the tuna you usually catch here."],
     ['bigeye', 24.3, 28.3, -81.9, -78.7, 0.5, "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like."],
+    // v268 (Tyler: "double check all the rarely caught fish like yellowfin out of morehead city and charleston"). An 8th
+    // field = the months it applies (1-12); none = all year. Sources in qa/species-evidence.md.
+    // Crystal Coast: a real spring yellowfin run (Apr-May); thin from June on (no yellowfin landed at the 2017 Big Rock).
+    ['yellowfin', 33.85, 35.0, -78.6, -76.0, 0.75, "Yellowfin show up off Morehead City mostly in spring. The rest of the year, the tuna you find are usually blackfin.", [6, 7, 8, 9, 10, 11, 12, 1, 2]],
+    ['yellowfin', 35.0, 36.6, -76.5, -75.3, 0.75, "Yellowfin are thin off the Outer Banks in midsummer. Blackfin carry the summer tuna bite.", [7, 8, 9]],
+    // South Carolina and Georgia: yellowfin have "all but disappeared" (Carolina Sportsman 2018); Governor's Cup: ~5 whites a year vs 57 blues, 155 sails
+    ['yellowfin', 31.0, 33.85, -81.6, -78.6, 0.6, "Yellowfin are rarely caught off South Carolina and Georgia. The water can look right, but most days the tuna here are blackfin."],
+    ['white', 31.0, 33.85, -81.6, -78.6, 0.7, "White marlin are not often caught off South Carolina and Georgia. Blue marlin and sailfish are far more likely."],
+    ['yellowfin', 28.3, 31.0, -81.9, -80.0, 0.75, "Yellowfin are hit or miss on a normal day trip from Northeast Florida. They are more reliable far out, on the eastern side of the Gulf Stream."],
+    // Virginia Saltwater Fishing Tournament 2024: 11 sailfish citations vs 113 white marlin
+    ['sailA', 36.6, 40.6, -76.5, -73.5, 0.75, "Sailfish are not often caught off Virginia, Maryland and New Jersey. White marlin are the usual billfish here."],
+    ['wahoo', 40.6, 42.5, -73.5, -69.5, 0.75, "Wahoo are an occasional summer catch out at the canyons, usually in clean, warm Gulf Stream water."],
+    // West Florida: blue water is ~120 miles out and there is no bluewater charter fleet (Marlin 2016)
+    ...['yellowfin', 'blue', 'white', 'wahoo', 'dorado'].map((k) => [k, 26.0, 29.5, -83.5, -81.9, 0.6, "Blue water is about 120 miles out from here. Few boats run that far, so this fish is rarely caught on a normal day."]),
+    // Costa Rica Pacific: wahoo come every May-Aug but are a bonus fish; striped and black marlin ~0.03 a trip (UCR fishers' study)
+    ['wahoo', 8.0, 11.2, -86.2, -82.9, 0.75, "Wahoo are not often caught here. When one bites, it is usually in clean, beautiful blue water, often near rocky points or floating debris."],
+    ['striped', 8.0, 11.2, -86.2, -82.9, 0.6, "Striped marlin are rarely caught here. Sailfish and blue marlin are what this water usually produces."],
+    ['black', 8.0, 11.2, -86.2, -82.9, 0.6, "Black marlin are rarely caught here. Sailfish and blue marlin are what this water usually produces."],
+    ['wahoo', 32.5, 34.5, -120.5, -117.0, 0.5, "Wahoo almost never reach Southern California. San Diego boats run far south into Baja for them."],
   ];
-  function rareHere(k, la, lo) { const r = RARE.find((x) => x[0] === k && la >= x[1] && la <= x[2] && lo >= x[3] && lo <= x[4]); return r ? { f: r[5], note: r[6] } : null; }
+  function rareHere(k, la, lo, when = new Date()) {
+    const m = when.getMonth() + 1, r = RARE.find((x) => x[0] === k && la >= x[1] && la <= x[2] && lo >= x[3] && lo <= x[4] && (!x[7] || x[7].includes(m)));
+    return r ? { f: r[5], note: r[6], head: r[5] <= 0.6 ? 'Rarely caught here.' : 'Not often caught here.' } : null;
+  }
   // v222: red snapper seasons the states have closed for the year. [name, south, north, west, east, closed from, recheck on, opens (only when the date is set)]: after
   // the recheck date nothing is called closed until someone looks again. Checked 2026-12-10: Louisiana's private season ended Sep 7 (final
   // landings are over its share), Mississippi closed Sep 28 to May 22, Alabama closed Nov 16. Left alone on purpose: Florida is open
