@@ -4025,8 +4025,13 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   // v248: no picks in Cuba's water for a boat from a US port (only the Keys and the southern Gulf ports can reach it)
   const usOnly = S.usOnly && !!home && !!B0?.waters && nearLine();
   const noCuba = !!home && home[1] < 27.5 && home[2] > -87 && home[2] < -79.9 && !!B0?.waters;
+  // v272 (Tyler: "I wish you wouldn't suggest yellowfin tuna except going over to the Bahamas / the buoy off Canaveral" from
+  // Fort Pierce, Stuart, Palm Beach): on Florida's side the tuna are blackfin, so yellowfin picks from these ports are only in
+  // the Bahamas' water or within 25 nm of NDBC buoy 41010 (Canaveral East, 120 nm off the Cape).
+  const yfAway = spk === 'yellowfin' && !!home && home[1] > 26.0 && home[1] < 28.0 && home[2] > -80.6 && home[2] < -79.9 && !!B0?.waters;
   const TT = clim ? normTemps(g, T, clim) : T;
   const cell = (k, rec) => {
+    if (yfAway) { const la = g.lat0 + Math.floor(k / g.nx) * g.dlat, lo = g.lon0 + (k % g.nx) * g.dlon; if (B0.waters(home, la, lo) !== 'bs' && rangeBearing([28.878, -78.467], [la, lo])[0] > 25) return NaN; }
     if (noGo && barred(k)) return NaN;
     if (sp.latMax && g.lat0 + Math.floor(k / g.nx) * g.dlat > sp.latMax) return NaN;
     if (usOnly && B0.waters(home, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) return NaN;

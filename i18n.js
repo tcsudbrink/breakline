@@ -373,6 +373,7 @@
         'Bottom fishing?': 'Pesca de fundo?', 'Yes': 'Sim', 'No': 'Não',
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
+        "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape.": "El aleta amarilla rara vez se pesca del lado de Florida de la Corriente aquí: el atún que normalmente se pesca es aleta negra. Por eso los puntos solo están en las Bahamas o cerca de la boya Canaveral East (41010), a 120 millas del cabo.",
         "Catch reports": "Reportes de pesca",
         "Catch report": "Reporte de pesca",
         "Paste reports from your captains' group, one per line, like \"5 of 12 sails at 03/23\". A report counts against the other reports near it over the last few days, so a dozen bites after a slow day lifts that water and a dozen when everyone had a dozen doesn't. Reports fade over about 2 days and stay on this device.": "Pega los reportes del grupo de capitanes, uno por línea, como \"5 de 12 velas en 03/23\". Cada reporte se compara con los otros cercanos de los últimos días: una docena de picadas después de un día flojo sube esa agua, y una docena cuando todos tuvieron una docena no. Los reportes pierden peso en unos 2 días y se quedan en este dispositivo.",
@@ -627,6 +628,7 @@
       STR: {
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
+        "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape.": "A albacora-laje raramente é pescada do lado da Flórida da Corrente aqui: o atum que você costuma pescar é a albacorinha. Por isso os pontos ficam só nas Bahamas ou perto da boia Canaveral East (41010), a 120 milhas do cabo.",
         "Catch reports": "Relatos de pesca",
         "Catch report": "Relato de pesca",
         "Paste reports from your captains' group, one per line, like \"5 of 12 sails at 03/23\". A report counts against the other reports near it over the last few days, so a dozen bites after a slow day lifts that water and a dozen when everyone had a dozen doesn't. Reports fade over about 2 days and stay on this device.": "Cole os relatos do grupo de capitães, um por linha, como \"5 de 12 agulhões em 03/23\". Cada relato é comparado com os outros próximos dos últimos dias: uma dúzia de batidas depois de um dia fraco valoriza essa água, e uma dúzia quando todos tiveram uma dúzia não. Os relatos perdem peso em cerca de 2 dias e ficam neste aparelho.",

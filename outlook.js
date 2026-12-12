@@ -541,6 +541,8 @@
   // [fish, south, north, west, east, how much of the score to keep, why]. Southeast Florida, the Keys and the near Bahamas:
   // blackfin are the everyday tuna; a yellowfin is a lucky fish (Florida Sportsman; Palm Beach and Stuart charter reports).
   const RARE = [
+    // v272: Fort Lauderdale to Fort Pierce: yellowfin picks only in the Bahamas or at buoy 41010 (app.js yfAway), and the note says so
+    ['yellowfin', 26.0, 28.0, -80.6, -79.9, 0.6, "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape."],
     ['yellowfin', 24.3, 28.3, -81.9, -78.7, 0.6, "Yellowfin are rarely caught off Southeast Florida and the Keys. The water can look right, but blackfin are the tuna you usually catch here."],
     ['bigeye', 24.3, 28.3, -81.9, -78.7, 0.5, "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like."],
     // v268 (Tyler: "double check all the rarely caught fish like yellowfin out of morehead city and charleston"). An 8th
