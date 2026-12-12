@@ -4207,6 +4207,18 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   // v238: a spot 34 nm closer for one point less is the better trip. 20 nm of running is worth a point: enough to settle near ties, no more
   else if (home) { const adj = new Map(order.map((k) => [k, score[k] - Math.min(S.maxRun, runNm(k, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) / 20])); order.sort((a, b) => adj.get(b) - adj.get(a)); }
   if (rank) { const rk = new Map(order.map((k) => [k, rank(k, score[k])])); order = order.filter((k) => rk.get(k) > 0).sort((a, b) => rk.get(b) - rk.get(a)); }
+  // v307 (round 21: at Clearwater and Tarpon Springs the charted reefs and wrecks took 7 of the top 8, and survey ledges only
+  // showed past 90 nm): a surveyed ledge inside the run that scores at least 50 and 60% of the best pick alternates with the
+  // charted spots (up to 3 of the 8), so the list carries a few spots the crowds don't have on their chartplotters
+  const srv = btRel ? (k) => btRel[k] > 0.3 && !(hardC && hardC[k] >= 0.6) : () => false;
+  if (btRel && !rank && order.length) {
+    const inRun = (k) => !home || runNm(k, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) <= S.maxRun;
+    const best = order.find(inRun), top = best == null ? Infinity : Math.max(50, score[best] * 0.6);
+    const sv = order.filter((k) => srv(k) && score[k] >= top && inRun(k));
+    // alternate by picks kept, not by cells (most cells fall inside the 8 nm between picks)
+    if (sv.length) { const ss = new Set(sv), ch = order.filter((k) => !ss.has(k));
+      order = (function* () { let i = 0, j = 0; while (i < ch.length || j < sv.length) yield (spots.length % 2 === 1 && j < sv.length && spots.filter((s) => s.srv).length < 3) || i >= ch.length ? sv[j++] : ch[i++]; })(); }
+  }
   const spots = [];
   // v279 (Tyler, Dec 11 2026: 7 sailfish out front of Fort Pierce in 120-130 ft, on the hard bottom where the red snapper are thick;
   // our pick was 2 nm outside it in 190 ft: "we just would have run past this to 150 ft"). Florida sailfish: when charted reef or
@@ -4243,9 +4255,10 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     return contourRings({ nx: W, ny: H, lat0: g.lat0 + (jA - 1) * g.dlat, lon0: g.lon0 + (iA - 1) * g.dlon, dlat: g.dlat, dlon: g.dlon }, m, [0.5])[0]?.rings.map((r) => r.map((p) => [p[0], p[1]])) || [];
   };
   for (const k0 of order) {
-    const k = reefSnap(k0), j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
+    const k = srv(k0) ? k0 : reefSnap(k0), j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
     if (home && runNm(k, la, lo) > S.maxRun) continue;
-    if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 8)) continue;
+    // v307: a surveyed ledge is its own structure: it may sit 3 nm from a charted pick (8 nm between two of a kind)
+    const sk = srv(k); if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < (sk !== !!s.srv ? 3 : 8))) continue;
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
     const fmK = swDep && swDep[k] ? swDep[k] : -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
@@ -4281,6 +4294,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
     if (fmP !== fmK) spots[spots.length - 1].d.fm = fmP;
+    if (sk) spots[spots.length - 1].srv = true;
     if (spots.length >= 8) break;
   }
   const fishGrid = { ...g, v: score, date: (S.data.goes?.date || sst.date), times: S.data.goes?.times?.slice(-1) };
@@ -4481,11 +4495,17 @@ function rankFish() {
 // v262: the same surface fish on a normal day for the date, one at a time after the ranking shows
 async function rankNormal(list) {
   const my = RANK.tok, box = fishBox, c = await climReady(); if (!c) return;
+  // v307: "warmer than usual" from NOAA Coral Reef Watch's own anomaly map (our global tiles), averaged over ~25 nm; our
+  // quarter-degree normal read ~2 F warm on the shelf (round 21: Oregon Inlet +4-5 vs NOAA +1.7). Old way only as a fallback.
+  const ga = box && gtOn() ? await Promise.race([gtGrid('ssta', { s: box.getSouth() - 0.5, n: box.getNorth() + 0.5, w: box.getWest() - 0.6, e: box.getEast() + 0.6 }, 0.05, (v) => v * 1.8).catch(() => null), new Promise((ok) => setTimeout(ok, 4000))]) : null;
+  if (my !== RANK.tok || RANK.list !== list) return;
+  const anomOf = (x) => (x.lat === x.lat ? (ga ? anomGrid(ga, x.lat, x.lon) : anomNear(c, x.lat, x.lon)) : NaN);
+  for (const x of list) if (!onBottom(x.k) && x.s && x.anom == null && (x.norm != null || !depthsIn(x.k))) x.anom = anomOf(x);   // v307: fish with no normal-day score still get the line (Venice)
   for (const x of list) {
     if (onBottom(x.k) || !x.s || x.norm != null || !depthsIn(x.k)) continue;
     await new Promise((z) => setTimeout(z, 0)); if (my !== RANK.tok || RANK.list !== list) return;
     const o = inBox(box, () => scoreFish(x.k, true, null, c)); x.norm = Math.round((o?.fishSpots?.[0]?.score || 0) * (x.f || 1));
-    x.anom = x.lat === x.lat ? anomNear(c, x.lat, x.lon) : NaN;
+    x.anom = anomOf(x);
     if (RANK.on) paintRank();
   }
 }
@@ -4503,8 +4523,22 @@ function anomNear(c, la, lo) {
   }
   return n >= 6 ? s / n : NaN;
 }
+function anomGrid(g, la, lo) {
+  const r = 0.4, cl = Math.cos(la * Math.PI / 180); let s = 0, n = 0;
+  const j0 = Math.max(0, Math.floor((la - r - g.lat0) / g.dlat)), j1 = Math.min(g.ny - 1, Math.ceil((la + r - g.lat0) / g.dlat));
+  const i0 = Math.max(0, Math.floor((lo - r / cl - g.lon0) / g.dlon)), i1 = Math.min(g.nx - 1, Math.ceil((lo + r / cl - g.lon0) / g.dlon));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const v = g.v[j * g.nx + i]; if (!(v === v)) continue;
+    if (Math.hypot(g.lat0 + j * g.dlat - la, (g.lon0 + i * g.dlon - lo) * cl) <= r) { s += v; n++; }
+  }
+  return n >= 6 ? s / n : NaN;
+}
 function rankVs(x) {
-  if (x.norm == null || !x.s) return '';
+  if (!x.s) return '';
+  if (x.norm == null) {          // v307: no normal-day score for this fish, but the water's departure still helps
+    const a = x.anom; if (!(Math.abs(a) >= 1.5)) return '';
+    return `<small class="rk-v">${esc(tx(a > 0 ? 'water {t}°F warmer than usual' : 'water {t}°F cooler than usual', { t: Math.round(Math.abs(a)) }))}</small>`;
+  }
   const d = x.s - x.norm, a = x.anom, n = x.norm || tx('under 25');
   const t = d >= 5 ? tx('Better than usual. A normal day here this time of year: {n}', { n }) : d <= -5 ? tx('Worse than usual. A normal day here this time of year: {n}', { n }) : tx('About usual. A normal day here this time of year: {n}', { n });
   const w = Math.abs(a) >= 1.5 ? tx(a > 0 ? 'water {t}°F warmer than usual' : 'water {t}°F cooler than usual', { t: Math.round(Math.abs(a)) }) : '';

@@ -74,7 +74,7 @@ jobs:
       - name: Build tiles
         id: build
         if: steps.ok.outputs.go == 'true'
-        run: python tiles.py site_gt --layers "${{ github.event.inputs.layers || 'sst,chl,zsd,sla,ugos,vgos,ftle' }}" ${{ github.event.inputs.date && format('--date {0} --force', github.event.inputs.date) || '' }}
+        run: python tiles.py site_gt --layers "${{ github.event.inputs.layers || 'sst,ssta,chl,zsd,sla,ugos,vgos,ftle' }}" ${{ github.event.inputs.date && format('--date {0} --force', github.event.inputs.date) || '' }}
       - name: Upload to R2
         if: steps.ok.outputs.go == 'true' && steps.build.outputs.built == 'true'
         run: node upload_tiles.mjs site_gt

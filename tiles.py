@@ -18,6 +18,7 @@ zoom's cell size, the same thinning the app already does when zoomed out.
 
 Sources (credentials come from the environment; the Action passes them as secrets):
   sst  MUR v4.1 global netCDF from NASA PO.DAAC          EARTHDATA_TOKEN
+  ssta NOAA Coral Reef Watch 5 km daily SST anomaly (public netCDF, no credentials)
   chl  Copernicus gap-free L4 chlorophyll, 4 km           COPERNICUSMARINE_SERVICE_USERNAME / _PASSWORD
   zsd  Copernicus gap-free L4 clarity (Secchi depth), 4 km
   sla, ugos, vgos  Copernicus DUACS altimetry: sea level anomaly + geostrophic currents, 1/8 deg
@@ -50,6 +51,9 @@ KEEP_DAYS = 7
 # zmax: finest zoom built (matches the source's own resolution); scale: stored unit; log: stored as log10
 LAYERS = {
     "sst": dict(zmax=7, scale=0.01, log=False, lo=-2.5, hi=40.0, unit="degC"),
+    # v307: NOAA Coral Reef Watch's own daily SST anomaly (5 km), for "water X F warmer than usual". Our quarter-degree
+    # normal read about 2 F too warm on the shelf (Oregon Inlet, Venice, Dec 10 2026); this is the map anglers check.
+    "ssta": dict(zmax=5, scale=0.01, log=False, lo=-15.0, hi=15.0, unit="degC"),
     "chl": dict(zmax=5, scale=0.001, log=True, lo=0.01, hi=100.0, unit="mg/m3",
                 cm=("cmems_obs-oc_glo_bgc-plankton_nrt_l4-gapfree-multi-4km_P1D", "CHL")),
     "zsd": dict(zmax=5, scale=0.001, log=True, lo=0.1, hi=100.0, unit="m",
@@ -150,6 +154,25 @@ def src_mur(day):
         a[bad | (a < -2.5)] = np.nan                       # MUR fills land and ice with ~-7.8 C
         return a
     return Grid(lat, lon, get, f"{day}T09:00:00Z", f"mur:{tag}")
+
+
+def src_crw(day):
+    """NOAA Coral Reef Watch 5 km daily SST anomaly (one ~11 MB netCDF a day, public, no credentials)."""
+    tag = day.replace("-", "")
+    url = f"https://www.star.nesdis.noaa.gov/pub/sod/mecb/crw/data/5km/v3.1_op/nc/v1.0/daily/ssta/{tag[:4]}/ct5km_ssta_v3.1_{tag}.nc"
+    f = _h5(_get(url, timeout=300))
+    ds = f["sea_surface_temperature_anomaly"]
+    a = _unpack(ds, ds[0])
+    lat, lon = f["lat"][:], f["lon"][:]
+    if lat[0] > lat[-1]:
+        lat, a = lat[::-1], a[::-1]
+    a[(a < -15) | (a > 15)] = np.nan
+
+    def get(r, c):
+        v = a[np.ix_(np.maximum(r, 0), np.maximum(c, 0))].copy()
+        v[(r[:, None] < 0) | (c[None, :] < 0)] = np.nan
+        return v
+    return Grid(lat, lon, get, f"{day}T12:00:00Z", f"crw:{tag}")
 
 
 def src_cmems(key, day):
@@ -717,7 +740,7 @@ def put_day(lay, day, src, info):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--layers", default="sst,chl,zsd,sla,ugos,vgos,ftle")
+    ap.add_argument("--layers", default="sst,ssta,chl,zsd,sla,ugos,vgos,ftle")
     ap.add_argument("--date")
     ap.add_argument("--box")
     ap.add_argument("--test-src")
@@ -767,7 +790,7 @@ def main():
             if day in lay["days"] and not a.force:
                 break                                      # newest available day already built: nothing changed
             try:
-                src = (src_saved(key, day, box) if a.test_src == "saved" else src_mur(day) if key == "sst" else src_cmems(key, day))
+                src = (src_saved(key, day, box) if a.test_src == "saved" else src_mur(day) if key == "sst" else src_crw(day) if key == "ssta" else src_cmems(key, day))
             except Exception as ex:  # noqa: BLE001
                 # a day newer than what we have that should be out by now (sst: yesterday) is a warning, so it shows on the run page
                 late = key == "sst" and day == (today - dt.timedelta(days=1)).isoformat() and dt.datetime.now(dt.timezone.utc).hour >= 12
