@@ -311,7 +311,27 @@ button.ghost { background: transparent !important; }
 .tc-row { font-size: 0.8125rem; display: flex; align-items: center; gap: 6px; } .tc-row .x { margin-left: auto; background: none !important; border: 0 !important; color: var(--muted) !important; font-size: 1rem; cursor: pointer; }
 .trip-ev { width: 22px; height: 22px; border-radius: 50%; background: #ffd23f; color: #000; font: 800 11px/22px system-ui, sans-serif; text-align: center; border: 2px solid #000; cursor: pointer; }
 .trip-ev.stop { background: #ff9f43; }
-.catch-pin { font-size: 1rem; line-height: 20px; text-align: center; filter: drop-shadow(0 0 2px #000); }
+.catch-pin { position: relative; width: 40px; height: 20px; filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000); cursor: pointer; }
+.catch-pin .fish-ico { width: 40px; height: 20px; }
+.catch-pin.cur .fish-ico { transform: scale(1.25); }
+.catch-pin.dim { opacity: 0.45; }
+.catch-pin b { position: absolute; right: -6px; top: -8px; background: #ff5a5f; color: #fff; font: 800 10px/14px system-ui, sans-serif; min-width: 14px; padding: 0 3px; border-radius: 7px; text-align: center; }
+/* v318 fish icons: solid = caught, outline = got off */
+.fish-ico { display: inline-block; overflow: visible; }
+.fish-ico path { fill: #ffd23f; stroke: #111; stroke-width: 1.1; stroke-linejoin: round; stroke-linecap: round; }
+.fish-ico circle { fill: #111; }
+.fish-ico.miss path { fill: rgba(0, 0, 0, 0.35); stroke-width: 1.6; }
+.fish-ico.sm { width: 26px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+/* v318 logbook */
+#logSp { margin: 4px 0 6px; }
+.log-tot { margin: 2px 0 4px; color: var(--muted); font-size: 0.8rem; }
+.log-mon { margin: 10px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.log-list { list-style: none; padding: 0; margin: 0; }
+.panel .log-row { width: 100%; text-align: left; margin: 3px 0; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; }
+.log-row small { color: var(--muted); }
+.log-row.on { border-color: var(--accent); }
+.log-fish { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.85rem; }
+.log-fish .lf { white-space: nowrap; } .log-fish .none { color: var(--muted); }
 @media (max-width: 700px) { #tripPanel { width: auto; } #tripChip { top: 100px; left: 50%; } }
 /* v317 Fish on: the bite card and the button while tracking */
 #fishOnBtn { position: absolute; top: 132px; left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 1001; background: #ff5a5f; color: #fff; font-weight: 800; border: 0; border-radius: 18px; padding: 7px 18px; box-shadow: 0 2px 8px #0008; }
@@ -325,8 +345,6 @@ button.ghost { background: transparent !important; }
 #biteCard .bc-n { display: block; margin-bottom: 8px; font-size: 0.85rem; }
 #biteCard .bc-n input { width: 64px; margin-left: 6px; }
 .trip-ev.circle, .trip-ev.back { background: #ff5a5f; color: #fff; }
-.catch-pin.miss { width: 14px; height: 14px; margin: 3px; border: 3px solid #ffd23f; border-radius: 50%; box-sizing: border-box; }
-.tc-miss-dot { display: inline-block; width: 10px; height: 10px; border: 2px solid #ffd23f; border-radius: 50%; vertical-align: -1px; }
 @media (max-width: 700px) { #fishOnBtn { top: 140px; left: 50%; } #biteCard { left: 50%; bottom: 72px; } }
 
 
