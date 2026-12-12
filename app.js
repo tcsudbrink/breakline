@@ -3825,7 +3825,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
       Td[k] = sample(sst, la, lo); depV[k] = dep[k] = sample(S.data.bathy, la, lo);
       if (!(dep[k] >= 0)) { const x = runDepth(la, lo); if (x === x) dep[k] = x; }      // land on the chart stays land
       const h = S.date ? NaN : sample(S.data.goes, la, lo);
-      if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k];
+      if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k, S.repV];
       if (dep[k] < 0) nw++;
       const c = sample(S.data.chl, la, lo); if (c > 0) lchl[k] = Math.log10(c);
       const cu = curAt(la, lo); if (cu) cur[k] = Math.hypot(cu[0], cu[1]) * 1.94384;
@@ -4049,6 +4049,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     return s;
   };
   for (let k = 0; k < n; k++) score[k] = cell(k);
+  const RB = clim ? null : reportBoost(spk, g);   // v269: fresh catch reports, against the others nearby
+  if (RB) for (let k = 0; k < n; k++) if (RB.add[k] && score[k] === score[k] && dep[k] < 0) score[k] = clamp(score[k] + RB.add[k], 0, 100);
   // v176: the run is measured by water from the home inlet (seaDist), not as a straight line across land. Cells the
   // depth chart doesn't cover use the built-in 2-minute depth; no depth at all counts as water.
   let sea = null;
@@ -4084,6 +4086,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
     if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pr > 0.5) why.push('on the reef edge'); if (rig) why.push(`${rig.nm < 1.5 ? 'at' : `${Math.round(rig.nm)} nm from`} ${rig.r[2] ? `the ${rig.r[2]} rig` : 'a deepwater rig'}`); if (weed) why.push(weed.nm < 1.5 ? 'on floating weed' : 'floating weed close by'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ml < MLD_LO - 25) why.push('shallow mixed layer'); if (ph > 0.6) why.push('on charted reefs / wrecks');
     if (gb > 0.75) why.push('right bottom');
+    if (RB && RB.add[k] > 4) { const r = RB.use[RB.who[k]]; why.push(`catch report ${repAgo(r.t, true)}: ${r.n} ${r.sp === 'sail' ? 'sails' : 'bites'}`); }
     if (md > 0.75) why.push('mud bottom');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
     why.push(fmTxt(-dep[k] / FATHOM));
@@ -7589,6 +7592,7 @@ function mob() {
 map.on('click', (e) => {
   if ((e.originalEvent?.composedPath?.() || [e.originalEvent?.target]).some((n) => n?.classList?.contains('leaflet-popup') || n?.classList?.contains('leaflet-control'))) return;   // v143/v148: a tap on a popup button is not a tap on the chart, even if the button is gone by now
   if (TRIP.pinning) return;                       // Track my day: this tap places a catch
+  if (repArm) return;                             // v269: this tap places a catch report
   if (MEAS.on) { routeTap(e.latlng); return; }
   const eh = ANA_HIT.find((h) => e.containerPoint.x >= h.b[0] && e.containerPoint.x <= h.b[2] && e.containerPoint.y >= h.b[1] && e.containerPoint.y <= h.b[3]);
   if (eh) { eddyJump(eh.e); return; }
@@ -9155,6 +9159,100 @@ function tunedSpecies(sp, key) {
   const s2 = Object.values(w).reduce((s, x) => s + x, 0); for (const k in w) w[k] = w[k] * sum / s2;
   return { ...sp, t, w, fm: L2.fm ? Math.min(sp.fm, L2.fm[0]) : sp.fm, tuned: L2 };
 }
+
+// ---------- v269: catch reports (Tyler, Quepos captains' group): "a place like Costa Rica 10 bites is not that great. But right
+// now since yesterday was so bad, the report of today of having a dozen bites makes that a good place to go fishing, and
+// probably where I would want to go tomorrow". So a report counts against the other reports near it over the last few
+// days, never by its own number: a dozen after a slow day lifts that water; a dozen when everyone had a dozen doesn't.
+// Pasted the way captains write them: "5:12 sails furuno to the 03/23", "7/10 03/33", "4 bites from 57/40 to 54/26".
+// A position is lat minutes / lon minutes; the degrees are the ones that put it in the water nearest the home port.
+// Reports stay on this device, last 4 days.
+S.reports = store.get('reports', []).filter((r) => Date.now() - r.t < 4 * 864e5); S.repV = 0;
+const REP_GRP = (k) => (/^sail/.test(k) ? 'sail' : /^(blue|blueP|black|striped|white)$/.test(k) ? 'marlin' : /^(yellowfin|bigeye|blackfin|skipjack|bluefin|albacore)$/.test(k) ? 'tuna' : k);
+const REP_WORDS = [[/sails?|velas?|sailfish|pez vela/, 'sail'], [/marlins?|blues?\b|azul|black marlin|striped/, 'marlin'], [/dorados?|mahis?/, 'dorado'], [/tunas?|at[uú]n|yellowfin|aleta/, 'tuna'], [/wahoo|peto/, 'wahoo']];
+function repPlace(mLa, mLo) {
+  const hp = PORTS.find((x) => x[0] === S.home); if (!hp) return null;
+  const sLa = Math.sign(hp[1]) || 1, sLo = Math.sign(hp[2]) || -1, D = Math.floor(Math.abs(hp[1])), E = Math.floor(Math.abs(hp[2]));
+  let best = null;
+  for (const d of [D - 1, D, D + 1]) for (const e of [E - 1, E, E + 1]) {
+    if (d < 0 || e < 0) continue;
+    const la = sLa * (d + mLa / 60), lo = sLo * (e + mLo / 60), nm = rangeBearing([hp[1], hp[2]], [la, lo])[0], z = depthAt(la, lo);
+    if (nm > 150 || z >= -5) continue;
+    if (!best || nm < best.nm) best = { la, lo, nm };
+  }
+  return best ? [+best.la.toFixed(4), +best.lo.toFixed(4)] : null;
+}
+function parseReport(line) {
+  let s = ` ${line.toLowerCase()} `; const pts = [];
+  s = s.replace(/\b(\d{2})\s*\/\s*(\d{2})\b(?!\s*(?:sails?|bites?|velas?|fish|shots?|raised|released|picadas?|strikes?))/g, (m, a, b) => { if (+a < 60 && +b < 60) { const p = repPlace(+a, +b); if (p) pts.push(p); } return ' '; });
+  let n = null, m;
+  if ((m = s.match(/(\d+)\s*(?:de|of|\/|:|for)\s*(\d+)/))) n = +m[2];
+  else if ((m = s.match(/(\d+)\s*-\s*(\d+)/))) n = Math.round((+m[1] + +m[2]) / 2);
+  else if ((m = s.match(/(\d+)\s*(?:bites?|sails?|velas?|picadas?|shots?|strikes?|fish|raised|blues?|marlins?|dorados?|mahis?|tunas?|wahoo|peces)/))) n = +m[1];
+  else if (/\b(?:no bites|nothing|zero|skunk|nada)\b/.test(s)) n = 0;
+  if (n == null || n > 80) return null;
+  const sp = (REP_WORDS.find(([re]) => re.test(s)) || [])[1] || REP_GRP(S.species);
+  return { n, pts, sp, txt: line.trim().slice(0, 120) };
+}
+// how much better (or worse) a report was than the others near it in the last 4 days: log2 of the ratio, -1 to 1.5
+// The other days come first (today against yesterday is the point); with only one day of reports, the others that day.
+function repStrength(r, all) {
+  const day = (t) => Math.floor((Date.now() - t) / 864e5);
+  const near = all.filter((x) => x !== r && x.sp === r.sp && Math.abs(x.t - r.t) < 4 * 864e5 && (!x.pts.length || !r.pts.length || rangeBearing(x.pts[0], r.pts[0])[0] < 60));
+  const other = near.filter((x) => day(x.t) !== day(r.t)), pool = (other.length ? other : near.length >= 2 ? near : []).map((x) => x.n).sort((a, b) => a - b);
+  if (!pool.length) return { s: 0.35, base: null };     // nothing to compare with yet: a fresh bite still helps a little
+  const base = pool[pool.length >> 1];
+  return { s: clamp(Math.log2((r.n + 1) / (base + 1)), -1, 1.5), base };
+}
+function reportBoost(spk, g) {
+  const grp = REP_GRP(spk), now = Date.now(), all = S.reports || [];
+  const use = all.filter((r) => r.sp === grp && r.pts.length && now - r.t < 3 * 864e5);
+  if (!use.length) return null;
+  const add = new Float32Array(g.nx * g.ny), who = new Int16Array(g.nx * g.ny).fill(-1), cl = Math.cos((g.lat0 + g.ny * g.dlat / 2) * Math.PI / 180), SIG = 5;
+  use.forEach((r, ri) => {
+    const { s } = repStrength(r, all), age = (now - r.t) / 864e5, A = (s > 0 ? 25 * s : 12 * s) * Math.exp(-age / 1.5); if (Math.abs(A) < 1) return;
+    for (const [la, lo] of r.pts) {
+      const j0 = Math.round((la - g.lat0) / g.dlat), i0 = Math.round((lo - g.lon0) / g.dlon), rj = Math.ceil(3 * SIG / 60 / Math.abs(g.dlat)), ri2 = Math.ceil(3 * SIG / 60 / Math.abs(g.dlon * cl));
+      for (let j = Math.max(0, j0 - rj); j <= Math.min(g.ny - 1, j0 + rj); j++) for (let i = Math.max(0, i0 - ri2); i <= Math.min(g.nx - 1, i0 + ri2); i++) {
+        const dn = Math.hypot((j - j0) * g.dlat * 60, (i - i0) * g.dlon * 60 * cl), v = A * Math.exp(-dn * dn / (2 * SIG * SIG)), k = j * g.nx + i;
+        if (Math.abs(v) > Math.abs(add[k])) { add[k] = v; who[k] = ri; }     // the strongest report at each cell, no stacking
+      }
+    }
+  });
+  return { add, who, use };
+}
+function repAgo(t, en) { const d = Math.floor((Date.now() - t) / 864e5), w = d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; return en ? w : d > 1 ? tx('{n} days ago', { n: d }) : tx(w); }
+function repSave() { store.set('reports', S.reports); S.repV++; repUi(); repDraw(); if (S.prod === 'fish' || S.prod === 'ana') { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); drawLegend(); } chart.draw(); }
+let repLayer = null, repArm = null;
+function repDraw() {
+  if (repLayer) { map.removeLayer(repLayer); repLayer = null; }
+  const rs = (S.reports || []).filter((r) => r.pts.length); if (!rs.length) return;
+  repLayer = L.layerGroup(rs.flatMap((r) => r.pts.map((p) => L.circleMarker(p, { radius: 7, color: '#111', weight: 1.5, fillColor: '#ff8a1f', fillOpacity: 0.95 })
+    .bindTooltip(`${esc(tx('Catch report'))} · ${repAgo(r.t)} · ${r.n} ${esc(tx(r.sp === 'sail' ? 'sails' : 'bites'))}<br><small>${esc(r.txt)}</small>`)))).addTo(map);
+}
+function repUi() {
+  const el = $('repList'); if (!el) return;
+  const rs = S.reports || [];
+  el.innerHTML = rs.length ? rs.slice().sort((a, b) => b.t - a.t).map((r) => {
+    const { s, base } = repStrength(r, rs), lvl = base == null ? tx('nothing to compare yet') : s >= 0.6 ? tx('well above the others nearby') : s > 0.15 ? tx('above the others nearby') : s < -0.3 ? tx('below the others nearby') : tx('about the same as nearby');
+    return `<li><span><b>${repAgo(r.t)} · ${r.n} ${esc(tx(r.sp === 'sail' ? 'sails' : 'bites'))}</b> <small>${esc(lvl)}</small><br><small>${esc(r.txt)}</small>${r.pts.length ? '' : `<br><button type="button" class="rep-place" data-id="${r.id}">${esc(tx('Tap the chart to place it'))}</button>`}</span><button type="button" class="rep-del" data-id="${r.id}" aria-label="${esc(tx('Delete report'))}">&times;</button></li>`;
+  }).join('') : `<li class="hint">${esc(tx('No reports yet.'))}</li>`;
+  el.querySelectorAll('.rep-del').forEach((b) => { b.onclick = () => { S.reports = S.reports.filter((r) => r.id !== b.dataset.id); repSave(); }; });
+  el.querySelectorAll('.rep-place').forEach((b) => { b.onclick = () => { repArm = b.dataset.id; status(tx('Tap the chart where that report was.')); }; });
+}
+map.on('click', (e) => {
+  if (!repArm) return; const r = (S.reports || []).find((x) => x.id === repArm); repArm = null; if (!r) return;
+  r.pts = [[+e.latlng.lat.toFixed(4), +e.latlng.lng.toFixed(4)]]; repSave(); status(tx('Report placed.'));
+});
+function repAdd() {
+  const ta = $('repText'), off = +$('repDay').value || 0, lines = ta.value.split(/\n+/).map((x) => x.trim()).filter(Boolean); let ok = 0, bad = [];
+  for (const ln of lines) { const r = parseReport(ln); if (!r) { bad.push(ln); continue; } S.reports.push({ ...r, id: Math.random().toString(36).slice(2, 9), t: Date.now() - off * 864e5 }); ok++; }
+  ta.value = bad.join('\n'); $('repMsg').textContent = ok ? tx('Added {n}.', { n: ok }) + (bad.length ? ` ${tx("Couldn't read the lines left in the box: give a count, like 5 of 12 sails.")}` : '') : tx("Couldn't read that: give a count, like 5 of 12 sails, and a position like 03/23.");
+  if (ok) repSave();
+}
+$('repBtn').onclick = () => { const open = $('repBox').hidden; $('repBox').hidden = !open; $('repBtn').setAttribute('aria-expanded', open); if (open) repUi(); };
+$('repAdd').onclick = repAdd;
+setTimeout(repDraw, 0);   // after the rest of this file has run (tx)
 
 // panel wiring
 $('btnTrip').onclick = () => { const open = $('tripPanel').hidden; ['fishPanel', 'anaPanel', 'fwPanel'].forEach((x) => { $(x).hidden = true; }); $('tripPanel').hidden = !open; tripUi(); };

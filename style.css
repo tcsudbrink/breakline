@@ -1128,3 +1128,9 @@ body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none 
 /* v265: Plan my day bottom fishing yes/no */
 .dp-yn { margin: 0; flex: 0 0 auto; width: 120px; }
 .dp-yn button { font-size: 12px; padding: 4px 6px; }
+/* v269 catch reports */
+#fishPanel #repBtn { display: block; width: 100%; margin: 0 0 8px; padding: 9px 10px; min-height: 40px; border-radius: 9px; border: 1px solid #ff8a1f; background: none; color: #ff8a1f; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+#repBox textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.05); color: var(--text); }
+#repBox #repAdd { margin-left: auto; min-height: 36px; padding: 6px 16px; border-radius: 8px; border: 0; background: #ff8a1f; color: #111; font: inherit; font-weight: 700; cursor: pointer; }
+#repList { list-style: none; margin: 4px 0 10px; padding: 0; } #repList li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; border-top: 1px solid var(--line); } #repList li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#repList .rep-del { min-width: 36px; min-height: 36px; border: 0; background: none; color: var(--muted); font-size: 20px; cursor: pointer; } #repList .rep-place { margin-top: 4px; min-height: 32px; padding: 4px 10px; border-radius: 7px; border: 1px solid #ff8a1f; background: none; color: #ff8a1f; font: inherit; font-size: 13px; cursor: pointer; }
