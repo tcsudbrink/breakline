@@ -578,6 +578,9 @@
     ['yellowfin', 26.0, 28.0, -80.6, -79.9, 0.6, "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape."],
     ['yellowfin', 24.3, 28.3, -81.9, -78.7, 0.6, "Yellowfin are rarely caught off Southeast Florida and the Keys. The water can look right, but blackfin are the tuna you usually catch here."],
     ['bigeye', 24.3, 28.3, -81.9, -78.7, 0.5, "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like."],
+    // v291 (Tyler: "white marlin should be much lower ... just not seasonally that available"): their run here is spring
+    // (Key West: May-June; fishkeywest.com); in the winter sailfish season a white is an odd bycatch
+    ['white', 24.3, 28.3, -81.9, -78.7, 0.5, "White marlin are rarely caught off Southeast Florida and the Keys this time of year. Their run here is in spring, mostly April to June; in winter, sailfish are the billfish.", [7, 8, 9, 10, 11, 12, 1, 2]],
     // v268 (Tyler: "double check all the rarely caught fish like yellowfin out of morehead city and charleston"). An 8th
     // field = the months it applies (1-12); none = all year. Sources in qa/species-evidence.md.
     // Crystal Coast: a real spring yellowfin run (Apr-May); thin from June on (no yellowfin landed at the 2017 Big Rock).
