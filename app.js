@@ -2225,7 +2225,8 @@ function renderRaster() {
 }
 
 function renderRelief() {
-  const want = S.ov.relief && S.prod !== 'bottom' && S.data.shade;
+  queueSonar();
+  const want = S.ov.relief && S.prod !== 'bottom' && S.data.shade && !SON.layer;
   if (!want) { if (reliefLayer) { map.removeLayer(reliefLayer); reliefLayer = null; } return; }
   const g = S.data.shade, dg = PG();
   const r = rasterize(g, (lat, lon, o) => {
@@ -2237,6 +2238,38 @@ function renderRelief() {
   else reliefLayer = L.imageOverlay(r.url, r.bounds, { pane: 'relief', className: 'smooth', opacity: 0.75 }).addTo(map);
 }
 
+// ---------- v267: sonar bottom shading on the flat chart (Tyler: "C-MAP level 3D bottom mapping") ----------
+// Zoomed in to 11 or more, with Bottom relief shading on (any chart) or on the Bottom chart: the 3-D view's own sources (NOAA
+// BlueTopo survey depth, 2-16 m; NOAA sonar surveys and multibeam; GMRT ship sonar) shade ledges, wrecks and canyon walls.
+// Drawn over the view in the relief pane (multiply), so the chart's own colors stay. Fills in a few seconds after the chart.
+const SON = { tok: 0, t: null, layer: null, box: null, ac: null };
+function queueSonar() { clearTimeout(SON.t); SON.t = setTimeout(loadSonar, 700); }
+function dropSonar() { SON.tok++; SON.ac?.abort(); SON.ac = null; if (SON.layer) { map.removeLayer(SON.layer); SON.layer = null; SON.box = null; renderRelief(); } }
+async function loadSonar() {
+  if (map.getZoom() < 11 || !(S.ov.relief || S.prod === 'bottom')) { if (SON.layer || SON.ac) dropSonar(); return; }
+  const b = map.getBounds(), c = b.getCenter(), cl = Math.cos(c.lat * Math.PI / 180);
+  const nm = clamp(Math.max(b.getNorth() - b.getSouth(), (b.getEast() - b.getWest()) * cl) * 60 * 1.1, 2, 45);
+  const X = SON.box; if (X && b.getSouth() >= X.s && b.getNorth() <= X.n && b.getWest() >= X.w && b.getEast() <= X.e && nm > X.nm * 0.45) return;   // already covered, close to the same detail
+  const my = ++SON.tok; SON.ac?.abort(); const ac = SON.ac = new AbortController();
+  try {
+    const B3 = await load3D(); if (my !== SON.tok || !B3?.depthBox) return;
+    const N = innerWidth <= 700 ? 384 : 512, g = await B3.depthBox(c.lat, c.lng, nm, N, ac.signal); if (my !== SON.tok || !g) return;
+    const img = new ImageData(N, N), dx = g.dLon * 111320 * cl, dy = g.dLat * 111320, ex = 3, Lx = -0.5, Ly = 0.5, Lz = 0.707;   // light from the northwest
+    let water = 0;
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+      const k = j * N + i, z = g.z[k]; if (!(z < -0.5)) continue; water++;
+      const gx = ex * (g.z[k + 1] - g.z[k - 1]) / (2 * dx), gy = ex * (g.z[k + N] - g.z[k - N]) / (2 * dy); if (gx !== gx || gy !== gy) continue;
+      const sh = (-gx * Lx - gy * Ly + Lz) / Math.hypot(gx, gy, 1), v = Math.round(255 * clamp(1 - 1.4 * (Lz - sh), 0.32, 1));   // flat water stays clear; slopes away from the light darken
+      const o = (N - 1 - j) * N * 4 + i * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = v; img.data[o + 3] = 255;
+    }
+    if (!water) { dropSonar(); return; }
+    const cv = document.createElement('canvas'); cv.width = cv.height = N; cv.getContext('2d').putImageData(img, 0, 0);
+    const n = g.s + g.dLat * (N - 1), e = g.w + g.dLon * (N - 1), bb = [[g.s - g.dLat / 2, g.w - g.dLon / 2], [n + g.dLat / 2, e + g.dLon / 2]], url = cv.toDataURL();
+    if (SON.layer) { SON.layer.setUrl(url); SON.layer.setBounds(L.latLngBounds(bb)); } else SON.layer = L.imageOverlay(url, bb, { pane: 'relief', className: 'smooth', opacity: 0.85, interactive: false }).addTo(map);
+    SON.box = { s: g.s, n, w: g.w, e, nm, kind: g.kind, sonar: g.sonar }; SON.ac = null; renderRelief();
+  } catch (x) { if (x?.name !== 'AbortError') console.warn('sonar shading', x); }
+}
+map.on('moveend', queueSonar);
 // v240: the region can be partly clear while the water on screen is all cloud: that drew an empty chart and said "rest filled
 // from the last 24 h". Say it's clouds, and one tap goes to the cloud-free daily map.
 function cloudNote() {

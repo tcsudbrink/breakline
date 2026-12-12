@@ -399,5 +399,20 @@ function open(o) {
   V.dbg = { zAt, cam, kick, under, get B() { return B; }, get info() { return info; }, get ok() { return OK; }, get Z() { return Z; } };
   V.onSize(); load(nm0);
 }
-window.BL3D = { open, close, get view() { return V?.dbg; } };
+// v267: the same sources for the flat chart (relief shading when zoomed in). One square box nm tall around lat, lon, N x N cells.
+async function depthBox(lat, lon, nm, N, sig) {
+  const B = boxOf(lat, lon, nm, N); let fine = null, kind = 'dem';
+  const b = typeof DecompressionStream === 'undefined' ? null : await fromBlue(B, sig).catch(() => null);
+  if (b && b.have > N * N * 0.5) { fine = b; kind = 'blue'; }
+  else {
+    const g = await fromGmrt(B, sig).catch(() => null);
+    if (g) { fine = g; kind = 'gmrt'; if (b) for (let k = 0; k < g.z.length; k++) if (b.ok[k]) { g.z[k] = b.z[k]; g.ok[k] = 1; } } else if (b) { fine = b; kind = 'blue'; }
+  }
+  if (!fine) return null;
+  const [g1, g2] = await Promise.all([BAG, MB].map((q) => fromNcei(q, B, sig).catch(() => null)));
+  if (g1) lay(fine, g1, -3); if (g2) lay(fine, g2, -60);
+  let ok = 0; for (let k = 0; k < fine.ok.length; k++) ok += fine.ok[k];
+  return { ...B, z: fine.z, ok: fine.ok, kind, sonar: ok / fine.ok.length };
+}
+window.BL3D = { open, close, depthBox, get view() { return V?.dbg; } };
 })();
