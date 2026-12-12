@@ -388,7 +388,7 @@ function show(fit) {
         const nx = { ...P.wx, label: w.label, cls: w.cls, seas: BLOutlook.seasTxt(w), wind: BLOutlook.windTxt(w), warn: w.warn || '', rank: w.warnRank || 0 };
         if (nx.cls !== 'poor') nx.next = null;
         if (JSON.stringify(nx) === JSON.stringify(P.wx)) return;
-        P.wx = nx; store.set('dayPlan', { ...P, wxFresh: undefined }); if (!$id('dayPanel').hidden) show(false);
+        P.wx = nx; store.set('dayPlan', { ...P, wxFresh: undefined }); show(false);
       });
     } }
   const P = DP.plan, L0 = legs(P), el = $id('dayOut'), today = P.ymd === new Date(Date.now() + P.off).toISOString().slice(0, 10);
