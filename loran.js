@@ -1,4 +1,5 @@
-/* Loran-C time differences for GRI 9960 (Northeast US chain).
+/* Loran-C time differences for GRI 9960 (Northeast US chain) and, since v277, GRI 7980 (Southeast US: Florida, the Gulf,
+ * Georgia and South Carolina), the chain Florida charts and old fishing numbers use (14xxx / 43xxx / 62xxx).
  *
  * TD = emission delay + (secondary path time - master path time), with ellipsoidal (Vincenty)
  * distances, the standard 299.69162 m/us propagation speed and the all-seawater secondary
@@ -16,6 +17,17 @@ const STATIONS = {
   Z: { name: 'Dana', lat: dms(39, 51, 7.658), lon: -dms(87, 29, 12.086), ed: 52541.27 },
 };
 const V = 299.69162;   // m per microsecond
+// v277: GRI 7980. Master Malone FL; secondaries and coding delays from the station list at prc68.com/I/Loran-c.shtml (W 11000,
+// X 23000, Y 43000, Z 59000 us), Grangeville and Raymondville longitudes from their Wikipedia entries (that list repeats one by
+// mistake). The emission delay is worked out the way the chain set it: coding delay + the master-to-secondary travel time.
+// Over the land between stations that runs a little off the published figure, a constant the Settings offsets take out.
+const SE = {
+  M: { name: 'Malone', lat: dms(30, 59, 38.870), lon: -dms(85, 10, 8.751) },
+  W: { name: 'Grangeville', lat: dms(30, 43, 33.149), lon: -dms(90, 49, 43), cd: 11000 },
+  X: { name: 'Raymondville', lat: dms(26, 31, 55.141), lon: -dms(97, 50, 0), cd: 23000 },
+  Y: { name: 'Jupiter', lat: dms(27, 1, 58.63), lon: -dms(80, 6, 52.97), cd: 43000 },
+  Z: { name: 'Carolina Beach', lat: dms(34, 3, 46.17), lon: -dms(77, 54, 46.21), cd: 59000 },
+};
 
 // Vincenty inverse on WGS84, meters
 function dist(lat1, lon1, lat2, lon2) {
@@ -49,18 +61,21 @@ function sf(m) {
 }
 const pathTime = (m) => m / V + sf(m);
 
-function td(lat, lon, s) {
-  const st = STATIONS[s], M = STATIONS.M;
+for (const k of 'WXYZ') SE[k].ed = SE[k].cd + pathTime(dist(SE.M.lat, SE.M.lon, SE[k].lat, SE[k].lon));
+const CHAIN = { 9960: STATIONS, 7980: SE };
+function td(lat, lon, s, chain = '9960') {
+  const C = CHAIN[chain] || STATIONS, st = C[s], M = C.M;
   return st.ed + pathTime(dist(lat, lon, st.lat, st.lon)) - pathTime(dist(lat, lon, M.lat, M.lon));
 }
 
 // TDs -> lat/lon by Newton iteration from a starting guess
-function fromTd(a, sa, b, sb, guess) {
+function fromTd(a, sa, b, sb, guess, chain = '9960') {
+  const td0 = td; const td1 = (la, lo, s) => td0(la, lo, s, chain);
   let [lat, lon] = guess;
   for (let i = 0; i < 30; i++) {
-    const f1 = td(lat, lon, sa) - a, f2 = td(lat, lon, sb) - b, h = 1e-4;
-    const j11 = (td(lat + h, lon, sa) - td(lat, lon, sa)) / h, j12 = (td(lat, lon + h, sa) - td(lat, lon, sa)) / h;
-    const j21 = (td(lat + h, lon, sb) - td(lat, lon, sb)) / h, j22 = (td(lat, lon + h, sb) - td(lat, lon, sb)) / h;
+    const f1 = td1(lat, lon, sa) - a, f2 = td1(lat, lon, sb) - b, h = 1e-4;
+    const j11 = (td1(lat + h, lon, sa) - td1(lat, lon, sa)) / h, j12 = (td1(lat, lon + h, sa) - td1(lat, lon, sa)) / h;
+    const j21 = (td1(lat + h, lon, sb) - td1(lat, lon, sb)) / h, j22 = (td1(lat, lon + h, sb) - td1(lat, lon, sb)) / h;
     const det = j11 * j22 - j12 * j21; if (!det) return null;
     const dlat = (f1 * j22 - f2 * j12) / det, dlon = (j11 * f2 - j21 * f1) / det;
     lat -= dlat; lon -= dlon;
@@ -69,5 +84,5 @@ function fromTd(a, sa, b, sb, guess) {
   return Number.isFinite(lat) ? [lat, lon] : null;
 }
 
-window.Loran = { STATIONS, td, fromTd };
+window.Loran = { STATIONS, CHAIN, td, fromTd };
 })();

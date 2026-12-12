@@ -787,14 +787,27 @@ function seaDist(g, land, home, maxNm) {
 }
 
 // Loran TDs with the user's calibration offsets
-const pair = () => [S.tdPair[0], S.tdPair[1]];
-function tds(lat, lon) {
-  const [a, b] = pair();
-  return [Loran.td(lat, lon, a) + (+S.tdOff[0] || 0), Loran.td(lat, lon, b) + (+S.tdOff[1] || 0)];
+// v277 (Tyler set Loran and still saw lat/lon off Fort Pierce): two chains. 9960 (Northeast) pairs are 'XY'; 7980 (Southeast:
+// Florida, the Gulf, Georgia, South Carolina) pairs are '7980WZ'. Where the chosen chain doesn't reach, the other chain's usual
+// pair is used (7980 W/Z on Florida's Atlantic side, W/X in the western Gulf; 9960 X/Y up north), without the offsets.
+const COVER = { 9960: (lat, lon) => lat > 28 && lat < 47 && lon > -82 && lon < -62, 7980: (lat, lon) => lat > 23.5 && lat < 33.6 && lon > -98 && lon < -76.5 };
+const pairOf = (p) => (p.length === 6 ? { chain: p.slice(0, 4), a: p[4], b: p[5] } : { chain: '9960', a: p[0], b: p[1] });
+function pairAt(lat, lon) {
+  const p = pairOf(S.tdPair || 'XY'); if (COVER[p.chain](lat, lon)) return { ...p, mine: true };
+  if (p.chain === '9960' && COVER[7980](lat, lon)) return { chain: '7980', a: 'W', b: lon < -89 ? 'X' : 'Z', mine: false };
+  if (p.chain === '7980' && COVER[9960](lat, lon)) return { chain: '9960', a: 'X', b: 'Y', mine: false };
+  return null;
+}
+const pair = () => { const c = map.getCenter(), p = pairAt(c.lat, c.lng) || pairOf(S.tdPair || 'XY'); return [p.a, p.b, p.chain, p.mine !== false]; };
+function tds(lat, lon, P = pairAt(lat, lon)) {
+  if (!P) P = pairOf(S.tdPair || 'XY'); const o = P.mine === false ? [0, 0] : S.tdOff;
+  return [Loran.td(lat, lon, P.a, P.chain) + (+o[0] || 0), Loran.td(lat, lon, P.b, P.chain) + (+o[1] || 0)];
 }
 const fmtTd = (lat, lon) => { const [a, b] = tds(lat, lon); return `${a.toFixed(1)} / ${b.toFixed(1)}`; };
-// 9960 chain TDs only mean something off the US East Coast
-const inLoran = (lat, lon) => lat > 28 && lat < 47 && lon > -82 && lon < -62;
+const inLoran = (lat, lon) => !!pairAt(lat, lon);
+const tdName = (lat, lon) => { const p = pairAt(lat, lon); return p ? `${p.chain} ${p.a}/${p.b}` : ''; };
+// every position the app prints follows Settings > Grid: lat/lon, Loran TDs (where a chain reaches), or both
+const posTxt = (lat, lon) => { const td = inLoran(lat, lon); return S.grid === 'td' && td ? `TD ${fmtTd(lat, lon)}` : S.grid === 'both' && td ? `${fmtLL(lat, lon)} · TD ${fmtTd(lat, lon)}` : fmtLL(lat, lon); };
 
 // ---------- ERDDAP .asc ----------
 function parseAsc(text) {
@@ -1656,7 +1669,8 @@ function drawTdGrid(ctx, size, z) {
   if (tdCache.key !== key) {
     const nx = 90, ny = 70, g = { nx, ny, lat0: b.getSouth(), lon0: b.getWest(), dlat: (b.getNorth() - b.getSouth()) / (ny - 1), dlon: (b.getEast() - b.getWest()) / (nx - 1) };
     const A = new Float64Array(nx * ny), B = new Float64Array(nx * ny);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [a, c] = tds(g.lat0 + j * g.dlat, g.lon0 + i * g.dlon); A[j * nx + i] = a; B[j * nx + i] = c; }
+    const cc = map.getCenter(), P = pairAt(cc.lat, cc.lng);   // v277: one chain and pair across the view, so the lines don't jump at a coverage edge
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [a, c] = tds(g.lat0 + j * g.dlat, g.lon0 + i * g.dlon, P); A[j * nx + i] = a; B[j * nx + i] = c; }
     const pick = (arr) => {
       const span = d3.max(arr) - d3.min(arr), steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];   // v151: tenths, so zoomed far in (a view under 1 us across) still shows lines
       const st = steps.find((s) => span / s <= 14) || 1000;
@@ -4716,7 +4730,7 @@ function renderSpots() {
   const rare = !S.mix && S.fishSpots?.length ? rareNow(S.species) : null;   // v266: the water scores, but the fish seldom shows up here
   el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + (rare ? `<li class="off rare"><small><b>${tx(rare.head)}</b> ${esc(tx(rare.note))} ${tx('Scores below rate the water only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
-    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${fmtLL(s.lat, s.lon)}${inLoran(s.lat, s.lon) ? ` · TD ${fmtTd(s.lat, s.lon)}` : ''}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
+    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${posTxt(s.lat, s.lon)}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || `<li><small>${(S.fishDepth?.[0] || S.fishDepth?.[1]) ? tx('Nothing scores well inside your depth limits. Check Min and Max depth, or try another species or a longer run.') : tx('Nothing scores well in range. Try another species or a longer run.')}</small></li>`);
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
@@ -5186,7 +5200,7 @@ function renderAnalysis() {
     const r = A.run(la, lo), nm = nameNear(la, lo);
     return `${runFrom(r, port)}${nm ? `, ${nm}` : ''}`;
   };
-  const pos = (la, lo) => `<span class="ll" data-ll="${la},${lo}">${fmtLL(la, lo)}${inLoran(la, lo) ? ` · TD ${fmtTd(la, lo)}` : ''}</span>`;
+  const pos = (la, lo) => `<span class="ll" data-ll="${la},${lo}">${posTxt(la, lo)}</span>`;
   const f1 = (x) => (x === x ? x.toFixed(1) : '?');
   const h = [];
   h.push(`<p class="hint">As of ${A.asOf}. ${S.date ? `Water temp is the daily cloud-free map${S.data.sst?.date ? ` from ${nice(S.data.sst.date)}` : ''}.` : `Water temp is hourly GOES where it's clear (${S.fishInfo?.hourlyPct ?? 0}% of the area), daily cloud-free elsewhere.`} Covers what's on your screen.</p>`);
@@ -5321,7 +5335,7 @@ function renderTomorrow() {
     const s1 = s[0], p1 = s1.to || s1;
     let plan = `The water at today's #1 ${mvTxt(s1.to)}. Tomorrow, start around ${run(p1)}${nameNear(p1.lat, p1.lon) ? `, ${nameNear(p1.lat, p1.lon)}` : ''}.`;
     for (const x of s.slice(1)) plan += ` #${x.n} ${mvTxt(x.to)}${x.to ? ` (${run(x.to)})` : ''}.`;
-    h.push(`<h4>Where I'd go tomorrow · ${A.sp.label}</h4><p>${plan}</p><ul>${s.map((x) => { const p = x.to || x; return `<li data-ll="${p.lat},${p.lon}"><b>#${x.n} tomorrow</b> <small>${fmtLL(p.lat, p.lon)}${inLoran(p.lat, p.lon) ? ` · TD ${fmtTd(p.lat, p.lon)}` : ''}</small></li>`; }).join('')}</ul>`);
+    h.push(`<h4>Where I'd go tomorrow · ${A.sp.label}</h4><p>${plan}</p><ul>${s.map((x) => { const p = x.to || x; return `<li data-ll="${p.lat},${p.lon}"><b>#${x.n} tomorrow</b> <small>${posTxt(p.lat, p.lon)}</small></li>`; }).join('')}</ul>`);
   }
   if (T.brks.length) h.push(`<h4>Breaks tomorrow</h4><ul>${T.brks.map((b) => `<li data-ll="${(b.to || b).lat},${(b.to || b).lon}"><b>${b.id}</b> ${mvTxt(b.to)}${b.to ? ` (${run(b.to)})` : ''}.</li>`).join('')}</ul>`);
   if (T.cur) h.push(`<h4>Current tomorrow</h4><p>Strongest on screen ${T.cur.kt.toFixed(1)} kt setting ${card(T.cur.dir)}${A.cur ? ` (today ${A.cur.v.toFixed(1)} kt)` : ''}.</p>`);
@@ -6584,7 +6598,7 @@ gm.onchange = () => { S.grid = gm.value; store.set('grid', S.grid); showTdRow();
 $('depthUnit').value = DEPTH_UNIT;
 $('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); depBoxes(); fwToUi(); drawLegend(); drawWpts(); if (S.prod === 'fish' || S.prod === 'ana') { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } } map.closePopup(); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
 const tp = $('tdPair');
-for (const [k, l] of [['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
+for (const [k, l] of [['7980WZ', '7980 W & Z — Grangeville / Carolina Beach (14xxx / 61xxx): Florida'], ['7980WY', '7980 W & Y — Grangeville / Jupiter (14xxx / 43xxx)'], ['7980YZ', '7980 Y & Z — Jupiter / Carolina Beach (43xxx / 61xxx)'], ['7980WX', '7980 W & X — Grangeville / Raymondville: the Gulf'], ['7980XY', '7980 X & Y — Raymondville / Jupiter'], ['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
   ['WY', 'W & Y — Caribou / Carolina Beach (13xxx / 42xxx)'], ['YZ', 'Y & Z — Carolina Beach / Dana (42xxx / 59xxx)'], ['XZ', 'X & Z — Nantucket / Dana']]) {
   const o = document.createElement('option'); o.value = k; o.textContent = l; tp.appendChild(o);
 }
@@ -6597,7 +6611,7 @@ let tdMarker = null;
 $('tdGo').onclick = () => {
   const a = parseFloat($('tdA').value), b = parseFloat($('tdB').value), [sa, sb] = pair();
   if (!(a > 0 && b > 0)) return;
-  const c = map.getCenter(), pos = Loran.fromTd(a - (+S.tdOff[0] || 0), sa, b - (+S.tdOff[1] || 0), sb, [c.lat, c.lng]);
+  const [, , ch, mine] = pair(), o = mine ? S.tdOff : [0, 0], c = map.getCenter(), pos = Loran.fromTd(a - (+o[0] || 0), sa, b - (+o[1] || 0), sb, [c.lat, c.lng], ch);
   if (!pos) { status('Those TDs don\'t resolve to a spot near here.', true); return; }
   if (tdMarker) map.removeLayer(tdMarker);
   tdMarker = L.circleMarker(pos, { radius: 8, color: '#ffd23f', weight: 3, fillOpacity: 0 }).addTo(map);
@@ -6977,7 +6991,7 @@ function readings(lat, lon) {
     const kind = w[2] === 'W' ? 'Wreck' : w[2] === 'F' ? 'Fish haven' : 'Obstruction';
     r.push([kind, `${w[5] ? `${w[5]} · ` : ''}${w[3] || ''}${w[4] != null ? ` · ${Math.round(w[4] * 3.28084)} ft over` : ''} · ${d.toFixed(2)} nm`, INFO.wreck(kind)]);
   }
-  if (inLoran(lat, lon)) r.push([`Loran ${S.tdPair[0]}/${S.tdPair[1]}`, fmtTd(lat, lon), INFO.loran]);
+  if (inLoran(lat, lon)) r.push([`Loran ${tdName(lat, lon)}`, fmtTd(lat, lon), INFO.loran]);
   const home = PORTS.find((x) => x[0] === S.home);
   if (ME.pos) { const [d, b] = rangeBearing(ME.pos, [lat, lon]); r.push(['From you', `${d.toFixed(1)} nm @ ${Math.round(b)}°T`]); }
   if (home) { const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); r.push([`From ${home[0]}`, `${d.toFixed(1)} nm @ ${Math.round(b)}°T`]); }
@@ -7177,7 +7191,7 @@ function openReading(latlng, title, pick, spot) {
   // Build the popup as a DOM element (not an HTML string): Leaflet re-renders string content when it pans
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
-  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${fmtLL(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
+  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
@@ -7437,11 +7451,11 @@ function drawDrift(r) {
 function driftHtml(r) {
   const a = r.pts[0], b = r.pts[r.pts.length - 1];
   if (r.kind === 'troll') return `<p>${tx('Follow the {t} break for about {n} nm. Start at the green dot, the up-current end, and troll to the red one.', { t: `${Math.round(r.t0)}°F`, n: r.nm.toFixed(1) })}</p>`
-    + `<p class="drf-ll">${tx('Start')}: ${fmtLL(a[0], a[1])}<br>${tx('End')}: ${fmtLL(b[0], b[1])}</p>`;
+    + `<p class="drf-ll">${tx('Start')}: ${posTxt(a[0], a[1])}<br>${tx('End')}: ${posTxt(b[0], b[1])}</p>`;
   const why = r.why === 'water' ? tx('Pick up there: past it the water scores lower.') : r.why === 'edge' ? tx('Pick up there: the drift runs into shallow water or out of current readings.') : tx(r.scored ? 'Pick up there: it is still good water, but after 2 hours run back up and start again.' : 'Pick up after about an hour, then run back up to the start.');
   return `<p>${tx('You drift about {k} kt toward {d} ({b}°T).', { k: r.kt.toFixed(1), d: dir8(r.dir), b: Math.round(r.dir) })} ${r.kt < 0.3 ? tx('That is very little drift, so bump the motor or let the kites pull you across the spot.') : ''}</p>`
     + `<p>${tx('Start at the green dot, up-current, so the drift carries you over this spot. The drift takes about {m} min.', { m: r.mins })} ${why}</p>`
-    + `<p class="drf-ll">${tx('Start')}: ${fmtLL(a[0], a[1])}<br>${tx('Pick up')}: ${fmtLL(b[0], b[1])}</p>`
+    + `<p class="drf-ll">${tx('Start')}: ${posTxt(a[0], a[1])}<br>${tx('Pick up')}: ${posTxt(b[0], b[1])}</p>`
     + `<small>${tx('Current {c} kt toward {cd}', { c: r.cur.toFixed(1), cd: dir8(r.curTo) })}${r.wind ? ` · ${tx('wind {w} kt from {wd}', { w: Math.round(r.wind.kt), wd: dir8(r.wind.from) })}` : ` · ${tx('no wind forecast, current only')}`}${r.tide ? ` · ${r.tide.kt < 0.15 ? tx('little tide') : tx('tide {t} kt toward {td}', { t: r.tide.kt.toFixed(1), td: dir8(r.tide.to) })}` : r.tideIn ? '' : ` · ${tx('no tide reading')}`}. ${tx('Assumes a boat that drifts about 1 kt in 20 kt of wind. A drift sock slows it.')}</small>`;
 }
 function mountDrift(el, lat, lng, pop, showOut) {
@@ -7748,7 +7762,7 @@ function drawWpts() {
     const tap = (e) => { L.DomEvent.stopPropagation(e); if (TRIP.pinning || MEAS.on) map.fire('click', { latlng: mk.getLatLng(), containerPoint: map.latLngToContainerPoint(mk.getLatLng()), originalEvent: {} }); else openSpot(w); };
     mk.on('click', tap); mk.getTooltip().on('click', tap);
     const li = document.createElement('li');
-    li.innerHTML = `<b>${spotSvg(ik)}${w.name.replace(/</g, '&lt;')}</b><small>${fmtLL(w.lat, w.lon)}<br>TD ${fmtTd(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${fmTxt(w.fm)}` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
+    li.innerHTML = `<b>${spotSvg(ik)}${w.name.replace(/</g, '&lt;')}</b><small>${posTxt(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${fmTxt(w.fm)}` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
     li.querySelector('b').onclick = () => { if (innerWidth <= 1024) { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); } openSpot(w, true); };
     // v157: rename in place. Enter or tapping away saves, Esc cancels; the edit time syncs to your other devices.
     li.querySelector('.wRen').onclick = (e) => {
@@ -8406,7 +8420,7 @@ new RadarCtl().addTo(map);
 // ---------- v232: Plan my day (dayplan.js, loaded the first time it's opened, or at start when today's plan is saved) ----------
 let dayJs = null;
 function openDay(show = true) {
-  dayJs ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/dayplan.js${v ? `?${v}` : ''}`; e.onload = () => { try { ok(window.BLDayInit({ ocean: () => spOcean, planDrift, dir8, map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox, rangeBearing, FATHOM, sample, BOAT, FISH_IN, olLoad, chart, openPick, hotWhy, status, fmtLL, watersTxt, fmTxt, open3D, startNav, newId, ROUTES, saveRoutes, clamp })); } catch (x) { no(x); } }; e.onerror = () => { dayJs = null; e.remove(); no(new Error('day plan')); }; document.head.append(e); });
+  dayJs ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/dayplan.js${v ? `?${v}` : ''}`; e.onload = () => { try { ok(window.BLDayInit({ ocean: () => spOcean, planDrift, dir8, map, store, portRow, nwTzOff, S, SPECIES, tx, esc, speciesFor, onBottom, invalidateTimeData, refresh, setFishCollapsed, PN, PN_HOOK, loadDepths, depthsIn, scoreFish, inBox, rangeBearing, FATHOM, sample, BOAT, FISH_IN, olLoad, chart, openPick, hotWhy, status, fmtLL: posTxt, watersTxt, fmTxt, open3D, startNav, newId, ROUTES, saveRoutes, clamp })); } catch (x) { no(x); } }; e.onerror = () => { dayJs = null; e.remove(); no(new Error('day plan')); }; document.head.append(e); });
   return dayJs.then((m) => { if (show) m.open(); }).catch((e) => { console.warn(e); if (show) { status(tx("Couldn't load the day planner. Check your signal and try again.")); setTimeout(() => status(''), 5000); } });
 }
 document.querySelectorAll('.day-open').forEach((b) => { b.onclick = () => openDay(); });
@@ -8688,7 +8702,7 @@ async function crewPull() {
   $('crewInfo').innerHTML = `Join code <b>${esc(c?.code || '')}</b> · ${(m.data || []).map((x) => esc(x.name || 'crew')).join(', ')}`;
   CREW.layer.clearLayers();
   for (const s of CREW.spots) L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: '<div class="crew-spot"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }) })
-    .bindTooltip(`${esc(s.name)}<br><small>from ${esc(s.by_name || 'crew')}</small>`).bindPopup(`<b>${esc(s.name)}</b><br>${fmtLL(s.lat, s.lon)}${s.note ? `<br><i>${esc(s.note)}</i>` : ''}<br><small>Shared by ${esc(s.by_name || 'crew')} ${new Date(s.created_at).toLocaleDateString()}</small>`).addTo(CREW.layer);
+    .bindTooltip(`${esc(s.name)}<br><small>from ${esc(s.by_name || 'crew')}</small>`).bindPopup(`<b>${esc(s.name)}</b><br>${posTxt(s.lat, s.lon)}${s.note ? `<br><i>${esc(s.note)}</i>` : ''}<br><small>Shared by ${esc(s.by_name || 'crew')} ${new Date(s.created_at).toLocaleDateString()}</small>`).addTo(CREW.layer);
   for (const b of CREW.boats) {
     const mins = Math.round((Date.now() - Date.parse(b.at)) / 60000);
     L.marker([b.lat, b.lon], { icon: L.divIcon({ className: '', html: `<div class="crew-boat" style="transform:rotate(${b.cog || 0}deg)"></div>`, iconSize: [18, 18], iconAnchor: [9, 9] }) })
@@ -9119,13 +9133,13 @@ function tripUi() {
     $('tripSum').textContent = `${new Date(rv.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${hhmm((rv.end || rv.start) - Math.min(rv.start, rv.pts[0]?.[0] ?? rv.start))} · ${nm.toFixed(1)} nm · ${rv.events.length} stops and turns`;
     $('tripEvents').innerHTML = rv.events.map((e, i) => `<li data-i="${i}">
       <b>${i + 1}. ${e.type === 'stop' ? `Stopped ${hhmm(e.t1 - e.t)}` : `Turned ${e.turn}° ${e.dir}`}</b>
-      <small>${new Date(e.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${fmtLL(e.lat, e.lon)}${e.c && condTxt(e.c) ? `<br>${condTxt(e.c)}` : ''}</small>
+      <small>${new Date(e.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${posTxt(e.lat, e.lon)}${e.c && condTxt(e.c) ? `<br>${condTxt(e.c)}` : ''}</small>
       <div class="why">${e.type === 'stop' ? 'What was here?' : 'Why did you turn?'}</div>
       <div class="chips">${WHY.map((w) => `<button class="chip${e.why.includes(w) ? ' on' : ''}" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>
       <input class="tc-note" placeholder="Anything else? (optional)" value="${esc(e.note || '')}">
       ${mine.filter((c) => c.ev === i).map((c) => `<div class="tc-row">🐟 ${c.n} ${esc(spLabel(c.species))} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
       ${catchForm(e, i)}</li>`).join('') || '<li><small>No stops or hard turns found. Add your catches on the map below.</small></li>';
-    $('tripOther').innerHTML = mine.filter((c) => c.ev == null).map((c) => `<div class="tc-row">🐟 ${c.n} ${esc(spLabel(c.species))} · ${fmtLL(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('');
+    $('tripOther').innerHTML = mine.filter((c) => c.ev == null).map((c) => `<div class="tc-row">🐟 ${c.n} ${esc(spLabel(c.species))} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('');
     $('tripSave').textContent = rv.saved ? 'Save changes' : 'Save my day';
   }
   $('tripList').innerHTML = S.trips.slice(-8).reverse().map((t) => {
@@ -9780,7 +9794,7 @@ async function findWater() {
       if (a.span.kt) p.push(`${fwRange(...a.span.kt, fmt1)} kt`);
       if (a.span.mld) p.push(`MLD ${fwRange(...a.span.mld, fm0)} ft`);
       if (a.span.sal) p.push(`${fwRange(...a.span.sal, (x) => x.toFixed(2))} PSU`);
-      return `<li data-i="${i}"><b>${i + 1}. ${a.nm2 < 10 ? a.nm2.toFixed(1) : Math.round(a.nm2).toLocaleString()} sq nm</b><small>${p.join(' · ')}<br>${fmtLL(a.lat, a.lon)}${inLoran(a.lat, a.lon) ? ` · TD ${fmtTd(a.lat, a.lon)}` : ''}<br>${a.dist.toFixed(0)} nm @ ${Math.round(a.brg)}°T from ${port[0]}</small></li>`;
+      return `<li data-i="${i}"><b>${i + 1}. ${a.nm2 < 10 ? a.nm2.toFixed(1) : Math.round(a.nm2).toLocaleString()} sq nm</b><small>${p.join(' · ')}<br>${posTxt(a.lat, a.lon)}<br>${a.dist.toFixed(0)} nm @ ${Math.round(a.brg)}°T from ${port[0]}</small></li>`;
     }).join('') + (areas.length > 15 ? `<li><small>+${areas.length - 15} smaller patches on the chart</small></li>` : '');
     $('fwList').querySelectorAll('li[data-i]').forEach((li) => {
       li.onclick = () => {
