@@ -6600,7 +6600,7 @@ document.querySelectorAll('.pinx [data-close]').forEach((b) => b.addEventListene
   const id = b.dataset.close; $(id).hidden = true; $(PANEL_BTN[id]).classList.remove('open');
 }));
 $('btnWpts').onclick = () => togglePanel('wpts', $('btnWpts'));
-$('btnSettings').onclick = () => { $('fbEmailIn').hidden = !!ACCT.user; togglePanel('settings', $('btnSettings')); };
+$('btnSettings').onclick = () => { $('fbEmailIn').hidden = !!ACCT.user; try { notifyUi('st'); } catch {} togglePanel('settings', $('btnSettings')); };
 // Feedback (Settings): feature ideas and bug reports go to api/feedback.js, which saves them and emails info@
 $('fbSendBtn').onclick = async () => {
   const note = $('fbNote'), msg = $('fbText').value.trim(), email = $('fbEmailIn').value.trim();
@@ -10446,12 +10446,21 @@ function olPatterns() {
 function olSettingsUi() {
   const L = olLimits(), N = olNotify();
   $('olSeas').value = L.seas; $('olWind').value = L.wind;
-  $('olGood').checked = !!N.good; $('olMin').value = String(N.min); $('olRepD').checked = !!N.daily; $('olRepW').checked = !!N.weekly; $('olRepM').checked = !!N.monthly; $('olRepQ').checked = !!N.quarterly; $('olRepY').checked = N.wrapped !== false;
-  $('olSignin').hidden = !!ACCT.user;
+  notifyUi('ol');
+}
+// v289: the same email settings at the bottom of Settings ('st') and in the Outlook ('ol')
+function notifyUi(p) {
+  const N = olNotify();
+  $(p + 'Good').checked = !!N.good; $(p + 'Min').value = String(N.min); $(p + 'RepD').checked = !!N.daily; $(p + 'RepW').checked = !!N.weekly; $(p + 'RepM').checked = !!N.monthly; $(p + 'RepQ').checked = !!N.quarterly; $(p + 'RepY').checked = N.wrapped !== false;
+  $(p + 'Signin').hidden = !!ACCT.user;
+  if (p === 'st') { try { $('stRepYL').hidden = !wrOpenFor(new Date().getFullYear()); } catch {} }
 }
 const olSaveLimits = () => { store.set('limits', { seas: clamp(+$('olSeas').value || 8, 1, 15), wind: clamp(+$('olWind').value || 18, 8, 40) }); olLoad(true).then(() => { renderOutlook(); paintOlChip(); }); renderOutlook(); };
 $('olSeas').onchange = olSaveLimits; $('olWind').onchange = olSaveLimits;
-for (const id of ['olGood', 'olMin', 'olRepD', 'olRepW', 'olRepM', 'olRepQ', 'olRepY']) $(id).onchange = () => store.set('notify', { good: $('olGood').checked, min: +$('olMin').value, daily: $('olRepD').checked, weekly: $('olRepW').checked, monthly: $('olRepM').checked, quarterly: $('olRepQ').checked, wrapped: $('olRepY').checked });
+for (const p of ['ol', 'st']) for (const k of ['Good', 'Min', 'RepD', 'RepW', 'RepM', 'RepQ', 'RepY']) $(p + k).onchange = () => {
+  store.set('notify', { good: $(p + 'Good').checked, min: +$(p + 'Min').value, daily: $(p + 'RepD').checked, weekly: $(p + 'RepW').checked, monthly: $(p + 'RepM').checked, quarterly: $(p + 'RepQ').checked, wrapped: $(p + 'RepY').checked });
+  notifyUi(p === 'ol' ? 'st' : 'ol');
+};
 // past reports (made by the server, kept in user_reports)
 async function olReports() {
   const box = $('olReports'), sb = ACCT.sb;

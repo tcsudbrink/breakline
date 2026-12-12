@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=288">
+<link rel="stylesheet" href="style.css?v=289">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -228,6 +228,18 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <input id="fbEmailIn" type="email" autocomplete="email" placeholder="Your email, so we can reply" hidden>
   <div class="row"><button id="fbSendBtn">Send</button></div>
   <p id="fbNote" class="hint"></p>
+
+  <!-- v289 (Tyler: "Add the email stuff from the plan or Trip side to settings at the very bottom as well"): the Outlook's email
+       alerts and reports, the same settings (one 'notify' value), so a change in either place shows in both -->
+  <h3>Alerts &amp; reports by email</h3>
+  <label><input type="checkbox" id="stGood"> Tell me when a good weather day is coming</label>
+  <div class="row2 indent"><span class="lbl">Good means a weather score of</span><select id="stMin"><option value="62">62+ (good)</option><option value="70">70+</option><option value="80">80+ (great)</option></select></div>
+  <label><input type="checkbox" id="stRepD"> Daily report (evening: today's fishing + tomorrow)</label>
+  <label><input type="checkbox" id="stRepW"> Weekly report (Sunday evening)</label>
+  <label><input type="checkbox" id="stRepM"> Monthly report</label>
+  <label><input type="checkbox" id="stRepQ"> Quarterly report</label>
+  <label id="stRepYL" hidden><input type="checkbox" id="stRepY"> My year-end Breakline Wrapped (Jan 1)</label>
+  <p id="stSignin" class="hint" hidden>Sign in to get alerts and reports by email.</p>
 
 </section>
 
@@ -494,12 +506,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=288"></script>
-<script src="loran.js?v=288"></script>
+<script src="i18n.js?v=289"></script>
+<script src="loran.js?v=289"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=288"></script>
+<script src="outlook.js?v=289"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=288"></script>
+<script src="app.js?v=289"></script>
 </body>
 </html>

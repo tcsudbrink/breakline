@@ -1140,3 +1140,6 @@ button.x::before, button.x::after, .wr-x::before, .wr-x::after,
 .leaflet-container a.leaflet-popup-close-button::before, .leaflet-container a.leaflet-popup-close-button::after { width: 16px; margin-left: -8px; }
 button.x::before, .wr-x::before, .leaflet-container a.leaflet-popup-close-button::before { transform: rotate(45deg); }
 button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::after { transform: rotate(-45deg); }
+
+/* v289: the alert score select keeps its full width in the narrower Settings panel */
+#settings .row2.indent { flex-wrap: wrap; } #settings .row2.indent select { flex: none; min-width: 110px; }
