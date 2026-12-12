@@ -648,7 +648,12 @@ const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drif
 
 // ---------- Helpers ----------
 // Running inside the iOS / Android app (Capacitor). App Store and Play rules: no Stripe purchase buttons or price pitches in there.
-const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const REAL_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+// v305: /app?asApp=1 makes this tab act like the store app (no prices, Stripe, gift codes) for testing what app review sees;
+// ?asApp=0 turns it off. Kept for the tab only. Native plugins (push, location) still behave as the browser.
+try { const q = (location.search.match(/[?&]asApp=([01])/) || [])[1]; if (q) sessionStorage.setItem('breakline.asApp', q); } catch {}
+const AS_APP = !REAL_NATIVE && (() => { try { return sessionStorage.getItem('breakline.asApp') === '1'; } catch { return false; } })();
+const NATIVE = REAL_NATIVE || AS_APP;
 if (NATIVE) document.documentElement.classList.add('native');
 const $ = (id) => document.getElementById(id);
 // v153 (round 4: "the retry toast still doesn't clear"): a "tap to try again" note now always goes away by itself
@@ -10024,7 +10029,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
 (() => {
   const sid = newId(), q = [], seen = {};
   let lastTouch = Date.now(), errs = 0;
-  const plat = NATIVE ? (window.Capacitor.getPlatform?.() || 'native') : (matchMedia('(display-mode: standalone)').matches ? 'pwa' : 'web');
+  const plat = REAL_NATIVE ? (window.Capacitor.getPlatform?.() || 'native') : AS_APP ? 'asapp' : (matchMedia('(display-mode: standalone)').matches ? 'pwa' : 'web');
   const dev = matchMedia('(pointer: coarse)').matches ? (Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone') : 'desktop';
   const where = () => {
     try {
@@ -10634,9 +10639,9 @@ for (const p of ['ol', 'st']) for (const k of ['Good', 'Min', 'RepD', 'RepW', 'R
 // v304 (Tyler: "push notifications for the things that we say we will email"): this device also gets every alert and
 // report the account gets by email. Browsers and installed web apps use Web Push; the store apps use the native plugin.
 const PUSH_KEY = 'BKtXy2J6ELFnzAZZkXA5KbJa1BARjbyd9nYS1v3i4wmFB_j8XYlRkmM1IfMRKo9iikuaxITDN0k57VsdP-PbShw';
-const pushNat = () => (NATIVE && window.Capacitor?.Plugins?.PushNotifications) || null;
+const pushNat = () => (REAL_NATIVE && window.Capacitor?.Plugins?.PushNotifications) || null;
 const pushWeb = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const iosBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !NATIVE && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone;
+const iosBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !REAL_NATIVE && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone;
 async function pushApi(body) {
   const { data } = await ACCT.sb.auth.getSession();
   const r = await fetch('/api/account?op=push', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
