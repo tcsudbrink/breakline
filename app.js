@@ -10009,7 +10009,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   const inView = (lat, lon) => map.getBounds().pad(-0.05).contains([lat, lon]);
   const where = (lat, lon) => { const home = PORTS.find((x) => x[0] === S.home); if (!home) return ''; const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); return `${d.toFixed(1)} nm @ ${Math.round(b)}°T from ${S.home}`; };
   const LAYER = { temp_hourly: 'goes', temp_daily: 'sst', color: 'chl', altimetry: 'ssh', currents: 'cur', weather: 'wx' };
-  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', scan_around: 'Scanning the water around you' };
+  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', my_drift: 'Looking at your drift', scan_around: 'Scanning the water around you' };
 
   const TOOLS = {
     async view_area({ lat, lon, zoom, layer }) {
@@ -10033,6 +10033,72 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       const sp = SPECIES[S.species];
       return { ...r, boat: ME.speed != null ? `${(ME.speed * 1.94384).toFixed(1)} kt${ME.heading != null && ME.speed > 0.5 ? ` heading ${Math.round(ME.heading)}°T` : ', stopped or drifting'}` : 'speed unknown',
         species: sp ? `${sp.label}: best ${sp.t[1]}-${sp.t[2]}°F, fishable ${sp.t[0]}-${sp.t[3]}°F` : null, lat, lon };
+    },
+    // v290 (Tyler: "you saw my last drift, how should I set up my next drift ... how much longer should I try to drift, is
+    // there more structure ahead of me?"): Track my day's points, split into drifts (under 3 kt) and runs, with the bottom
+    // and charted structure along each drift and ahead of the boat. Only sent when they ask (privacy policy: GPS goes out
+    // through tools they trigger).
+    async my_drift() {
+      const P = S.trip?.pts || [];
+      if (!S.trip) return { error: 'Track my day is off, so there is no drift to look at. Ask them to tap Trip on the left and Start tracking, then drift and ask again. Meanwhile, where_am_i gives their position and the expected drift there.' };
+      if (P.length < 3) return { error: 'Tracking just started: not enough points yet. Ask again after a few minutes of drifting.' };
+      if (!covers(S.data.bathy, 1 / 240, 620)) await Promise.race([loadBathy().catch(() => null), sleep(8e3)]);
+      const ft = (la, lo) => { const z = depthAt(la, lo); return z === z && z < 0 ? Math.round(-z * 3.28084) : null; };
+      const kt = (i) => { const p = P[i]; if (p[3] != null) return p[3]; if (!i) return 0; const dt = (p[0] - P[i - 1][0]) / 3600e3; return dt > 0 ? nmBetween(P[i - 1], p) / dt : 0; };
+      // drifts: runs of points under 3 kt, at least 5 minutes long; anything at 5 kt or more (or a 15 min gap) ends one
+      const segs = []; let cur = null;
+      for (let i = 0; i < P.length; i++) {
+        const k = kt(i), gap = i && P[i][0] - P[i - 1][0] > 15 * 60e3;
+        if (k < 3 && !gap) { if (!cur) cur = [i, i]; else cur[1] = i; }
+        else if (k >= 5 || gap) { if (cur) segs.push(cur); cur = k < 3 ? [i, i] : null; }
+      }
+      if (cur) segs.push(cur);
+      const drifts = segs.filter(([a, b]) => P[b][0] - P[a][0] >= 5 * 60e3);
+      const live = drifts.length && Date.now() - P[drifts[drifts.length - 1][1]][0] < 6 * 60e3 && kt(P.length - 1) < 3 ? drifts[drifts.length - 1] : null;
+      const done = drifts.filter((d) => d !== live);
+      const xy = (o, la, lo) => [(lo - o[1]) * 60 * Math.cos(o[0] * Math.PI / 180), (la - o[0]) * 60];
+      const tm = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const nameOfWreck = (w) => `${w[2] === 'W' ? 'Wreck' : w[2] === 'F' ? 'Fish haven / artificial reef' : 'Obstruction'}${w[5] ? ` ${w[5]}` : ''}${w[3] ? ` (${w[3]})` : ''}${w[4] != null ? `, ${Math.round(w[4] * 3.28084)} ft over it` : ''}`;
+      // charted structure within r nm of a straight line a->b: how far along (nm from a), how far off and which side
+      const along = (a, b, r) => {
+        const o = [a[1], a[2]], [bx, by] = xy(o, b[1], b[2]), L0 = Math.hypot(bx, by) || 1e-6, ux = bx / L0, uy = by / L0, out = new Map();
+        for (let s = -0.3; s <= L0 + 0.3; s += 0.1) {
+          const la = a[1] + (uy * s) / 60, lo = a[2] + (ux * s) / 60 / Math.cos(a[1] * Math.PI / 180);
+          for (const [, w] of wrecksNear(la, lo, r)) out.set(`w${w[0]},${w[1]}`, [w[0], w[1], nameOfWreck(w)]);
+          for (const [, , sp] of spotsNear(la, lo, r)) out.set(`s${sp[0]},${sp[1]}`, [sp[0], sp[1], `${sp[3] === 'reef' ? 'Reef' : 'Spot'} ${sp[2]}${sp[6] ? ` (${sp[6]})` : ''}`]);
+        }
+        return [...out.values()].map(([la, lo, name]) => {
+          const [x, y] = xy(o, la, lo), s = x * ux + y * uy, off = x * uy - y * ux;   // off > 0: right of the drift line, looking down-drift
+          return { name, lat: +la.toFixed(5), lon: +lo.toFixed(5), position: posTxt(la, lo), nm_along_drift: +s.toFixed(2), nm_off_line: +Math.abs(off).toFixed(2), side: Math.abs(off) < 0.03 ? 'on the line' : off > 0 ? 'right of the line, looking down-drift' : 'left of the line, looking down-drift', depth_ft: ft(la, lo) };
+        }).filter((x) => x.nm_off_line <= r).sort((p, q) => p.nm_along_drift - q.nm_along_drift).slice(0, 8);
+      };
+      const seg = ([i, j]) => {
+        const a = P[i], b = P[j], [nm, brg] = rangeBearing([a[1], a[2]], [b[1], b[2]]), mins = (b[0] - a[0]) / 60e3, deps = [];
+        for (let k = i; k <= j; k++) { const f = ft(P[k][1], P[k][2]); if (f != null) deps.push(f); }
+        const fish = (S.catches || []).filter((c) => !c.deleted && c.trip_id === S.trip.id && Date.parse(c.t) >= a[0] - 60e3 && Date.parse(c.t) <= b[0] + 60e3)
+          .map((c) => ({ species: SPECIES[c.species]?.label || c.species, n: c.n, minutes_into_drift: Math.round((Date.parse(c.t) - a[0]) / 60e3), position: posTxt(c.lat, c.lon), depth_ft: ft(c.lat, c.lon) }));
+        return { started: tm(a[0]), ended: tm(b[0]), minutes: Math.round(mins), start: { lat: a[1], lon: a[2], position: posTxt(a[1], a[2]), depth_ft: ft(a[1], a[2]) }, end: { lat: b[1], lon: b[2], position: posTxt(b[1], b[2]), depth_ft: ft(b[1], b[2]) },
+          nm: +nm.toFixed(2), drift_kt: mins > 0 ? +(nm / (mins / 60)).toFixed(2) : 0, drift_toward_deg: Math.round(brg), shallowest_ft: deps.length ? Math.min(...deps) : null, deepest_ft: deps.length ? Math.max(...deps) : null,
+          catches: fish, charted_structure_near_line: along(a, b, 0.4) };
+      };
+      const last = done.length ? seg(done[done.length - 1]) : null, now = live ? seg(live) : null;
+      const here = ME.pos ? [ME.pos[0], ME.pos[1]] : [P[P.length - 1][1], P[P.length - 1][2]];
+      const D = now || last;
+      // ahead of the boat along the drift: depth every 0.1 nm and charted structure, with minutes at the drift speed
+      let ahead = null;
+      if (D) {
+        const brg = D.drift_toward_deg, sp = Math.max(0.2, D.drift_kt), prof = [];
+        for (let d = 0.1; d <= 1.5 + 1e-9; d += 0.1) { const p = destPoint(here, brg, d), f = ft(p[0], p[1]); prof.push({ nm: +d.toFixed(1), minutes: Math.round(d / sp * 60), depth_ft: f }); if (f == null) break; }
+        const end = destPoint(here, brg, 1.5), st = along([0, here[0], here[1]], [0, end[0], end[1]], 0.25).filter((x) => x.nm_along_drift > 0).map((x) => ({ ...x, minutes_at_drift_speed: Math.round(x.nm_along_drift / sp * 60) }));
+        const d0 = ft(here[0], here[1]), rel = prof.filter((x) => x.depth_ft != null && d0 != null && Math.abs(x.depth_ft - d0) >= 10).slice(0, 1)[0];
+        ahead = { from: { lat: +here[0].toFixed(5), lon: +here[1].toFixed(5), position: posTxt(here[0], here[1]), depth_ft: d0 }, toward_deg: brg, at_kt: +sp.toFixed(2), depth_profile: prof, charted_structure_ahead: st,
+          first_depth_change_10ft: rel ? `${rel.depth_ft} ft at ${rel.nm} nm (${rel.minutes} min)` : 'none within 1.5 nm', land_or_shoal_ahead: prof.some((x) => x.depth_ft == null) ? `the chart runs out of depth at ${prof[prof.length - 1].nm} nm` : null };
+      }
+      // the app's own drift forecast from here (current + tide + wind now), to say whether the next drift will set the same way
+      const model = await Promise.race([planDrift(here[0], here[1], { t: Date.now(), up: 0, max: 30 }).catch(() => null), sleep(8e3).then(() => null)]);
+      return { tracking: true, drifts_today: drifts.length, last_finished_drift: last, current_drift: now, ahead_of_the_boat: ahead,
+        model_drift_now: model && !model.err ? { kt: +model.kt.toFixed(2), toward_deg: Math.round(model.dir), current: `${model.cur.toFixed(2)} kt toward ${Math.round(model.curTo)}°`, wind: model.wind ? `${Math.round(model.wind.kt)} kt from ${Math.round(model.wind.from)}°` : null, tide: model.tide ? `${model.tide.kt.toFixed(2)} kt toward ${Math.round(model.tide.to)}°` : 'no tide reading' } : null,
+        bottom_note: 'Depths are from the chart (NOAA survey/model grid), good to a few feet; small ledges may not show. Their sounder is the truth.' };
     },
     async scan_around({ lat, lon, radius_nm }) {
       if (lat == null || lon == null) { if (!ME.pos) return { error: 'No position: ask them to turn on My location (the circle at the top right), or give lat/long.' }; [lat, lon] = ME.pos; }
@@ -10156,7 +10222,8 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); });
   // ---------- v205: the chat opens by asking what you're after and where you're leaving from (no question is used up until it has both) ----------
   const POP = ['yellowfin', 'bluefin', 'mahi', 'wahoo', 'bigeye', 'dorado', 'sailA', 'sailP', 'white', 'blue', 'blueP', 'striped', 'striper', 'kingmack', 'cobia', 'reddrum', 'snook', 'tarpon'];
-  const IDEAS = ["Where's the nearest temp break to my inlet?", 'Any lesser-known bottom spots near my inlet? Small ledges and wrecks the crowds skip.', 'How do the seas look tomorrow morning?', "I'm out here and the water doesn't look right. Which way?"];
+  const IDEAS = ["Where's the nearest temp break to my inlet?", 'Any lesser-known bottom spots near my inlet? Small ledges and wrecks the crowds skip.', 'How do the seas look tomorrow morning?', "I'm out here and the water doesn't look right. Which way?",
+    'You saw my last drift. How should I set up my next one?', 'How much longer should I drift? Is there more structure ahead of me?'];
   const chip = (txt, act, v, on) => `<button type="button" class="ask-chip${on ? ' on' : ''}" data-act="${act}" data-v="${sx(v ?? '')}">${sx(txt)}</button>`;
   const fishList = () => [...$('species').options].map((o) => [o.value, o.textContent]);
   function fishChips(all) {
