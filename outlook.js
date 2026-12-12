@@ -451,6 +451,14 @@
     if (w.window?.nm2 >= 5) return { v: clamp(55 + Math.min(12, w.window.nm2 / 60) + far(w.window), 0, 100), txt: `${w.label} temperature water ${w.window.dist} nm ${card(w.window.brg)}, no strong break on it` };
     return { v: 18, txt: `No ${w.label.toLowerCase()} water inside your ${w.run || ''} nm run today`.replace('  ', ' ') };
   }
+  // v285: the reading itself at t (hPa), for the day cards
+  function presAt(pres, t) {
+    if (!pres?.hours?.length) return null;
+    let k = -1, bd = 5400e3; pres.hours.forEach((h, i) => { const d = Math.abs(h - t); if (d < bd && pres.p[i] != null) { bd = d; k = i; } });
+    return k < 0 ? null : pres.p[k];
+  }
+  // "30.12 in, falling" for a day card
+  const baroCard = (b) => (b ? `${(b.p * 0.02953).toFixed(2)} in${b.dp == null ? '' : b.dp <= -6 ? ', dropping fast' : b.dp <= -1.5 ? ', falling' : b.dp < 1.5 ? ', steady' : b.dp < 5 ? ', rising' : ', rising sharply'}` : '');
   function presTrend(pres, t) {
     if (!pres?.hours?.length) return null;
     const at = (x) => { let k = -1, bd = 5400e3; pres.hours.forEach((h, i) => { const d = Math.abs(h - x); if (d < bd && pres.p[i] != null) { bd = d; k = i; } }); return k < 0 ? null : pres.p[k]; };
@@ -491,12 +499,13 @@
     const ranges = []; for (let i = 0; i < (turns || []).length - 1; i++) if (turns[i].k !== turns[i + 1].k) ranges.push(Math.abs(turns[i].ft - turns[i + 1].ft));
     const avgRange = ranges.length ? ranges.reduce((a, b) => a + b, 0) / ranges.length : null;
     return days.map((d, i) => {
-      const parts = [], why = [];
+      const parts = [], why = []; let baro = null;
       const fade = (v) => 50 + (v - 50) * Math.max(0.35, 1 - 0.15 * i);
       if (wp) parts.push(['w', fade(wp.v)]);
       // barometer at about 7 AM local that day
       const t7 = Date.parse(d.ymd + 'T07:00:00Z') - ((lon ?? -75) / 15) * 3600e3;   // ~7 AM local (solar time is close enough)
-      const dp = presTrend(pres, t7);
+      const dp = presTrend(pres, t7), p7 = presAt(pres, t7);
+      if (p7 != null) baro = { p: p7, dp };
       if (dp != null) {
         const v = dp <= -6 ? 60 : dp <= -1.5 ? 85 : dp < 1.5 ? 65 : dp < 5 ? 45 : 25;
         parts.push(['p', v]);
@@ -518,7 +527,7 @@
       }
       let sw = 0, sv = 0; for (const [k, v] of parts) { sw += W[k]; sv += W[k] * v; }
       const score = sw ? Math.round(clamp(sv / sw, 0, 100)) : null, lab = score == null ? null : fishLabelOf(score);
-      return { ymd: d.ymd, score, label: lab?.[1] || null, cls: lab?.[2] || null, why, water: !!wp };
+      return { ymd: d.ymd, score, label: lab?.[1] || null, cls: lab?.[2] || null, why, water: !!wp, baro };
     });
   }
 
@@ -690,6 +699,6 @@
     offSeason, mostlyClosed, closedNow, rareHere, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, waters, WATERS, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     wxIndex, wxCell, fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
-    patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing, baroTxt,
+    patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing, baroTxt, baroCard,
   };
 })();

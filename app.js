@@ -7491,6 +7491,14 @@ function drawDrift(r) {
   const col = r.kind === 'drift' ? '#ffd23f' : '#5ad1ff';
   L.polyline(r.pts, { color: '#000', weight: 7, opacity: 0.7, interactive: false }).addTo(DRIFT.layer);
   L.polyline(r.pts, { color: col, weight: 3.5, dashArray: r.kind === 'drift' ? '8 6' : null, interactive: false }).addTo(DRIFT.layer);
+  // v285 (Tyler: "allow me to click on the troll / drift line to remove it"): a wide, invisible tap target along the line
+  L.polyline(r.pts, { color: '#000', weight: 24, opacity: 0, bubblingMouseEvents: false, className: 'drift-hit' })
+    .on('click', (e) => {
+      const b = document.createElement('div');
+      b.innerHTML = `<button type="button" class="btn">${tx(r.kind === 'drift' ? 'Remove drift line' : 'Remove troll line')}</button>`;
+      b.firstChild.onclick = () => { map.closePopup(); clearDrift(); };
+      L.popup({ closeButton: true, autoPan: false }).setLatLng(e.latlng).setContent(b).openOn(map);
+    }).addTo(DRIFT.layer);
   const dot = (p, c, txt) => L.circleMarker(p, { radius: 7, color: '#000', weight: 2, fillColor: c, fillOpacity: 1 }).bindTooltip(txt, { permanent: true, direction: 'right', offset: [8, 0], className: 'wpt-label' }).addTo(DRIFT.layer);
   // a dot every 15 min; a time on it only when it is at least half a mile from the last one labeled, so a slow drift doesn't pile up
   if (r.kind === 'drift') { let last = r.pts[0];
@@ -10420,7 +10428,7 @@ function renderOutlook() {
   $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
     + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
     + d.days.map((x) => `<div class="ol-day"><span class="ol-lab"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><em>Weather</em></span><span class="ol-lab"><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><em>Fishing</em></span><div><b>${x.ymd === today ? 'Today' : x.day}</b>${x.earlier ? ` <small class="dim">(${tx('as scored at {t}', { t: BLOutlook.hmTxt(x.earlier, tz, d.lon) })})</small>` : ''} · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
-    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim"><b>Weather:</b> ${esc([...(x.nwarn ? [x.warn] : []), ...x.why.slice(x.nwarn || 0)].join('; '))}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim"><b>Fishing:</b> ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
+    + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.fish?.baro ? ` · ${tx('barometer')} ${BLOutlook.baroCard(x.fish.baro)} <span class="dim">(7 AM)</span>` : ''}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim"><b>Weather:</b> ${esc([...(x.nwarn ? [x.warn] : []), ...x.why.slice(x.nwarn || 0)].join('; '))}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim"><b>Fishing:</b> ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
     : '<p class="hint">No forecast days yet.</p>');
   olPatterns();
 }
