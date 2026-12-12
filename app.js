@@ -7437,6 +7437,7 @@ function onFix(p) {
     }
     if (!pr || now - pr.t > 2000) ME.prev = { pos: ME.pos, t: now };
   }
+  if (ME.speed != null && !S.trip) outCheck(la, lo, ME.speed * 1.94384);   // v317: moving on the water with the dot on: offer to track the day
   if (!ME.dot) {
     ME.ring = L.circle(ME.pos, { radius: accuracy, color: '#35c2ff', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(ME.layer);
     ME.dot = L.marker(ME.pos, { icon: L.divIcon({ className: '', html: '<div class="me-tri"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 1.5 21 22 12 17 3 22Z"/></svg></div>', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false, zIndexOffset: 1000 }).addTo(ME.layer);
@@ -9355,7 +9356,11 @@ const tripSave = () => store.set('tripLive', S.trip);
 const nmBetween = (a, b) => rangeBearing([a[1], a[2]], [b[1], b[2]])[0];
 function tripNm(pts) { let d = 0; for (let i = 1; i < pts.length; i++) d += nmBetween(pts[i - 1], pts[i]); return d; }
 const hhmm = (ms) => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
-const spLabel = (k) => SPECIES[k]?.label || k;
+const spLabel = (k) => (k === 'unknown' ? 'Not sure what' : SPECIES[k]?.label || k);
+// v317: a bite that got off is logged like a catch (it shows where fish were) with this tag in why
+const MISS = 'Bite, no hookup', isMiss = (c) => (c.why || []).includes(MISS);
+const catchTxt = (c) => (isMiss(c) ? `<span class="tc-miss-dot"></span> ${c.species === 'unknown' ? 'Bite' : `${esc(spLabel(c.species))} bite`}, got off` : `🐟 ${c.n} ${esc(spLabel(c.species))}`);
+const BITE = { raw: [], last: 0, open: null, timer: 0 };
 
 function tripStart() {
   if (!navigator.geolocation) { status('This device has no location service.', true); return; }
@@ -9372,7 +9377,8 @@ function tripWatch() {
   TRIP.watch = navigator.geolocation.watchPosition((p) => {
     if (!S.trip || p.coords.accuracy > 150) return;
     const t = p.timestamp || Date.now(), la = p.coords.latitude, lo = p.coords.longitude, last = S.trip.pts[S.trip.pts.length - 1];
-    let kt = p.coords.speed != null ? p.coords.speed * 1.94384 : NaN;
+    let kt = p.coords.speed != null && p.coords.speed >= 0 ? p.coords.speed * 1.94384 : NaN;
+    try { biteFix(t, la, lo, kt, p.coords.heading); } catch (e) { console.warn('bite watch', e); }
     if (last) {
       const d = nmBetween(last, [0, la, lo]), dt = (t - last[0]) / 3600e3;
       if (kt !== kt && dt > 0) kt = d / dt;
@@ -9448,6 +9454,13 @@ async function tripStop() {
   tripStopWatch();
   const t = S.trip; t.end = Date.now();
   t.events = tripEvents(t.pts);
+  // v317: circles and back-downs flagged on the water and not answered there get asked again here (they replace a turn
+  // found within 10 minutes of them); answered ones are already logged as catches or bites
+  for (const m of (t.marks || []).filter((x) => !x.ans)) {
+    t.events = t.events.filter((e) => !(e.type === 'turn' && Math.abs(e.t - m.t) < 10 * 60e3));
+    t.events.push({ type: m.type, t: m.t, lat: m.lat, lon: m.lon, why: [], note: '' });
+  }
+  t.events.sort((x, y) => x.t - y.t);
   const conds = await tripConditions(t.events.map((e) => [e.lat, e.lon]));
   t.events.forEach((e, i) => { e.c = conds[i]; });
   TRIP.review = t; S.trip = null; tripSave();
@@ -9470,12 +9483,12 @@ function speciesNear(la, lo) {
 function catchForm(ev, idx) {
   const opts = speciesNear(ev.lat, ev.lon).map((k) => `<option value="${k}">${esc(spLabel(k))}</option>`).join('');
   return `<div class="tc-add" data-i="${idx}"><select class="tc-sp"><option value="">Caught something here?</option>${opts}<option value="__other">Other…</option></select>` +
-    `<input class="tc-n" type="number" min="1" max="500" value="1" aria-label="How many"><button class="ghost tc-go">Add</button></div>`;
+    `<input class="tc-n" type="number" min="1" max="500" value="1" aria-label="How many"><button class="ghost tc-go">Add</button><button class="ghost tc-miss" title="A bite that got off">Bite, got off</button></div>`;
 }
 function tripUi() {
   const live = !!S.trip, rv = TRIP.review;
   $('tripIdle').hidden = live || !!rv; $('tripLive').hidden = !live; $('tripReview').hidden = !rv;
-  $('tripChip').hidden = !live;
+  $('tripChip').hidden = !live; $('fishOnBtn').hidden = !live;
   $('btnTrip').classList.toggle('rec', live);
   if (live) {
     const p = S.trip.pts, el = Date.now() - Math.min(S.trip.start, p[0]?.[0] ?? S.trip.start), nm = tripNm(p);
@@ -9486,19 +9499,19 @@ function tripUi() {
     const nm = tripNm(rv.pts), mine = S.catches.filter((c) => c.trip_id === rv.id && !c.deleted);
     $('tripSum').textContent = `${new Date(rv.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${hhmm((rv.end || rv.start) - Math.min(rv.start, rv.pts[0]?.[0] ?? rv.start))} · ${nm.toFixed(1)} nm · ${rv.events.length} stops and turns`;
     $('tripEvents').innerHTML = rv.events.map((e, i) => `<li data-i="${i}">
-      <b>${i + 1}. ${e.type === 'stop' ? `Stopped ${hhmm(e.t1 - e.t)}` : `Turned ${e.turn}° ${e.dir}`}</b>
+      <b>${i + 1}. ${e.type === 'stop' ? `Stopped ${hhmm(e.t1 - e.t)}` : e.type === 'circle' ? 'Turned a full circle' : e.type === 'back' ? 'Backed down hard' : `Turned ${e.turn}° ${e.dir}`}</b>
       <small>${new Date(e.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${posTxt(e.lat, e.lon)}${e.c && condTxt(e.c) ? `<br>${condTxt(e.c)}` : ''}</small>
-      <div class="why">${e.type === 'stop' ? 'What was here?' : 'Why did you turn?'}</div>
+      <div class="why">${e.type === 'stop' ? 'What was here?' : e.type === 'circle' || e.type === 'back' ? 'Was that a fish? Add it below, or tap why.' : 'Why did you turn?'}</div>
       <div class="chips">${WHY.map((w) => `<button class="chip${e.why.includes(w) ? ' on' : ''}" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>
       <input class="tc-note" placeholder="Anything else? (optional)" value="${esc(e.note || '')}">
-      ${mine.filter((c) => c.ev === i).map((c) => `<div class="tc-row">🐟 ${c.n} ${esc(spLabel(c.species))} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
+      ${mine.filter((c) => c.ev === i).map((c) => `<div class="tc-row">${catchTxt(c)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
       ${catchForm(e, i)}</li>`).join('') || '<li><small>No stops or hard turns found. Add your catches on the map below.</small></li>';
-    $('tripOther').innerHTML = mine.filter((c) => c.ev == null).map((c) => `<div class="tc-row">🐟 ${c.n} ${esc(spLabel(c.species))} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('');
+    $('tripOther').innerHTML = mine.filter((c) => c.ev == null).map((c) => `<div class="tc-row">${catchTxt(c)} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('');
     $('tripSave').textContent = rv.saved ? 'Save changes' : 'Save my day';
   }
   $('tripList').innerHTML = S.trips.slice(-8).reverse().map((t) => {
-    const n = S.catches.filter((c) => c.trip_id === t.id && !c.deleted).reduce((s, c) => s + c.n, 0);
-    return `<li><button class="ghost" data-id="${t.id}">${new Date(t.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${(t.nm || 0).toFixed(0)} nm · ${n} fish</button></li>`;
+    const cs = S.catches.filter((c) => c.trip_id === t.id && !c.deleted), n = cs.filter((c) => !isMiss(c)).reduce((s, c) => s + c.n, 0), b = cs.filter(isMiss).length;
+    return `<li><button class="ghost" data-id="${t.id}">${new Date(t.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${(t.nm || 0).toFixed(0)} nm · ${n} fish${b ? ` · ${b} more bite${b === 1 ? '' : 's'}` : ''}</button></li>`;
   }).join('');
   $('tripList').querySelectorAll('button').forEach((b) => { b.onclick = () => tripReviewPast(b.dataset.id); });
   tripLearnTxt();
@@ -9514,20 +9527,27 @@ function tripDraw() {
   if (t && t.pts.length > 1) L.polyline(t.pts.map((p) => [p[1], p[2]]), { color: S.trip ? '#ff5a5f' : '#ffd23f', weight: 3, opacity: 0.9, interactive: false }).addTo(TRIP.layer);
   if (TRIP.review) TRIP.review.events.forEach((e, i) => L.marker([e.lat, e.lon], { icon: L.divIcon({ className: '', html: `<div class="trip-ev ${e.type}">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
     .on('click', () => { $('tripPanel').hidden = false; $('tripEvents').querySelector(`li[data-i="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }).addTo(TRIP.layer));
-  if (S.ov.catches !== false) for (const c of S.catches) if (!c.deleted) L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: `<div class="catch-pin" title="${esc(`${c.n} ${spLabel(c.species)}`)}">🐟</div>`, iconSize: [20, 20], iconAnchor: [10, 10] }), interactive: false }).addTo(TRIP.layer);
+  if (S.ov.catches !== false) for (const c of S.catches) if (!c.deleted) L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: isMiss(c) ? `<div class="catch-pin miss" title="${esc(`${spLabel(c.species)} bite`)}"></div>` : `<div class="catch-pin" title="${esc(`${c.n} ${spLabel(c.species)}`)}">🐟</div>`, iconSize: [20, 20], iconAnchor: [10, 10] }), interactive: false }).addTo(TRIP.layer);
 }
-async function addCatch(species, n, la, lo, ev) {
+async function addCatch(species, n, la, lo, ev, miss) {
   const rv = TRIP.review, e = ev != null && rv ? rv.events[ev] : null;
-  const [c] = e?.c ? [e.c] : await tripConditions([[la, lo]]);
+  // v317: a catch added from the idle panel goes on the day picked there; today's charts are only the water for today,
+  // so a catch from another day keeps just its depth (the bottom doesn't change)
+  const day = !rv && $('tripDay')?.value, past = day && day !== isoDate(new Date());
+  let [c] = e?.c ? [e.c] : await tripConditions([[la, lo]]);
+  if (past) c = c?.fm != null ? { fm: c.fm } : null;
+  const t = e?.t || (past ? new Date(`${day}T12:00:00`).getTime() : Date.now());
   S.catches.push({ id: newId(), trip_id: rv?.id || null, ev, species, n: Math.max(1, Math.min(500, n | 0 || 1)), lat: +la.toFixed(5), lon: +lo.toFixed(5),
-    t: new Date(e?.t || Date.now()).toISOString(), why: e?.why || [], c, u: Date.now() });
+    t: new Date(t).toISOString(), why: [...(e?.why || []), ...(miss ? [MISS] : [])], c, u: Date.now() });
   store.set('catches', S.catches); tripUi(); tripDraw(); tripSync();
 }
 // a catch logged on the water: tied to the day being recorded, placed where the boat is now
-async function addCatchLive(sp, last) {
-  const [c] = await tripConditions([[last[1], last[2]]]);
-  S.catches.push({ id: newId(), trip_id: S.trip.id, ev: null, species: sp, n: 1, lat: last[1], lon: last[2], t: new Date(last[0]).toISOString(), why: [], c, u: Date.now() });
-  store.set('catches', S.catches); tripDraw(); status(`Logged: ${spLabel(sp)}.`);
+async function addCatchLive(sp, last, miss, why) {
+  const id = newId(), [c] = await tripConditions([[last[1], last[2]]]);
+  S.catches.push({ id, trip_id: S.trip?.id || null, ev: null, species: sp, n: 1, lat: +(+last[1]).toFixed(5), lon: +(+last[2]).toFixed(5), t: new Date(last[0]).toISOString(),
+    why: [...(why || []), ...(miss ? [MISS] : [])], c, u: Date.now() });
+  store.set('catches', S.catches); tripDraw(); tripUi();
+  return id;
 }
 async function tripSaveDay() {
   const rv = TRIP.review; if (!rv) return;
@@ -9627,10 +9647,11 @@ $('tripDiscard').onclick = () => { if (!TRIP.review) return; if (!TRIP.review.sa
 $('tripEvents').addEventListener('click', (ev) => {
   const li = ev.target.closest('li[data-i]'); if (!li || !TRIP.review) return; const e = TRIP.review.events[+li.dataset.i];
   if (ev.target.classList.contains('chip')) { const w = ev.target.dataset.w; e.why = e.why.includes(w) ? e.why.filter((x) => x !== w) : [...e.why, w]; ev.target.classList.toggle('on'); }
-  if (ev.target.classList.contains('tc-go')) {
-    const box = ev.target.closest('.tc-add'); let sp = box.querySelector('.tc-sp').value;
+  if (ev.target.classList.contains('tc-go') || ev.target.classList.contains('tc-miss')) {
+    const miss = ev.target.classList.contains('tc-miss'), box = ev.target.closest('.tc-add'); let sp = box.querySelector('.tc-sp').value;
     if (sp === '__other') sp = (prompt('What species?') || '').trim().slice(0, 40);
-    if (!sp) return; addCatch(sp, +box.querySelector('.tc-n').value, e.lat, e.lon, +li.dataset.i);
+    if (!sp && miss) sp = 'unknown';
+    if (!sp) return; addCatch(sp, miss ? 1 : +box.querySelector('.tc-n').value, e.lat, e.lon, +li.dataset.i, miss);
   }
   if (ev.target.classList.contains('tc-del')) tripDelCatch(ev.target.dataset.id);
 });
@@ -9640,20 +9661,184 @@ function tripDelCatch(id) { const c = S.catches.find((x) => x.id === id); if (!c
 // "Add a catch on the map": the next tap on the chart drops it there
 document.querySelectorAll('.tripPin').forEach((b) => { b.onclick = () => {
   // while tracking, log it right where the boat is; otherwise the next tap on the chart places it
-  const last = S.trip?.pts[S.trip.pts.length - 1];
-  if (S.trip && last && b.closest('#tripLive')) { const sp = prompt(`What did you catch? (${speciesNear(last[1], last[2]).map(spLabel).join(', ')})`); if (sp) { const k = speciesNear(last[1], last[2]).find((x) => spLabel(x).toLowerCase() === sp.trim().toLowerCase()) || sp.trim(); addCatchLive(k, last); } return; }
-  TRIP.pinning = true; status('Tap the chart where you caught it.');
+  const last = BITE.raw[BITE.raw.length - 1] || S.trip?.pts[S.trip.pts.length - 1];
+  if (S.trip && last && b.closest('#tripLive')) { biteAsk({ type: 'mark', t: last[0], lat: last[1], lon: last[2] }); return; }
+  TRIP.pinning = true; status('Tap the chart where you got the bite.');
 }; });
 map.on('click', (e) => {
   if (!TRIP.pinning) return; TRIP.pinning = false; status('');
-  const keys = speciesNear(e.latlng.lat, e.latlng.lng), ans = prompt(`What did you catch here?\n${keys.map((k, i) => `${i + 1}. ${spLabel(k)}`).join('\n')}\n\nType a number or a name, then how many (e.g. "1 x3").`);
-  if (!ans) return;
-  const m = ans.trim().match(/^(.+?)(?:\s*x\s*(\d+))?$/i), pick = m[1].trim(), k = /^\d+$/.test(pick) ? keys[+pick - 1] : (keys.find((x) => spLabel(x).toLowerCase() === pick.toLowerCase()) || pick);
-  if (k) addCatch(k, +(m[2] || 1), e.latlng.lat, e.latlng.lng, null);
+  biteAsk({ type: 'pin', lat: e.latlng.lat, lon: e.latlng.lng });
 });
 if (S.trip) { tripWatch(); }
 tripUi(); tripDraw();
 ACCT_HOOK.trips = tripSync;
+
+// ---------- v317 Fish on: ask about a bite while you're out (Tyler 2026-12-12) ----------
+// While Track my day runs, every GPS fix (about one a second) goes in a 10-minute buffer. Two boat moves mean a fish:
+//   a full circle (300°+ of turning inside about half a mile within 8 minutes): the run back over a bite or a knockdown;
+//   backing down hard: running steady at 3+ kt, coming to a stop, then moving the opposite way (within 40°) for 10+ s
+//   with no turn in between (a U-turn goes through the headings in between; backing down doesn't).
+// Either one pops a card asking "was that a fish?". One tap logs it where it happened; no answer leaves it for the
+// end-of-day review. Nothing is asked more often than every 6 minutes.
+const nmLL = (a, b) => rangeBearing(a, b)[0], brgLL = (a, b) => rangeBearing(a, b)[1];
+const hDiff = (a, b) => Math.abs(((b - a + 540) % 360) - 180);
+function hMean(hs) {   // circular mean and how tight the headings are (1 = all the same)
+  let x = 0, y = 0; for (const h of hs) { x += Math.cos(h * Math.PI / 180); y += Math.sin(h * Math.PI / 180); }
+  return hs.length ? [(Math.atan2(y, x) * 180 / Math.PI + 360) % 360, Math.hypot(x, y) / hs.length] : [NaN, 0];
+}
+function biteFix(t, la, lo, kt, hd) {
+  const R = BITE.raw, pr = R[R.length - 1];
+  if (pr && t - pr[0] < 900) return;                           // a fix a second is plenty
+  if (pr && kt !== kt) { const dt = (t - pr[0]) / 3600e3; if (dt > 0) kt = nmLL([pr[1], pr[2]], [la, lo]) / dt; }
+  // the GPS heading is the direction of travel; work it out from the last fix when the phone leaves it out
+  let h = hd != null && hd === hd && kt >= 0.8 ? hd : NaN;
+  if (h !== h && pr && nmLL([pr[1], pr[2]], [la, lo]) > 0.004) h = brgLL([pr[1], pr[2]], [la, lo]);
+  R.push([t, la, lo, kt === kt ? kt : null, h === h ? h : null]);
+  while (R.length && t - R[0][0] > 10 * 60e3) R.shift();
+  if (BITE.open || t - BITE.last < 6 * 60e3 || R.length < 20) return;
+  const ev = biteBack(R) || biteCircle(R);
+  if (ev) { BITE.last = t; BITE.raw = R.filter((r) => r[0] > t - 5e3); biteAsk(ev); }
+}
+function biteCircle(R) {
+  // resample to points 20 m apart so GPS jitter at trolling speed doesn't add up to fake turning
+  const P = []; for (const r of R) if (r[0] > R[R.length - 1][0] - 8 * 60e3 && (!P.length || nmLL([P[P.length - 1][1], P[P.length - 1][2]], [r[1], r[2]]) > 0.011)) P.push(r);
+  if (P.length < 10) return null;
+  let sum = 0, len = 0;
+  for (let i = P.length - 2; i >= 1; i--) {
+    const a = brgLL([P[i - 1][1], P[i - 1][2]], [P[i][1], P[i][2]]), b = brgLL([P[i][1], P[i][2]], [P[i + 1][1], P[i + 1][2]]);
+    sum += ((b - a + 540) % 360) - 180; len += nmLL([P[i][1], P[i][2]], [P[i + 1][1], P[i + 1][2]]);
+    if (Math.abs(sum) >= 300) {
+      const seg = P.slice(i - 1), cla = seg.reduce((s, p) => s + p[1], 0) / seg.length, clo = seg.reduce((s, p) => s + p[2], 0) / seg.length;
+      const mins = (seg[seg.length - 1][0] - seg[0][0]) / 60e3;
+      if (len < 0.2 || len > 2.5 || seg.some((p) => nmLL([cla, clo], [p[1], p[2]]) > 0.5) || len / (mins / 60) < 2) return null;
+      // where the turn really started (25° into it, past the GPS wobble of the straight run before): where it bit
+      let j = i, cum = 0;
+      for (; j < P.length - 1; j++) { cum += ((brgLL([P[j][1], P[j][2]], [P[j + 1][1], P[j + 1][2]]) - brgLL([P[j - 1][1], P[j - 1][2]], [P[j][1], P[j][2]]) + 540) % 360) - 180; if (Math.abs(cum) >= 25) break; }
+      const at = P[Math.max(i - 1, j - 1)];
+      return { type: 'circle', t: at[0], lat: at[1], lon: at[2] };
+    }
+  }
+  return null;
+}
+function biteBack(R) {
+  const now = R[R.length - 1][0], rec = R.filter((r) => r[0] > now - 150e3);
+  // the reverse run: the newest fixes moving 0.8-8 kt on one heading for 10+ s
+  let k = rec.length; while (k > 0 && rec[k - 1][3] >= 0.8 && rec[k - 1][3] <= 8 && rec[k - 1][4] != null) k--;
+  const rv = rec.slice(k); if (rv.length < 7 || rv[rv.length - 1][0] - rv[0][0] < 8e3) return null;
+  const [hr, tr] = hMean(rv.map((r) => r[4])); if (tr < 0.8 || nmLL([rv[0][1], rv[0][2]], [rv[rv.length - 1][1], rv[rv.length - 1][2]]) < 0.005) return null;
+  // the stop just before it, within 75 s
+  let s = k - 1; while (s >= 0 && !(rec[s][3] != null && rec[s][3] < 1.5)) s--;
+  if (s < 0 || rv[0][0] - rec[s][0] > 75e3) return null;
+  // the steady run before the stop: 15+ fixes at 3+ kt over 30+ s in the 90 s before it, opposite to the reverse run
+  const fw = rec.filter((r, i) => i < s && r[0] >= rec[s][0] - 90e3 && r[3] >= 3 && r[4] != null);
+  if (fw.length < 15 || fw[fw.length - 1][0] - fw[0][0] < 30e3) return null;
+  const f = rec.indexOf(fw[fw.length - 1]) + 1;
+  const [hf, tf] = hMean(fw.map((r) => r[4])); if (tf < 0.8 || hDiff(hf, hr) < 140) return null;
+  // no turn between them: nothing moving 2+ kt on a heading well off both
+  if (rec.slice(f, k).some((r) => r[3] >= 2 && r[4] != null && hDiff(r[4], hf) > 45 && hDiff(r[4], hr) > 45)) return null;
+  const at = fw[fw.length - 1];
+  return { type: 'back', t: at[0], lat: at[1], lon: at[2] };
+}
+// The card. On the water: "Was that a fish?" with the likely species. After the fact (a tap on the chart): the same card for that spot.
+function biteAsk(ev) {
+  BITE.open = ev; BITE.logged = null;
+  const keys = speciesNear(ev.lat, ev.lon), first = [S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
+  const live = ev.type !== 'pin', title = { circle: 'You turned a full circle. Get a bite?', back: 'You backed down hard. Was that a fish?', mark: 'Fish on? What was it?', pin: 'What happened here?' }[ev.type];
+  const card = $('biteCard');
+  card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>
+    <div class="chips">${first.map((k) => `<button class="chip" data-sp="${k}">${esc(spLabel(k))}</button>`).join('')}<button class="chip" data-sp="__other">Other…</button></div>
+    ${live ? '' : '<label class="bc-n">How many <input id="biteN" type="number" min="1" max="500" value="1"></label>'}
+    <div class="row"><button class="ghost" data-a="miss">Bite, didn't see it</button><button class="ghost" data-a="no">${live ? 'No, just turning' : 'Cancel'}</button></div>`;
+  card.hidden = false;
+  if (live) {
+    try { navigator.vibrate?.([250, 120, 250]); } catch (e) { /* no vibration */ }
+    if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted')
+      navigator.serviceWorker?.ready.then((r) => r.showNotification('Breakline: was that a fish?', { body: title, tag: 'bl-bite', renotify: true })).catch(() => {});
+    clearTimeout(BITE.timer); BITE.timer = setTimeout(() => { if (BITE.open === ev) biteClose(ev, null); }, 3 * 60e3);
+  }
+}
+function biteClose(ev, ans) {
+  clearTimeout(BITE.timer); BITE.open = null; $('biteCard').hidden = true;
+  if (ev && ev.type !== 'pin' && S.trip) {
+    // remembered on the day: an unanswered one is asked again at the end of the day
+    (S.trip.marks ||= []).push({ type: ev.type === 'mark' ? 'back' : ev.type, t: ev.t, lat: +ev.lat.toFixed(5), lon: +ev.lon.toFixed(5), ans });
+    if (ev.type === 'mark' && !ans) S.trip.marks.pop();      // a "Fish on" tap left unanswered isn't worth asking about later
+    tripSave();
+  }
+}
+$('biteCard').addEventListener('click', async (e) => {
+  const ev = BITE.open, b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.undo) { const c = S.catches.find((x) => x.id === b.dataset.undo); if (c) { c.deleted = true; c.u = Date.now(); store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); } $('biteCard').hidden = true; return; }
+  if (b.dataset.off) { const c = S.catches.find((x) => x.id === b.dataset.off); if (c && !isMiss(c)) { c.why = [...(c.why || []), MISS]; c.u = Date.now(); store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); } $('biteCard').hidden = true; return; }
+  if (b.dataset.close) { $('biteCard').hidden = true; return; }
+  if (!ev) return;
+  let sp = b.dataset.sp, miss = b.dataset.a === 'miss';
+  if (b.dataset.a === 'no') { biteClose(ev, 'no'); return; }
+  if (sp === '__other') { sp = (prompt('What species?') || '').trim().slice(0, 40); if (!sp) return; }
+  if (miss) sp = 'unknown';
+  const why = ev.type === 'circle' || ev.type === 'back' ? ['Bite / hookup'] : [];
+  let id;
+  if (ev.type === 'pin') { const n = +($('biteN')?.value || 1); biteClose(ev, 'pin'); await addCatch(sp, n, ev.lat, ev.lon, null, miss); status(miss ? 'Bite logged.' : `Logged: ${spLabel(sp)}.`); return; }
+  biteClose(ev, miss ? 'bite' : sp);
+  id = await addCatchLive(sp, [ev.t, ev.lat, ev.lon], miss, why);
+  tripSync();
+  // a few seconds to fix it: the fish came off, or it was a mistake
+  const card = $('biteCard');
+  card.innerHTML = `<p class="bc-t">${miss ? 'Bite logged.' : `Logged: ${esc(spLabel(sp))}.`}</p><div class="row">${miss ? '' : `<button class="ghost" data-off="${id}">It got off</button>`}<button class="ghost" data-undo="${id}">Undo</button><button class="ghost" data-close="1">OK</button></div>`;
+  card.hidden = false; clearTimeout(BITE.timer); BITE.timer = setTimeout(() => { if (!BITE.open) card.hidden = true; }, 12e3);
+});
+// "Fish on" while tracking: the same card, for right where the boat is now
+$('tripFishOn').onclick = $('fishOnBtn').onclick = () => { const last = BITE.raw[BITE.raw.length - 1] || S.trip?.pts[S.trip.pts.length - 1]; if (S.trip && last) biteAsk({ type: 'mark', t: last[0], lat: last[1], lon: last[2] }); else status('Waiting for a GPS fix…'); };
+// the picked day for catches added after the fact starts on today
+if ($('tripDay')) { $('tripDay').value = isoDate(new Date()); $('tripDay').max = isoDate(new Date()); }
+
+// ---------- v317 Heading out? Ask once a day to track it ----------
+// When the phone is moving 5+ kt on the water within 40 nm of a port (with location already allowed: Breakline never asks
+// for location just for this), and no day is being tracked, it offers to track the day. "Not today" waits until tomorrow;
+// "Don't ask again" turns it off (back on with the switch in Track my day).
+const OUT = { t: 0, busy: false };
+async function outCheck(la, lo, kt) {
+  if (S.trip || TRIP.review || BITE.open || !$('biteCard').hidden || OUT.busy || store.get('tripAskOff', false) || store.get('tripAskDay', '') === isoDate(new Date())) return;
+  if (!(kt >= 5)) return;
+  const near = Math.min(...PORTS.map((p) => nmLL([p[1], p[2]], [la, lo])));
+  if (near > 40) return;
+  OUT.busy = true;
+  try {
+    // on the water, not driving past the marina: the depth there has to be water when we have it, or be well off the dock
+    await bathy2For({ s: la - 0.02, n: la + 0.02, w: lo - 0.02, e: lo + 0.02 }).catch(() => {});
+    const b = bathyFromStatic({ s: la - 0.02, n: la + 0.02, w: lo - 0.02, e: lo + 0.02 }), z = b ? sample(b, la, lo) : NaN;
+    if (z === z ? z > -1 : near < 0.5) return;
+    store.set('tripAskDay', isoDate(new Date()));
+    const card = $('biteCard');
+    card.innerHTML = `<p class="bc-t">Heading out? Track your day.</p><p class="bc-s">This is just to track your fishing and improve your personalized model for catching fish. We can't get better if we don't know where you got a bite.</p>
+      <div class="row"><button data-go="1">Track my day</button><button class="ghost" data-close="1">Not today</button><button class="ghost" data-off-ask="1">Don't ask again</button></div>`;
+    card.hidden = false;
+    try { navigator.vibrate?.(200); } catch (e) { /* none */ }
+  } finally { OUT.busy = false; }
+}
+$('biteCard').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.go) { $('biteCard').hidden = true; tripStart(); status('Tracking your day. Keep Breakline open; it asks if a turn looks like a fish.'); }
+  if (b.dataset.offAsk) { store.set('tripAskOff', true); $('biteCard').hidden = true; const sw = $('tripAsk'); if (sw) sw.checked = false; }
+});
+if ($('tripAsk')) { $('tripAsk').checked = !store.get('tripAskOff', false); $('tripAsk').onchange = () => store.set('tripAskOff', !$('tripAsk').checked); }
+// a quiet look when the app opens or comes back (only if location is already allowed), and every fix while the location dot is on
+async function outProbe() {
+  if (S.trip || Date.now() - OUT.t < 10 * 60e3 || store.get('tripAskOff', false) || store.get('tripAskDay', '') === isoDate(new Date()) || !navigator.geolocation) return;
+  OUT.t = Date.now();
+  try { const st = await navigator.permissions?.query({ name: 'geolocation' }); if (st?.state !== 'granted') return; } catch (e) { return; }
+  const one = () => new Promise((ok) => navigator.geolocation.getCurrentPosition(ok, () => ok(null), { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }));
+  const a = await one(); if (!a) return;
+  const sp = a.coords.speed;
+  if (sp != null && sp >= 0) { outCheck(a.coords.latitude, a.coords.longitude, sp * 1.94384); return; }
+  setTimeout(async () => {   // no speed on the fix: take a second one and work it out
+    const b = await one(); if (!b) return;
+    const kt = nmLL([a.coords.latitude, a.coords.longitude], [b.coords.latitude, b.coords.longitude]) / Math.max(1e-6, (b.timestamp - a.timestamp) / 3600e3);
+    outCheck(b.coords.latitude, b.coords.longitude, kt);
+  }, 20e3);
+}
+setTimeout(outProbe, 8000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') outProbe(); });
 
 // ---------- Offshore pack: save the last 48 hours of every chart for your area, for use with no signal ----------
 // Everything comes from Breakline's saved copies (GitHub Pages). The service worker serves these files from its

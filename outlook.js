@@ -394,7 +394,7 @@
   }
   // catches: [{species, n, lat, lon, t (ms) | caught_at, c|conditions: {T, fm, chl, kt, brk, sal}, why: [...]}]
   function patterns(catches, { home, tz, minN = 3 } = {}) {
-    const rows = (catches || []).filter((c) => !c.deleted && !c.deleted_at).map((c) => ({
+    const rows = (catches || []).filter((c) => !c.deleted && !c.deleted_at && c.species !== 'unknown').map((c) => ({
       sp: c.species, n: c.n || 1, lat: c.lat, lon: c.lon, t: typeof c.t === 'number' ? c.t : Date.parse(c.t || c.caught_at), c: c.c || c.conditions || {}, why: c.why || [],
     }));
     const by = new Map();

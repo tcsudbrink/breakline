@@ -38,8 +38,8 @@ export async function wrappedFor(uid, year) {
     q(`spots?user_id=eq.${uid}&created_at=gte.${from}&created_at=lt.${to}&deleted_at=is.null&select=id`),
     q(`water_alerts?user_id=eq.${uid}&created_at=gte.${from}&created_at=lt.${to}&select=id`),
     q(`trips?user_id=eq.${uid}&started_at=gte.${from}&started_at=lt.${to}&select=started_at,ended_at,nm,track&limit=400`),
-    q(`catches?user_id=eq.${uid}&deleted_at=is.null&caught_at=gte.${from}&caught_at=lt.${to}&select=species,n,lat,lon,caught_at,conditions,why&limit=3000`),
-    q(`catches?deleted_at=is.null&caught_at=gte.${from}&caught_at=lt.${to}&select=user_id,n&limit=20000`),
+    q(`catches?user_id=eq.${uid}&deleted_at=is.null&caught_at=gte.${from}&caught_at=lt.${to}&why=not.cs.%5B%22Bite%2C%20no%20hookup%22%5D&select=species,n,lat,lon,caught_at,conditions,why&limit=3000`),
+    q(`catches?deleted_at=is.null&caught_at=gte.${from}&caught_at=lt.${to}&why=not.cs.%5B%22Bite%2C%20no%20hookup%22%5D&select=user_id,n&limit=20000`),
     appData(),
   ]);
   const p = prof?.[0] || {}, st = p.settings || {}, tz = st.tz || 'America/New_York';

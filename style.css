@@ -73,10 +73,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .panel h3 + label { margin-top: 0; }
 .panel label { display: flex; gap: 8px; align-items: center; padding: 5px 0; cursor: pointer; }
 .panel input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
-.panel select, .panel button, #lgCtl input { background: #13243a; color: var(--text); border: 1px solid var(--line);
+.panel select, .panel button, #biteCard button, #biteCard input, #lgCtl input { background: #13243a; color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 8px; font: inherit; }
 .panel select { width: 100%; }
-.panel button { cursor: pointer; }
+.panel button, #biteCard button { cursor: pointer; }
 .panel .row { display: flex; gap: 8px; margin-top: 10px; }
 .hint { color: var(--muted); font-size: 0.7188rem; margin: 6px 0; }
 .panel h3:not(:first-child) { margin-top: 14px; }
@@ -313,6 +313,22 @@ button.ghost { background: transparent !important; }
 .trip-ev.stop { background: #ff9f43; }
 .catch-pin { font-size: 1rem; line-height: 20px; text-align: center; filter: drop-shadow(0 0 2px #000); }
 @media (max-width: 700px) { #tripPanel { width: auto; } #tripChip { top: 100px; left: 50%; } }
+/* v317 Fish on: the bite card and the button while tracking */
+#fishOnBtn { position: absolute; top: 132px; left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 1001; background: #ff5a5f; color: #fff; font-weight: 800; border: 0; border-radius: 18px; padding: 7px 18px; box-shadow: 0 2px 8px #0008; }
+#biteCard { position: absolute; left: calc(var(--rail) + 50%); transform: translateX(-50%); bottom: 84px; z-index: 1300; width: min(420px, calc(100% - 24px)); background: #0c1622; color: var(--text); border: 2px solid #ff5a5f; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px #000a; }
+#biteCard .bc-t { margin: 0 0 2px; font-weight: 800; font-size: 1.02rem; }
+#biteCard .bc-s { margin: 0 0 8px; color: var(--muted); font-size: 0.82rem; }
+#biteCard .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#biteCard .chip { font-size: 0.95rem !important; padding: 7px 12px !important; }
+#biteCard .row { display: flex; flex-wrap: wrap; gap: 6px; }
+#biteCard .row button:not(.ghost) { background: var(--accent); color: #04121d; font-weight: 700; border-color: var(--accent); }
+#biteCard .bc-n { display: block; margin-bottom: 8px; font-size: 0.85rem; }
+#biteCard .bc-n input { width: 64px; margin-left: 6px; }
+.trip-ev.circle, .trip-ev.back { background: #ff5a5f; color: #fff; }
+.catch-pin.miss { width: 14px; height: 14px; margin: 3px; border: 3px solid #ffd23f; border-radius: 50%; box-sizing: border-box; }
+.tc-miss-dot { display: inline-block; width: 10px; height: 10px; border: 2px solid #ffd23f; border-radius: 50%; vertical-align: -1px; }
+@media (max-width: 700px) { #fishOnBtn { top: 140px; left: 50%; } #biteCard { left: 50%; bottom: 72px; } }
+
 
 @keyframes ppnew { from { box-shadow: 0 0 0 2px var(--accent); background: rgba(61, 190, 255, .16); } to { box-shadow: 0 0 0 2px transparent; background: transparent; } }
 .pp-new { border-radius: 6px; animation: ppnew 1.8s ease-out; }
@@ -487,7 +503,7 @@ body.gated #rail, body.gated #topLeft, body.gated #datebar { visibility: hidden;
 .crew-boat { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 18px solid #46e08a; filter: drop-shadow(0 0 2px #000); }
 #crewMsg.err { color: #ff8a8a; }
 @media print {
-  #rail, #topLeft, #status, #datebar, .panel, .leaflet-control-container, #layerInfo, #readout, #tripChip, #picker, .modebar, #wxMode { display: none !important; }
+  #rail, #topLeft, #status, #datebar, .panel, .leaflet-control-container, #layerInfo, #readout, #tripChip, #fishOnBtn, #biteCard, #picker, .modebar, #wxMode { display: none !important; }
   #map { inset: 0 !important; }
   #foot { position: fixed; bottom: 0; left: 0; right: 0; }
   body { background: #fff; }

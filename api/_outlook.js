@@ -76,10 +76,13 @@ function patternHtml(pts) {
 function fishingHtml(trips, catches, label) {
   if (!trips.length && !catches.length) return `<p style="${P}">No trips or catches logged ${label}. Next time you head out, tap Trip in the app and it tracks your day.</p>`;
   const nm = trips.reduce((s, t) => s + (t.nm || 0), 0);
+  // v317: a bite that got off is logged with 'Bite, no hookup' in why; it counts as a bite, not a fish
+  const miss = (c) => (c.why || []).includes('Bite, no hookup'), bites = catches.filter(miss).length;
+  catches = catches.filter((c) => !miss(c));
   const by = {}; for (const c of catches) by[c.species] = (by[c.species] || 0) + (c.n || 1);
   const sp = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${esc(O.spName(k).toLowerCase())}`);
   const days = new Set(catches.map((c) => c.caught_at.slice(0, 10))).size;
-  return `<p style="${P}">${trips.length ? `${trips.length} trip${trips.length === 1 ? '' : 's'}${nm ? `, ${Math.round(nm)} nm run` : ''}. ` : ''}${catches.length ? `Caught ${sp.join(', ')}${days > 1 ? ` over ${days} days` : ''}.` : 'No catches logged.'}</p>`;
+  return `<p style="${P}">${trips.length ? `${trips.length} trip${trips.length === 1 ? '' : 's'}${nm ? `, ${Math.round(nm)} nm run` : ''}. ` : ''}${catches.length ? `Caught ${sp.join(', ')}${days > 1 ? ` over ${days} days` : ''}.` : 'No catches logged.'}${bites ? ` ${bites} more bite${bites === 1 ? '' : 's'} got off.` : ''}</p>`;
 }
 function wrap(u, title, body, kind) {
   if (kind === 'wrapped') return wrapW(u, title, body);
@@ -165,7 +168,7 @@ async function build(u, kind, period, p, tz, n, ol, port) {
   const [from, to] = rangeOf(kind, period, p);
   const [trips, catches, allC, alerts] = await Promise.all([
     sbAdmin(`trips?user_id=eq.${u.id}&started_at=gte.${from}&started_at=lt.${to}&select=id,started_at,nm`),
-    sbAdmin(`catches?user_id=eq.${u.id}&deleted_at=is.null&caught_at=gte.${from}&caught_at=lt.${to}&select=species,n,caught_at`),
+    sbAdmin(`catches?user_id=eq.${u.id}&deleted_at=is.null&caught_at=gte.${from}&caught_at=lt.${to}&select=species,n,caught_at,why`),
     sbAdmin(`catches?user_id=eq.${u.id}&deleted_at=is.null&select=species,n,lat,lon,caught_at,conditions,why&order=caught_at.desc&limit=1000`),
     sbAdmin(`water_alerts?user_id=eq.${u.id}&active=eq.true&select=name,last_match`).catch(() => []),
   ]);
