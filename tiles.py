@@ -39,6 +39,7 @@ import os
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -652,12 +653,51 @@ def load_index(out):
     if os.path.exists(p):
         return json.load(open(p))
     url = os.environ.get("GT_PUBLIC")                     # the published index, so a fresh runner knows what's built
-    if url:
+    if not url:
+        return {"v": 1, "layers": {}}
+    url = url.rstrip("/")
+    # 2026-12-11: the Worker hit Cloudflare's free daily request limit, this read failed, and the run published an index
+    # built from nothing: water temp and depth vanished from it for everyone. Now only a real 404 means "no index yet";
+    # any other failure stops the run, and the old index stays up.
+    idx = None
+    for k in range(4):
         try:
-            return json.loads(_get(url.rstrip("/") + "/index.json", timeout=30))
+            idx = json.loads(_get(url + "/index.json?t=%d" % time.time(), timeout=30))
+            break
+        except urllib.error.HTTPError as ex:
+            if ex.code == 404:
+                print("no published index yet")
+                idx = {"v": 1, "layers": {}}
+                break
+            err = ex
         except Exception as ex:  # noqa: BLE001
-            print("no published index yet:", str(ex)[:80])
-    return {"v": 1, "layers": {}}
+            err = ex
+        time.sleep(20 * (k + 1))
+    if idx is None:
+        print(f"::error::could not read the published index ({str(err)[:120]}); stopping so a blank index is never published", flush=True)
+        sys.exit(1)
+    repair_index(idx, url)
+    return idx
+
+
+def repair_index(idx, url):
+    """Put back any day whose tiles are still in the bucket but missing from the index (the Dec 11 2026 blank index).
+    A day's meta.json goes up with its tiles, so if it is there the day is whole."""
+    today = dt.datetime.now(dt.timezone.utc).date()
+    for key, L in LAYERS.items():
+        lay = idx["layers"].setdefault(key, {"days": {}})
+        days = [L["static"]] if L.get("static") else [(today - dt.timedelta(days=k)).isoformat() for k in range(KEEP_DAYS + 2)]
+        for day in days:
+            if day in lay["days"]:
+                continue
+            try:
+                m = json.loads(_get(f"{url}/{key}/{day.replace('-', '')}/meta.json", timeout=30))
+            except Exception:  # noqa: BLE001
+                continue
+            n = sum(int(z.get("count", 0)) for z in m.get("zooms", {}).values())
+            if n:
+                lay["days"][day] = dict(time=m.get("time", f"{day}T12:00:00Z"), stamp=m.get("stamp", "repaired"), tiles=n, bytes=0)
+                print(f"repaired the index: {key} {day} ({n} tiles)", flush=True)
 
 
 def put_day(lay, day, src, info):
