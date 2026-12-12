@@ -680,6 +680,9 @@ def load_index(out):
     return idx
 
 
+REPAIRED = []   # days put back in the index this run: the index has to be uploaded even when nothing new was built
+
+
 def repair_index(idx, url):
     """Put back any day whose tiles are still in the bucket but missing from the index (the Dec 11 2026 blank index).
     A day's meta.json goes up with its tiles, so if it is there the day is whole."""
@@ -698,6 +701,7 @@ def repair_index(idx, url):
             if n:
                 lay["days"][day] = dict(time=m.get("time", f"{day}T12:00:00Z"), stamp=m.get("stamp", "repaired"), tiles=n, bytes=0)
                 print(f"repaired the index: {key} {day} ({n} tiles)", flush=True)
+                REPAIRED.append(f"{key}/{day}")
 
 
 def put_day(lay, day, src, info):
@@ -722,7 +726,7 @@ def main():
     box = tuple(float(x) for x in a.box.split(",")) if a.box else None
     idx = load_index(a.out)
     today = dt.datetime.now(dt.timezone.utc).date()
-    built, failed = [], []
+    built, failed = [f"index:{d}" for d in REPAIRED], []
     for key in a.layers.split(","):
         lay = idx["layers"].setdefault(key, {"days": {}})
         # Copernicus sometimes serves a day with nothing in it (altimetry, Dec 9 2026). Never publish that as a day: list it
