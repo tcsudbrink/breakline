@@ -131,8 +131,12 @@ const PICKS = (k) => `(() => { const k = ${JSON.stringify(k)}, sp = SPECIES[k], 
     if (!s.why?.length) bad.push('no reasons given ' + t);
     // v309: offshore fish on the beach (El Salvador sails 5-8 nm off in 20 fm). Same rule as the app: 100 fm inside 3 nm, and
     // off the Pacific coast of the Americas 50 fm inside 15 nm
-    if (sp.offs) { let sh = 99; for (let r = 0.5; r <= 15 && sh === 99; r += 0.5) for (let a = 0; a < 360; a += 20) { const y = s.lat + r / 60 * Math.cos(a * Math.PI / 180), x = s.lon + r / 60 * Math.sin(a * Math.PI / 180) / Math.cos(s.lat * Math.PI / 180); if (!(depthAt(y, x) < 0)) { sh = r; break; } }
-      if ((sh < 3 && fm < 100) || (oceanAt(home[1], home[2]) === 'pac' && sh < 15 && fm < 50)) bad.push('offshore fish too close to the beach: ' + sh + ' nm, ' + Math.round(fm) + ' fm ' + t); } }
+    // v314: the same flags (Atlantic sails off US water, bluefin east of 40W but not Gibraltar), the lagoons, 50 fm inside 6 nm
+    // except East Africa, and off the Pacific Americas 100 fm inside 10 nm (not Pinas Bay) and 50 fm inside 20 nm
+    if (noOffAt(s.lat, s.lon) && (offsAt(k, sp, home[1], home[2]) || k === 'bluefin')) bad.push('offshore fish inside a reef lagoon, gulf or sound ' + t);
+    if (offsAt(k, sp, home[1], home[2])) { let sh = 99; for (let r = 0.5; r <= 20 && sh === 99; r += 0.5) for (let a = 0; a < 360; a += 20) { const y = s.lat + r / 60 * Math.cos(a * Math.PI / 180), x = s.lon + r / 60 * Math.sin(a * Math.PI / 180) / Math.cos(s.lat * Math.PI / 180); if (!(depthAt(y, x) < 0)) { sh = r; break; } }
+      const pac = oceanAt(home[1], home[2]) === 'pac', afr = home[1] > -27 && home[1] < 5 && home[2] > 32 && home[2] < 52, pin = home[1] > 7.2 && home[1] < 7.9 && home[2] > -78.6 && home[2] < -77.9;
+      if ((sh < 3 && fm < 100) || (sh < 6 && fm < 50 && !afr) || (pac && sh < 10 && fm < 100 && !pin) || (pac && sh < 20 && fm < 50)) bad.push('offshore fish too close to the beach: ' + sh + ' nm, ' + Math.round(fm) + ' fm ' + t); } }
   return { n: L.length, top: L[0]?.score ?? null, at: L[0] ? [+L[0].lat.toFixed(2), +L[0].lon.toFixed(2), Math.round(L[0].d.fm)] : null, bad }; })()`;
 async function picks(zone) {
   const keys = await app(`(()=>{const h=PORTS.find(x=>x[0]===S.home);return speciesFor(oceanAt(h[1],h[2]),h[1],h[2],true).map(([k])=>k)})()`), out = {};

@@ -48,7 +48,7 @@ const ZONES = {
   tci: { label: 'Turks & Caicos', view: [[20.9, -72.9], [22.3, -71.0]], home: 'Providenciales', box: 'puntacana' },
   pr: { label: 'Puerto Rico & Virgin Islands', view: [[17.4, -67.6], [19.2, -64.2]], home: 'Fajardo', box: 'pr' },
   cr: { label: 'Costa Rica (Pacific)', view: [[7.6, -87.6], [11.2, -83.4]], home: 'Los Sueños', box: 'cr' },
-  crs: { label: 'Costa Rica offshore / Cocos', view: [[3.0, -90.5], [10.5, -82.5]], home: 'Quepos (Pez Vela)', box: 'cr' },
+  crs: { label: 'Costa Rica offshore / Cocos', view: [[3.0, -90.5], [10.5, -82.5]], home: 'Quepos (Pez Vela)', box: 'cr', noKeep: true },
   cabo: { label: 'Cabo San Lucas & Mag Bay', view: [[22.3, -113.2], [25.4, -108.9]], home: 'Cabo San Lucas', box: 'cabo' },
   chiapas: { label: 'Chiapas (Puerto Chiapas)', view: [[13.0, -95.0], [15.8, -91.6]], home: 'Puerto Chiapas', box: 'chiapas' },
   guat: { label: 'Guatemala (Puerto San José)', view: [[12.6, -92.4], [14.4, -89.8]], home: 'Puerto San José (Iztapa)', box: 'chiapas' },
@@ -3612,6 +3612,31 @@ for (const [k, v] of Object.entries(SPECIES)) {
 // the shelf is wide. From a 1983 survey of the tuna and marlin fleet, Block to Norfolk canyons (Figley, NJ; docs/fish-score-science.md).
 // offs = the offshore rules (shore edges fade out) belong to the fish, so a shallower depth here doesn't switch them off.
 for (const v of Object.values(SPECIES)) v.offs = !v.inshore && !v.bottom && v.fm >= 20;
+// v314 (71-region beach sweep, Dec 12 2026): Atlantic sailfish and bluefin (15 fm minimums) never got the v309 beach rule,
+// so sails sat 0.2-1.5 nm off Cozumel, Puerto Plata, Montego Bay, Antigua and Cap Cana, and bluefin 1.4-2.2 nm off Palma
+// and Santander. They get it now, except where they really are fished off the beach: Florida and the US Southeast reef line
+// for sails (v279, Fort Pierce in 120-130 ft) and the Strait of Gibraltar and the western Atlantic for bluefin.
+const US_SAIL = (la, lo) => la >= 24.3 && la <= 36.6 && lo >= -97.5 && lo <= -75.4 && !(lo > -80.0 && la < 27.5);
+const GIB = (la, lo) => la > 35.6 && la < 36.4 && lo > -6.6 && lo < -4.9;
+const offsAt = (k, sp, la, lo) => !!sp && (sp.offs || (k === 'sailA' && !US_SAIL(la, lo)) || (k === 'bluefin' && lo > -40 && !GIB(la, lo)));
+// v314: water inside a barrier reef, a gulf or a sound that offshore fish are not fished in, though it reads as open water
+// on the grid: Belize's lagoon behind the barrier reef, the Great Barrier Reef lagoon off Cairns and Townsville, Exmouth Gulf
+// (Ningaloo's drop is the other side of the cape) and Block Island and Long Island Sounds. [lat, lon] rings.
+const NO_OFF = [
+  [[18.25, -87.86], [17.95, -87.90], [17.70, -87.96], [17.50, -88.00], [17.20, -88.02], [16.90, -88.04], [16.60, -88.05], [16.30, -88.12], [16.05, -88.27], [15.85, -88.60], [15.85, -89.00], [18.60, -89.00], [18.60, -87.86]],
+  [[-14.0, 145.40], [-14.7, 145.62], [-15.4, 145.74], [-16.0, 145.80], [-16.4, 145.98], [-16.8, 146.17], [-17.3, 146.45], [-17.8, 146.95], [-18.3, 147.32], [-19.0, 147.85], [-19.7, 148.40], [-19.7, 146.50], [-18.0, 145.50], [-16.0, 144.90], [-14.0, 143.80]],
+  [[-21.78, 114.17], [-21.60, 114.42], [-21.70, 114.70], [-22.10, 114.70], [-22.60, 114.60], [-22.65, 114.10], [-22.20, 114.10], [-21.95, 114.12]],
+  [[41.07, -71.86], [41.14, -71.62], [41.23, -71.55], [41.37, -71.50], [41.30, -72.30], [41.25, -72.90], [41.10, -73.60], [40.85, -73.80], [40.95, -73.20], [40.98, -72.60], [41.12, -72.30], [41.00, -72.00]],
+].map((p) => ({ p, s: Math.min(...p.map((q) => q[0])), n: Math.max(...p.map((q) => q[0])), w: Math.min(...p.map((q) => q[1])), e: Math.max(...p.map((q) => q[1])) }));
+const ringIn = (p, la, lo) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][0] > la) !== (p[j][0] > la) && lo < (p[j][1] - p[i][1]) * (la - p[i][0]) / (p[j][0] - p[i][0]) + p[i][1]) c = !c; return c; };
+const noOffAt = (la, lo) => NO_OFF.some((r) => la >= r.s && la <= r.n && lo >= r.w && lo <= r.e && ringIn(r.p, la, lo));
+function noOffMask(g) {
+  const { nx, ny } = g, la0 = g.lat0, la1 = g.lat0 + (ny - 1) * g.dlat, lo0 = g.lon0, lo1 = g.lon0 + (nx - 1) * g.dlon;
+  if (!NO_OFF.some((r) => r.n >= Math.min(la0, la1) && r.s <= Math.max(la0, la1) && r.e >= Math.min(lo0, lo1) && r.w <= Math.max(lo0, lo1))) return null;
+  const m = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (noOffAt(g.lat0 + j * g.dlat, g.lon0 + i * g.dlon)) m[j * nx + i] = 1;
+  return m;
+}
 for (const [k, lo] of Object.entries({ white: 20, blue: 30, yellowfin: 30, wahoo: 20, mahi: 15 })) {
   const v = SPECIES[k], fm0 = v.fm;
   Object.defineProperty(v, 'fm', { enumerable: true, get() { const hp = PORTS.find((x) => x[0] === S.home); return hp && hp[1] > 36.5 && hp[1] < 41.5 && hp[2] > -76.6 && hp[2] < -70.5 ? lo : fm0; } });
@@ -3999,12 +4024,13 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     const inRun = (k) => Math.abs(g.lat0 + Math.floor(k / g.nx) * g.dlat - hpN[1]) <= rd && Math.abs(g.lon0 + (k % g.nx) * g.dlon - hlN) <= rdo && (!ok || ok(k));
     const v = a.filter((x, k) => x > 0 && inRun(k)); return v.length > 150 ? pctNorm(v) : pctNorm(ok ? a.filter((x, k) => ok(k)) : a);
   };
-  const stKey = [S.home, S.maxRun, sp.offs, !!sp.drop, gid(fxP), gid(S.data.ssh), gid(fxF), gid(fxL), gid(fxW)].join('|');
+  const at0 = hpN ? [hpN[1], hpN[2]] : (() => { const c = map.getCenter(); return [c.lat, c.lng]; })(), offs = offsAt(spk, sp, at0[0], at0[1]);
+  const stKey = [S.home, S.maxRun, offs, !!sp.drop, gid(fxP), gid(S.data.ssh), gid(fxF), gid(fxL), gid(fxW)].join('|');
   const struct0 = FISH_IN.st[stKey] || (FISH_IN.st[stKey] = (() => {
   const gT = grad(T);
   // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
   // runoff edge out to a pick 3 nm off Punta Coyote): none within 2 nm of land, full from 7 nm. Eddies: none on the shelf.
-  const shore = sp.offs ? shoreNm(g, dep) : null;
+  const shore = offs ? shoreNm(g, dep) : null;
   // v309 (Tyler: "Some of these pacific spots in El Salvador are literally right on the shoreline... you can't fish from the
   // shore for a sailfish"): live sailfish picks off Bahia del Sol sat in 20-27 fm, 5-8 nm off the beach, on the shelf. Off the
   // Pacific coast of the Americas the fleets run to the shelf edge and beyond for billfish, tuna and mahi, so offshore fish
@@ -4051,7 +4077,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf, nbo: {}, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne], weed: [e0.weed, 1] } };
   })());
   const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf } = struct0;
-  const ePac = !!hpN && oceanAt(hpN[1], hpN[2]) === 'pac';   // v309: see the note at shore above
+  const ePac = !!hpN && oceanAt(hpN[1], hpN[2]) === 'pac', eAfr = at0[0] > -27 && at0[0] < 5 && at0[1] > 32 && at0[1] < 52, pinas = at0[0] > 7.2 && at0[0] < 7.9 && at0[1] > -78.6 && at0[1] < -77.9;
+  const lag = offs || spk === 'bluefin' ? noOffMask(g) : null;   // v314: lagoons, gulfs and sounds (NO_OFF)   // v309: see the note at shore above
   // v270: rips over the reef (Florida sailfish): HF radar current shear, scaled to the strongest over the reef that day
   let ripE = null, ripSh = null;
   // HF radar first (1 km, then 6 km); where it's down (SE Florida, Dec 11 2026) the satellite/model currents, ~5 nm: they
@@ -4201,9 +4228,17 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, prip, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
+    if (lag && lag[k]) return NaN;
     if (shore) {
       if (shore[k] < 3 && fm < 100) return NaN;
-      if (ePac && shore[k] < 15 && fm < 50) return NaN;
+      // v314 (beach sweep): 6 nm in under 50 fm still read as the beach (Antigua 4.4 nm in 16 fm, Vitoria 4.5 nm in 18 fm, Port
+      // Stephens 4.7 nm in 34 fm). Not off East Africa, where sails are fished a few miles out in 25-30 fm (Watamu, Malindi).
+      if (shore[k] < 6 && fm < 50 && !eAfr) return NaN;
+      // v314: Pacific Americas: 100 fm inside 10 nm (Los Suenos 3.3 nm in 68 fm, Puerto Vallarta 2.7-4.5 nm in 63-66 fm, Cabo
+      // Blanco 3.3-3.7 nm in 56-75 fm; Peru keeps 0-5 nm for artisanal boats), 50 fm inside 20 nm (was 15: a Bahia del Sol
+      // sail at 14.8 nm in 31 fm got through). Pinas Bay keeps Zane Grey Reef, 4 nm out in 50-62 fm.
+      if (ePac && shore[k] < 10 && fm < 100 && !pinas) return NaN;
+      if (ePac && shore[k] < 20 && fm < 50) return NaN;
       s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
     }
     // v221: surface fish fade out over the shallower half of their minimum depth (it was a straight 75% off one foot inside it)
@@ -6852,7 +6887,7 @@ const zoneName = (k) => ZONES[k].label.split(':')[0];
 const portRow = (n) => PORTS.find((x) => x[0] === n);
 function rememberHome() {
   const p = portRow(S.home); if (!p) return;
-  const ks = zonesAt(p[1], p[2], 1), c = map.getCenter(), here = zonesAt(c.lat, c.lng).filter((k) => ks.includes(k)), last = store.get('lastZone', null);
+  const k1 = zonesAt(p[1], p[2], 0.25), ks = k1.length ? k1 : zonesAt(p[1], p[2], 1), c = map.getCenter(), here = zonesAt(c.lat, c.lng).filter((k) => ks.includes(k)), last = store.get('lastZone', null);
   // the area on screen if the port is in it, else the area you last jumped to, else the smallest area holding the port
   let k = here[0] || (ks.includes(last) ? last : ks[0]);
   if (!k) k = Object.keys(ZONES).sort((a, b) => {
@@ -6861,6 +6896,8 @@ function rememberHome() {
   })[0];
   zoneHome[k] = S.home; store.set('zoneHome', zoneHome);
 }
+// v314 (sweep: Northeast Florida opened on Venice Inlet): a remembered port only counts for an area it is actually in
+const zoneHomeOk = (k) => { const p = portRow(zoneHome[k]); return !!p && inZoneView(k, p[1], p[2], 0.25); };
 function setHome(name, { remember = true, fly = false } = {}) {
   const p = portRow(name); if (!p) return;
   const changed = name !== S.home;
@@ -6972,7 +7009,7 @@ function autoHome() {
   const c = map.getCenter(), ks = zonesAt(c.lat, c.lng); if (!ks.length) return;
   const p = portRow(S.home);
   if (p && (ks.some((k) => inZoneView(k, p[1], p[2], 1.5)) || b.pad(0.25).contains([p[1], p[2]]))) return;   // home is in this area
-  const k = ks.find((z) => portRow(zoneHome[z])) || ks[0], saved = portRow(zoneHome[k]), name = saved ? saved[0] : ZONES[k].home;
+  const k = ks.find((z) => zoneHomeOk(z)) || ks[0], saved = zoneHomeOk(k) ? portRow(zoneHome[k]) : null, name = saved ? saved[0] : ZONES[k].home;
   if (!portRow(name) || name === S.home) return;
   homeSwapNote(S.home, name, zoneName(k));
 }
@@ -7060,9 +7097,12 @@ zs.onchange = () => {
   // a jump is a move: stop following the GPS dot, or the next fix drags the chart straight back to where you are
   if (ME.follow) { ME.follow = false; paintLocate(); }
   homeKept = false; map.stop(); map.fitBounds(z.view, { animate: false });
-  const name = portRow(zoneHome[zs.value]) ? zoneHome[zs.value] : z.home, hpr = portRow(S.home);
+  const name = zoneHomeOk(zs.value) ? zoneHome[zs.value] : z.home, hpr = portRow(S.home);
   const hlo = hpr ? hpr[2] + Math.round(((z.view[0][1] + z.view[1][1]) / 2 - hpr[2]) / 360) * 360 : 0;
-  if (name !== S.home && !(hpr && L.latLngBounds(z.view).pad(0.25).contains([hpr[1], hlo]))) {
+  // v314 (sweep: Colombia kept Pinas Bay, Cocos kept Los Suenos): your port is kept only when it sits in this area and its
+  // own area is on the same stretch of water (same box), and never for an area with a port of its own to run from (noKeep)
+  const hz = hpr ? zonesAt(hpr[1], hlo, 0)[0] : null, keep = !!hpr && !z.noKeep && L.latLngBounds(z.view).pad(0.1).contains([hpr[1], hlo]) && (!hz || hz === zs.value || ZONES[hz].box === z.box);
+  if (name !== S.home && !keep) {
     // v190 (Tyler: "When you jump to a new location, you should have a different home port selected for you"): a jump
     // now switches to that area's port (the one you last picked there, else its default), with one tap to keep the old
     // one. Panning still only switches with "auto" on.
