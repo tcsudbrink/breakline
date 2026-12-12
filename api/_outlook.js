@@ -9,6 +9,7 @@
 // notify {good, min, daily, weekly, monthly, quarterly}.
 import crypto from 'node:crypto';
 import { env, sbAdmin, sendEmail } from './_lib.js';
+import { pushTo } from './_push.js';
 import '../outlook.js';
 import { fishWater, spLabel } from './_fishwater.js';
 import { wrappedFor, wrappedHtml } from './_wrapped.js';
@@ -199,6 +200,8 @@ async function withFishing(u, ol, port, tz, res) {
 
 // ---------- the run ----------
 // opts: { dry: true } builds without saving or sending; { only: userId, force: 'weekly' } for previews
+// v304: the line under the title on a phone notification (the email has the details)
+const PUSH_BODY = { good: 'A good weather day is coming. Tap for the Outlook.', daily: "Today's fishing and tomorrow's weather.", weekly: 'Your week on the water and the week ahead.', monthly: 'Your month on the water.', quarterly: 'Your quarter on the water.', wrapped: 'Your Breakline year is ready.' };
 export async function runOutlook(opts = {}) {
   const t0 = Date.now(), now = opts.at ? Date.parse(opts.at) : Date.now();
   const users = (await sbAdmin('rpc/outlook_recipients', { method: 'POST', body: '{}' })) || [];
@@ -238,6 +241,7 @@ export async function runOutlook(opts = {}) {
         }
         await sendEmail({ to, subject: opts.force ? `[Preview] ${r.title}` : r.title, html, text: text(html), from: FROM, reply_to: 'info@breaklinefishing.com' });
         if (!opts.force) await sbAdmin(`user_reports?user_id=eq.${u.id}&kind=eq.${kind}&period=eq.${period}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ emailed_at: new Date().toISOString() }) });
+        if (!opts.force && !opts.to) await pushTo(u.id, { title: r.title, body: r.push || PUSH_BODY[kind] || 'Open Breakline for the details.', url: '/app?outlook=1', tag: `${kind}-${period}` });
         res.sent.push({ kind, period });
       } catch (e) {
         if (!/duplicate key|23505/.test(String(e))) res.errors.push(`${kind}: ${String(e).slice(0, 120)}`);

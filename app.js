@@ -10622,6 +10622,7 @@ function notifyUi(p) {
   const N = olNotify();
   $(p + 'Good').checked = !!N.good; $(p + 'Min').value = String(N.min); $(p + 'RepD').checked = !!N.daily; $(p + 'RepW').checked = !!N.weekly; $(p + 'RepM').checked = !!N.monthly; $(p + 'RepQ').checked = !!N.quarterly; $(p + 'RepY').checked = N.wrapped !== false;
   $(p + 'Signin').hidden = !!ACCT.user;
+  pushUi(p);
   if (p === 'st') { try { $('stRepYL').hidden = !wrOpenFor(new Date().getFullYear()); } catch {} }
 }
 const olSaveLimits = () => { store.set('limits', { seas: clamp(+$('olSeas').value || 8, 1, 15), wind: clamp(+$('olWind').value || 18, 8, 40) }); olLoad(true).then(() => { renderOutlook(); paintOlChip(); }); renderOutlook(); };
@@ -10630,6 +10631,71 @@ for (const p of ['ol', 'st']) for (const k of ['Good', 'Min', 'RepD', 'RepW', 'R
   store.set('notify', { good: $(p + 'Good').checked, min: +$(p + 'Min').value, daily: $(p + 'RepD').checked, weekly: $(p + 'RepW').checked, monthly: $(p + 'RepM').checked, quarterly: $(p + 'RepQ').checked, wrapped: $(p + 'RepY').checked });
   notifyUi(p === 'ol' ? 'st' : 'ol');
 };
+// v304 (Tyler: "push notifications for the things that we say we will email"): this device also gets every alert and
+// report the account gets by email. Browsers and installed web apps use Web Push; the store apps use the native plugin.
+const PUSH_KEY = 'BKtXy2J6ELFnzAZZkXA5KbJa1BARjbyd9nYS1v3i4wmFB_j8XYlRkmM1IfMRKo9iikuaxITDN0k57VsdP-PbShw';
+const pushNat = () => (NATIVE && window.Capacitor?.Plugins?.PushNotifications) || null;
+const pushWeb = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const iosBrowser = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !NATIVE && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone;
+async function pushApi(body) {
+  const { data } = await ACCT.sb.auth.getSession();
+  const r = await fetch('/api/account?op=push', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `push ${r.status}`);
+  return j;
+}
+async function pushSub() { try { return await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); } catch { return null; } }
+async function pushState() {
+  if (pushNat()) return store.get('pushTok', null) ? 'on' : 'off';
+  if (!pushWeb()) return iosBrowser() ? 'ios' : 'na';
+  if (Notification.permission === 'denied') return 'blocked';
+  return (await pushSub()) ? 'on' : 'off';
+}
+const PUSH_NOTE = { on: 'On. Your alerts and reports also show up here as notifications.', blocked: 'Notifications are blocked for Breakline. Allow them in your browser or phone settings, then try again.',
+  ios: 'On iPhone, add Breakline to your Home Screen first (Share, then Add to Home Screen), open it from there, and turn this on.', na: "This browser can't show notifications." };
+async function pushUi(p) {
+  const row = $(p + 'PushRow'), note = $(p + 'PushNote');
+  if (!row) return;
+  row.hidden = !ACCT.user; note.hidden = true;
+  if (!ACCT.user) return;
+  const st = await pushState(), b = $(p + 'Push');
+  b.textContent = tx(st === 'on' ? 'Turn off' : 'Turn on'); b.disabled = st === 'na' || st === 'ios';
+  b.classList.toggle('on', st === 'on');
+  if (PUSH_NOTE[st]) { note.textContent = tx(PUSH_NOTE[st]); note.hidden = false; }
+}
+async function pushOnNative(P) {
+  const perm = await P.requestPermissions();
+  if (perm.receive !== 'granted') throw new Error(tx(PUSH_NOTE.blocked));
+  const token = await new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error(tx("Couldn't reach the notification service. Try again."))), 15000);
+    P.addListener('registration', (x) => { clearTimeout(t); ok(x.value); });
+    P.addListener('registrationError', (e) => { clearTimeout(t); no(new Error(e?.error || 'registration failed')); });
+    P.register();
+  });
+  const kind = window.Capacitor.getPlatform() === 'ios' ? 'apns' : 'fcm';
+  await pushApi({ on: true, kind, token, test: true });
+  store.set('pushTok', { kind, token });
+}
+async function pushToggle(p) {
+  const b = $(p + 'Push'), P = pushNat(); b.disabled = true;
+  try {
+    const st = await pushState();
+    if (st === 'on') {
+      if (P) { const t = store.get('pushTok', null); if (t) await pushApi({ on: false, kind: t.kind, token: t.token }).catch(() => {}); store.set('pushTok', null); await P.unregister?.().catch(() => {}); }
+      else { const sub = await pushSub(); if (sub) { await pushApi({ on: false, kind: 'web', sub: sub.toJSON() }).catch(() => {}); await sub.unsubscribe(); } }
+    } else if (P) await pushOnNative(P);
+    else {
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error(tx(PUSH_NOTE.blocked));
+      const reg = await navigator.serviceWorker.ready, key = Uint8Array.from(atob(PUSH_KEY.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await pushApi({ on: true, kind: 'web', sub: sub.toJSON(), test: true });
+    }
+  } catch (e) { status(e.message || String(e), true); setTimeout(() => status(''), 6000); }
+  b.disabled = false; pushUi('st'); pushUi('ol');
+}
+for (const p of ['st', 'ol']) $(p + 'Push').onclick = () => pushToggle(p);
+// a tapped notification in the store apps opens its link (the web app's service worker does this itself)
+try { pushNat()?.addListener('pushNotificationActionPerformed', (a) => { const u = a?.notification?.data?.url; if (u && /^\/app/.test(u)) location.href = u; }); } catch {}
 // past reports (made by the server, kept in user_reports)
 async function olReports() {
   const box = $('olReports'), sb = ACCT.sb;

@@ -555,3 +555,19 @@ language sql stable security definer set search_path = public as $$
   where f.welcome_pending and f.welcomed_at is null;
 $$;
 revoke all on function public.welcome_due() from public, anon, authenticated;
+
+-- ---------- v304: push notifications (same alerts and reports we email) ----------
+-- One row per device that turned notifications on in Settings. Server-only (api/_push.js, api/account.js?op=push).
+-- kind: web = browser / installed web app (data = the PushSubscription), fcm = Android app, apns = iPhone app.
+create table if not exists public.push_devices (
+  id bigserial primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('web', 'fcm', 'apns')),
+  token text not null unique,
+  data jsonb,
+  created_at timestamptz not null default now(),
+  last_ok timestamptz,
+  fails int not null default 0
+);
+create index if not exists push_devices_user on public.push_devices (user_id);
+alter table public.push_devices enable row level security;   -- no policies: only the service role reads or writes it

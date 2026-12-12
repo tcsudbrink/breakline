@@ -6,6 +6,7 @@
 import zlib from 'node:zlib';
 import { env, json, sbAdmin, sendEmail } from './_lib.js';
 import { seaDist } from './_seadist.js';
+import { pushTo } from './_push.js';
 
 const LIVE = 'https://tcsudbrink.github.io/breakline/live/';
 const SITE = 'https://www.breaklinefishing.com';
@@ -236,6 +237,7 @@ export async function POST() {
               <p style="font-family:Arial,sans-serif;font-size:12px;color:#777">Turn this alert off in Breakline > Find water. Not for navigation.</p>`,
             text: `Clear satellite view: ${m.pct}% of the water within ${Math.round(a.criteria.run)} nm of ${port} (${when} ET). ${link}`,
           });
+          await pushTo(a.user_id, { title: `Clear satellite view: ${a.name}`, body: `${m.pct}% of the water within ${Math.round(a.criteria.run)} nm of ${port} is readable (${when} ET).`, url: `/app?alert=${a.id}`, tag: `alert-${a.id}` });
           notified = now; sent++;
         } else if (owner?.email) {
           const port = a.criteria.port || 'your port', link = `${SITE}/app?alert=${a.id}`;
@@ -247,6 +249,7 @@ export async function POST() {
               <p style="font-family:Arial,sans-serif;font-size:12px;color:#777">${m.asof ? `Data: ${esc(m.asof)}. ` : ''}Turn this alert off in Breakline > Find water. Not for navigation.</p>`,
             text: `The water you saved as "${a.name}" is inside your ${Math.round(a.criteria.run)} nm run from ${port}: ${m.nm2} sq nm, biggest patch ${m.dist} nm at ${m.brg}°T. ${link}`,
           });
+          await pushTo(a.user_id, { title: `Your water is back: ${a.name}`, body: `${m.nm2.toLocaleString()} sq nm inside your run from ${port}. Biggest patch ${m.dist} nm at ${m.brg}°T.`, url: `/app?alert=${a.id}`, tag: `alert-${a.id}` });
           notified = now; sent++;
         }
       }

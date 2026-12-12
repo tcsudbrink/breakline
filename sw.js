@@ -4,7 +4,7 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v303', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v304', DATA = 'breakline-data-v2';
 // v199: the shell's versioned files follow APP. They were hard-coded at ?v=165, so since v166 the precache never held
 // the app.js/style.css the page asks for; an offline reload only worked if a normal load had happened to cache them
 const V = APP.split('-v').pop();
@@ -108,4 +108,23 @@ self.addEventListener('fetch', (e) => {
     // ever holds this version's shell, so it can't hand an old app.js to a new page); page loads (/app?r=...) likewise
     || (/\.(js|css)$/.test(url.pathname) && url.search ? await (await caches.open(APP)).match(e.request, { ignoreSearch: true }) : await caches.match(e.request, { ignoreSearch: true }))
     || Response.error()));
+});
+
+// v304: push notifications (water alerts, good days, reports; api/_push.js). Tapping one opens or focuses the app at its link.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (x) { m = { title: 'Breakline', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'Breakline', {
+    body: m.body || '', tag: m.tag || undefined, renotify: !!m.tag, icon: '/apple-touch-icon.png', data: { url: m.url || '/app' },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/app', self.location.origin).href;
+  e.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const t = tabs.find((c) => new URL(c.url).pathname.startsWith('/app'));
+    if (t) { await t.focus(); return t.navigate ? t.navigate(url).catch(() => {}) : null; }
+    return self.clients.openWindow(url);
+  })());
 });

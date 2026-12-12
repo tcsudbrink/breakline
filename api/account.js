@@ -5,6 +5,7 @@
 //      spots, routes, trips, catches, water alerts, subscription row, assistant usage and crew data go with it.
 //   Billing records Stripe keeps for tax law stay in Stripe (the privacy policy says so).
 // (One file for both so the project stays inside Vercel's function limit.)
+import { pushOp } from './_push.js';
 import { env, ready, json, userFrom, subscriptionRow, stripe, origin, SB_URL } from './_lib.js';
 
 async function portal(request, user) {
@@ -47,5 +48,6 @@ export async function POST(request) {
   if (!user) return json({ error: 'Sign in first.' }, 401);
   if (op === 'portal') return portal(request, user);
   if (op === 'delete') return remove(user);
+  if (op === 'push') return pushOp(request, user, json);   // v304: notifications on this device
   return json({ error: 'unknown op' }, 400);
 }

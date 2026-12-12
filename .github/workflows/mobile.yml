@@ -14,7 +14,7 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env: { KS: "${{ secrets.ANDROID_KEYSTORE_B64 }}" }
+    env: { KS: "${{ secrets.ANDROID_KEYSTORE_B64 }}", GSJ: "${{ secrets.GOOGLE_SERVICES_JSON }}" }
     defaults: { run: { working-directory: mobile } }
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +24,12 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - run: npx cap sync android
+      # Push notifications on Android need the Firebase app file (Firebase console > Project settings > your Android app).
+      # It's kept as a secret, not in the public repo. Without it the app builds, but turning notifications on won't work.
+      - name: Firebase config
+        run: |
+          if [ -n "$GSJ" ]; then printf '%s' "$GSJ" > android/app/google-services.json; echo "google-services.json added";
+          else echo "::warning::GOOGLE_SERVICES_JSON secret not set: Android push notifications won't work in this build"; fi
       - name: Debug APK
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

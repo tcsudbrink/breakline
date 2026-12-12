@@ -16,7 +16,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=303">
+<link rel="stylesheet" href="style.css?v=304">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -240,6 +240,8 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <label><input type="checkbox" id="stRepQ"> Quarterly report</label>
   <label id="stRepYL" hidden><input type="checkbox" id="stRepY"> My year-end Breakline Wrapped (Jan 1)</label>
   <p id="stSignin" class="hint" hidden>Sign in to get alerts and reports by email.</p>
+  <div class="row2" id="stPushRow" hidden><span class="lbl">Notifications on this device</span><button type="button" id="stPush" class="ghost">Turn on</button></div>
+  <p id="stPushNote" class="hint" hidden></p>
 
 </section>
 
@@ -389,6 +391,8 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <label><input type="checkbox" id="olRepQ"> Quarterly report</label>
   <label id="olRepYL" hidden><input type="checkbox" id="olRepY"> My year-end Breakline Wrapped (Jan 1)</label>
   <p id="olSignin" class="hint" hidden>Sign in to get alerts and reports by email.</p>
+  <div class="row2" id="olPushRow" hidden><span class="lbl">Notifications on this device</span><button type="button" id="olPush" class="ghost">Turn on</button></div>
+  <p id="olPushNote" class="hint" hidden></p>
   <div id="olReports"></div>
   <p class="hint">A guide from NOAA's wind, wave and tide forecasts, not a ruling. The inlet itself isn't modeled: always look at the bar yourself and follow Coast Guard restrictions.</p>
 </section>
@@ -506,12 +510,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=303"></script>
-<script src="loran.js?v=303"></script>
+<script src="i18n.js?v=304"></script>
+<script src="loran.js?v=304"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=303"></script>
+<script src="outlook.js?v=304"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=303"></script>
+<script src="app.js?v=304"></script>
 </body>
 </html>
