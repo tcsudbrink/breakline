@@ -3655,6 +3655,9 @@ SPECIES.mahi.weed = 0.4;
 // Mississippi delta stayed at rigs, 5.4 days on average, longer at deeper ones (Price 2022, rigs in 304 to 1,710 m). Blue marlin:
 // captains' practice only, nobody has measured it, so half the weight, half the reach (a review puts catches within 5 km, Franks
 // 2000) and the card says so. Receivers at the rigs heard tuna within 2 km (full credit); floating objects draw them from ~10 km. Sources in docs/fish-score-science.md.
+// v312 (Tyler: "The shallowest I'd give a blue marlin pick would be 20 fathoms but that would be rare"): no blue marlin pick
+// inside 20 fm. From 20 to 100 fm the usual fade keeps them rare (a quarter of the score at 20-50 fm, half at 67 fm).
+SPECIES.blue.fmFloor = SPECIES.blueP.fmFloor = 20;
 Object.assign(SPECIES.yellowfin, { rig: 0.4, rigOut: 5.4 }); Object.assign(SPECIES.blue, { rig: 0.2, rigOut: 2.7 });
 const RIG_IN = 1.1, rigWorth = (nm, m, out) => (m < RIG_DEEP ? 0 : (0.6 + 0.4 * clamp((m - RIG_DEEP) / 900, 0, 1)) * clamp((out - nm) / (out - RIG_IN), 0, 1));
 const rigBest = (la, lo, out) => { const cl = Math.cos(la * Math.PI / 180); let best = null, v = 0; for (const r of RIGS || []) { if (r[3] < RIG_DEEP) break; const nm = Math.hypot((r[0] - la) * 60, (r[1] - lo) * 60 * cl); if (nm < out && rigWorth(nm, r[3], out) > v) { v = rigWorth(nm, r[3], out); best = { nm, r }; } } return best; };
@@ -4202,6 +4205,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     }
     // v221: surface fish fade out over the shallower half of their minimum depth (it was a straight 75% off one foot inside it)
     const bass = sp.winSal && winterSal(sp) ? bassDepth(g.lat0 + Math.floor(k / g.nx) * g.dlat) : null, fm0 = bass ? bass[0] : swMA ? 150 : sp.fm;
+    if (sp.fmFloor && fm < sp.fmFloor) return NaN;   // v312: never a pick shallower than this (blue marlin: 20 fm)
     if (fm < fm0) { if (sp.fmHard) return NaN; s *= sp.bottom ? 0.25 : Math.max(0.25, 1 - 1.5 * (1 - fm / fm0)); }   // fmHard: too shallow to drop for them at all
     if (sp.fmMax && fm > sp.fmMax) { if (probe) return NaN; s *= 0.25; }
     if (sp.fmBest) { const a = bass ? bass[1] : sp.fmBest[0], b = bass ? 75 : sp.fmBest[1]; s *= fm < a ? Math.max(0.4, 0.4 + 0.6 * (fm - fm0) / Math.max(1, a - fm0)) : fm > b ? Math.max(0.35, 1 - 0.65 * (fm - b) / b) : 1; }
