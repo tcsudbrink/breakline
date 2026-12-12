@@ -10358,8 +10358,10 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
           return;
         }
         ASK.msgs.push({ role: 'assistant', content: r.content });
-        // v295: text written alongside a tool call is the model's working ("Need read_point on a few picks…"), not an answer
-        if (r.stop_reason !== 'tool_use') for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', `${tx('Working')}…`); }
+        // v295/296: text next to a data lookup is the model's working ("Need read_point on a few picks…"), so it stays hidden;
+        // text next to show_on_map / view_area is the answer itself (the map move comes last), so it shows
+        const shown = r.stop_reason !== 'tool_use' || r.content.filter((x) => x.type === 'tool_use').every((x) => x.name === 'show_on_map' || x.name === 'view_area');
+        if (shown) for (const b of r.content) if (b.type === 'text' && b.text.trim()) { step.remove(); add('ask-msg bot', md(b.text.trim())); answered = true; step = add('ask-step', `${tx('Working')}…`); }
         if (r.stop_reason === 'refusal') { add('ask-msg bot', "I can't help with that one. Ask me about the water, a spot or a trip."); break; }
         if (r.stop_reason === 'pause_turn') continue;
         if (r.stop_reason !== 'tool_use') break;
