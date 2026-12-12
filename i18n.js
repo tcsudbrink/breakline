@@ -373,6 +373,12 @@
         'Bottom fishing?': 'Pesca de fundo?', 'Yes': 'Sim', 'No': 'Não',
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
+        "Newest pass": "Pase más nuevo",
+        "A day older": "Un día antes",
+        "Two days older": "Dos días antes",
+        "Seen": "Visto",
+        "Earlier this week": "A principios de semana",
+        "Likely weedline": "Probable línea de sargazo",
         "Troll?": "¿Curricán?",
         "Say yes to bottom fishing, trolling or both.": "Diga sí a pesca de fondo, curricán o ambos.",
         "The wind builds in the afternoon, so the far water comes first and the close drops wait for the ride home.": "El viento sube por la tarde, así que primero el agua lejana y las paradas cercanas quedan para la vuelta.",
@@ -634,6 +640,12 @@
       STR: {
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
+        "Newest pass": "Passagem mais nova",
+        "A day older": "Um dia antes",
+        "Two days older": "Dois dias antes",
+        "Seen": "Visto",
+        "Earlier this week": "No início da semana",
+        "Likely weedline": "Provável linha de sargaço",
         "Troll?": "Corrico?",
         "Say yes to bottom fishing, trolling or both.": "Diga sim para pesca de fundo, corrico ou os dois.",
         "The wind builds in the afternoon, so the far water comes first and the close drops wait for the ride home.": "O vento aumenta à tarde, então a água mais longe vem primeiro e as paradas perto ficam para a volta.",

@@ -312,8 +312,11 @@ const SRC = {
     dineof: { label: 'Gap-filled + newest clear', who: 'NOAA VIIRS/OLCI, 2 km', host: 'cw', id: 'noaacwNPPN20S3ASCIDINEOF2kmDaily', v: 'chlor_a', alt: true, res: 0.02083, asc: false, gap: true, nrt: true, t: '12:00:00Z' },
     s3a: { label: 'Sentinel-3A pass', who: 'Copernicus OLCI, 4 km, clouds', host: 'cw', id: 'noaacwS3AOLCIchlaDaily', v: 'chlor_a', alt: true, res: 0.0375, asc: false, t: '12:00:00Z' },
     s3b: { label: 'Sentinel-3B pass', who: 'Copernicus OLCI, 4 km, clouds', host: 'cw', id: 'noaacwS3BOLCIchlaDaily', v: 'chlor_a', alt: true, res: 0.0375, asc: false, t: '12:00:00Z' },
-    n21: { label: 'NOAA-21 pass', who: 'NOAA VIIRS, 750 m, clouds', host: 'cw', id: 'noaacwN21VIIRSchlaSectorUSDaily', v: 'chlor_a', alt: true, res: 0.0075, asc: false, t: '18:00:00Z' },
-    // n20 (NOAA-20 VIIRS) removed Dec 2026: NOAA stopped publishing it on Nov 17, so it only ever showed old water
+    // v281 (Tyler: "why is the chlorophyll shot so old"): NOAA's ERDDAP stopped both VIIRS color passes (NOAA-20 Nov 24, NOAA-21
+    // Dec 5 2026). NASA still makes them: prefetch.py run_nasa_chl saves each day per zone (today's from the swaths at 2 km,
+    // older days from NASA's 4 km daily map). own: only Breakline's saved copy, at any zoom; there is no live server to ask.
+    n21: { label: 'NOAA-21 pass', who: 'NASA VIIRS, 2-4 km, clouds', own: true, v: 'chlor_a', res: 0.02, t: '18:00:00Z' },
+    n20: { label: 'NOAA-20 pass', who: 'NASA VIIRS, 2-4 km, clouds', own: true, v: 'chlor_a', res: 0.02, t: '18:00:00Z' },
     comp1: { label: '1-day composite', who: 'VIIRS + OLCI passes, newest day', comp: 1, v: 'chlor_a', res: 0.02 },
     comp3: { label: '3-day composite', who: 'VIIRS + OLCI passes, last 3 days', comp: 3, v: 'chlor_a', res: 0.02 },
     comp7: { label: '7-day composite', who: 'VIIRS + OLCI passes, last 7 days', comp: 7, v: 'chlor_a', res: 0.02 },
@@ -1840,7 +1843,7 @@ function weedSideLoad(my) {
     if (map.getZoom() < WEED_MINZ || !weedWin()) { note(); return; }
     const wt = setTimeout(() => { if (my === loading && S.weedOnly && !weedCovers()) status('Loading weedlines from NOAA AOML…'); }, 600);
     const ws = setTimeout(() => { if (my === loading && S.weedOnly && !weedCovers()) status("NOAA AOML is slow with the weed data. Still trying. Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); }, 15000);
-    loadWeed().finally(() => { clearTimeout(wt); clearTimeout(ws); if (/^(Loading weedlines|NOAA AOML is slow)/.test($('status').textContent)) status(''); }).then(() => { draw(); if (S.weedOnly) drawLegend(); setTimeout(note, 800); }, (e) => { console.warn('weed', e); if (my === loading && S.weedOnly) status("Weed data didn't load (NOAA AOML isn't answering). Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); });
+    loadWeed().finally(() => { clearTimeout(wt); clearTimeout(ws); drawLegend(); if (/^(Loading weedlines|NOAA AOML is slow)/.test($('status').textContent)) status(''); }).then(() => { draw(); if (S.weedOnly) drawLegend(); setTimeout(note, 800); }, (e) => { console.warn('weed', e); if (my === loading && S.weedOnly) status("Weed data didn't load (NOAA AOML isn't answering). Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); });
     if (PRODUCTS[S.prod].sst && !S.date && S.fc === 0) {    // the likely lines need currents on the temp layers too
       if (!covers(S.data.curb, 0.25, 999)) loadCurrents(1).then((c) => { if (!covers(S.data.curb, 0.25, 999)) S.data.curb = c; draw(); }).catch(() => {});
       if (Date.now() > hfCool && !covers(S.data.hf, 0.055, 320)) loadHF(false).then((h) => { S.data.hf = h; draw(); }).catch(() => { hfCool = Date.now() + 5 * 60e3; });
@@ -2354,8 +2357,11 @@ function drawLegend() {
   $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
-  const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), LK = [...(TL ? [['tl', 'Temp break']] : []), ...(PL ? [['pl', 'Plankton edge']] : [])]; lk.hidden = S.prod !== 'ana' && !LK.length;
-  if (!lk.hidden) lk.innerHTML = [...LK, ...(S.prod !== 'ana' ? [] : [...(TL ? [] : [['brk', 'Temp break']]), ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']])].map(([k, t]) => `<span><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
+  const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
+  // v281 (Tyler: "put the weedline icons in the bottom of the slider like you do some other of our legend items")
+  const WL = S.weedOnly || (S.ov.weed && PRODUCTS[S.prod]?.sst) ? [['weed0', WD(0)], ['weed1', WD(1)], ['weed2', WD(2)], ['weed7', 'Earlier this week'], ['weedL', 'Likely weedline']] : [];
+  const LK = [...WL, ...(TL ? [['tl', 'Temp break']] : []), ...(PL ? [['pl', 'Plankton edge']] : [])]; lk.hidden = S.prod !== 'ana' && !LK.length;
+  if (!lk.hidden) lk.innerHTML = [...LK, ...(S.prod !== 'ana' ? [] : [...(TL ? [] : [['brk', 'Temp break']]), ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']])].map(([k, t]) => `<span class="k-${k}"><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
   // v153 (round 4: after Fronts -> Temp the legend kept the Fronts numbers): the domain and the tick labels belonged to
   // the last layer. Recompute for this layer, and when it has no range yet, blank the numbers instead of leaving old ones.
@@ -2657,6 +2663,7 @@ async function loadGridLive(prod) {
     throw noHourly(S.hour && old && S.hour < old ? `No hourly temps saved for that hour (the archive starts ${ARCH_START}). Use daily Temp.` : 'No hourly temps saved for this area. Use daily Temp.');
   }
   if (p.family && curSrc(p.family).comp) { const g = await loadComposite(p.family, curSrc(p.family).comp, win, null); g.src = S.src[p.family]; return g; }
+  if (p.family && curSrc(p.family).own) throw noHourly(`No ${curSrc(p.family).label} saved for this area yet. Try Gap-free or a composite.`);
   // Copernicus first where it's the better/more reliable source; NOAA if it fails
   const cmKey = p.family ? curSrc(p.family).cm : p.cm;
   // UAT R7: zoomed in, gap-free color and clarity went to Copernicus tile by tile (~25 400/500s). Breakline's own copy
@@ -2753,7 +2760,7 @@ async function overlayNrt(g, p, win) {
 // (clouds and cloud edges read cold): the 2nd-warmest when there are 3+ looks, else the warmest. Same idea as the
 // classic "warmest pixel" composites, minus the single hottest reading so one calm afternoon can't paint a fake warm spot.
 // Chlorophyll: VIIRS NOAA-20/21 + OLCI Sentinel-3A/3B passes, geometric mean of the clear readings.
-const COMP_PARTS = { sst: ['pmday', 'amday', 'pmnight', 'amnight'], chl: ['n21', 's3a', 's3b'] };   // NOAA-20 chl stopped updating Nov 18 2026
+const COMP_PARTS = { sst: ['pmday', 'amday', 'pmnight', 'amnight'], chl: ['n21', 'n20', 's3a', 's3b'] };   // v281: both VIIRS from NASA (prefetch)
 function stackComposite(fam, base, layers) {
   const n = base.nx * base.ny, cnt = new Uint16Array(n), sst = fam === 'sst';
   const a = new Float32Array(n).fill(-Infinity), b = new Float32Array(n).fill(-Infinity), sum = new Float32Array(n);
@@ -2815,7 +2822,7 @@ async function loadComposite(fam, days, win, zone) {
     const tq = end ? `(${addDays(S.date, 1 - days)}T00:00:00Z):1:(${end})` : days > 1 ? `last-${days - 1}:1:last` : 'last';
     // polar passes live on coastwatch.noaa.gov, which is often slow or down: give them 15 s, then stack what we have
     const cap = (pr) => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error('polar passes timed out')), 15000))]);
-    for (const key of COMP_PARTS[fam]) {
+    for (const key of COMP_PARTS[fam].filter((k) => !SRC[fam][k].own)) {   // saved-only passes have no live server
       const s = SRC[fam][key], w = sw(s.res);
       jobs.push(cap(getText(`/erddap/${s.host}/griddap/${s.id}.asc?${q(`${s.v}[${tq}]${s.alt ? '[(0.0)]' : ''}[${latRange(w, s.asc)}][${lonRange(w)}]`)}`).then((t) => toGrid(parseAsc(t), s.v, conv, true))).then((g) => { g.polar = true; return g; }));
     }
@@ -6022,10 +6029,11 @@ function pickerItems(fam) {
   for (const [key, s] of Object.entries(SRC[fam])) {
     const old = stale(key, s);
     if (old) { items.push({ fam, key, day: null, t: null, stale: old, label: s.label, who: s.who, when: `NOAA stopped sending this after ${nice(old)}`, s }); continue; }
-    for (let d = 1; d <= days; d++) {
+    for (let d = s.own ? 0 : 1; d <= days; d++) {
       if (s.comp) { if (d === 1) items.push({ fam, key, day: null, t: null, latest: true, label: s.label, who: s.who, when: s.comp === 1 ? 'Last 24 h' : `Last ${s.comp} days`, s }); continue; }
       if (key === 'dineof' && d > 1) break;      // gap-filled: just the latest blend
       const day = addDays(today, -d);
+      if (s.own && !d && !(zone && PRE.items[`${zone}/${fam}/${key}/${day}`]?.file)) continue;   // today's card only once a pass is saved
       items.push({ fam, key, day: key === 'dineof' ? null : day, t: key === 'dineof' ? null : `${day}T${s.t}`, label: s.label, who: s.who, when: key === 'dineof' ? 'Latest' : nice(day), s });
     }
   }
@@ -6214,7 +6222,7 @@ async function preGoesZone(zone, main = true) {
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
   // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
-  const savedOnly = prod === 'goes' || (PRODUCTS[prod].family && curSrc(PRODUCTS[prod].family).comp);
+  const savedOnly = prod === 'goes' || (PRODUCTS[prod].family && (curSrc(PRODUCTS[prod].family).comp || curSrc(PRODUCTS[prod].family).own));
   if (!force && !savedOnly && map.getZoom() > 8) return null;
   await preReady; if (!PRE) return null;
   const b = map.getBounds(), zone = force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
@@ -6283,6 +6291,7 @@ async function loadThumb(it, vkey) {
     else if (pe && pe.none) { it.el.querySelector('em').textContent = pe.cloud ? 'all cloud' : it.s.gap ? 'not out yet' : 'no pass that day'; it.el.classList.add('none'); return; }
     else if (pe && it.fam === 'goes' && lowData()) { it.el.querySelector('em').textContent = 'Low data: tap to load'; return; }   // v168
     else if (pe) it.g = await preGrid(pe, conv);
+    else if (it.s.own) { it.el.querySelector('em').textContent = zone ? 'not saved yet' : 'outside the saved areas'; it.el.classList.add('none'); return; }
     else if (it.fam === 'goes') { it.el.querySelector('em').textContent = zone && NO_HOURLY.has(zone) ? 'no hourly satellite here' : zone ? 'not saved yet' : 'outside the hourly areas'; it.el.classList.add('none'); return; }
     else if (it.s.comp) {
       const span = Math.max(view.n - view.s, view.e - view.w);
