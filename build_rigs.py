@@ -59,7 +59,7 @@ def main():
     C = {}
     for r in csv.DictReader(io.StringIO(tab)):
         ft = float(r["WATER_DEPTH"] or 0)
-        if r["REMOVAL_DATE"] or not r["INSTALL_DATE"] or not r["LATITUDE"] or (ft >= 1000 and r["MANNED_24_HR_FL"] != "Y"):
+        if r["REMOVAL_DATE"] or not r["INSTALL_DATE"] or not r["LATITUDE"]:   # v301: unmanned deep spars (Hoover, Gunnison) still stand and still hold fish
             continue
         cid, lo, la = int(r["COMPLEX_ID_NUM"]), float(r["LONGITUDE"]), float(r["LATITUDE"])
         if r["NAD_YEAR_CD"] != "83":

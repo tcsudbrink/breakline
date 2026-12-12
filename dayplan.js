@@ -334,7 +334,8 @@ function driftList(s) {
       : tx('One drift of about {m} min, drifting {k} kt toward {d}.', { m, k: d0.kt, d: dir8(d0.dir) }))
     : bot ? tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Start up-drift so the baits are down ({f} ft, about {u} min to drop) as you cross the spot, then reel up, run {x} nm back and drop again.', { n: s.drifts.length, m, k: d0.kt, d: dir8(d0.dir), f: Math.round((s.fm || 0) * 6), u: s.drop, x: s.back })
     : tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.', { n: s.drifts.length, m, k: d0.kt, d: dir8(d0.dir), x: s.back });
-  if (bot && !d0.slow && d0.kt > 2) head += ' ' + tx('That is fast for the bottom: use a drift sock, or bump the motor into the drift to slow it.');
+  // v301 (UAT: captains slow the drift at about 1-1.3 kt, once the lead lifts off the bottom; a deep-drop weight holds to about 2.5)
+  if (bot && !d0.slow && d0.kt > (s.grp === 'deep' ? 2.5 : 1.3)) head += ' ' + tx('That is fast for the bottom: use a drift sock, or bump the motor into the drift to slow it.');
   if (turn) head += ' ' + tx('The tide or wind turns during this stop, so later drifts go another way. Use each start point.');
   const why = (d) => [d.tide != null ? (d.tide < 0.15 ? tx('little tide') : tx('tide {t} kt toward {td}', { t: d.tide, td: dir8(d.tideTo) })) : '', d.wind != null ? tx('wind {w} kt from {wd}', { w: d.wind, wd: dir8(d.windFrom) }) : ''].filter(Boolean).join(', ');
   return `<small class="dp-why">${head}</small><ol class="dp-drifts">${driftGroups(s.drifts).map((d) => `<li><b>${hm(d.a)}-${hm(d.b)}</b>${d.n > 1 ? ` ${tx('{n} drifts', { n: d.n })},` : ''} ${d.kt} kt ${dir8(d.dir)} · ${tx('start')} ${fmtLL(d.st[0], d.st[1])} · ${tx('pick up')} ${fmtLL(d.en[0], d.en[1])}${why(d) ? `<br><span class="dp-dw">${esc(why(d))}</span>` : ''}</li>`).join('')}</ol>`;

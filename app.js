@@ -2103,7 +2103,7 @@ let RIGS = null, RIGLBL = [];
 firstDraw.then(() => { const h = homeLL(); return Promise.all([h && inSwf(h[0], h[1]) ? loadSwf() : null, h && inBoxLL(BTF_BOX, h[0], h[1]) ? loadBtf() : null]); }).then(() => {
   if (S.prod === 'fish' && S.data.sst && ((SWF.hash && S.species === 'swordD') || (BTF.hash && (S.mix === 'bot' || onBottom(S.species))))) { try { buildFish(); } catch (e) { console.warn('relief', e); } }
 }).catch(() => {});
-const rigsReady = firstDraw.then(() => fetch('data/rigs.json')).then((r) => r.json()).then((d) => { RIGS = d.rows; if (S.prod === 'fish' && SPECIES[S.species]?.rig && S.data.sst && rigsInRun()) { try { buildFish(); } catch (e) { console.warn('rigs', e); } } chart?.draw(); }).catch(() => {});
+const rigsReady = firstDraw.then(() => fetch('data/rigs.json?v=301')).then((r) => r.json()).then((d) => { RIGS = d.rows; if (S.prod === 'fish' && SPECIES[S.species]?.rig && S.data.sst && rigsInRun()) { try { buildFish(); } catch (e) { console.warn('rigs', e); } } chart?.draw(); }).catch(() => {});
 const RIG_DEEP = 300;                                          // meters: the shallowest rig in the yellowfin tagging study stood in 304
 const rigName = (r) => (r[2] ? tx('{n} rig', { n: r[2] }) : tx('{n} platform', { n: r[4] }));
 const rigsInRun = () => { const p = PORTS.find((x) => x[0] === S.home), d = (S.maxRun || 60) / 60 + 0.2; return !!p && (RIGS || []).some((r) => r[3] >= RIG_DEEP && Math.abs(r[0] - p[1]) < d && Math.abs(r[1] - p[2]) < d * 1.2); };
@@ -4334,7 +4334,7 @@ function meatApply() {
   }
   for (const s of S.fishSpots || []) {
     const i = Math.round((s.lat - g.lat0) / g.dlat) * g.nx + Math.round((s.lon - g.lon0) / g.dlon);
-    s.near = L0.map(({ k, v }) => [SPECIES[k].label, Math.round(v[i])]).filter(([, x]) => x >= 50).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    s.near = !S.meat ? [] : L0.map(({ k, v }) => [SPECIES[k].label, Math.round(v[i])]).filter(([, x]) => x >= 50).sort((a, b) => b[1] - a[1]).slice(0, 3);
   }
 }
 const meatPeaks = (list) => list.map(({ k, v, g }) => ({ k, v: meatPeak(g, v) }));
@@ -4355,7 +4355,8 @@ function meatFish() {
 function setMeat(on) {
   S.meat = !!on; store.set('meat', S.meat); map.closePopup();      // a card for a spot that may not be on the new list
   if (!on) status(tx('Spots updated: the best water for {f}, whether or not mahi, tuna or wahoo are close by.', { f: tx(SPECIES[S.species].label).toLowerCase() }));
-  buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } chart.draw();
+  buildFish(); if (!on) { for (const s of S.fishSpots || []) s.near = []; renderSpots(); }   // v301: the note and "Close by" lines go at once
+  if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } chart.draw();
 }
 function fishPool(grp) {
   const hp0 = PORTS.find((x) => x[0] === S.home), c = map.getCenter(), ins = !!SPECIES[S.species]?.inshore;
@@ -4478,9 +4479,23 @@ async function rankNormal(list) {
     if (onBottom(x.k) || !x.s || x.norm != null || !depthsIn(x.k)) continue;
     await new Promise((z) => setTimeout(z, 0)); if (my !== RANK.tok || RANK.list !== list) return;
     const o = inBox(box, () => scoreFish(x.k, true, null, c)); x.norm = Math.round((o?.fishSpots?.[0]?.score || 0) * (x.f || 1));
-    const v = x.lat === x.lat ? climAt(c, x.lat, x.lon) : NaN; x.anom = x.T === x.T && v === v ? x.T - v : NaN;
+    x.anom = x.lat === x.lat ? anomNear(c, x.lat, x.lon) : NaN;
     if (RANK.on) paintRank();
   }
+}
+// v301 (UAT: "6°F warmer" at Oregon Inlet where NOAA Coral Reef Watch had -1.2 to +1.4): one spot on a sharp edge against a
+// quarter-degree normal reads the edge, not the water. Average the departure over ~25 nm, the way NOAA's anomaly maps read.
+function anomNear(c, la, lo) {
+  const g = S.data.sst; if (!g?.v) return NaN;
+  const r = 0.4, cl = Math.cos(la * Math.PI / 180), j0 = Math.round((la - g.lat0) / g.dlat), i0 = Math.round((lo - g.lon0) / g.dlon);
+  const rj = Math.ceil(r / Math.abs(g.dlat)), ri = Math.ceil(r / cl / Math.abs(g.dlon)), st = Math.max(1, Math.floor(rj / 8));
+  let s = 0, n = 0;
+  for (let j = j0 - rj; j <= j0 + rj; j += st) for (let i = i0 - ri; i <= i0 + ri; i += st) {
+    if (j < 0 || i < 0 || j >= g.ny || i >= g.nx) continue; const t = g.v[j * g.nx + i]; if (!(t === t)) continue;
+    const a = g.lat0 + j * g.dlat, b = g.lon0 + i * g.dlon; if (Math.hypot(a - la, (b - lo) * cl) > r) continue;
+    const v = climAt(c, a, b); if (v === v) { s += t - v; n++; }
+  }
+  return n >= 6 ? s / n : NaN;
 }
 function rankVs(x) {
   if (x.norm == null || !x.s) return '';
@@ -8916,7 +8931,7 @@ function hotWhy(s, i) {
     const d = s.d, [ok0, ok1] = d.ok;
     if (spc?.surfW !== 0) say(d.tf >= 1 ? '<b>{t}</b> is right in the sweet spot for {f} ({a}-{b}°F).' : '<b>{t}</b> is fishable for {f}, just off their best range ({a}-{b}°F).', { t: `${Math.round(d.T)}°F`, a: ok0, b: ok1 });
     if (!d.hourly && spc?.surfW !== 0) say('Clouds hid the hourly satellite here, so that temp is from the daily blend: check it when you get there.');
-    if (d.pb > 0.6) { say('<b>On a temperature break:</b> the water changes fast within a couple of miles. Bait piles up on breaks and predators patrol them.'); tip('Troll along the break, warm side first, and watch for birds, bait and weed.'); }
+    if (d.pb > 0.6) { say('<b>On a temperature break:</b> the water changes fast within a couple of miles. Bait piles up on breaks and predators patrol them.'); tip(onBottom(spk) ? 'Drift or anchor where the break crosses structure: bait gathers there, and the fish under it feed.' : 'Troll along the break, warm side first, and watch for birds, bait and weed.'); }
     else if (d.pb > 0.3) say('A weaker temp break runs close by.');
     if (d.pc > 0.6 && !d.plkOnly) { say('<b>On a color edge:</b> blue water meets greener, food-rich water here.'); tip('Work the line where blue meets green.'); }
     if (d.po > 0.6) { say('<b>Steep bottom:</b> a canyon wall, ledge or the shelf edge pushes current and bait up.'); tip('Start on the up-current side of the drop.'); }
@@ -10845,7 +10860,9 @@ async function playFish() {
   step();
 }
 // ---------- v205: step through recommended spots (Where to fish, or the spots Ask Breakline just gave) ----------
-const tx = (s, v = {}) => Object.entries(v).reduce((t, [k, x]) => t.replace(`{${k}}`, x), window.BL_I18N ? BL_I18N.t(s) : s);
+// v300: Portuguese writes 1,0 for 1.0 (UAT: "1.0 nós")
+const txNum = (x) => (window.BL_I18N?.lang === 'pt' && /^-?\d+\.\d+$/.test(String(x)) ? String(x).replace('.', ',') : x);
+const tx = (s, v = {}) => Object.entries(v).reduce((t, [k, x]) => t.replace(`{${k}}`, txNum(x)), window.BL_I18N ? BL_I18N.t(s) : s);
 // the part of the chart not covered by a bar or a panel, in map-container pixels
 function freeBox() {
   const m = map.getContainer().getBoundingClientRect(), phone = innerWidth <= 640;

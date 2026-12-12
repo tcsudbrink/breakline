@@ -171,7 +171,7 @@
     const b = (sea ?? 90) * Math.PI / 180;
     const one = async (nm) => {
       const la = lat + nm / 60 * Math.cos(b), lo = lon + nm / 60 * Math.sin(b) / Math.cos(lat * Math.PI / 180), ac = new AbortController(), to = setTimeout(() => ac.abort(), 5000);
-      try { const r = await fetch(`https://api.weather.gov/alerts/active?point=${la.toFixed(3)},${lo.toFixed(3)}`, { signal: ac.signal }); return r.ok ? (await r.json()).features || [] : null; }
+      try { const r = await fetch(`https://api.weather.gov/alerts/active?point=${la.toFixed(3)},${lo.toFixed(3)}`, { signal: ac.signal }); return r.ok ? (await r.json()).features || [] : r.status === 400 ? [] : null; }   // v301: 400 = the point is outside NOAA's zones (Neah Bay's 45 nm reaches Canada): nothing to warn of there, not a failure
       catch (e) { return null; } finally { clearTimeout(to); }
     };
     const got = await Promise.all(WARN_NM.map(one)), by = new Map(), read = WARN_NM.filter((_, i) => got[i]);
