@@ -3658,6 +3658,9 @@ SPECIES.mahi.weed = 0.4;
 // v312 (Tyler: "The shallowest I'd give a blue marlin pick would be 20 fathoms but that would be rare"): no blue marlin pick
 // inside 20 fm. From 20 to 100 fm the usual fade keeps them rare (a quarter of the score at 20-50 fm, half at 67 fm).
 SPECIES.blue.fmFloor = SPECIES.blueP.fmFloor = 20;
+// v313 (Tyler: "Same for white marlin, shallowest 15 fathoms"): no white marlin pick inside 15 fm; under their 40 fm minimum the
+// fade keeps them rare (a quarter of the score at 15-23 fm, half at 27 fm, full at 40 fm).
+SPECIES.white.fmFloor = 15;
 Object.assign(SPECIES.yellowfin, { rig: 0.4, rigOut: 5.4 }); Object.assign(SPECIES.blue, { rig: 0.2, rigOut: 2.7 });
 const RIG_IN = 1.1, rigWorth = (nm, m, out) => (m < RIG_DEEP ? 0 : (0.6 + 0.4 * clamp((m - RIG_DEEP) / 900, 0, 1)) * clamp((out - nm) / (out - RIG_IN), 0, 1));
 const rigBest = (la, lo, out) => { const cl = Math.cos(la * Math.PI / 180); let best = null, v = 0; for (const r of RIGS || []) { if (r[3] < RIG_DEEP) break; const nm = Math.hypot((r[0] - la) * 60, (r[1] - lo) * 60 * cl); if (nm < out && rigWorth(nm, r[3], out) > v) { v = rigWorth(nm, r[3], out); best = { nm, r }; } } return best; };
