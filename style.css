@@ -1128,3 +1128,15 @@ body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none 
 /* v265: Plan my day bottom fishing yes/no */
 .dp-yn { margin: 0; flex: 0 0 auto; width: 120px; }
 .dp-yn button { font-size: 12px; padding: 4px 6px; }
+
+/* v286 (Tyler: "center the x's inside the circles"): the x glyph sits off-centre in round buttons (font metrics), so the
+   close buttons draw their x from two bars, centred exactly in the button. The text stays for screen readers. */
+:where(button.x, .wr-x, .leaflet-container a.leaflet-popup-close-button) { position: relative; }
+button.x, .wr-x { font-size: 0 !important; min-width: 32px; min-height: 32px; vertical-align: middle; }
+.leaflet-container a.leaflet-popup-close-button > span { display: none; }
+button.x::before, button.x::after, .wr-x::before, .wr-x::after,
+.leaflet-container a.leaflet-popup-close-button::before, .leaflet-container a.leaflet-popup-close-button::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 2px; margin: -1px 0 0 -7px; border-radius: 1px; background: currentColor; }
+.leaflet-container a.leaflet-popup-close-button::before, .leaflet-container a.leaflet-popup-close-button::after { width: 16px; margin-left: -8px; }
+button.x::before, .wr-x::before, .leaflet-container a.leaflet-popup-close-button::before { transform: rotate(45deg); }
+button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::after { transform: rotate(-45deg); }

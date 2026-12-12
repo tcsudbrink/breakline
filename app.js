@@ -10349,7 +10349,7 @@ function olLoad(force) {
   if (!force && OL.key === k) return OL.busy || Promise.resolve(OL.data);
   OL.key = k;
   const water = olWater(p, P);
-  OL.busy = olInlets().then((inl) => BLOutlook.outlookFor('', p, inl[p[0]], { limits: olLimits(), tz: olTz(), runNm: 20 }))
+  OL.busy = olInlets().then((inl) => BLOutlook.outlookFor('', p, inl[p[0]], { limits: olLimits(), tz: olTz(), runNm: 20, keepToday: true }))
     .then(async (d) => {
       if (!d) return d;
       const w = await water; d.water = w;
@@ -10361,11 +10361,10 @@ function olLoad(force) {
       // model has no daytime hours left for it. Keep today's card from earlier in the day (this device) and show it first.
       try {
         const today = BLOutlook.localParts(Date.now(), olTz(), p[2]).ymd, key = 'olToday', td = d.days.find((x) => x.ymd === today);
-        if (td) localStorage.setItem(key, JSON.stringify({ port: p[0], sp: S.species, at: Date.now(), x: td }));
-        else {
-          const o = JSON.parse(localStorage.getItem(key) || 'null');
-          if (o && o.port === p[0] && o.sp === S.species && o.x?.ymd === today) d.days = [{ ...o.x, earlier: o.at, cross: null }, ...d.days];
-        }
+        const o = JSON.parse(localStorage.getItem(key) || 'null'), saved = o && o.port === p[0] && o.sp === S.species && o.x?.ymd === today ? { ...o.x, earlier: o.at, cross: null } : null;
+        if (td && !td.late) localStorage.setItem(key, JSON.stringify({ port: p[0], sp: S.species, at: Date.now(), x: td }));
+        else if (td) d.days = d.days.map((x) => (x === td ? saved || { ...td, cross: null } : x));   // v286: after 1 PM, the morning's card if this device has it, else today scored from the latest run
+        else if (saved) d.days = [saved, ...d.days];
       } catch {}
       return d;
     })

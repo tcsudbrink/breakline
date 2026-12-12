@@ -88,7 +88,7 @@
     for (const k of ['hs', 'tp', 'dir']) o[k] = get(at[k], bj, bi);
     return o;
   }
-  const day0 = () => `${new Date().toISOString().slice(0, 10)}T00:00:00Z`;
+  const day0 = () => `${new Date(Date.now() - 24 * 3600e3).toISOString().slice(0, 10)}T00:00:00Z`;   // v286: from yesterday (UTC), so today's daytime hours stay in after 7 PM Eastern
   async function fetchWx(base, lat, lon) {
     const la = SNAP(lat), lo = L360(SNAP(lon)), d0 = day0();
     const g = (v) => `${v}[(${d0}):1:(last)][(${la})][(${lo})]`;
@@ -268,7 +268,7 @@
   }
 
   // ---------- a score for each fishing day (6 AM-3 PM out there, plus getting out and back through the inlet) ----------
-  function dayScores(off, inletHrs, limits, tz, lon, nDays = 7) {
+  function dayScores(off, inletHrs, limits, tz, lon, nDays = 7, keepToday = false) {
     const L = { ...DEFAULT_LIMITS, ...(limits || {}) };
     const byDay = new Map();
     off.hours.forEach((t, i) => {
@@ -278,7 +278,9 @@
     });
     const nowP = localParts(Date.now(), tz, lon), today = nowP.ymd, out = [], hasSeas = off.wh.some((x) => x != null);
     for (const [ymd, idx] of byDay) {
-      if (ymd < today || (ymd === today && nowP.h >= 13) || out.length >= nDays || idx.length < 3) continue;
+      // v286: the app keeps today after 1 PM (late: true, not counted in nDays); the alert emails still drop it
+      const late = ymd === today && nowP.h >= 13;
+      if (ymd < today || (late && !keepToday) || out.length >= nDays + (out[0]?.late ? 1 : 0) || idx.length < 3) continue;
       const v = (arr) => idx.map((i) => arr[i]).filter((x) => x != null);
       const hs = v(off.wh), ws = v(off.ws), ps = v(off.wp), rn = v(off.rain), wd = v(off.wd);
       if (!ws.length) continue;
@@ -327,7 +329,7 @@
       const stayH = limits && limits.seas != null && limits.seas !== DEFAULT_LIMITS.seas ? limits.seas : 8;
       if (score < 45 && !((hMax != null && hMax >= stayH) || wMax >= 30)) score = 45;
       const lab = labelOf(score);
-      out.push({ ymd, day: dayTxt(ymd), score, label: lab[1], cls: lab[2],
+      out.push({ ymd, day: dayTxt(ymd), late, score, label: lab[1], cls: lab[2],
         seas: hMax != null ? [hMin, hMax] : null, per, wind: [wMin, wMax], wdir: wdAvg, wdirTxt: card(wdAvg), rain: rainMax, wet, why, cross: cx });
     }
     return out;
@@ -349,7 +351,7 @@
 
   // ---------- one call: everything for a home port ----------
   // port: [name, lat, lon]; inlet: data/inlets.json row ({sea, tide}); runNm: how far out to judge the day (default 20)
-  async function outlookFor(base, port, inlet, { limits, tz, runNm = 20, nDays = 7 } = {}) {
+  async function outlookFor(base, port, inlet, { limits, tz, runNm = 20, nDays = 7, keepToday = false } = {}) {
     const [name, lat, lon] = port, sea = inlet?.sea;
     const d = Math.min(40, Math.max(8, runNm)) / 60, b = (inlet?.off ?? sea ?? 90) * Math.PI / 180;   // v261: off = the way boats run offshore, where that isn't the inlet's own heading (Venice runs south down the passes)
     const olat = lat + d * Math.cos(b), olon = lon + d * Math.sin(b) / Math.cos(lat * Math.PI / 180);
@@ -361,7 +363,7 @@
     ]);
     const off = offshore && offshore.wh.some((x) => x != null) ? offshore : atInlet;
     const hrs = inletHours(atInlet, turns, inlet, limits);
-    const days = applyAlerts(dayScores(off, hrs, limits, tz, lon, nDays), alerts, tz, lon);
+    const days = applyAlerts(dayScores(off, hrs, limits, tz, lon, nDays, keepToday), alerts, tz, lon);
     const now = hrs.find((h) => h.t >= Date.now() - 1800e3) || null;
     return { port: name, lat, lon, sea, tide: inlet?.tideName || null, hours: hrs, days, now, turns, alerts, at: off === offshore ? Math.round(d * 60) : 0, pres: { hours: off.hours, p: off.pres }, made: Date.now() };
   }
