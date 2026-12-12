@@ -1143,3 +1143,24 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 
 /* v289: the alert score select keeps its full width in the narrower Settings panel */
 #settings .row2.indent { flex-wrap: wrap; } #settings .row2.indent select { flex: none; min-width: 110px; }
+
+/* v300 (UAT round 20, phone) */
+/* Plan my day: long drift lines and positions wrap inside the panel instead of pushing it wider than the phone */
+#dayPanel { overflow-x: hidden; }
+.dp-list li { grid-template-columns: 62px minmax(0, 1fr); }
+.dp-list li.bot, .dp-list li.top, .dp-list li.deep { grid-template-columns: 52px minmax(0, 1fr); }
+.dp-list li > *, .dp-list .dp-drifts li { min-width: 0; overflow-wrap: anywhere; }
+/* the date bar never runs under the Show my location button: on a narrow phone it scrolls sideways instead */
+@media (max-width: 640px) { #datebar { overflow-x: auto; scrollbar-width: none; } #datebar::-webkit-scrollbar { display: none; } }
+/* the "Tap here to clear it" bar sat right under the date bar */
+#status { top: 62px; }
+/* drift and troll popups: buttons wrap instead of running off the screen (Spanish) or cutting their labels short ("Save start and end..."),
+   and the popup is never narrower than a readable width or wider than the phone */
+.pp-btns { flex-wrap: wrap; }
+.pp-btns button, .pp-short .pp-btns button { white-space: normal; min-width: 0; flex: 1 1 auto; }
+@media (max-width: 640px) {
+  .leaflet-popup-content { max-width: calc(100vw - 56px); box-sizing: border-box; }
+  .leaflet-popup-content:has(.ppDrOut .pp-h) { min-width: min(260px, calc(100vw - 56px)); }
+}
+/* the spot bar under a drift line: the name and position get two lines instead of shrinking to "S... 9..." */
+@media (max-width: 640px) { #pbInfo b, #pbInfo small { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } }

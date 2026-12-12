@@ -152,3 +152,13 @@ footer .brand { font-size: 16px; }
 .demo-cta { margin: 18px 0 0; }
 .demo-pop .leaflet-popup-content { margin: 8px 12px; font-size: 14px; line-height: 1.4; }
 .demo-pop a { font-weight: 700; }
+
+/* v300 (UAT round 20): the header button was cut off on some phones (/gift at 390 px, the Gulf rig page at 360 px).
+   Tighter spacing on a narrow phone, and the brand gives way before the button does. */
+@media (max-width: 420px) {
+  .nav { gap: 12px; padding: 12px 14px; }
+  .nav .brand { min-width: 0; flex-shrink: 1; font-size: 18px; }
+  .nav .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav .cta { flex-shrink: 0; }
+  .nav .cta .btn { padding: 8px 12px; font-size: 14px; }
+}

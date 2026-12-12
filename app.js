@@ -4268,6 +4268,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (btRel && btRel[k] > 0.3 && !(hardC && hardC[k] >= 0.6)) { const f = btfNear(la, lo, btR, btLo, btHi); if (f) { pla = f.r[0]; plo = f.r[1]; fmP = f.r[2] / 6;
       const iD = why.indexOf(fmTxt(fmK)); if (iD >= 0) why[iD] = fmTxt(fmP);
       why.unshift(f.r[4] > 0 ? `on a ${f.r[3]} ft ledge or hump in ${f.r[2]} ft (NOAA depth survey, not a charted spot)` : `at the foot of a ${f.r[3]} ft ledge in ${f.r[2]} ft (NOAA depth survey, not a charted spot)`); } }
+    // v300: check the pick where it ends up, not just its cell: a reef snap or a feature move can carry it over the line
+    if (usOnly || noCuba) { const w = B0.waters(home, pla, plo); if (w && (usOnly || w === 'cu')) continue; }
     spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), zone: zoneOf(k, score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
@@ -5549,7 +5551,9 @@ function lineSegs(k) {
     let v = g.v;
     if (k === 'pl') {
       // shallower than ~20 m (or one pixel off it) the satellite sees the bottom (the Bahamas banks read as green water): no plankton lines there
-      const B = S.data.bathy, sh = (k2) => { if (!B) return false; const la = g.lat0 + Math.floor(k2 / g.nx) * g.dlat, lo = g.lon0 + (k2 % g.nx) * g.dlon; return [[0, 0], [0.045, 0], [-0.045, 0], [0, 0.045], [0, -0.045]].some(([a, b]) => sample(B, la + a, lo + b) > -20); };
+      // v300: in the clear water of the Bahamas and the Caribbean it sees bottom down to ~40 m (UAT: green lines inside Little Bahama Bank in 5-20 fm)
+      const B = S.data.bathy, clear = (la, lo) => la < 28.6 && la > 10 && lo > -80.3 && lo < -59, sh = (k2) => { if (!B) return false; const la = g.lat0 + Math.floor(k2 / g.nx) * g.dlat, lo = g.lon0 + (k2 % g.nx) * g.dlon, c = clear(la, lo), z = c ? -40 : -20, o = c ? 0.09 : 0.045;
+        return [[0, 0], [o, 0], [-o, 0], [0, o], [0, -o], [o / 2, o / 2], [-o / 2, -o / 2], [o / 2, -o / 2], [-o / 2, o / 2]].some(([a, b]) => sample(B, la + a, lo + b) > z); };
       v = Float32Array.from(g.v, (x, k2) => (x > 0 && !sh(k2) ? Math.log10(x) : NaN));
     }
     const f = { ...g, v }, sm = lineSmooth(f);
@@ -7464,8 +7468,38 @@ async function driftWind(lat, lon, at) { return driftWindAt(await driftWinds(lat
 // hour's current minus its own 25-hour average; that goes on top of our current, hour by hour. Off Nantucket it swings
 // ~2 kt each way every 6 hours; in the Gulf Stream it is almost nothing.
 const TIDE = new Map();
+// v300 (UAT: Montauk drifts showed 0.2-0.3 kt of tide where NOAA predicts 1.8-2.7 kt off the point): close to the beach the 1/12 deg
+// model smooths the tide away. Within 6 nm of a NOAA tidal current station, its predictions are the tide: max flood, max ebb and
+// slack times, with the speed rising and falling on a sine between them (how the current tables are read).
+let CURST = null;
+const curStations = () => (CURST ||= fetch('data/cur_st.json?v=300').then((r) => (r.ok ? r.json() : [])).catch(() => []));
+async function noaaTide(lat, lon) {
+  if (lat < 17 || lat > 61 || lon < -170 || lon > -64) return null;
+  const st = await curStations(); let best = null, bd = 6;
+  for (const s of st) { if (Math.abs(s[1] - lat) > 0.12) continue; const d = rangeBearing([lat, lon], [s[1], s[2]])[0]; if (d < bd) { bd = d; best = s; } }
+  if (!best) return null;
+  const b = new Date(Date.now() - 864e5), ymd = `${b.getUTCFullYear()}${String(b.getUTCMonth() + 1).padStart(2, '0')}${String(b.getUTCDate()).padStart(2, '0')}`;
+  const r = await fetch(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=${best[0]}&product=currents_predictions&begin_date=${ymd}&range=216&interval=MAX_SLACK&units=english&time_zone=gmt&format=json&application=breakline`);
+  const cp = r.ok ? (await r.json())?.current_predictions?.cp : null; if (!cp?.length) return null;
+  const ev = cp.map((e) => ({ t: Date.parse(e.Time.replace(' ', 'T') + 'Z'), v: +e.Velocity_Major || 0, fd: e.meanFloodDir, ed: e.meanEbbDir })).filter((e) => e.t === e.t).sort((a, c) => a.t - c.t);
+  if (ev.length < 4) return null;
+  const t0 = Math.ceil(ev[0].t / 3600e3) * 3600e3, n = Math.floor((ev[ev.length - 1].t - t0) / 3600e3) + 1, t = [], u = new Float32Array(n), v = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++) {
+    const tm = t0 + i * 3600e3; t.push(tm); while (j < ev.length - 2 && ev[j + 1].t <= tm) j++;
+    const a = ev[j], c = ev[j + 1], w = clamp((tm - a.t) / ((c.t - a.t) || 1), 0, 1);
+    const s = a.v === 0 ? c.v * Math.sin(w * Math.PI / 2) : c.v === 0 ? a.v * Math.cos(w * Math.PI / 2) : a.v + (c.v - a.v) * (1 - Math.cos(w * Math.PI)) / 2;
+    const dir = (s >= 0 ? (a.fd ?? c.fd) : (a.ed ?? c.ed)) * Math.PI / 180, k = Math.abs(s); if (!(dir === dir)) { u[i] = v[i] = NaN; continue; }
+    u[i] = k * Math.sin(dir); v[i] = k * Math.cos(dir);
+  }
+  return { t, u, v, st: best[0] };
+}
 function tideAt(lat, lon) {
-  const key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  const key = `${lat.toFixed(1)},${lon.toFixed(1)}`, nk = `n${lat.toFixed(2)},${lon.toFixed(2)}`;
+  if (!TIDE.has(nk)) { const m = smocTide(lat, lon, key);       // both at once: never more than the 5 s the model alone could take
+    TIDE.set(nk, Promise.race([noaaTide(lat, lon), new Promise((z) => setTimeout(() => z(null), 4500))]).catch(() => null).then((x) => x || m).then((x) => { if (!x) TIDE.delete(nk); return x; })); }
+  return TIDE.get(nk);
+}
+function smocTide(lat, lon, key) {
   if (!TIDE.has(key)) TIDE.set(key, Promise.race([
     fetch(`https://marine-api.open-meteo.com/v1/marine?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&hourly=ocean_current_velocity,ocean_current_direction&past_days=1&forecast_days=7&timezone=GMT&cell_selection=sea`)
       .then((r) => (r.ok ? r.json() : null)).then((d) => {
@@ -10450,7 +10484,7 @@ const olLimits = () => {
 const olNotify = () => ({ good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, wrapped: true, ...store.get('notify', {}) });
 const olTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; } };
 if (olTz() && store.get('tz', null) !== olTz()) store.set('tz', olTz());
-const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json').then((r) => r.json()).catch(() => ({})));
+const olInlets = () => OL.inlets || (OL.inlets = fetch('data/inlets.json?v=300').then((r) => r.json()).catch(() => ({})));
 const RATE_TXT = { go: 'Go', caution: 'Caution', nogo: 'No-go' };
 // v200: the inlet go / no-go call is a Settings choice, off unless turned on (Tyler, 2026-12-08). Off, the Outlook chip
 // and panel keep the weather and fishing scores and drop the inlet call, its colours and the home-port dot

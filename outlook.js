@@ -353,7 +353,8 @@
   // port: [name, lat, lon]; inlet: data/inlets.json row ({sea, tide}); runNm: how far out to judge the day (default 20)
   async function outlookFor(base, port, inlet, { limits, tz, runNm = 20, nDays = 7, keepToday = false } = {}) {
     const [name, lat, lon] = port, sea = inlet?.sea;
-    const d = Math.min(40, Math.max(8, runNm)) / 60, b = (inlet?.off ?? sea ?? 90) * Math.PI / 180;   // v261: off = the way boats run offshore, where that isn't the inlet's own heading (Venice runs south down the passes)
+    // v300: offNm = how far out the open sea really is, where 20 nm still lands behind a reef (Belize City: inside Turneffe, 3 ft under NHC)
+    const d = (inlet?.offNm || Math.min(40, Math.max(8, runNm))) / 60, b = (inlet?.off ?? sea ?? 90) * Math.PI / 180;   // v261: off = the way boats run offshore, where that isn't the inlet's own heading (Venice runs south down the passes)
     const olat = lat + d * Math.cos(b), olon = lon + d * Math.sin(b) / Math.cos(lat * Math.PI / 180);
     const [atInlet, offshore, turns, alerts] = await Promise.all([
       fetchWx(base, lat, lon),

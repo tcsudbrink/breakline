@@ -195,6 +195,8 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
       v += worth(x, a, b, sun) * (x.grp === 'bot' ? wB : x.grp === 'top' ? wT : 1); plan.push([a, b]); t = b; at = x;
       if (x.slot === 'deep' && noon) { const h = hourOf((a + b) / 2); if (h < 10.5 || h > 15) v = -1e9; }
     });
+    // v300: a midday drop splits the surface fishing (troll or kite, drop, troll or kite again); the unsplit days are kept only for a day too short to split
+    if (noon && stops.some((x) => x.slot === 'deep') && stops.filter((x) => x.slot === 'top').length === 1) v *= 0.8;
     if (v < -1e8) { close ??= nm / kt; return; }
     if (!best || v > best.v) best = { v, nm, legs: [stops[0].home, ...stops.slice(1).map((x, i) => between(stops[i], x)), stops[stops.length - 1].home], stops, plan, end: t + stops[stops.length - 1].home / kt * H };
   };
@@ -210,7 +212,8 @@ function fitDay(noon, L0, leave, back, sun, keep = {}, deep = OPT.deep) {
       // v276: the planner decides: a drop on the way out, on the way home, or both, whichever makes the better day (at least one)
       for (const a of doOut() ? [null, ...cand] : [null]) for (const b of doHome() ? [null, ...cand] : [null]) for (const dl of (a || b) && (T || X) ? DL : [1]) {
         if ((doOut() || doHome()) && !a && !b) continue;
-        if ((a && b && (a === b || between(a, b) < 2)) || (a && X && between(a, X) < 1) || (b && X && between(b, X) < 1) || (keep.out && a?.c !== keep.out) || (keep.home && b?.c !== keep.home)) continue;
+        // v300: a bottom drop is its own stop, never on the trolling water (Stuart put the triggerfish drop on the sailfish spot)
+        if ((a && b && (a === b || between(a, b) < 2)) || (a && X && between(a, X) < 1) || (b && X && between(b, X) < 1) || (a && T && between(a, T) < 2) || (b && T && between(b, T) < 2) || (keep.out && a?.c !== keep.out) || (keep.home && b?.c !== keep.home)) continue;
         nearB = true;
         const go = (mid, lens) => tryIt([a && { ...a, slot: 'out' }, ...mid, b && { ...b, slot: 'home' }].filter(Boolean), [a && dl, ...lens, b && dl].filter((x) => x != null));
         const t = T && { ...T, slot: 'top' }, x = X && { ...X, slot: 'deep' };
@@ -300,7 +303,8 @@ async function planDrifts(P, live) {
     const UP = bot ? Math.ceil((drop + 2) / 5) * 5 : 15, AFTER = bot ? (s.grp === 'deep' ? 20 : 10) : 30, SET = bot ? 3 : 10;   // SET: kites up / rigs baited
     const out = []; let t = s.a + SET * MIN;
     while (t < s.b - (bot ? 10 : 20) * MIN && out.length < (bot ? 16 : 12)) {
-      const max = Math.min(UP + AFTER, Math.floor((s.b - t) / MIN / 5) * 5); if (max < UP + 5) break;
+      // v300: a kite drift that would leave too little for another full one runs on to the end of the stop (Stuart: one 45 min drift in 90 min)
+      const rem = Math.floor((s.b - t) / MIN / 5) * 5, max = !bot && rem - (UP + AFTER) < 40 ? rem : Math.min(UP + AFTER, rem); if (max < UP + 5) break;
       const r = await planDrift(s.lat, s.lon, { t, up: UP, max, grid: null }); if (!live()) return;
       if (r.err) { s.driftErr = r.err; break; }
       const st = r.pts[0], en = r.pts[r.pts.length - 1], back = rangeBearing(st, en)[0];
@@ -326,6 +330,8 @@ function driftList(s) {
   const turn = s.drifts.some((d) => Math.abs(((d.dir - d0.dir + 540) % 360) - 180) > 45);
   let head = d0.slow ? (bot ? tx('The boat barely drifts here ({k} kt): anchor up-current of the spot, or bump the motor to hold over it.', { k: d0.kt })
     : tx('The boat barely drifts here ({k} kt), so plan one long drift and bump the motor to work the spot.', { k: d0.kt }))
+    : s.drifts.length === 1 ? (bot ? tx('One drift of about {m} min, drifting {k} kt toward {d}. Start up-drift so the baits are down ({f} ft, about {u} min to drop) as you cross the spot.', { m, k: d0.kt, d: dir8(d0.dir), f: Math.round((s.fm || 0) * 6), u: s.drop })
+      : tx('One drift of about {m} min, drifting {k} kt toward {d}.', { m, k: d0.kt, d: dir8(d0.dir) }))
     : bot ? tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Start up-drift so the baits are down ({f} ft, about {u} min to drop) as you cross the spot, then reel up, run {x} nm back and drop again.', { n: s.drifts.length, m, k: d0.kt, d: dir8(d0.dir), f: Math.round((s.fm || 0) * 6), u: s.drop, x: s.back })
     : tx('{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.', { n: s.drifts.length, m, k: d0.kt, d: dir8(d0.dir), x: s.back });
   if (bot && !d0.slow && d0.kt > 2) head += ' ' + tx('That is fast for the bottom: use a drift sock, or bump the motor into the drift to slow it.');
