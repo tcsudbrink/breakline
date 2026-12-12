@@ -5502,7 +5502,9 @@ function lineGrid(k) {
 }
 function lineSegs(k) {
   const g = lineGrid(k), C = LINES[k]; if (!g) return [];
-  if (C.g !== g || C.b !== S.data.bathy) {
+  // v297: keyed on the values, not the grid object: switching fish wraps the same temps in a new object, and re-contouring
+  // them froze a wide screen for 6-9 s on every fish change
+  if (C.v !== g.v || C.nx !== g.nx || C.lat0 !== g.lat0 || C.lon0 !== g.lon0 || C.b !== S.data.bathy) {
     let v = g.v;
     if (k === 'pl') {
       // shallower than ~20 m (or one pixel off it) the satellite sees the bottom (the Bahamas banks read as green water): no plankton lines there
@@ -5510,7 +5512,7 @@ function lineSegs(k) {
       v = Float32Array.from(g.v, (x, k2) => (x > 0 && !sh(k2) ? Math.log10(x) : NaN));
     }
     const f = { ...g, v }, sm = lineSmooth(f);
-    C.g = g; C.b = S.data.bathy; C.gr = gradient(f); C.thr = null;
+    C.g = g; C.v = g.v; C.nx = g.nx; C.lat0 = g.lat0; C.lon0 = g.lon0; C.b = S.data.bathy; C.gr = gradient(f); C.thr = null;
     // the lines themselves are contours of the smoothed field (1 F apart for temp, 25% apart for plankton), so they run smooth
     let lo = Infinity, hi = -Infinity; for (const x of sm.v) if (x === x) { if (x < lo) lo = x; if (x > hi) hi = x; }
     const st = k === 'pl' ? 0.1 : 1, lv = []; if (lo < hi) for (let t = Math.ceil(lo / st) * st; t <= hi && lv.length < 60; t += st) lv.push(+t.toFixed(2));
