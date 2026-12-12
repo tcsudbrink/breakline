@@ -419,6 +419,8 @@
         "Bigeye are rarely caught off Southeast Florida and the Keys, whatever the water looks like.": "El patudo rara vez se pesca frente al sureste de Florida y los Cayos, sin importar cómo se vea el agua.",
         // v264 (round 18): Where to fish reasons, Best times, Settings and the spot popup
         'on a temp break': 'en un quiebre de temperatura',
+        'on a rip over the reef': 'en una línea de corriente sobre el arrecife',
+        'Rip over the reef': 'Línea de corriente sobre el arrecife',
         'color edge': 'borde de color',
         'plankton edge': 'borde de plancton',
         'eddy edge': 'borde de remolino',
@@ -1019,6 +1021,8 @@
         "Fish the surface": "Pescar na superfície", "How": "Como", "Kite fish (plan the drifts)": "Com pipa (planejar as derivas)", "Kite fish for": "Pipa para", "Kite fish": "Pesca com pipa", "Planning the drifts…": "Planejando as derivas…", "Drift {n}": "Deriva {n}", "The boat barely drifts here ({k} kt), so plan one long drift and bump the motor to work the spot.": "O barco quase não deriva aqui ({k} nós), então planeje uma deriva longa e dê toques no motor para trabalhar o ponto.", "{n} drifts of about {m} min, drifting {k} kt toward {d}. Between drifts, reel in, run {x} nm back up and set the kites again.": "{n} derivas de cerca de {m} min, derivando a {k} nós para {d}. Entre derivas, recolha, volte {x} milhas e coloque as pipas de novo.",
         // v264 (round 18): Where to fish reasons, Best times, Settings and the spot popup
         'on a temp break': 'numa quebra de temperatura',
+        'on a rip over the reef': 'numa linha de corrente sobre o recife',
+        'Rip over the reef': 'Linha de corrente sobre o recife',
         'color edge': 'borda de cor',
         'plankton edge': 'borda de plâncton',
         'eddy edge': 'borda de redemoinho',

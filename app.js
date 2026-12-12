@@ -3576,6 +3576,11 @@ for (const [k, lo] of Object.entries({ white: 20, blue: 30, yellowfin: 30, wahoo
   Object.defineProperty(v, 'reef', { enumerable: true, get: () => (on() ? 0.45 : 0) });
   // v222 (round 14: picks in 58-168 fm ranked first; captains fish 80-250 ft and slide to ~300): past 50 fm points come off, up to a fifth by 100 fm
   Object.defineProperty(v, 'deepOff', { enumerable: true, get: () => (on() ? 0.2 : 0) });
+  // v270 (Tyler: "the strongest rip over good structure is where I'd want to fish for them". His friend, Palm Beach, Dec 11
+  // 2026: 4 of 5 sailfish in 140-200 ft after running to the best rip he could find and fishing it). The rip is the current
+  // shear from HF radar, the same as the Rips chart; it only counts over the reef edge, and only against the strongest rip
+  // in the area that day, since a rip is "the best one I could find", not a fixed number.
+  Object.defineProperty(v, 'rip', { enumerable: true, get: () => (on() ? 0.55 : 0) });
 }
 // how much a spot is "reef edge": full in 85-210 ft, fading out by 50 and 300
 // v221: the ocean side only. The Keys chain, west to east: north of it is the Gulf, with the same depths and no reef edge.
@@ -3938,6 +3943,38 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf, nbo: {}, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne], weed: [e0.weed, 1] } };
   })());
   const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf } = struct0;
+  // v270: rips over the reef (Florida sailfish): HF radar current shear, scaled to the strongest over the reef that day
+  let ripE = null, ripSh = null;
+  // HF radar first (1 km, then 6 km); where it's down (SE Florida, Dec 11 2026) the satellite/model currents, ~5 nm: they
+  // find where the Stream's inside edge rubs the reef, not a narrow rip line
+  if (sp.rip && !S.fc && (S.data.hf || S.data.hf1 || S.data.curb)) {
+    const U = new Float32Array(n).fill(NaN), V = new Float32Array(n).fill(NaN), fin = new Uint8Array(n), h1 = S.data.hf1, h6 = S.data.hf, cb = S.data.curb, SPC = [cb?.model ? 0.083 : 0.25, 0.055, 0.009];
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const k = j * g.nx + i, fm = -dep[k] / FATHOM; if (!(fm > 0.3 && fm < 120)) continue;
+      const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
+      let u = h1 ? sample(h1, la, lo, h1.u) : NaN, v = h1 ? sample(h1, la, lo, h1.vv) : NaN; fin[k] = 2;
+      if (!(u === u && v === v) && h6) { u = sample(h6, la, lo, h6.u); v = sample(h6, la, lo, h6.vv); fin[k] = 1; }
+      if (!(u === u && v === v) && cb) { u = sample(cb, la, lo, cb.u); v = sample(cb, la, lo, cb.vv); fin[k] = 0; }
+      if (u === u && v === v) { U[k] = u * 1.94384; V[k] = v * 1.94384; }
+    }
+    ripSh = new Float32Array(n).fill(NaN); const reefSh = [];
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const k = j * g.nx + i; if (U[k] !== U[k]) continue;
+      const m = Math.max(1, Math.round(SPC[fin[k]] / Math.abs(g.dlat)));   // across the source's own spacing
+      if (i < m || j < m || i >= g.nx - m || j >= g.ny - m) continue;
+      // central difference, or one-sided where the other side is land (the reef off Palm Beach is 1-2 nm off the beach)
+      const ok = (x) => U[x] === U[x] && fin[x] === fin[k], la = g.lat0 + j * g.dlat, cx = g.dlon * 60 * Math.cos(la * Math.PI / 180), cy = g.dlat * 60;
+      const d = (a, b, span) => { const A = ok(a), B = ok(b); if (A && B) return [a, b, 2 * span]; if (B) return [k, b, span]; if (A) return [a, k, span]; return null; };
+      const dx = d(k - m, k + m, m * cx), dy = d(k - m * g.nx, k + m * g.nx, m * cy); if (!dx || !dy) continue;
+      const ux = (U[dx[1]] - U[dx[0]]) / dx[2], vx = (V[dx[1]] - V[dx[0]]) / dx[2], uy = (U[dy[1]] - U[dy[0]]) / dy[2], vy = (V[dy[1]] - V[dy[0]]) / dy[2];
+      ripSh[k] = Math.sqrt(ux * ux + uy * uy + vx * vx + vy * vy);
+      if (reefFit(-dep[k] / FATHOM, la, g.lon0 + i * g.dlon) > 0.5) reefSh.push(ripSh[k]);
+    }
+    if (reefSh.length > 10) {
+      reefSh.sort((a, b) => a - b); const top = Math.max(0.15, reefSh[Math.floor(reefSh.length * 0.95)]);   // under 0.15 kt/nm nothing is much of a rip
+      ripE = new Float32Array(n); for (let k = 0; k < n; k++) if (ripSh[k] === ripSh[k]) ripE[k] = clamp((ripSh[k] - 0.04) / (top - 0.04), 0, 1);
+    }
+  }
   const zLo = onBottom(spk) ? sp.fm / 2 : 0, zHi = onBottom(spk) ? sp.fmMax || (sp.fmBest ? sp.fmBest[1] * 1.3 : Infinity) : Infinity;
   const nbo = struct0.nbo[`${zLo}|${zHi}`] ??= normOf(bot, (k) => { const f = -dep[k] / FATHOM; return f > zLo && f <= zHi; });
   // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
@@ -4007,7 +4044,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     // no front or salinity reading here: the rest carries the score, as if that layer weren't part of it
     const wk = wAll / (wAll - (W.frt && pf !== pf ? W.frt : 0) - (W.sal && pl !== pl ? W.sal : 0));
     const base = wk * (W.brk * pb + W.chl * pc + W.bot * po + W.eddy * pe + (W.hard || 0) * ph + (pf === pf ? W.frt * pf : 0) + (pl === pl ? W.sal * pl : 0));
-    const pw = weedE ? weedE[k] : 0, pr = sp.reef ? reefFit(fm, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) * (0.7 + 0.3 * ph) : 0, pg = rigE ? rigE[k] : 0, struct = base + (1 - base) * ((sp.weed || 0) * pw + (sp.reef || 0) * pr + (sp.rig || 0) * pg);       // weed closes part of the gap to full: it can only add
+    const pw = weedE ? weedE[k] : 0, pr = sp.reef ? reefFit(fm, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon) * (0.7 + 0.3 * ph) : 0, pg = rigE ? rigE[k] : 0, prip = ripE && pr > 0 ? ripE[k] * Math.min(1, pr / 0.7) : 0, structNR = base + (1 - base) * Math.min(1, (sp.weed || 0) * pw + (sp.reef || 0) * pr + (sp.rig || 0) * pg), struct = base + (1 - base) * Math.min(1, (sp.weed || 0) * pw + (sp.reef || 0) * pr + (sp.rig || 0) * pg + (sp.rip || 0) * prip);       // weed closes part of the gap to full: it can only add
     const sw = sp.structW || 0.7;
     let s = 100 * tf * (1 - sw + sw * struct), st = null;
     if (rec) {
@@ -4016,9 +4053,10 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
       const add = (key, w, p) => { if (w && p === p) on(key, t + 100 * tf * sw * wk * w * p); };
       add('brk', W.brk, pb); add(pcC === pcC && pcC >= 0.6 * pp ? 'chl' : fxP ? 'plk' : 'chl', W.chl, pc); add('frt', W.frt, pf); add('sal', W.sal, pl);
       if (eddy) add('ssh', W.eddy, pe); add('wall', W.bot, po); add('hard', W.hard, ph);
-      if (pr > 0.02) on('reef', t + 100 * tf * sw * (struct - base));
-      if (pg > 0.02) on('rig', t + 100 * tf * sw * (struct - base));
-      if (fxW && (pw > 0 || weedClear(fxW, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon))) on('weed', t + 100 * tf * sw * (struct - base));
+      if (pr > 0.02) on('reef', t + 100 * tf * sw * (structNR - base));
+      if (pg > 0.02) on('rig', t + 100 * tf * sw * (structNR - base));
+      if (fxW && (pw > 0 || weedClear(fxW, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon))) on('weed', t + 100 * tf * sw * (structNR - base));
+      if (prip > 0.02) on('rip', t + 100 * tf * sw * (struct - base));
     }
     const on2 = (key) => { if (st) st.push([key, s]); };
     const cf = sp.clr && clr[k] === clr[k] ? Math.min(1, clr[k] / sp.clr) : fC ? fC.fit(k) : NaN;
@@ -4029,7 +4067,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     const ox = oxy[k];
     if (ox === ox) { s = Math.min(100, s * (sp.ox === 'up' ? 1 + 0.1 * clamp((OX_UP - ox) / 2, 0, 1) : 1 - 0.5 * clamp((OX_DN - ox) / 1.5, 0, 1))); on2('ox'); }
     const ml = mix[k]; if (ml === ml) { s = Math.min(100, s * mldFit(ml)); on2('mld'); }
-    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, ox, ml, sal: sal[k], frt: frt[k] });
+    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, prip, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
     if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
@@ -4086,6 +4124,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (cur[k] === cur[k]) why.push(`${cur[k].toFixed(1)} kt current`);
     if (pb > 0.6 && sp.w.brk) why.push('on a temp break'); if (pc > 0.6 && sp.w.chl) why.push(pp > 0.6 && !(lchl[k] === lchl[k]) ? 'plankton edge' : 'color edge'); if (po > 0.6) why.push('steep bottom / canyon wall'); if (pe > 0.6 && sp.w.eddy) why.push('eddy edge'); if (pf > 0.6) why.push('on a front'); if (pr > 0.5) why.push('on the reef edge'); if (rig) why.push(`${rig.nm < 1.5 ? 'at' : `${Math.round(rig.nm)} nm from`} ${rig.r[2] ? `the ${rig.r[2]} rig` : 'a deepwater rig'}`); if (weed) why.push(weed.nm < 1.5 ? 'on floating weed' : 'floating weed close by'); if (pl > 0.6) why.push('salinity edge'); if (ox < OX_UP - 0.5 && sp.ox === 'up') why.push('low oxygen below'); if (ox < OX_DN && sp.ox === 'dn') why.push('low oxygen'); if (ml < MLD_LO - 25) why.push('shallow mixed layer'); if (ph > 0.6) why.push('on charted reefs / wrecks');
     if (gb > 0.75) why.push('right bottom');
+    if (rec.prip > 0.5) why.push('on a rip over the reef');
     if (RB && RB.add[k] > 4) { const r = RB.use[RB.who[k]]; why.push(`catch report ${repAgo(r.t, true)}: ${r.n} ${r.sp === 'sail' ? 'sails' : 'bites'}`); }
     if (md > 0.75) why.push('mud bottom');
     if (sp.clr && clr[k] === clr[k]) why.push(`${Math.round(clr[k])} ft visibility`);
@@ -10896,8 +10935,8 @@ const WHYP = { on: false };
     <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
     <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
   $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
-  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
-  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rip: 'Rip over the reef', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', rip: 'shear', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
   const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy', weed: 'weed' };
   const dF = (t) => `${t.toFixed(1)}°F`;
   const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
