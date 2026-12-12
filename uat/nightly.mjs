@@ -128,7 +128,11 @@ const PICKS = (k) => `(() => { const k = ${JSON.stringify(k)}, sp = SPECIES[k], 
     if (fm < sp.fm * 0.5) bad.push('far too shallow: ' + Math.round(fm) + ' fm, needs ' + sp.fm + ' ' + t);
     if (sp.surfW !== 0 && !sp.bottom && (s.d.T < sp.t[0] || s.d.T > sp.t[3])) bad.push('water ' + s.d.T.toFixed(0) + 'F outside its range ' + t);
     if (s.d?.bot && s.score >= 50 && (s.d.bot.T < sp.bot[0] || s.d.bot.T > sp.bot[3])) bad.push('bottom ' + s.d.bot.T.toFixed(0) + 'F outside its range but scored ' + s.score + ' ' + t);
-    if (!s.why?.length) bad.push('no reasons given ' + t); }
+    if (!s.why?.length) bad.push('no reasons given ' + t);
+    // v309: offshore fish on the beach (El Salvador sails 5-8 nm off in 20 fm). Same rule as the app: 100 fm inside 3 nm, and
+    // off the Pacific coast of the Americas 50 fm inside 15 nm
+    if (sp.offs) { let sh = 99; for (let r = 0.5; r <= 15 && sh === 99; r += 0.5) for (let a = 0; a < 360; a += 20) { const y = s.lat + r / 60 * Math.cos(a * Math.PI / 180), x = s.lon + r / 60 * Math.sin(a * Math.PI / 180) / Math.cos(s.lat * Math.PI / 180); if (!(depthAt(y, x) < 0)) { sh = r; break; } }
+      if ((sh < 3 && fm < 100) || (oceanAt(home[1], home[2]) === 'pac' && sh < 15 && fm < 50)) bad.push('offshore fish too close to the beach: ' + sh + ' nm, ' + Math.round(fm) + ' fm ' + t); } }
   return { n: L.length, top: L[0]?.score ?? null, at: L[0] ? [+L[0].lat.toFixed(2), +L[0].lon.toFixed(2), Math.round(L[0].d.fm)] : null, bad }; })()`;
 async function picks(zone) {
   const keys = await app(`(()=>{const h=PORTS.find(x=>x[0]===S.home);return speciesFor(oceanAt(h[1],h[2]),h[1],h[2],true).map(([k])=>k)})()`), out = {};

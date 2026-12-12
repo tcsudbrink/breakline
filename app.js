@@ -3983,6 +3983,11 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
   // runoff edge out to a pick 3 nm off Punta Coyote): none within 2 nm of land, full from 7 nm. Eddies: none on the shelf.
   const shore = sp.offs ? shoreNm(g, dep) : null;
+  // v309 (Tyler: "Some of these pacific spots in El Salvador are literally right on the shoreline... you can't fish from the
+  // shore for a sailfish"): live sailfish picks off Bahia del Sol sat in 20-27 fm, 5-8 nm off the beach, on the shelf. Off the
+  // Pacific coast of the Americas the fleets run to the shelf edge and beyond for billfish, tuna and mahi, so offshore fish
+  // there need 50 fm unless they are 15+ nm out. Everywhere, offshore fish need 100 fm inside 3 nm of land (steep islands
+  // like Kona keep their close-in water; a shallow beach doesn't).
   const raw = (a, isEddy) => { if (!shore && !isEddy) return a; for (let k = 0; k < n; k++) { const f = shore ? clamp((shore[k] - 2) / 5, 0, 1) : 1; a[k] *= isEddy && !(dep[k] < -55 * FATHOM) ? 0 : f; } return a; };
   const e0 = { brk: raw(gT), chl: raw(grad(lchl)) };             // the edges themselves, unspread: the Why here playback lights them up
   const brk = maxFilter(g, e0.brk, r), chlE = maxFilter(g, e0.chl, r), bot = maxFilter(g, grad(dep.map((z) => (z < 0 ? -z / FATHOM : NaN))), sp.drop ? Math.max(1, Math.round(1.5 / Math.abs(g.dlat * 60))) : r);   // deep drop: you need to be on the wall itself
@@ -4024,6 +4029,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf, nbo: {}, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne], weed: [e0.weed, 1] } };
   })());
   const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf } = struct0;
+  const ePac = !!hpN && oceanAt(hpN[1], hpN[2]) === 'pac';   // v309: see the note at shore above
   // v270: rips over the reef (Florida sailfish): HF radar current shear, scaled to the strongest over the reef that day
   let ripE = null, ripSh = null;
   // HF radar first (1 km, then 6 km); where it's down (SE Florida, Dec 11 2026) the satellite/model currents, ~5 nm: they
@@ -4173,7 +4179,11 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, prip, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
-    if (shore) s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
+    if (shore) {
+      if (shore[k] < 3 && fm < 100) return NaN;
+      if (ePac && shore[k] < 15 && fm < 50) return NaN;
+      s *= 0.5 + 0.5 * clamp((shore[k] - 1) / 5, 0, 1);
+    }
     // v221: surface fish fade out over the shallower half of their minimum depth (it was a straight 75% off one foot inside it)
     const bass = sp.winSal && winterSal(sp) ? bassDepth(g.lat0 + Math.floor(k / g.nx) * g.dlat) : null, fm0 = bass ? bass[0] : swMA ? 150 : sp.fm;
     if (fm < fm0) { if (sp.fmHard) return NaN; s *= sp.bottom ? 0.25 : Math.max(0.25, 1 - 1.5 * (1 - fm / fm0)); }   // fmHard: too shallow to drop for them at all
