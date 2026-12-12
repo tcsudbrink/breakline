@@ -415,11 +415,12 @@ function form() {
     <div class="row2"><span class="lbl">${tx('Leaving from')}</span><button type="button" class="port-btn" id="dayPort">${esc(S.home || tx('Pick a port'))}</button></div>
     <div class="dp-two"><label>${tx('Leave')}<input type="time" id="dayLeave" step="900" value="${OPT.leave || autoLeave(d)}"></label><label>${tx('Back by')}<input type="time" id="dayBack" step="900" value="${OPT.back}"></label></div>
     <div class="dp-two"><label>${tx('Cruise, kt')}<input type="number" id="dayKts" min="3" max="80" value="${BOAT.kts}"></label><label>${tx('Max run, nm')}<input type="number" id="dayRun" min="20" max="200" step="5" value="${S.maxRun}"></label></div>
-    <label><input type="checkbox" id="dayA"${wantOut() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way out')}</label>
+    ${noBot() ? '' : `<div class="row2"><span class="lbl">${tx('Bottom fishing?')}</span><span class="bt-tabs dp-yn">${[[1, 'Yes'], [0, 'No']].map(([v, l]) => `<button type="button" data-yn="${v}" class="${!!v === (wantOut() || wantHome()) ? 'on' : ''}" aria-pressed="${!!v === (wantOut() || wantHome())}">${tx(l)}</button>`).join('')}</span></div>`}
+    <label${!noBot() && !(wantOut() || wantHome()) ? ' hidden' : ''}><input type="checkbox" id="dayA"${wantOut() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way out')}</label>
     <label><input type="checkbox" id="dayT"${OPT.troll ? ' checked' : ''}> ${tx('Fish the surface')}</label>
     <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx('How')}</span><select id="dayHow"><option value="troll"${kite() ? '' : ' selected'}>${tx('Troll')}</option><option value="kite"${kite() ? ' selected' : ''}>${tx('Kite fish (plan the drifts)')}</option></select></div>
     ${noDeep() ? '' : `<label><input type="checkbox" id="dayX"${OPT.deep ? ' checked' : ''}> ${tx('Midday deep drop: sword or golden tile')}</label>`}
-    <label><input type="checkbox" id="dayB"${wantHome() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way home')}</label>
+    <label${!noBot() && !(wantOut() || wantHome()) ? ' hidden' : ''}><input type="checkbox" id="dayB"${wantHome() ? ' checked' : ''}${noBot() ? ' disabled' : ''}> ${tx('Bottom drop on the way home')}</label>
     ${noBot() ? `<p class="hint">${tx("We don't score reef and bottom fish on this coast yet.")}</p>` : ''}
     <div class="row2"${wantOut() || wantHome() ? '' : ' hidden'}><span class="lbl">${tx('Bottom fish')}</span><select id="dayBot">${opt('bot')}</select></div>
     <div class="row2"${(wantOut() || wantHome()) && (OPT.troll || OPT.deep) ? '' : ' hidden'}><span class="lbl">${tx('Each drop')}</span><select id="dayDrop">${[0.5, 0.75, 1, 1.5, 2, 3].map((h) => `<option value="${h}"${OPT.drop === h ? ' selected' : ''}>${dur(h * H)}</option>`).join('')}</select></div>
@@ -428,6 +429,12 @@ function form() {
     <div class="row2"${OPT.troll ? '' : ' hidden'}><span class="lbl">${tx(kite() ? 'Kite fish for' : 'Troll for')}</span><select id="dayTop">${opt('top')}</select></div>`;
   const q = (id, f) => { $id(id).onchange = () => { f($id(id)); saveOpt(); }; };
   $id('dayForm').querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => { DP.day = +b.dataset.d; form(); }; });
+  // v265 (Tyler: "just say whether you want to go bottom fishing yes / no"): one tap turns both bottom drops on or off; Yes brings back the last pair
+  $id('dayForm').querySelectorAll('[data-yn]').forEach((b) => { b.onclick = () => {
+    if (b.dataset.yn === '1') { if (!OPT.out && !OPT.home) { const w = OPT.botWas || { out: true, home: true }; OPT.out = w.out; OPT.home = w.home; if (!OPT.out && !OPT.home) OPT.out = OPT.home = true; } }
+    else if (OPT.out || OPT.home) { OPT.botWas = { out: OPT.out, home: OPT.home }; OPT.out = OPT.home = false; }
+    saveOpt(); form();
+  }; });
   $id('dayPort').onclick = (e) => { e.stopPropagation(); $id('dayPanel').hidden = true; $id('homeTop').click(); };
   q('dayLeave', (x) => { OPT.leave = x.value === autoLeave(DP.day) ? '' : x.value; }); q('dayBack', (x) => { OPT.back = x.value || '16:00'; x.value = OPT.back; });
   q('dayKts', (x) => { $id('rtKts').value = x.value; $id('rtKts').onchange(); x.value = BOAT.kts; });

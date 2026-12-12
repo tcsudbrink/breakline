@@ -1124,3 +1124,7 @@ body.whyplay #pickBar, body.whyplay #foot, body.whyplay #status { display: none 
 /* v264: rough water in a spot popup */
 .pp-rough { color: #ff7a7a; font-weight: 600; margin: 4px 0 6px; font-size: 13px; }
 .ppNow .rough b { color: #ff7a7a; }
+
+/* v265: Plan my day bottom fishing yes/no */
+.dp-yn { margin: 0; flex: 0 0 auto; width: 120px; }
+.dp-yn button { font-size: 12px; padding: 4px 6px; }
