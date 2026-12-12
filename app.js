@@ -10941,7 +10941,8 @@ const WHYP = { on: false };
     const d = s.d, nm = tx(SPECIES[spk].label).replace(/ \(.*\)$/, '').toLowerCase(), steps = [];
     d.steps.cut = d.steps.some(([k, t], j) => k === 'cur' && j && Math.round(t) < Math.round(d.steps[j - 1][1]));
     WHYP.spk = spk; let was = 0; for (const [key, t] of d.steps) { const total = Math.round(t); steps.push({ key, total, delta: total - was, txt: line(key, d, nm) }); was = total; }
-    steps.push({ key: 'end', total: s.score, delta: 0, txt: `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: nm })} ${leftOut(d, nm, spk)}`.trim() });
+    // v273 (Tyler): the playback ends by saying a score is the best water on the chart, not a promise of fish
+    steps.push({ key: 'end', total: s.score, delta: 0, txt: `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: nm })} ${leftOut(d, nm, spk)} ${tx("That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.", { f: nm })}`.replace(/\s+/g, ' ').trim() });
     Object.assign(WHYP, { on: true, s, spk, steps, i: 0, play: true, img: null, cache: new Map(), prod: S.prod });
     $('wyT').textContent = `${tx('Why here')} · #${i + 1} ${tx(SPECIES[spk].label)}`;
     $('wyDots').innerHTML = steps.map((x, k) => `<i data-k="${k}" title="${esc(tx(NAME[x.key]))}"></i>`).join('');
@@ -11005,9 +11006,10 @@ const WHYP = { on: false };
     g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.__y = 240; fit(info.title, 800, 64, W - 120); g.fillStyle = '#9fd8f5'; g.__y = 300; fit(info.sub, 600, 38, W - 120);
     g.textAlign = 'left'; g.globalAlpha = i ? ease(into / 0.4) : 1; g.fillStyle = '#fff'; g.__y = 1290; fit(q.name, 800, 60, q.delta == null ? W - 192 : W - 380);
     if (q.delta != null) { g.textAlign = 'right'; font(800, 64); g.fillStyle = q.delta > 0 ? '#7fe3a1' : q.delta < 0 ? '#ff9c8a' : '#93a7ba'; g.fillText(q.delta > 0 ? `+${q.delta}` : q.delta < 0 ? `−${-q.delta}` : '+0', W - 96, 1290); g.textAlign = 'left'; }
-    g.fillStyle = '#dbe8f3'; font(500, 40); const rows = [''];
+    const last = q.key === 'end' && i > 0;   // v273: the closing card carries the 'not a promise' line: smaller, 4 rows, still above the bar
+    g.fillStyle = '#dbe8f3'; font(500, last ? 34 : 40); const rows = [''];
     for (const w of q.txt.split(' ')) { const x = rows[rows.length - 1], y = x ? `${x} ${w}` : w; if (g.measureText(y).width > W - 192) rows.push(w); else rows[rows.length - 1] = y; }
-    rows.slice(0, 3).forEach((x, j) => g.fillText(x, 96, 1352 + j * 52)); g.globalAlpha = 1;
+    rows.slice(0, last ? 4 : 3).forEach((x, j) => g.fillText(x, 96, 1352 + j * (last ? 44 : 52))); g.globalAlpha = 1;
     g.textAlign = 'center'; g.fillStyle = '#35c2ff'; font(700, 36); g.fillText('breaklinefishing.com', W / 2, 1630); if (!i) return;      // the opening card has no score bar yet
     const tot = q.from + (q.to - q.from) * ease((into - 0.25) / 0.8), bw = W - 192 - 190; g.fillStyle = 'rgba(255,255,255,.15)'; g.beginPath(); g.roundRect(96, 1512, bw, 24, 12); g.fill();
     if (tot > 0.5) { const b = g.createLinearGradient(96, 0, 96 + bw, 0); b.addColorStop(0, '#f0745f'); b.addColorStop(1, '#fbe36a'); g.fillStyle = b; g.beginPath(); g.roundRect(96, 1512, Math.max(24, bw * tot / 100), 24, 12); g.fill(); }
@@ -11038,7 +11040,7 @@ const WHYP = { on: false };
     const info = { num: String(num), title: tx('Why fish here for {f}?', { f: lbl.toLowerCase() }), sub: `${S.home.replace(/ \(.*\)$/, '')} · ${day}` };
     const segs = []; let t = 0; const seg = (x, len) => { segs.push({ ...x, a: t, b: t += len }); };
     seg({ key: 'end', name: tx('Spot #{n}: {s}/100', { n: num, s: s.score }), txt: tx("Here's what the water says."), delta: null, from: 0, to: 0 }, 2.4);
-    let was = 0; for (const x of steps) { const end = x.key === 'end'; seg({ key: x.key, name: tx(NAME[x.key]), txt: end ? tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: lbl.toLowerCase() }) : x.txt, delta: end ? null : x.delta, from: was, to: x.total }, end ? 3.4 : clamp(1.2 + x.txt.length * 0.026, 2.2, 3.6)); was = x.total; }
+    let was = 0; for (const x of steps) { const end = x.key === 'end'; seg({ key: x.key, name: tx(NAME[x.key]), txt: end ? `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: lbl.toLowerCase() })} ${tx("That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.", { f: lbl.toLowerCase() })}` : x.txt, delta: end ? null : x.delta, from: was, to: x.total }, end ? 5.6 : clamp(1.2 + x.txt.length * 0.026, 2.2, 3.6)); was = x.total; }
     const T = { segs, dur: t }, cv = document.createElement('canvas'); cv.width = sc.W; cv.height = sc.H; const g = cv.getContext('2d', { alpha: false }), fps = 24, N = Math.round(t * fps);
     let cfg = null; for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42002a']) { const q = { codec, width: sc.W, height: sc.H, bitrate: 7e6, framerate: fps, avc: { format: 'avc' } }; if ((await VideoEncoder.isConfigSupported(q).catch(() => null))?.supported) { cfg = q; break; } }
     if (!cfg) throw new Error('no H.264 encoder');

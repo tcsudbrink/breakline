@@ -373,6 +373,7 @@
         'Bottom fishing?': 'Pesca de fundo?', 'Yes': 'Sim', 'No': 'Não',
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
+        "That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.": "Eso no quiere decir que vayan a estar ahí, pero son las mejores condiciones que encontramos en la carta para {f}.",
         "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape.": "El aleta amarilla rara vez se pesca del lado de Florida de la Corriente aquí: el atún que normalmente se pesca es aleta negra. Por eso los puntos solo están en las Bahamas o cerca de la boya Canaveral East (41010), a 120 millas del cabo.",
         "Catch reports": "Reportes de pesca",
         "Catch report": "Reporte de pesca",
@@ -628,6 +629,7 @@
       STR: {
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
+        "That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.": "Isso não quer dizer que eles vão estar lá, mas são as melhores condições que encontramos na carta para {f}.",
         "Yellowfin are rarely caught on Florida's side of the Stream here: blackfin are the tuna you usually catch. So the picks are only over in the Bahamas or around the Canaveral East buoy (41010), 120 miles off the Cape.": "A albacora-laje raramente é pescada do lado da Flórida da Corrente aqui: o atum que você costuma pescar é a albacorinha. Por isso os pontos ficam só nas Bahamas ou perto da boia Canaveral East (41010), a 120 milhas do cabo.",
         "Catch reports": "Relatos de pesca",
         "Catch report": "Relato de pesca",
