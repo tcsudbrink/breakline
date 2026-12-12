@@ -3689,6 +3689,10 @@ SPECIES.white.fmFloor = 15;
 // v315 (Tyler: "you can do 10 fathoms for sailfish, they can be in there for sure"): no sailfish pick inside 10 fm, Atlantic or
 // Pacific; between 10 fm and their minimum (15 fm Atlantic, 20 fm Pacific) the usual fade applies. The beach rules still apply.
 SPECIES.sailA.fmFloor = SPECIES.sailP.fmFloor = 10;
+// v316 (Tyler: "15 fathoms would definitely be a more likely pick though"; "I just don't want the sailfish in Costa Rica to be on
+// the rocks"): Pacific sails score fully from 15 fm (was 20), like the Atlantic, so 10-15 fm keeps half to all of its score. Set
+// after the offs flags, so they keep the beach rules: off Costa Rica 100 fm inside 10 nm and 50 fm inside 20 nm (v314).
+SPECIES.sailP.fm = 15;
 Object.assign(SPECIES.yellowfin, { rig: 0.4, rigOut: 5.4 }); Object.assign(SPECIES.blue, { rig: 0.2, rigOut: 2.7 });
 const RIG_IN = 1.1, rigWorth = (nm, m, out) => (m < RIG_DEEP ? 0 : (0.6 + 0.4 * clamp((m - RIG_DEEP) / 900, 0, 1)) * clamp((out - nm) / (out - RIG_IN), 0, 1));
 const rigBest = (la, lo, out) => { const cl = Math.cos(la * Math.PI / 180); let best = null, v = 0; for (const r of RIGS || []) { if (r[3] < RIG_DEEP) break; const nm = Math.hypot((r[0] - la) * 60, (r[1] - lo) * 60 * cl); if (nm < out && rigWorth(nm, r[3], out) > v) { v = rigWorth(nm, r[3], out); best = { nm, r }; } } return best; };
