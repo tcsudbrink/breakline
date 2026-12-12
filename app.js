@@ -618,7 +618,7 @@ const store = {
   set: (k, v) => { localStorage.setItem('breakline.' + k, JSON.stringify(v)); if (SYNC_KEYS.includes(k)) ACCT_HOOK.settings?.(); },
 };
 // Settings saved to the signed-in account (everything else stays on this device)
-const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepth', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish', 'spotIcons'];
+const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepthBy', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish', 'spotIcons'];
 const ACCT_HOOK = {};
 const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
@@ -629,7 +629,7 @@ const S = {
   range: {}, auto: true,
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, rigs: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
-  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90), fishDepth: store.get('fishDepth', [null, null]),
+  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
@@ -696,6 +696,17 @@ function hourAdd(iso, h) { const d = new Date(iso); d.setUTCHours(d.getUTCHours(
 const nice = (s) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const niceHour = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', timeZone: 'America/New_York' }) + ' ET';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// v311 (Tyler: "Yes, per fish"): the Where to fish depth limit is kept for each fish (and for each mix), so a shallow
+// limit set for sailfish no longer hides blue marlin. The old single limit carries over to the fish that was picked.
+let DEPBY = store.get('fishDepthBy', null);
+if (!DEPBY || typeof DEPBY !== 'object' || Array.isArray(DEPBY)) {
+  DEPBY = {}; const old = store.get('fishDepth', null);
+  if (Array.isArray(old) && (old[0] != null || old[1] != null)) { DEPBY[S.mix ? `mix:${S.mix}` : S.species] = old; store.set('fishDepthBy', DEPBY); }
+}
+const depKey = () => (S.mix ? `mix:${S.mix}` : S.species);
+const depFor = (k) => DEPBY[k] || [null, null];
+Object.defineProperty(S, 'fishDepth', { get: () => depFor(depKey()), set: (v) => { const k = depKey(); if (v && (v[0] != null || v[1] != null)) DEPBY[k] = v; else delete DEPBY[k]; } });
 
 function ddm(v, pos, neg) {
   const h = v >= 0 ? pos : neg; v = Math.abs(v);
@@ -3878,6 +3889,7 @@ function swfNear(la, lo, nm) {
   return best;
 }
 function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: score it on a normal day's temps (v262)            // rank(cell, score): pick and order the spots by this instead
+  const fdK = S.mix ? S.fishDepth : depFor(spk);   // v311: the depth limit for this fish (a mix uses its own)
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[spk] || SPECIES.yellowfin, spk);   // nudged by your logged catches
   if (!sst) return null;
   // work on a ~2-3 km grid over the SST window
@@ -3902,7 +3914,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || winterSal(sp) ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank && !clim) return hit;                                          // same data, same species, same view: nothing to redo
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -4277,7 +4289,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     // v307: a surveyed ledge is its own structure: it may sit 3 nm from a charted pick (8 nm between two of a kind)
     const sk = srv(k); if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < (sk !== !!s.srv ? 3 : 8))) continue;
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
-    const fmK = swDep && swDep[k] ? swDep[k] : -dep[k] / FATHOM, [dMin, dMax] = S.fishDepth;  // your depth range, if set
+    const fmK = swDep && swDep[k] ? swDep[k] : -dep[k] / FATHOM, [dMin, dMax] = fdK;  // your depth range for this fish, if set
     if ((dMin != null && fmK < dMin) || (dMax != null && fmK > dMax)) continue;
     const rec = {}; cell(k, rec); const { pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, ox, ml, md, gb } = rec, rig = pg > 0.02 ? rigBest(la, lo, sp.rigOut) : null;
     let weed = null;                                             // the sighting that counted
@@ -4438,7 +4450,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, String(S.fishDepth), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
+const poolKey = (grp) => [grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, JSON.stringify(DEPBY), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const box = fishBox, my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -4488,9 +4500,10 @@ function rankRow({ k, o }) {
 // nothing in the run scores over 25: say which thing rules it out, if one does
 function rankNone(o, sp, deg) {
   const { dep, bot } = o.fishX, T = o.fishT.v, sea = o.fishSea?.v; let n = 0, bt = -1, bT = NaN, bb = -1, bB = NaN;
+  const fd = S.mix ? S.fishDepth : depFor(Object.keys(SPECIES).find((x) => SPECIES[x] === sp));
   for (let k = 0; k < T.length; k++) {
     const fm = -dep[k] / FATHOM; if (!(fm >= sp.fm) || (sp.fmMax && fm > sp.fmMax) || (sea && !(sea[k] <= S.maxRun))) continue;
-    if (S.fishDepth[0] != null && fm < S.fishDepth[0] || S.fishDepth[1] != null && fm > S.fishDepth[1]) continue;
+    if (fd[0] != null && fm < fd[0] || fd[1] != null && fm > fd[1]) continue;
     n++; if (T[k] === T[k]) { const f = tempFit(T[k], sp.t); if (f > bt) { bt = f; bT = T[k]; } }
     if (bot && bot[k] === bot[k]) { const f = tempFit(bot[k], sp.bot); if (f > bb) { bb = f; bB = bot[k]; } }
   }
@@ -6533,6 +6546,7 @@ spSel.onchange = () => {
   S.mix = spSel.value.startsWith('mix:') ? spSel.value.slice(4) : null; store.set('mix', S.mix);
   if (S.mix) offshoreBase(); else { S.species = spSel.value; store.set('species', S.species); store.set(`species_${spOcean}`, S.species); }
   syncAnaSpecies(); queueHiDem();
+  depBoxes();   // v311: each fish has its own depth limit
   buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw();
   if ((S.prod === 'fish' || S.prod === 'ana') && fxNeeded().length) { status(`Updating picks for ${(SPECIES[S.species] || {}).label || 'this species'}…`); refresh(); }
 };
@@ -6553,7 +6567,7 @@ const depBoxes = () => { $('depMin').value = fmBox(S.fishDepth[0]); $('depMax').
 depBoxes();
 const depChange = () => {
   const v = (x) => (x.value === '' ? null : fmUnbox(Math.max(0, +x.value)));
-  S.fishDepth = [v($('depMin')), v($('depMax'))]; store.set('fishDepth', S.fishDepth); buildFish(); chart.draw();
+  S.fishDepth = [v($('depMin')), v($('depMax'))]; store.set('fishDepthBy', DEPBY); buildFish(); chart.draw();
 };
 $('depMin').onchange = depChange; $('depMax').onchange = depChange;
 function stepTime(dir) {
@@ -8195,7 +8209,7 @@ function applySettings(st) {
     if (Array.isArray(st.tdOff)) { $('tdOffA').value = st.tdOff[0] || ''; $('tdOffB').value = st.tdOff[1] || ''; fire($('tdOffA')); }
     if (st.home && st.home !== S.home && PORTS.some((x) => x[0] === st.home)) { hp.value = st.home; fire(hp); }
     if (st.maxRun && st.maxRun !== S.maxRun) { $('maxRun').value = st.maxRun; fire($('maxRun'), 'input'); fire($('maxRun')); }
-    if (Array.isArray(st.fishDepth)) { S.fishDepth = st.fishDepth; depBoxes(); fire($('depMin')); }
+    if (st.fishDepthBy && typeof st.fishDepthBy === 'object' && !Array.isArray(st.fishDepthBy)) { DEPBY = { ...st.fishDepthBy }; store.set('fishDepthBy', DEPBY); depBoxes(); buildFish(); }   // v311: per fish
     if (st.species && (S.mix || st.species !== S.species) && [...spSel.options].some((o) => o.value === st.species)) { spSel.value = st.species; fire(spSel); }
     if (st.fw && typeof st.fw === 'object') { store.set('fw', st.fw); fwLoad(); fwToUi(); }
     if (st.zoneHome && typeof st.zoneHome === 'object') { Object.assign(zoneHome, st.zoneHome); store.set('zoneHome', zoneHome); }

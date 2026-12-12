@@ -1207,3 +1207,4 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 }
 /* credits clear WCAG AA (was 4.37:1) */
 .credits { opacity: 1; color: #8796a6; }
+.dep-note { margin: -2px 0 6px; font-size: 0.7188rem; }

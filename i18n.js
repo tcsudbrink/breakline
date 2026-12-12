@@ -627,6 +627,7 @@
         "A Go, Caution or No-go for crossing your home inlet, from the wind, seas and tide against your boat's limits. The Outlook's weather and fishing scores show either way.": 'Un Sí, Precaución o No para cruzar tu bocana base, según el viento, las olas y la marea frente a los límites de tu bote. Las puntuaciones de clima y pesca del Pronóstico se muestran de todos modos.',
         'weather': 'clima', '· fishing': '· pesca',
         // v308: Jump to search
+        'Saved separately for each fish.': 'Se guarda por separado para cada pez.',
         'Your areas': 'Tus zonas', 'Search areas and ports': 'Buscar zonas y puertos', 'Search areas and ports to jump to': 'Buscar zonas y puertos para ir',
         'Close Jump to': 'Cerrar Ir a', 'Areas': 'Zonas', 'Ports': 'Puertos', 'Nothing by that name. Try a town, an inlet or a country.': 'Nada con ese nombre. Prueba un pueblo, una bocana o un país.',
         // v306 (round 21): Outlook, Best times, Plan my day
@@ -1458,6 +1459,7 @@
         "A Go, Caution or No-go for crossing your home inlet, from the wind, seas and tide against your boat's limits. The Outlook's weather and fishing scores show either way.": 'Um Sim, Cuidado ou Não para cruzar sua barra base, pelo vento, mar e maré comparados aos limites do seu barco. As notas de tempo e pesca da Previsão aparecem de qualquer jeito.',
         'weather': 'tempo', '· fishing': '· pesca',
         // v308: Jump to search
+        'Saved separately for each fish.': 'Salvo separadamente para cada peixe.',
         'Your areas': 'Suas áreas', 'Search areas and ports': 'Buscar áreas e marinas', 'Search areas and ports to jump to': 'Buscar áreas e marinas para ir',
         'Close Jump to': 'Fechar Ir para', 'Areas': 'Áreas', 'Ports': 'Marinas', 'Nothing by that name. Try a town, an inlet or a country.': 'Nada com esse nome. Tente uma cidade, uma barra ou um país.',
         // v306 (round 21): Outlook, Best times, Plan my day
