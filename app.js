@@ -1833,8 +1833,10 @@ function weedPts() {
   return WEED?.pts || [];
 }
 // What the weed layer can say about the screen right now (never a silent blank)
+// v308: the chart is on weed water (the Atlantic side; the Pacific side of Central America sits inside the weed box too)
+const weedHere = () => { const c = map.getCenter(); return !!weedWin() && oceanAt(c.lat, c.lng) === 'atl'; };
 function weedNote() {
-  if (!weedWin()) return 'Weedlines cover the Atlantic, Gulf and Caribbean only (NOAA AOML sargassum).';
+  if (!weedHere()) return 'Weedlines cover the Atlantic, Gulf and Caribbean only (NOAA AOML sargassum).';
   if (map.getZoom() < WEED_MINZ) return 'Zoom in a little to see weed.';
   if (!WEED) return null;
   const vb = map.getBounds(), n = weedPts().filter((p) => vb.contains([p[0], p[1]])).length, l = PRODUCTS[S.prod].sst && !S.date ? likelyWeed().length : 0;
@@ -1845,7 +1847,7 @@ function weedSideLoad(my) {
   const draw = () => { if (my === loading) chart.draw(); };
   const note = () => { if (my !== loading || !S.weedOnly) return; const t = weedNote(); if (t) status(t); };
   firstDraw.then(() => {
-    if (map.getZoom() < WEED_MINZ || !weedWin()) { note(); return; }
+    if (map.getZoom() < WEED_MINZ || !weedHere()) { note(); return; }
     const wt = setTimeout(() => { if (my === loading && S.weedOnly && !weedCovers()) status('Loading weedlines from NOAA AOML…'); }, 600);
     const ws = setTimeout(() => { if (my === loading && S.weedOnly && !weedCovers()) status("NOAA AOML is slow with the weed data. Still trying. Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); }, 15000);
     loadWeed().finally(() => { clearTimeout(wt); clearTimeout(ws); drawLegend(); if (/^(Loading weedlines|NOAA AOML is slow)/.test($('status').textContent)) status(''); }).then(() => { draw(); if (S.weedOnly) drawLegend(); setTimeout(note, 800); }, (e) => { console.warn('weed', e); if (my === loading && S.weedOnly) status("Weed data didn't load (NOAA AOML isn't answering). Tap here to try again.", true, () => { WEED_KEY = ''; weedSideLoad(loading); }); });
@@ -1864,6 +1866,7 @@ function likelyWeed() {
     const la = (sg.a[0] + sg.b[0]) / 2, lo = (sg.a[1] + sg.b[1]) / 2, cl = Math.cos(la * Math.PI / 180);
     const dy = sg.b[0] - sg.a[0], dx = (sg.b[1] - sg.a[1]) * cl, L = Math.hypot(dx, dy); if (!L) continue;
     const ex = -dy / L, ey = dx / L;                                           // unit normal (east, north)
+    if (oceanAt(la, lo) !== 'atl') continue;   // v308 (Tyler: "There's no weed in the pacific"): sargassum is an Atlantic, Gulf and Caribbean thing
     const zz = depthAt(la, lo); if (!(zz === zz && zz < -30 * FATHOM)) continue;   // break lines on shallow bank edges are bottom, not weed
     const c0 = curAt(la, lo, true); if (!c0) continue;
     const km = /HF/.test(c0[2]) ? 3 : 12, d = km / 111;
@@ -2366,7 +2369,7 @@ function drawLegend() {
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
   // v281 (Tyler: "put the weedline icons in the bottom of the slider like you do some other of our legend items")
-  const WL = S.weedOnly || (S.ov.weed && PRODUCTS[S.prod]?.sst) ? [['weed0', WD(0)], ['weed1', WD(1)], ['weed2', WD(2)], ['weed7', 'Earlier this week'], ['weedL', 'Likely weedline']] : [];
+  const WL = (S.weedOnly || (S.ov.weed && PRODUCTS[S.prod]?.sst)) && weedHere() ? [['weed0', WD(0)], ['weed1', WD(1)], ['weed2', WD(2)], ['weed7', 'Earlier this week'], ['weedL', 'Likely weedline']] : [];
   const LK = [...WL, ...(TL ? [['tl', 'Temp break']] : []), ...(PL ? [['pl', 'Plankton edge']] : [])]; lk.hidden = S.prod !== 'ana' && !LK.length;
   if (!lk.hidden) lk.innerHTML = [...LK, ...(S.prod !== 'ana' ? [] : [...(TL ? [] : [['brk', 'Temp break']]), ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']])].map(([k, t]) => `<span class="k-${k}"><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
@@ -6952,9 +6955,72 @@ for (const [label, keys] of ZONE_GROUPS) {
   for (const k of keys.slice().sort((a, b) => ZONES[a].label.localeCompare(ZONES[b].label, 'en'))) { const o = document.createElement('option'); o.value = k; o.textContent = ZONES[k].label; og.appendChild(o); }
   zs.appendChild(og);
 }
+// v308 (Tyler: "have jump to store your commonly looked at areas up top"): the areas you jump to or spend time on
+// go in a "Your areas" group at the top of the list. A jump counts 2; looking around an area counts 1, once a session.
+const ZU_MAX = 4, zuSeen = new Set();
+function zuBump(k, n) {
+  if (!ZONES[k]) return;
+  const u = store.get('zoneUse', {}), now = Date.now();
+  u[k] = { n: (u[k]?.n || 0) + n, t: now };
+  // old visits fade: halve everything not looked at in 60 days, drop what falls to nothing
+  for (const [x, v] of Object.entries(u)) if (now - v.t > 60 * 864e5) { v.n = Math.floor(v.n / 2); v.t = now; if (!v.n) delete u[x]; }
+  store.set('zoneUse', u); zuFill();
+}
+const zuTop = () => { const u = store.get('zoneUse', {}); return Object.keys(u).filter((k) => ZONES[k] && u[k].n >= 2).sort((a, b) => u[b].n - u[a].n || u[b].t - u[a].t).slice(0, ZU_MAX); };
+function zuFill() { if (!zpBox.hidden) zpRender(); }
+// The panel: search every area (name, group) and every port (name, its area); with no search, your areas, then every group
+const zpBtn = $('zoneBtn'), zpBox = $('zonePick'), zpQ = $('zpSearch'), zpL = $('zpList');
+const T = (x) => (window.BL_I18N ? BL_I18N.t(x) : x);
+const zGroup = {}; for (const [g, ks] of ZONE_GROUPS) for (const k of ks) zGroup[k] = g;
+function zpRender() {
+  const q = fold(zpQ.value.trim());
+  const zrow = (k) => `<button type="button" class="hp-row" data-z="${k}"><b>${hesc(ZONES[k].label)}</b><small>${hesc(zGroup[k] || '')}</small></button>`;
+  const top = zuTop();
+  if (q) {
+    const ks = Object.keys(ZONES).filter((k) => zGroup[k] && (fold(ZONES[k].label).includes(q) || fold(zGroup[k]).includes(q)))
+      .sort((a, b) => fold(ZONES[b].label).startsWith(q) - fold(ZONES[a].label).startsWith(q) || top.includes(b) - top.includes(a) || ZONES[a].label.localeCompare(ZONES[b].label, 'en'));
+    const ps = PORTS_AZ.filter((p) => fold(p[0]).includes(q)).sort((a, b) => fold(b[0]).startsWith(q) - fold(a[0]).startsWith(q)).slice(0, 30);
+    zpL.innerHTML = (ks.length ? `<h4>${T('Areas')}</h4>${ks.map(zrow).join('')}` : '')
+      + (ps.length ? `<h4>${T('Ports')}</h4>${ps.map((p) => `<button type="button" class="hp-row" data-p="${hesc(p[0])}"><b>${hesc(p[0])}</b><small>${hesc(portZone(p))}</small></button>`).join('')}` : '')
+      || `<p class="hint">${T('Nothing by that name. Try a town, an inlet or a country.')}</p>`;
+    return;
+  }
+  zpL.innerHTML = (top.length ? `<h4 class="zu">${T('Your areas')}</h4>${top.map(zrow).join('')}` : '')
+    + ZONE_GROUPS.map(([g, ks]) => `<h4>${hesc(g)}</h4>${ks.slice().sort((a, b) => ZONES[a].label.localeCompare(ZONES[b].label, 'en')).map((k) => zrow(k).replace(/<small>.*?<\/small>/, '')).join('')}`).join('');
+}
+function zpOpen(open) {
+  zpBox.hidden = !open; zpBtn.setAttribute('aria-expanded', String(open)); if (!open) return;
+  if (!hpBox.hidden) hpOpen(false);
+  zpQ.value = ''; zpRender(); zpL.scrollTop = 0;
+  if (!matchMedia('(hover: none)').matches) setTimeout(() => zpQ.focus(), 0);
+}
+const zpJump = (k) => { zs.value = k; zs.onchange(); };
+zpBtn.onclick = (e) => { e.stopPropagation(); zpOpen(zpBox.hidden); };
+$('zpClose').onclick = (e) => { e.stopPropagation(); zpOpen(false); };
+zpQ.oninput = zpRender;
+zpQ.onkeydown = (e) => { if (e.key === 'Enter') zpL.querySelector('.hp-row')?.click(); if (e.key === 'Escape') zpOpen(false); };
+zpL.onclick = (e) => {
+  const b = e.target.closest('.hp-row'); if (!b) return;
+  zpOpen(false); if (innerWidth <= 640) hpOpen(false);
+  if (b.dataset.z) { zpJump(b.dataset.z); return; }
+  // a port: jump to its area, then make it the home port (one tap on the note keeps the old one) and center on it
+  const p = portRow(b.dataset.p); if (!p) return;
+  const old = S.home, ks = zonesAt(p[1], p[2], 0.15).concat(zonesAt(p[1], p[2], 1)), k = ks.sort((a, c) => zMid(a, p[1], p[2]) - zMid(c, p[1], p[2]))[0];
+  if (k) zpJump(k);
+  map.setView([p[1], p[2]], Math.max(map.getZoom(), 8), { animate: false });
+  if (old !== p[0]) homeSwapNote(old, p[0], k ? zoneName(k) : p[0]);
+};
+document.addEventListener('pointerdown', (e) => { if (!zpBox.hidden && !zpBox.contains(e.target) && !zpBtn.contains(e.target)) zpOpen(false); });
+zuFill();
+map.on('moveend', () => {
+  const b = map.getBounds(); if (b.getEast() - b.getWest() > 6 || NAV.on) return;     // zoomed out past one area: no count
+  const c = map.getCenter(), k = zonesAt(c.lat, c.lng)[0];
+  if (k && !zuSeen.has(k)) { zuSeen.add(k); zuBump(k, 1); }
+});
 zs.onchange = () => {
   const z = ZONES[zs.value]; if (!z) return;
   store.set('lastZone', zs.value);
+  const zk = zs.value; zuSeen.add(zk);
   USE_HOOK.region?.('jump', zs.value, null);
   // a jump is a move: stop following the GPS dot, or the next fix drags the chart straight back to where you are
   if (ME.follow) { ME.follow = false; paintLocate(); }
@@ -6967,7 +7033,7 @@ zs.onchange = () => {
     // one. Panning still only switches with "auto" on.
     if (portRow(name)) homeSwapNote(S.home, name, zoneName(zs.value));
   }
-  zs.value = '';
+  zs.value = ''; zuBump(zk, 2);   // after: rebuilding the list would clear the pick if it came from Your areas
 };
 // Changing the home port changes every range and bearing, so say so plainly, with a one-tap way to keep the old one
 function homeSwapNote(old, name, where) {
@@ -7175,8 +7241,8 @@ const ME = { pos: null, watch: null, follow: false, dot: null, ring: null, layer
 function keyHtml() {
   const p = PRODUCTS[S.prod] || {}, g = LAYER_GUIDE[S.prod], sst = !!p.sst, rows = [], row = (sw, txt) => rows.push(`<li><span class="ksw">${KSW[sw]}</span><span>${txt}</span></li>`);
   const wd = (a) => weedDay(a).replace(/^on /, '');
-  if (S.weedOnly) { row('weed0', `<b>Weed seen ${wd(0)}</b> by satellite (floating sargassum), the newest pass.`); row('weed1', `<b>Seen ${wd(1)}</b>`); row('weed2', `<b>Seen ${wd(2)}</b>`); row('weed7', '<b>Seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
-  if (!S.weedOnly && S.ov.weed && sst) { row('weed0', `Weed seen ${wd(0)}`); row('weed1', `Weed seen ${wd(1)}`); row('weed2', `Weed seen ${wd(2)}`); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
+  if (S.weedOnly && weedHere()) { row('weed0', `<b>Weed seen ${wd(0)}</b> by satellite (floating sargassum), the newest pass.`); row('weed1', `<b>Seen ${wd(1)}</b>`); row('weed2', `<b>Seen ${wd(2)}</b>`); row('weed7', '<b>Seen earlier this week.</b> It drifts, so check the edges nearby.'); row('weedL', '<b>Likely weedline:</b> a temp break the current is pushing water onto. Weed collects here even when the satellite can\'t see it.'); }
+  if (!S.weedOnly && S.ov.weed && sst && weedHere()) { row('weed0', `Weed seen ${wd(0)}`); row('weed1', `Weed seen ${wd(1)}`); row('weed2', `Weed seen ${wd(2)}`); row('weed7', 'Weed seen earlier this week'); row('weedL', 'Likely weedline (current pushing water onto a temp break)'); }
   if (S.prod === 'ana') { row('bands', '<b>Temp bands.</b> Each color is one band of water temp; the thin labeled lines are the band edges (°F).'); row('hatch', '<b>Green water</b> (off-color, higher chlorophyll). Unhatched is the cleaner blue water.'); row('cline', '<b>Color edge.</b> Green water meets blue along it.'); row('kt15', '<b>1.5 kt current.</b> The edge of the strong current: fish along it, not in it.'); }
   if (lineOn('tl')) row('tl', '<b>Temp break line.</b> Water temp changes fast across it. Thicker line = stronger break.');
   if (lineOn('pl')) row('pl', '<b>Plankton edge line.</b> Plankton changes fast across it: cleaner water on one side, greener on the other. Look where it crosses a red line.');
@@ -11165,10 +11231,9 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     return b;
   } });
   new MoreCtl().addTo(map);
-  const z = $('zone'), home = z.parentElement, after = z.nextSibling;
+  const z = $('zoneBtn'), home = z.parentElement, after = z.nextSibling;
   const place = () => { const phone = innerWidth <= 640; if (phone && z.parentElement === home) $('homePick').querySelector('.hp-head').after(z); else if (!phone && z.parentElement !== home) home.insertBefore(z, after); };
   place(); addEventListener('resize', place);
-  z.addEventListener('change', () => { if (innerWidth <= 640) hpOpen(false); });
 }
 // ---------- v205/v256: first-time tour. It opens each page on their own water and says what they're looking at and why it
 // matters (Tyler 2026-12-11). Runs once on each device for a new account; Settings > Show me around replays it ----------

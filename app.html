@@ -17,7 +17,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=307">
+<link rel="stylesheet" href="style.css?v=308">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -90,7 +90,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 
 <!-- Date strip -->
 <div id="topLeft">
-  <select id="zone" aria-label="Jump to a fishing zone"><option value="">Jump to…</option></select>
+  <select id="zone" hidden tabindex="-1" aria-label="Jump to a fishing zone"><option value="">Jump to…</option></select>
+  <button id="zoneBtn" type="button" aria-haspopup="dialog" aria-label="Jump to a fishing zone">Jump to…</button>
+  <div id="zonePick" class="hp-box" hidden>
+    <div class="hp-head"><b>Jump to…</b><button id="zpClose" type="button" class="x" aria-label="Close Jump to" title="Close">&times;</button></div>
+    <input id="zpSearch" type="search" placeholder="Search areas and ports" autocomplete="off" aria-label="Search areas and ports to jump to">
+    <div id="zpList"></div>
+  </div>
   <button id="homeTop" type="button" aria-haspopup="dialog" title="Home port: range, bearing and the run limit are measured from here. Tap to search."></button>
   <div id="homePick" hidden>
     <div class="hp-head"><b>Home port</b><button id="hpClose" type="button" class="x" aria-label="Close home port" title="Close">&times;</button></div>
@@ -511,12 +517,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=307"></script>
-<script src="loran.js?v=307"></script>
+<script src="i18n.js?v=308"></script>
+<script src="loran.js?v=308"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=307"></script>
+<script src="outlook.js?v=308"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=307"></script>
+<script src="app.js?v=308"></script>
 </body>
 </html>
