@@ -10349,6 +10349,16 @@ function olLoad(force) {
       d.waterLine = BLOutlook.waterLine(w, w?.run || S.maxRun, olTz(), p[2]);
       if (alt.note && d.waterLine) d.waterLine = alt.note([SPECIES[S.species].label, SPECIES[alt.key].label]) + d.waterLine;
       d.days = d.days.map((x, i) => ({ ...x, fish: fish[i] }));
+      // v284 (Tyler: "it doesn't have what today's score was"): the forecast drops today after 1 PM, and by evening the
+      // model has no daytime hours left for it. Keep today's card from earlier in the day (this device) and show it first.
+      try {
+        const today = BLOutlook.localParts(Date.now(), olTz(), p[2]).ymd, key = 'olToday', td = d.days.find((x) => x.ymd === today);
+        if (td) localStorage.setItem(key, JSON.stringify({ port: p[0], sp: S.species, at: Date.now(), x: td }));
+        else {
+          const o = JSON.parse(localStorage.getItem(key) || 'null');
+          if (o && o.port === p[0] && o.sp === S.species && o.x?.ymd === today) d.days = [{ ...o.x, earlier: o.at, cross: null }, ...d.days];
+        }
+      } catch {}
       return d;
     })
     .then((d) => { if (OL.key === k) OL.data = d; return d; })
@@ -10409,8 +10419,7 @@ function renderOutlook() {
     + `<p class="hint">${al.ok ? (al.list.length ? '' : tx('No NOAA marine warnings or advisories within about 45 nm right now. "Small craft should exercise caution" is only in the zone forecast, so read it before you go.') + ' ') : "Couldn't check all of NOAA's marine warnings just now. Read the zone forecast before you go. "}<a href="https://forecast.weather.gov/MapClick.php?lat=${zla.toFixed(3)}&lon=${zlo.toFixed(3)}" target="_blank" rel="noopener">NOAA zone forecast</a></p>` : '';
   $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
     + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
-    + ((b) => (b ? `<p class="hint ol-baro"><b>${tx('Barometer')}:</b> ${esc(b)}</p>` : ''))(BLOutlook.baroTxt?.(d.pres, tm?.ymd, d.lon))
-    + d.days.map((x) => `<div class="ol-day"><span class="ol-lab"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><em>Weather</em></span><span class="ol-lab"><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><em>Fishing</em></span><div><b>${x.ymd === today ? 'Today' : x.day}</b> · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
+    + d.days.map((x) => `<div class="ol-day"><span class="ol-lab"><b class="ol-sc ol-${x.cls}" title="Weather ${x.score}: ${x.label}">${x.score}</b><em>Weather</em></span><span class="ol-lab"><b class="ol-fs ol-${x.fish?.cls || 'na'}" title="Fishing ${x.fish?.score ?? 'n/a'}${x.fish?.label ? `: ${x.fish.label}` : ''}">${x.fish?.score ?? '–'}</b><em>Fishing</em></span><div><b>${x.ymd === today ? 'Today' : x.day}</b>${x.earlier ? ` <small class="dim">(${tx('as scored at {t}', { t: BLOutlook.hmTxt(x.earlier, tz, d.lon) })})</small>` : ''} · ${x.label}${x.fish?.label ? ` · fishing ${x.fish.label.toLowerCase()}` : ''}<br>`
     + `<small>${BLOutlook.seasTxt(x)} · ${BLOutlook.windTxt(x)} · ${BLOutlook.rainTxt(x)}${x.cross ? ` · ${BLOutlook.crossTxt(x.cross, tz, d.lon, x)}` : ''}</small>${x.why.length ? `<br><small class="dim"><b>Weather:</b> ${esc([...(x.nwarn ? [x.warn] : []), ...x.why.slice(x.nwarn || 0)].join('; '))}</small>` : ''}${x.fish?.why?.length ? `<br><small class="dim"><b>Fishing:</b> ${esc(x.fish.why.join('; '))}</small>` : ''}</div></div>`).join('')
     : '<p class="hint">No forecast days yet.</p>');
   olPatterns();

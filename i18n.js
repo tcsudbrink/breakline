@@ -374,6 +374,7 @@
         // v266: rarely caught here
         "Rarely caught here.": "Rara vez se pesca aquí.",
         "Barometer": "Barómetro",
+        "as scored at {t}": "según la puntuación de las {t}",
         "Newest pass": "Pase más nuevo",
         "A day older": "Un día antes",
         "Two days older": "Dos días antes",
@@ -642,6 +643,7 @@
         // v266: rarely caught here
         "Rarely caught here.": "Raramente pescado aqui.",
         "Barometer": "Barômetro",
+        "as scored at {t}": "conforme a pontuação das {t}",
         "Newest pass": "Passagem mais nova",
         "A day older": "Um dia antes",
         "Two days older": "Dois dias antes",
