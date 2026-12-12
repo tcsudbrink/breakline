@@ -22,7 +22,12 @@
   .legal table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 10px 0; }
   .legal th, .legal td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); color: #dde6ee; }
   .legal th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  /* opened from inside the phone apps (?app=1): no site menu, sign-up buttons or price lines */
+  html.inapp header.nav .links, html.inapp header.nav .cta, html.inapp .web-only, html.inapp footer a[href^="/#"] { display: none !important; }
+  html.inapp a.brand { pointer-events: none; }
+  html:not(.inapp) .app-only { display: none; }
 </style>
+<script>if (/[?&]app=1/.test(location.search)) { document.documentElement.classList.add('inapp'); addEventListener('DOMContentLoaded', () => { document.querySelectorAll('a[href="/terms"], a[href="/privacy"], a[href="/feedback"]').forEach((a) => { a.href += '?app=1'; }); document.querySelectorAll('a.brand').forEach((a) => a.removeAttribute('href')); }); }</script>
 </head>
 <body>
 <header class="nav">
@@ -40,7 +45,7 @@
 </header>
 <main class="legal">
 <h1>Terms of Service</h1>
-<p class="eff">Effective December 2, 2026</p>
+<p class="eff">Effective December 12, 2026</p>
 
 <p>These terms cover your use of Breakline: the website at breaklinefishing.com, the chart app at breaklinefishing.com/app, and the Breakline phone apps (together, "Breakline"). "We" and "us" means Breakline, LLC, a Maryland limited liability company, which runs Breakline. By creating an account or using Breakline you agree to these terms. If you don't agree, don't use it.</p>
 
@@ -66,12 +71,13 @@
 <h2 id="billing">4. Free trial, subscription and cancelling</h2>
 <ul>
   <li><b>Free trial.</b> New accounts get 5 days free with no card required. Founding member month: every account created in 2026 is free through December 31, 2026 (midnight US Eastern). When the trial ends, Breakline stops showing charts until you subscribe.</li>
-  <li><b>Plans and price.</b> There are two yearly plans: Pro at $100 per year and Pro + AI at $200 per year, which adds the Ask Breakline assistant (plus any tax that applies). Both are billed through our payment processor, Stripe. The price at sign-up is the price shown on our pricing page at that time.</li>
-  <li><b>Switching plans.</b> If you move from Pro to Pro + AI, you're charged the prorated difference for the rest of your current year right away, and your renewal is at the Pro + AI price. If you move down to Pro, the change takes effect with a credit toward your next renewal.</li>
-  <li><b>Renewal.</b> Subscriptions renew automatically every year at the then-current price until you cancel. If the price changes, we'll email you at least 30 days before your renewal.</li>
-  <li><b>Cancelling.</b> Cancel any time from Account &gt; Manage billing in the app, or by emailing us. You keep access until the end of the year you've paid for, and you won't be charged again.</li>
-  <li><b>Refunds.</b> Payments are not refundable for partial years, except where the law requires otherwise. If something went wrong with a charge, email us and we'll make it right.</li>
-  <li><b>Gifts.</b> A gift is a single payment for one year of Breakline for someone else. The code works once and doesn't expire. The year starts when the code is redeemed, or when the free trial ends if that's later. If the person already pays for a subscription, the value of the gift comes off their next renewal instead. A gift year doesn't renew, and no card is needed to use it.</li>
+  <li class="web-only"><b>Plans and price.</b> There are two yearly plans: Pro at $100 per year and Pro + AI at $200 per year, which adds the Ask Breakline assistant (plus any tax that applies). Both are billed through our payment processor, Stripe. The price at sign-up is the price shown on our pricing page at that time.</li>
+  <li class="web-only"><b>Switching plans.</b> If you move from Pro to Pro + AI, you're charged the prorated difference for the rest of your current year right away, and your renewal is at the Pro + AI price. If you move down to Pro, the change takes effect with a credit toward your next renewal.</li>
+  <li class="web-only"><b>Renewal.</b> Subscriptions renew automatically every year at the then-current price until you cancel. If the price changes, we'll email you at least 30 days before your renewal.</li>
+  <li class="web-only"><b>Cancelling.</b> Cancel any time from Account &gt; Manage billing in the app, or by emailing us. You keep access until the end of the year you've paid for, and you won't be charged again.</li>
+  <li class="web-only"><b>Refunds.</b> Payments are not refundable for partial years, except where the law requires otherwise. If something went wrong with a charge, email us and we'll make it right.</li>
+  <li class="web-only"><b>Gifts.</b> A gift is a single payment for one year of Breakline for someone else. The code works once and doesn't expire. The year starts when the code is redeemed, or when the free trial ends if that's later. If the person already pays for a subscription, the value of the gift comes off their next renewal instead. A gift year doesn't renew, and no card is needed to use it.</li>
+  <li class="app-only"><b>Subscriptions.</b> Paid plans renew yearly until cancelled. You can cancel or ask about a charge any time by emailing info@breaklinefishing.com, and you keep access until the end of the year you paid for. Payments are not refundable for partial years, except where the law requires otherwise.</li>
   <li><b>Phone apps.</b> The Breakline phone apps don't sell subscriptions. Sign in with an account you set up on breaklinefishing.com.</li>
 </ul>
 

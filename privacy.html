@@ -22,7 +22,12 @@
   .legal table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 10px 0; }
   .legal th, .legal td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); color: #dde6ee; }
   .legal th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  /* opened from inside the phone apps (?app=1): no site menu, sign-up buttons or price lines */
+  html.inapp header.nav .links, html.inapp header.nav .cta, html.inapp .web-only, html.inapp footer a[href^="/#"] { display: none !important; }
+  html.inapp a.brand { pointer-events: none; }
+  html:not(.inapp) .app-only { display: none; }
 </style>
+<script>if (/[?&]app=1/.test(location.search)) { document.documentElement.classList.add('inapp'); addEventListener('DOMContentLoaded', () => { document.querySelectorAll('a[href="/terms"], a[href="/privacy"], a[href="/feedback"]').forEach((a) => { a.href += '?app=1'; }); document.querySelectorAll('a.brand').forEach((a) => a.removeAttribute('href')); }); }</script>
 </head>
 <body>
 <header class="nav">
@@ -40,7 +45,7 @@
 </header>
 <main class="legal">
 <h1>Privacy Policy</h1>
-<p class="eff">Effective December 4, 2026</p>
+<p class="eff">Effective December 12, 2026</p>
 
 <p>This policy explains what Breakline collects when you use breaklinefishing.com, the chart app and the Breakline phone apps, why, who helps us handle it, and the choices you have. Breakline is run by Breakline, LLC, a Maryland limited liability company ("we", "us"). The short version: we collect what we need to run your charts, sync your spots and bill your subscription. We don't sell your information, and your spots stay yours.</p>
 
@@ -51,6 +56,7 @@
   <tr><td><b>Your fishing data</b>: saved spots (position, name, notes, Loran TDs, water temp and depth at save time), routes, app settings and home ports, water alerts, and crew membership.</td><td>To sync them across your devices, run the alerts you set up, and share with your crew when you choose to.</td></tr>
   <tr><td><b>Trips and catches</b> (only if you use Track my day): the GPS track of the trip, stops and turns, fish you log with their position, time and water conditions, and your notes.</td><td>To show your history and tune your fishing picks to how you fish.</td></tr>
   <tr><td><b>Location</b> (only when you turn it on): your device's position, speed and heading.</td><td>To show your boat on the chart, navigate to a spot and mark a man-overboard point. It stays on your device unless you record a trip, share your position with a crew, or ask Ask Breakline about where you are (then your current position, speed and heading go with that question so it can read the water around you).</td></tr>
+  <tr><td><b>Notifications</b> (only if you turn them on in Settings &gt; Notifications on a device): a push token for that device from Apple Push Notification service (iPhone), Firebase Cloud Messaging (Android) or your browser's Web Push service, plus the device type. A push token identifies the device to the push service, not to us or to other apps.</td><td>To send the water alerts and reports you chose to that device. The token is deleted when you turn notifications off, delete your account, or the push service tells us it is no longer valid.</td></tr>
   <tr><td><b>Subscription status</b>: your plan, renewal date, and Stripe customer and subscription IDs.</td><td>To know whether your account has access. Your card details go straight to Stripe; we never see or store your card number.</td></tr>
   <tr><td><b>How you found us</b>: ad and campaign tags in the link you arrived from (for example utm_source, a Google Ads click ID or a Facebook click ID), the referring site and the first page you landed on. These are kept in your browser and saved to your account when you sign up.</td><td>To learn which ads and sources bring customers.</td></tr>
   <tr><td><b>Usage and performance</b>: which charts and tools you open, the general area the chart is showing (the nearest port and a position rounded to about 6 miles, not your device's location), how long you use the app, how long charts take to load, and error messages. Tied to your account when you're signed in; kept 90 days.</td><td>To see which features get used, where to add coverage, and to find and fix slow or broken charts.</td></tr>
@@ -68,9 +74,14 @@
   <li><b>Anthropic</b> (if you use Ask Breakline): your questions, the chart readings and picks the assistant looks up, and the app details it needs to answer (today's date, your home port, selected species and the area the map is showing, plus your boat's position, speed and heading only when you ask about where you are and My location is on). Anthropic processes this to generate answers under its commercial terms, doesn't use it to train its models, and may keep it for a limited time for safety and abuse monitoring. We keep a log of your questions and the assistant's answers for 90 days (see above) to improve Ask Breakline; it's only seen by us.</li>
   <li><b>Resend</b>: sending account emails, password resets and water alerts.</li>
   <li><b>Zoho Mail</b>: our own inbox, where new sign-up notices and your emails to us arrive.</li>
-  <li><b>Google</b>: if Google Ads measurement is turned on, Google's tag records that a visit led to a sign-up or purchase. Google may use cookies for this under its own policy.</li>
-  <li><b>Meta</b> (Facebook and Instagram): if Meta ads measurement is turned on, Meta's pixel records page visits and that a visit led to a sign-up or purchase, so we can measure and target our ads. Meta may use cookies for this under its own policy.</li>
+  <li><b>Apple, Google (Firebase Cloud Messaging) and browser push services</b> (if you turn on notifications): the push token and the text of each notification, to deliver it to your device.</li>
+  <li><b>Cloudflare</b>: delivers our processed chart tiles (breakline-tiles.tcsudbrink.workers.dev). Requests carry normal web information like your IP address and the map area being loaded, but no account details.</li>
+  <li><b>Open-Meteo</b>: wind, wave and weather forecasts. Your device sends it the position being forecast, rounded to about half a mile (0.01 degree), with no account details.</li>
+  <li><b>RainViewer</b> and <b>Iowa State University Mesonet</b>: weather radar images for the map area on screen.</li>
+  <li><b>Google</b> (website only): if Google Ads measurement is turned on, Google's tag records that a visit led to a sign-up or purchase. Google may use cookies for this under its own policy.</li>
+  <li><b>Meta</b> (Facebook and Instagram, website only): if Meta ads measurement is turned on, Meta's pixel records page visits and that a visit led to a sign-up or purchase, so we can measure and target our ads. Meta may use cookies for this under its own policy.</li>
 </ul>
+<p>The Google and Meta ad measurement tags run only on the website and the web version of the app. The Breakline iPhone and Android apps don't load them and don't track you across other companies' apps or websites.</p>
 <p>When the app loads charts and data, your device requests them directly from public data providers (such as NOAA, NASA, Copernicus Marine, PacIOOS and GitHub, where we publish processed charts). Those requests carry normal web information like your IP address, but no account details.</p>
 <p><b>Crews:</b> spots and boat positions you share with a crew are visible to the members of that crew.</p>
 <p>We may also disclose information if the law requires it, to protect someone's safety, or as part of a sale or transfer of the business (in which case this policy would continue to apply to your information).</p>
@@ -86,12 +97,13 @@
   <li><b>See, fix or export</b>: you can see and edit most of your information in the app. Email us for a copy of everything we hold about you.</li>
   <li><b>Delete</b>: in the app, tap <b>Settings</b>, then <b>Delete my account</b>. It cancels any subscription and deletes your account and data right away. You can also email <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a> from your account's email address and we'll do it for you.</li>
   <li><b>Location</b>: turn location off in the app or in your device settings at any time.</li>
+  <li><b>Notifications</b>: turn them off in Settings &gt; Notifications in the app, or in your device settings, at any time.</li>
   <li><b>Ad measurement</b>: you can block third-party cookies or use your browser's privacy controls.</li>
 </ul>
 <p>Depending on where you live (for example California, Virginia or other states with privacy laws), you may have rights to know, correct, delete or get a copy of your personal information, and to opt out of its sale or sharing for targeted advertising. We don't sell personal information. To use any of these rights, email us; we won't treat you differently for doing so.</p>
 
 <h2 id="kids">6. Children</h2>
-<p>Breakline isn't meant for children under 13, and we don't knowingly collect their information. If you think a child has given us information, email us and we'll delete it.</p>
+<p>Breakline accounts are for people 18 and older, or younger with a parent or guardian who agrees to our <a href="/terms">Terms</a> for them. We don't knowingly collect information from children under 13. If you think a child has given us information, email us and we'll delete it.</p>
 
 <h2 id="security">7. Security</h2>
 <p>Your data is sent over encrypted connections, access to it is limited to your own account by database security rules, and passwords are hashed. No system is perfectly secure, so please use a strong password you don't use anywhere else.</p>

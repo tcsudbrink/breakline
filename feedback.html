@@ -32,7 +32,13 @@
   .fb .msg.err { color: #ff9b9b; }
   .fb .done { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 18px 20px; background: rgba(255,255,255,.03); }
   .fb .done h2 { margin: 0 0 6px; font-size: 22px; }
+  /* opened from inside the phone apps (?app=1): no site menu, sign-up buttons or price lines */
+  html.inapp header.nav .links, html.inapp header.nav .cta, html.inapp .web-only, html.inapp footer a[href^="/#"] { display: none !important; }
+  html.inapp a.brand { pointer-events: none; }
+  html:not(.inapp) .app-only { display: none; }
+  .fb .mailto { margin: -6px 0 18px; }
 </style>
+<script>if (/[?&]app=1/.test(location.search)) { document.documentElement.classList.add('inapp'); addEventListener('DOMContentLoaded', () => { document.querySelectorAll('a[href="/terms"], a[href="/privacy"], a[href="/feedback"]').forEach((a) => { a.href += '?app=1'; }); document.querySelectorAll('a.brand').forEach((a) => a.removeAttribute('href')); }); }</script>
 </head>
 <body>
 <header class="nav">
@@ -51,6 +57,7 @@
 <main class="fb">
   <h1>Send feedback</h1>
   <p class="lead">Got an idea for Breakline, found something broken, or have a question? Tell us here. Every message gets read, and you'll get a reply by email.</p>
+  <p class="lead mailto">Or email <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a>.</p>
   <form id="fbForm" novalidate>
     <fieldset class="kinds">
       <legend>What is it?</legend>

@@ -17,7 +17,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=309">
+<link rel="stylesheet" href="style.css?v=310">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -40,7 +40,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <p id="gPayLinks" class="gate-links" hidden><a href="#" id="gPayCheck">I already paid</a><a href="#" id="gPayGift">Use a gift code</a><a href="#" id="gPayOut">Sign out</a></p>
     <p id="gLinks" class="gate-links"><a href="#" id="gToSignup">Create an account</a><a href="#" id="gForgot">Forgot password?</a></p>
     <p id="gLegal" class="gate-legal" hidden>By creating an account you agree to the <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>.</p>
-    <p class="gate-foot"><a href="/">What is Breakline?</a> · <a href="/terms" target="_blank">Terms</a> · <a href="/privacy" target="_blank">Privacy</a></p>
+    <p class="gate-foot"><span class="web-only"><a href="/">What is Breakline?</a> · </span><a href="/terms" target="_blank">Terms</a> · <a href="/privacy" target="_blank">Privacy</a></p>
   </div>
 </div>
 <div id="giftBox" role="dialog" aria-modal="true" aria-labelledby="giftH" hidden>
@@ -235,6 +235,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <input id="fbEmailIn" type="email" autocomplete="email" placeholder="Your email, so we can reply" hidden>
   <div class="row"><button id="fbSendBtn">Send</button></div>
   <p id="fbNote" class="hint"></p>
+  <p class="hint set-legal">Support: <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a></p>
 
   <!-- v289 (Tyler: "Add the email stuff from the plan or Trip side to settings at the very bottom as well"): the Outlook's email
        alerts and reports, the same settings (one 'notify' value), so a change in either place shows in both -->
@@ -517,12 +518,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=309"></script>
-<script src="loran.js?v=309"></script>
+<script src="i18n.js?v=310"></script>
+<script src="loran.js?v=310"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=309"></script>
+<script src="outlook.js?v=310"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=309"></script>
+<script src="app.js?v=310"></script>
 </body>
 </html>

@@ -654,7 +654,11 @@ const REAL_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && 
 try { const q = (location.search.match(/[?&]asApp=([01])/) || [])[1]; if (q) sessionStorage.setItem('breakline.asApp', q); } catch {}
 const AS_APP = !REAL_NATIVE && (() => { try { return sessionStorage.getItem('breakline.asApp') === '1'; } catch { return false; } })();
 const NATIVE = REAL_NATIVE || AS_APP;
-if (NATIVE) document.documentElement.classList.add('native');
+if (NATIVE) {
+  document.documentElement.classList.add('native');
+  // v310 (round 22): Terms, Privacy and Feedback open without the site menu, sign-up buttons or price lines (?app=1)
+  addEventListener('DOMContentLoaded', () => { document.querySelectorAll('a[href="/terms"], a[href="/privacy"], a[href="/feedback"]').forEach((a) => { a.href = a.getAttribute('href') + '?app=1'; }); document.querySelector('.gate-brand')?.removeAttribute('href'); });
+}
 const $ = (id) => document.getElementById(id);
 // v153 (round 4: "the retry toast still doesn't clear"): a "tap to try again" note now always goes away by itself
 // after 12 s, whatever else is loading; the same failure isn't shown again for 90 s after that (a pan used to re-run
@@ -7336,7 +7340,7 @@ function showLocHelp() {
   $('locSteps').innerHTML = ios ? `<ol>
       <li><b>Settings</b> → <b>Privacy &amp; Security</b> → <b>Location Services</b>: turn it <b>On</b>.</li>
       <li>Same screen, scroll to <b>Safari Websites</b> → <b>While Using the App</b>.</li>
-      ${standalone ? '<li>Open breakline-ihfj.netlify.app in <b>Safari</b> once,' : '<li>Back here in Safari,'} tap <b>aA</b> in the address bar → <b>Website Settings</b> → <b>Location</b> → <b>Allow</b>.</li>
+      ${standalone ? '<li>Open breaklinefishing.com in <b>Safari</b> once,' : '<li>Back here in Safari,'} tap <b>aA</b> in the address bar → <b>Website Settings</b> → <b>Location</b> → <b>Allow</b>.</li>
       <li>Reload, then tap the locate button again.</li></ol>`
     : android ? `<ol>
       <li>Tap the icon left of the web address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>.</li>
@@ -8343,7 +8347,8 @@ function gateMode(m) {
   if (Date.now() < Date.parse('2027-01-01T05:00:00Z') && (m === 'signup' || m === 'signin')) $('gSub').textContent = $('gSub').textContent.replace('5 days free', 'Free through December 31');
   if (NATIVE) {                                   // store rules: no outside-purchase pitch inside the app
     if (m === 'signup') $('gSub').textContent = `${Date.now() < Date.parse('2027-01-01T05:00:00Z') ? 'Free through December 31' : '5 days free'}, no card needed. Your spots and settings follow you to every device.`;
-    if (m === 'paywall') $('gSub').textContent = 'Your free trial has ended.';
+    // v310 (round 22, Apple 2.1/4.2): say where the account stands and what still works, with no price or buy link
+    if (m === 'paywall') $('gSub').textContent = "Your free trial has ended and this account doesn't have an active plan, so the charts are paused. Your spots, routes and settings are saved and come back as soon as the account is active again. If it was renewed, tap Check my account. Questions: info@breaklinefishing.com.";
     $('gGo').hidden = m === 'paywall';
   }
   $('gGoAi').hidden = NATIVE || m !== 'paywall';
@@ -8363,6 +8368,7 @@ function gateMode(m) {
   }
   $('gEmail').hidden = m === 'recovery' || m === 'paywall'; $('gPass').hidden = m === 'forgot' || m === 'paywall';
   $('gPayLinks').hidden = m !== 'paywall';
+  if (NATIVE) $('gPayCheck').textContent = 'Check my account';
   $('gPass').autocomplete = T[3]; $('gPass').placeholder = m === 'signin' ? 'Password' : 'Password (8+ characters)';
   $('gToSignup').textContent = m === 'signin' ? 'Create an account' : 'I already have an account';
   $('gForgot').hidden = m !== 'signin';
@@ -10425,13 +10431,14 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     const a = ACCT.access?.ai, tier = a?.tier, buy = (label) => (NATIVE ? '' : `<br><button data-plan="pro_ai">${label}</button>`);
     let html = '';
     if (!ACCT.user) html = 'Sign in to use Ask Breakline.';
+    else if (NATIVE && (tier === 'upgrade' || tier === 'none')) html = `Ask Breakline isn't part of this account's plan. It answers questions about the water on your chart: where to go, why, and what changes tomorrow. Your charts, picks and saved spots all work without it. If your plan has changed, <a href="#" data-recheck>check again</a>.`;   // v310 (round 22): no price, no buy link
     else if (tier === 'upgrade') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT}). Upgrade and you only pay the difference for the rest of your year`}.${buy('Upgrade to Pro + AI')}`;
     else if (tier === 'none') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT})`}.${buy('Get Pro + AI')}`;
     else if (a?.limit && a.used >= a.limit) html = tier === 'trial' ? `That's today's 5 free trial questions${NATIVE ? '. More tomorrow.' : `. Pro + AI (${PRICE_AI_TXT}) gets you 30 a day.`}${buy('Get Pro + AI')}` : "That's 30 questions today. Your allowance resets at midnight Eastern.";
     ups.innerHTML = html; ups.hidden = !html;
     input.disabled = go.disabled = !!html || ASK.busy; panel.classList.toggle('locked', !!html);
   }
-  ups.addEventListener('click', (e) => { const b = e.target.closest('button[data-plan]'); if (b) ACCT_HOOK.checkout?.(b, (t, bad) => { if (bad) add('ask-msg err', sx(t)); }, b.dataset.plan); });
+  ups.addEventListener('click', (e) => { if (e.target.closest('[data-recheck]')) { e.preventDefault(); ups.textContent = 'Checking…'; checkAccess().then(() => paintUpsell(), () => paintUpsell()); return; } const b = e.target.closest('button[data-plan]'); if (b) ACCT_HOOK.checkout?.(b, (t, bad) => { if (bad) add('ask-msg err', sx(t)); }, b.dataset.plan); });
   function open(on = panel.hidden) {
     panel.hidden = !on; $('btnAsk').classList.toggle('active', on);
     if (on) { if (log.querySelector('.ask-hello') || !log.children.length) hello(); paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }

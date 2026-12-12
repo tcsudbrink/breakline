@@ -43,10 +43,10 @@ RUN IT
 • Save spots in lat/long or Loran TDs, synced to every device
 • Export to your chartplotter as GPX
 • Track my day: log the run and your catches, and the picks learn the water you catch fish in
-• Water alerts by email when the water you want shows up inside your range
+• Water alerts by email and phone notification when your water shows up
 • Recent charts saved on your phone, so the last look is there when signal drops offshore
 
-Coverage on the US East and Gulf coasts, California and Hawaii, Bermuda and the Caribbean, Mexico, Central and South America, the Azores, Madeira, the Canaries and Spain, southern and East Africa and the Indian Ocean islands, and Australia and New Zealand.
+Coverage on the US East and Gulf coasts, California, Oregon and Washington, and Hawaii; Bermuda, the Bahamas and the Caribbean; Pacific Mexico, Central America and South America from Colombia to Chile and Brazil; the Azores, Madeira, the Canaries, Cape Verde and Spain; southern and East Africa, the Seychelles and Mauritius; Australia including Tasmania, New Zealand, and Fiji, Tonga and Samoa.
 
 Data from NOAA, NASA and Copernicus Marine. Breakline is a fishing planning tool and is not for navigation. Always navigate with proper charts and your own electronics.
 
@@ -64,7 +64,7 @@ SST charts & tomorrow's water
 New: see where the water will be tomorrow. Breakline carries today's temp breaks 24 hours forward with the current forecast so you can plan the run the night before.
 
 **Keywords** (100 max, commas, no spaces)
-sst,offshore,fishing,chlorophyll,altimetry,tuna,marlin,canyon,loran,tides,solunar,inshore,currents
+offshore,inshore,tuna,marlin,mahi,wahoo,swordfish,canyon,loran,chlorophyll,currents,solunar,weedline
 
 **Description** (4000 max)
 Same text as the Google Play full description above.
@@ -78,7 +78,9 @@ Same text as the Google Play full description above.
 Tracking: **No.** The Google Ads tag and Meta pixel load on the website only, never inside the app (track.js, v159),
 so no App Tracking Transparency prompt and nothing under "Data Used to Track You". Keep it that way or both change.
 Processors (not "sharing"): Supabase (database/sign-in), Vercel (hosting), Stripe (billing, website only), Resend
-(email), Anthropic (Ask Breakline answers), GitHub Pages (chart copies, no personal data).
+(email), Anthropic (Ask Breakline answers), GitHub Pages and Cloudflare (chart copies and tiles, no personal data),
+Apple Push / Firebase Cloud Messaging (push tokens, v304), Open-Meteo (forecast position rounded to 0.01 degree, no
+account data), RainViewer and Iowa State Mesonet (radar images).
 
 ### Apple App Privacy ("Data Linked to You"; nothing is "Not Linked", nothing is tracking)
 | Apple data type | What it is in Breakline | Purposes |
@@ -88,6 +90,7 @@ Processors (not "sharing"): Supabase (database/sign-in), Vercel (hosting), Strip
 | User Content: Other User Content | spots, routes, notes, alerts, feedback, Ask Breakline questions | App Functionality; Product Personalization (picks tuned to your catches) |
 | User Content: Customer Support | the in-app feedback form | App Functionality |
 | Identifiers: User ID | the account id | App Functionality |
+| Identifiers: Device ID | push notification token, only if the user turns notifications on (v304) | App Functionality |
 | Purchases: Purchase History | subscription plan and renewal date | App Functionality |
 | Usage Data: Product Interaction | which charts/tools are opened, general chart area (about 6 miles, not device location) | Analytics |
 | Diagnostics: Performance Data, Other Diagnostic Data | chart load times, error messages | Analytics |
@@ -101,7 +104,7 @@ Processors (not "sharing"): Supabase (database/sign-in), Vercel (hosting), Strip
 - App activity: App interactions. Analytics.
 - App info and performance: Diagnostics, Other app performance data. Analytics.
 - Financial info: Purchase history (plan status only, no card data). App functionality.
-- Device or other IDs: none (no advertising ID inside the app).
+- Device or other IDs: Yes, push notification token, only if notifications are turned on. Optional. App functionality. (No advertising ID inside the app.)
 
 ## Reviewer notes (both stores)
 Sign-in: info+appreview@breaklinefishing.com (on public.free_accounts, so full access incl. Ask Breakline).

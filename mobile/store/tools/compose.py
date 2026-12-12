@@ -15,7 +15,7 @@ PHONE = [  # raw capture, headline, subline (App Store takes 10, Google Play the
     ("sst", "Find the water before\nyou burn the fuel", "Satellite water temp with the breaks drawn for you"),
     ("fish", "Know where\nto start", "Every spot inside your run, scored for your species"),
     ("weed", "Find the\nweedlines", "Satellite sargassum lines, past 30 fathoms"),
-    ("ana", "The water,\nanalyzed for you", "Temp bands, isotherms and green water, hand-drawn style"),
+    ("ana", "The water,\nanalyzed for you", "Temp bands, isotherms and green water, drawn for you"),
     ("tomorrow", "See where the water\nwill be tomorrow", "Today's edges carried 24 hours forward by the currents"),
     ("shear", "Fish the\ncurrent edges", "Shear shows where fast water meets slow"),
     ("bottom", "Snapper, grouper\nand tilefish too", "Bottom fish scored on bottom temp, depth and wrecks"),
