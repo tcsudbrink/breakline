@@ -326,8 +326,8 @@
       score = Math.max(0, Math.min(100, Math.round(score)));
       // v276 (Tyler): "Stay in" only for a day nobody would go: 8 ft seas or a 30 kt blow. A bumpy 3-6 ft day is
       // "Fishable, bumpy" and still gets planned. Someone who set their own seas limit in Settings gets theirs.
-      const stayH = limits && limits.seas != null && limits.seas !== DEFAULT_LIMITS.seas ? limits.seas : 8;
-      if (score < 45 && !((hMax != null && hMax >= stayH) || wMax >= 30)) score = 45;
+      const stayH = Math.max(8, limits?.seas ?? 8);   // v288 (Tyler: "still says stay in at 3 ft fix to 8"): never below 8 ft, whatever the Settings limit
+      if (score < 45 && !((hMax != null && hMax >= stayH) || wMax >= 35)) score = 45;   // v288: 35 kt (Tyler: "35 knots too")
       const lab = labelOf(score);
       out.push({ ymd, day: dayTxt(ymd), late, score, label: lab[1], cls: lab[2],
         seas: hMax != null ? [hMin, hMax] : null, per, wind: [wMin, wMax], wdir: wdAvg, wdirTxt: card(wdAvg), rain: rainMax, wet, why, cross: cx });

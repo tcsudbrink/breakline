@@ -10322,7 +10322,12 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
 // patterns, and the good-day alert + daily/weekly/monthly/quarterly report settings. Scoring lives in outlook.js,
 // shared with the server's emails (api/trial-followup.js ?job=outlook), so the app and the emails agree. ----------
 const OL = { data: null, key: '', busy: null, inlets: null, sel: null };
-const olLimits = () => ({ ...BLOutlook.DEFAULT_LIMITS, ...store.get('limits', {}) });
+// v288: 4 ft was the old default that got saved along with the wind; move it up to the new 8 ft default once
+const olLimits = () => {
+  const l = store.get('limits', null);
+  if (l && l.seas === 4 && !store.get('limits8', false)) { store.set('limits', { ...l, seas: 8 }); store.set('limits8', true); }
+  return { ...BLOutlook.DEFAULT_LIMITS, ...store.get('limits', {}) };
+};
 const olNotify = () => ({ good: true, min: 62, daily: false, weekly: true, monthly: true, quarterly: true, wrapped: true, ...store.get('notify', {}) });
 const olTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; } };
 if (olTz() && store.get('tz', null) !== olTz()) store.set('tz', olTz());
