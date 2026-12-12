@@ -578,7 +578,8 @@
   const coastNm = (L, la, lo) => { let best = Infinity; for (let i = 1; i < L.length; i++) for (let f = 0; f <= 1; f += 0.1) { const a = L[i - 1][0] + (L[i][0] - L[i - 1][0]) * f, b = L[i - 1][1] + (L[i][1] - L[i - 1][1]) * f; best = Math.min(best, Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(a * Math.PI / 180))); } return best; };
   const SHUT_ASOF = '2026-12-11', SHUT = { snapper: [
     // v261: Texas asked NOAA to close federal water to private boats Nov 21 to Dec 31 2026 (91 FR 75231). Texas state water (9 nm) stays open.
-    ['federal water off Texas (past 9 nm)', 25.9, 29.9, -97.6, -93.8, '2026-11-21', '2027-01-01', 'January 1', { coast: TX_COAST, nm: 9, note: 'Texas state water, inside 9 nm, is open.' }],
+    // v274 (round 19): the federal rule only covers 2026; Texas then sets the 2027 federal season (2026 opened May 22, usually June 1), so not "January 1"
+    ['federal water off Texas (past 9 nm)', 25.9, 29.9, -97.6, -93.8, '2026-11-21', '2027-06-01', "Texas sets next year's season, usually June 1", { coast: TX_COAST, nm: 9, note: 'Texas state water, inside 9 nm, is open.' }],
     ['Mississippi', 30.15, 30.8, -89.55, -88.4, '2026-09-28', '2027-05-01'],
     ['Alabama', 30.1, 30.8, -88.4, -87.52, '2026-11-16', '2027-05-01'],
     ['Louisiana', 28.5, 30.4, -93.8, -88.8, '2026-09-08', '2027-05-01'],
