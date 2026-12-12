@@ -85,6 +85,18 @@
       "destination": "/tuna-fishing-charts.html"
     },
     {
+      "source": "/where-to-fish-offshore",
+      "destination": "/where-to-fish-offshore.html"
+    },
+    {
+      "source": "/sailfish-fishing-charts",
+      "destination": "/sailfish-fishing-charts.html"
+    },
+    {
+      "source": "/mahi-fishing-charts",
+      "destination": "/mahi-fishing-charts.html"
+    },
+    {
       "source": "/offshore-fishing-charts",
       "destination": "/offshore-fishing-charts.html"
     },
