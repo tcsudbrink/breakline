@@ -4160,8 +4160,25 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   else if (home) { const adj = new Map(order.map((k) => [k, score[k] - Math.min(S.maxRun, runNm(k, g.lat0 + Math.floor(k / g.nx) * g.dlat, g.lon0 + (k % g.nx) * g.dlon)) / 20])); order.sort((a, b) => adj.get(b) - adj.get(a)); }
   if (rank) { const rk = new Map(order.map((k) => [k, rank(k, score[k])])); order = order.filter((k) => rk.get(k) > 0).sort((a, b) => rk.get(b) - rk.get(a)); }
   const spots = [];
-  for (const k of order) {
-    const j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
+  // v279 (Tyler, Dec 11 2026: 7 sailfish out front of Fort Pierce in 120-130 ft, on the hard bottom where the red snapper are thick;
+  // our pick was 2 nm outside it in 190 ft: "we just would have run past this to 150 ft"). Florida sailfish: when charted reef or
+  // hard bottom in 100-150 ft within 3 nm scores nearly as well (6 points), the pick goes there. Captains say the same:
+  // the reef line in 120-150 ft is where the sails and bait stack up (Florida Sportsman). The score shown is that spot's own.
+  const reefSnap = (k0) => {
+    if (!sp.reef || !hard) return k0;
+    const j0 = Math.floor(k0 / g.nx), i0 = k0 % g.nx, la0 = g.lat0 + j0 * g.dlat, cl = Math.cos(la0 * Math.PI / 180);
+    const rj = Math.ceil(3 / (Math.abs(g.dlat) * 60)), ri = Math.ceil(3 / (Math.abs(g.dlon) * 60 * cl));
+    let best = k0, bv = -Infinity;
+    for (let j = Math.max(0, j0 - rj); j <= Math.min(g.ny - 1, j0 + rj); j++) for (let i = Math.max(0, i0 - ri); i <= Math.min(g.nx - 1, i0 + ri); i++) {
+      const c = j * g.nx + i, ft = -dep[c] * 3.2808;
+      if (!(score[c] >= score[k0] - 6) || !(ft >= 100 && ft <= 150) || !(hard[c] > 0)) continue;
+      if (Math.hypot((j - j0) * g.dlat * 60, (i - i0) * g.dlon * 60 * cl) > 3) continue;
+      const v = score[c] + 4 * hard[c]; if (v > bv) { bv = v; best = c; }
+    }
+    return best;
+  };
+  for (const k0 of order) {
+    const k = reefSnap(k0), j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
     if (home && runNm(k, la, lo) > S.maxRun) continue;
     if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 8)) continue;
     if (sp.curOk && cur[k] > sp.curOk + 1.5) continue;   // v221: for the rest the points do it (2.0 kt keeps 48%, 2.4 kt 22%, under the 25 a pick needs), no second cutoff
