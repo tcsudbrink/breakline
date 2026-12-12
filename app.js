@@ -4365,7 +4365,9 @@ async function sweep(T, grp, wait, done) {
     const keys = fishPool(grp); await loadDepths(keys); if (!live()) return;
     const list = [], it = scoreEach(keys);
     const next = () => inBox(box, () => it.next());
-    for (let x = next(); !x.done; x = next()) { if (grp === 'rank') { RANK.n++; paintRank(); } list.push(grp === 'rank' ? rankRow(x.value) : grp === 'alt' ? { k: x.value.k, s: x.value.o.fishSpots[0]?.score || 0 } : grp === 'meat' ? { k: x.value.k, v: x.value.o.fishGrid.v, g: x.value.o.fishGrid } : x.value); await new Promise((z) => setTimeout(z, 0)); if (!live()) return; }
+    // v297: let the page breathe between fish (Bottom action froze a wide screen for 11 s in one go)
+    for (let x = next(); !x.done; x = (await new Promise((z) => setTimeout(z, 0)), live() ? next() : { done: true })) { if (grp === 'rank') { RANK.n++; paintRank(); } list.push(grp === 'rank' ? rankRow(x.value) : grp === 'alt' ? { k: x.value.k, s: x.value.o.fishSpots[0]?.score || 0 } : grp === 'meat' ? { k: x.value.k, v: x.value.o.fishGrid.v, g: x.value.o.fishGrid } : x.value); await new Promise((z) => setTimeout(z, 0)); if (!live()) return; }
+    if (!live()) return;                                          // left mid-sweep: don't keep a partial list
     T.key = key; inBox(box, () => done(list));
   } catch (e) { console.warn('scoring other fish', e); if (my === T.tok) { T.key = key; done([]); } } finally { if (my === T.tok) T.run = ''; }
 }
