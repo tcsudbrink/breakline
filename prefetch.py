@@ -100,7 +100,7 @@ SOURCES = {
     "chl/dineof": ("chl", "pfeg", "noaacwNPPN20S3ASCIDINEOF2kmDaily", "chlor_a", 0.02083, False, True, "12:00:00Z"),
     "chl/s3a": ("chl", "cw", "noaacwS3AOLCIchlaDaily", "chlor_a", 0.0375, False, True, "12:00:00Z"),
     "chl/s3b": ("chl", "cw", "noaacwS3BOLCIchlaDaily", "chlor_a", 0.0375, False, True, "12:00:00Z"),
-    "chl/n21": ("chl", "cw", "noaacwN21VIIRSchlaSectorUSDaily", "chlor_a", 0.0075, False, True, "18:00:00Z"),
+    # chl/n21 (noaacwN21VIIRSchlaSectorUSDaily) moved to NASA Dec 2026: NOAA stopped updating it on Dec 5. run_nasa_chl()
     # chl/n20 (noaacwN20VIIRSchlaDaily) dropped Nov 2026: NOAA stopped updating it on Nov 18, so every ask 404'd
     "goes": ("sst", "aoml", "goes19SSThourly", "sst", 0.02, True, False, None),
     # Daily products kept as "latest" only (refreshed when older than LATEST_MAX_AGE_H)
@@ -114,7 +114,7 @@ LATEST = {"chl/dineof", "ssh/blend", "mld/ohc", "sss/smap", "cur/u", "cur/v"}
 LATEST_MAX_AGE_H = 3
 _FAR = {"haw", "cal", "pnw", "ncal", "zaf", "ken", "moz", "qld", "nsw", "vic", "wa", "azo", "can", "esp", "sey"}
 NOT_IN = {"mld/ohc": {"cr", "cabo", "cv", "cam", "ecu", "brn", "brs", "per", "chi", "col"} | _FAR,          # NOAA's mixed-layer product is North Atlantic + Gulf only
-          "chl/n21": (_FAR - {"cal", "pnw", "ncal"}) | {"cv", "brn", "brs", "per", "chi"}}                 # NOAA-21's U.S. sector stops at 142W and the equator
+          }
 MODELS = ("hycom", "rtofs")                           # ocean-model currents, see models.py
 MODEL_MAX_AGE_H = 3
 DAYS = {"sst": 4, "chl": 7}
@@ -297,7 +297,7 @@ def build_goes_fill(items):
     return changed
 
 
-COMP_PARTS = {"sst": ["pmday", "amday", "pmnight", "amnight"], "chl": ["n21", "s3a", "s3b"]}   # keep in sync with app.js
+COMP_PARTS = {"sst": ["pmday", "amday", "pmnight", "amnight"], "chl": ["n21", "n20", "s3a", "s3b"]}   # keep in sync with app.js
 
 
 def _decode(enc, q):
@@ -1036,6 +1036,167 @@ def _mur_encode(t):
     return gzip.compress(((d + 32768) % 65536 - 32768).astype("<i2").tobytes(), 9)
 
 
+# ---------- v281: NOAA-20 and NOAA-21 VIIRS chlorophyll from NASA's Ocean Biology DAAC ----------
+# Tyler: "why is the chlorophyll shot so old". NOAA's ERDDAP stopped publishing both VIIRS chlorophyll passes (NOAA-20 on
+# Nov 24, NOAA-21 on Dec 5 2026). NASA still makes the same passes: a daily 4 km global map (L3m DAY, ~16 MB, posted about
+# 12 UTC the next day), and each 5-minute swath (L2, 30-110 MB, posted ~7 h after the pass). Days with a daily map use it;
+# today and yesterday, until that map is out, are binned from the swaths at 0.02 deg. Saved as {zone}/chl/n20|n21/{day},
+# the same keys and file format the app already reads. Needs EARTHDATA_TOKEN (the same token as tiles.py's MUR).
+NASA_SATS = {"n20": ("VIIRSJ1", "JPSS1_VIIRS"), "n21": ("VIIRSJ2", "JPSS2_VIIRS")}
+NASA_DATA = "https://obdaac-tea.earthdatacloud.nasa.gov/ob-cumulus-prod-public/"
+NASA_L2_RES = 0.02
+NASA_MAX_GRANULES = 14                                  # per run; the rest come in the next runs
+
+
+def _cmr(params):
+    q = urllib.parse.urlencode(params)
+    return json.loads(get(f"https://cmr.earthdata.nasa.gov/search/granules.json?{q}", timeout=60))["feed"]["entry"]
+
+
+def _gbox(g):
+    """A granule's lat/lon box from CMR (None: can't tell, treat as anywhere)."""
+    pts = []
+    for p in g.get("polygons") or []:
+        nums = [float(x) for x in " ".join(p).split()]
+        pts += list(zip(nums[0::2], nums[1::2]))
+    for b in g.get("boxes") or []:
+        s, w, n, e = (float(x) for x in b.split())
+        pts += [(s, w), (n, e)]
+    if not pts:
+        return None
+    la = [p[0] for p in pts]; lo = [p[1] for p in pts]
+    if max(lo) - min(lo) <= 180:
+        return min(la), max(la), min(lo), max(lo), False
+    l3 = [x % 360 for x in lo]
+    if max(l3) - min(l3) <= 180:
+        return min(la), max(la), min(l3), max(l3), True    # crosses the dateline: compare in 0-360
+    return min(la), max(la), -180.0, 180.0, False           # circles a pole: only the latitudes say anything
+
+
+def _hits(x, b):
+    if x is None:
+        return True
+    w, e = (b["w"] % 360, b["e"] % 360) if x[4] else (b["w"], b["e"])
+    return x[0] < b["n"] and x[1] > b["s"] and x[2] < e and x[3] > w
+
+
+def _nasa_get(name, cache):
+    tok = os.environ.get("EARTHDATA_TOKEN")
+    if not tok:
+        raise RuntimeError("EARTHDATA_TOKEN is not set")
+    path = os.path.join(cache, name)
+    if os.path.exists(path):
+        return path, False
+    if True:
+        req = urllib.request.Request(NASA_DATA + name, headers={"User-Agent": "Breakline-prefetch/1.0"})
+        req.add_unredirected_header("Authorization", f"Bearer {tok}")   # not on the redirect to S3 (it refuses two logins)
+        with urllib.request.urlopen(req, timeout=300) as r, open(path + ".part", "wb") as fh:
+            shutil.copyfileobj(r, fh)
+        os.replace(path + ".part", path)
+    return path, True
+
+
+def _nasa_save(zone, sat, day, v, lat0, dlat, lon0, dlon, t, extra):
+    if not np.isfinite(v).any():
+        return {"none": True, "cloud": True, "got": now_iso(), **extra}
+    fn = f"{zone}_chl_{sat}_{day.replace('-', '')}{extra.get('src', '')}{len(extra.get('grans', []))}.png"
+    Image.fromarray(encode("chl", v), "L").save(os.path.join(OUT, fn), optimize=True)
+    return {"file": fn, "enc": "chl", "time": t, "lat0": round(lat0, 5), "dlat": round(dlat, 6), "lon0": round(lon0, 5),
+            "dlon": round(dlon, 6), "nx": int(v.shape[1]), "ny": int(v.shape[0]), "got": now_iso(), **extra}
+
+
+def run_nasa_chl(items, deadline):
+    import h5py
+    cache = os.path.join(os.environ.get("RUNNER_TEMP") or "/tmp", "nasa_chl")
+    os.makedirs(cache, exist_ok=True)
+    today = dt.datetime.now(dt.timezone.utc).date()
+    changed, ngran = False, 0
+
+    def put(ident, e):
+        nonlocal changed
+        old = items.get(ident)
+        if old and old.get("file") and old["file"] != e.get("file") and os.path.exists(os.path.join(OUT, old["file"])):
+            if not e.get("file"):
+                return                                 # keep the copy we have
+            retire(old["file"])
+        items[ident] = e; changed = True
+
+    for sat, (short, pre) in NASA_SATS.items():
+        for d in range(0, DAYS["chl"] + 1):
+            if time.time() > deadline:
+                return changed
+            day = (today - dt.timedelta(days=d)).isoformat(); tag = day.replace("-", "")
+            todo = [z for z in ZONES if items.get(f"{z}/chl/{sat}/{day}", {}).get("src") != "l3"]
+            if not todo:
+                continue
+            # 1) the daily map, once it's out
+            l3 = f"{pre}.{tag}.L3m.DAY.CHL.chlor_a.4km.NRT.nc"
+            have = _cmr({"short_name": f"{short}_L3m_CHL_NRT", "provider": "OB_CLOUD", "readable_granule_name": l3})
+            if have:
+                try:
+                    f = h5py.File(_nasa_get(l3, cache)[0], "r")
+                    ds = f["chlor_a"]; lat = f["lat"][:]; lon = f["lon"][:]
+                    fill = float(np.asarray(ds.attrs.get("_FillValue", -32767.0)).ravel()[0])
+                    for z in todo:
+                        b = ZONES[z]
+                        r = np.where((lat <= b["n"]) & (lat >= b["s"]))[0]; c = np.where((lon >= b["w"]) & (lon <= b["e"]))[0]
+                        if not len(r) or not len(c):
+                            continue
+                        v = ds[r[0]:r[-1] + 1, c[0]:c[-1] + 1].astype(np.float32)
+                        v[(v == fill) | (v <= 0)] = np.nan
+                        put(f"{z}/chl/{sat}/{day}", _nasa_save(z, sat, day, v, float(lat[r[0]]), float(lat[1] - lat[0]), float(lon[c[0]]),
+                                                             float(lon[1] - lon[0]), f"{day}T12:00:00Z", {"src": "l3"}))
+                    f.close(); os.remove(os.path.join(cache, l3))
+                    print(f"nasa OK  {sat} {day} daily map, {len(todo)} zones", flush=True)
+                except Exception as ex:  # noqa: BLE001
+                    print(f"nasa FAIL {sat} {day} daily map: {str(ex)[:120]}", flush=True)
+                continue
+            if d > 1:
+                continue                               # older days without a daily map: nothing more to try
+            # 2) no daily map yet (today, or yesterday before ~12 UTC): bin the day's swaths
+            grans = _cmr({"short_name": f"{short}_L2_OC_NRT", "provider": "OB_CLOUD", "day_night_flag": "day", "page_size": 500,
+                          "temporal": f"{day}T00:00:00Z,{day}T23:59:59Z"})
+            boxes = [(g["title"], _gbox(g)) for g in grans]
+            for z in todo:
+                if time.time() > deadline:
+                    return changed
+                b = ZONES[z]
+                mine = sorted(t for t, x in boxes if _hits(x, b))
+                ident = f"{z}/chl/{sat}/{day}"
+                if not mine or items.get(ident, {}).get("grans") == mine:
+                    continue
+                if ngran + len(mine) > NASA_MAX_GRANULES and ngran:
+                    continue
+                nx = int(round((b["e"] - b["w"]) / NASA_L2_RES)) + 1; ny = int(round((b["n"] - b["s"]) / NASA_L2_RES)) + 1
+                s = np.zeros(nx * ny, np.float64); n = np.zeros(nx * ny, np.int32); last = None
+                try:
+                    for t in mine:
+                        p, fresh = _nasa_get(t, cache); ngran += fresh
+                        with h5py.File(p, "r") as f:
+                            la = f["navigation_data/latitude"][:]; lo = f["navigation_data/longitude"][:]
+                            ds = f["geophysical_data/chlor_a"]; v = ds[:].astype(np.float32)
+                            fill = float(np.asarray(ds.attrs.get("_FillValue", -32767.0)).ravel()[0])
+                        ok = np.isfinite(v) & (v != fill) & (v > 0) & (la <= b["n"]) & (la >= b["s"]) & (lo >= b["w"]) & (lo <= b["e"])
+                        if not ok.any():
+                            continue
+                        j = np.round((b["n"] - la[ok]) / NASA_L2_RES).astype(np.int64); i = np.round((lo[ok] - b["w"]) / NASA_L2_RES).astype(np.int64)
+                        k = j * nx + i
+                        np.add.at(s, k, np.log10(v[ok])); np.add.at(n, k, 1)
+                        last = t
+                    with np.errstate(invalid="ignore", divide="ignore"):
+                        out = np.where(n > 0, 10 ** (s / np.maximum(n, 1)), np.nan).astype(np.float32).reshape(ny, nx)
+                    hhmm = re.search(r"T(\d{2})(\d{2})", last or "")
+                    t_iso = f"{day}T{hhmm.group(1)}:{hhmm.group(2)}:00Z" if hhmm else f"{day}T18:00:00Z"
+                    put(ident, _nasa_save(z, sat, day, out, float(b["n"]), -NASA_L2_RES, float(b["w"]), NASA_L2_RES, t_iso, {"src": "l2", "grans": mine}))
+                    print(f"nasa OK  {ident} from {len(mine)} swaths", flush=True)
+                except Exception as ex:  # noqa: BLE001
+                    print(f"nasa FAIL {ident}: {str(ex)[:120]}", flush=True)
+    for fn in os.listdir(cache):
+        if fn.endswith(".nc"):
+            os.remove(os.path.join(cache, fn))
+    return changed
+
+
 def run_mur1k(deadline):
     root = os.path.join(OUT, "mur")
     os.makedirs(root, exist_ok=True)
@@ -1249,6 +1410,11 @@ def main():
         changed |= run_hf(items, time.time() + 240)
     if not only or "weed" in only:
         changed |= run_weed(items, time.time() + 150)
+    if not only or "nasa" in only:
+        try:
+            changed |= run_nasa_chl(items, time.time() + 200)
+        except Exception as ex:  # noqa: BLE001
+            print("nasa chl failed:", str(ex)[:200], flush=True)
     if not only or "cmcur" in only:
         changed |= run_cmcur(items, time.time() + 150)
     if not only or "mur1k" in only:
