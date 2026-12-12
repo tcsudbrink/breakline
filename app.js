@@ -4177,6 +4177,23 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     }
     return best;
   };
+  // v280 (Tyler: "When you put a number, can you make a zone around it where you think the fishing should be?"): the water joined
+  // to the pick that scores within 4 points of it, out to 3 nm, drawn as a dashed outline around the number
+  const zoneOf = (k0, s0) => {
+    const j0 = Math.floor(k0 / g.nx), i0 = k0 % g.nx, cl = Math.cos((g.lat0 + j0 * g.dlat) * Math.PI / 180);
+    const rj = Math.ceil(4 / (Math.abs(g.dlat) * 60)), ri = Math.ceil(4 / (Math.abs(g.dlon) * 60 * cl));
+    const jA = Math.max(0, j0 - rj), jB = Math.min(g.ny - 1, j0 + rj), iA = Math.max(0, i0 - ri), iB = Math.min(g.nx - 1, i0 + ri);
+    const W = iB - iA + 3, H = jB - jA + 3, m = new Float32Array(W * H), lim = Math.max(25, s0 - 4), q = [k0], seen = new Set(q);
+    while (q.length) {
+      const c = q.pop(), j = Math.floor(c / g.nx), i = c % g.nx; m[(j - jA + 1) * W + (i - iA + 1)] = 1;
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const jj = j + a, ii = i + b; if (jj < jA || jj > jB || ii < iA || ii > iB) continue;
+        const cc = jj * g.nx + ii; if (seen.has(cc)) continue; seen.add(cc);
+        if (score[cc] >= lim && Math.hypot((jj - j0) * g.dlat * 60, (ii - i0) * g.dlon * 60 * cl) <= 3) q.push(cc);
+      }
+    }
+    return contourRings({ nx: W, ny: H, lat0: g.lat0 + (jA - 1) * g.dlat, lon0: g.lon0 + (iA - 1) * g.dlon, dlat: g.dlat, dlon: g.dlon }, m, [0.5])[0]?.rings.map((r) => r.map((p) => [p[0], p[1]])) || [];
+  };
   for (const k0 of order) {
     const k = reefSnap(k0), j = Math.floor(k / g.nx), i = k % g.nx, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
     if (home && runNm(k, la, lo) > S.maxRun) continue;
@@ -4204,7 +4221,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (swFL) { const f = swfNear(la, lo, 1.3); if (f && f.w > 0.15) { const c = curAt(f.r[0], f.r[1]), sp0 = c ? Math.hypot(c[0], c[1]) : 0, ue = sp0 > 0.05 ? c[0] / sp0 : 0, vn = sp0 > 0.05 ? c[1] / sp0 : 1;
       pla = f.r[0] + vn * 0.15 / 60; plo = f.r[1] + ue * 0.15 / 60 / Math.cos(f.r[0] * Math.PI / 180);
       why.unshift(f.r[4] > 0 ? `just down-current of a ${f.r[3]} ft rise in ${f.r[2].toLocaleString()} ft` : `by a ${f.r[3]} ft drop-off in ${f.r[2].toLocaleString()} ft`); } }
-    spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
+    spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), zone: zoneOf(k, score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
       steps: rec.steps, edges: struct0.e0, info: fishInfo, w: sp.w } });
@@ -4461,6 +4478,16 @@ if (S.prod === 'ana') S.anaCollapsed = innerWidth <= 1024;     // v206: the writ
 function drawHotspots(ctx) {
   if (PN_HOOK.dayOn?.() || (PN_HOOK.askOn?.() && S.prod === 'fish')) return;   // a day plan's own stops are up, or the assistant's own numbered spots are up: one set of numbers at a time
   ctx.save(); ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // v280: each pick's zone first, so the numbers sit on top
+  ctx.save(); ctx.fillStyle = 'rgba(251, 227, 106, 0.18)';
+  for (const s of S.fishSpots || []) {
+    if (!s.zone?.length) continue; ctx.beginPath();
+    for (const r of s.zone) r.forEach(([la, lo], n) => { const [x, y] = project(la, lo); if (n) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.closePath(); ctx.fill('evenodd');
+    ctx.setLineDash([]); ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)'; ctx.stroke();
+    ctx.setLineDash([7, 5]); ctx.lineWidth = 2.2; ctx.strokeStyle = '#fbe36a'; ctx.stroke();
+  }
+  ctx.restore();
   (S.fishSpots || []).forEach((s, i) => {
     const [x, y] = project(s.lat, s.lon);
     ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fillStyle = '#fbe36a'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
