@@ -1316,6 +1316,11 @@ function drawDrops(ctx) {
   const [s, n, w, e] = D.bb, [x0, y0] = project(n, w), [x1, y1] = project(s, e);
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.globalAlpha = 0.9; ctx.drawImage(D.img, x0, y0, x1 - x0, y1 - y0); ctx.restore();
 }
+// v321: nm from a point to the nearest land on the depth chart, out to max (99 when there is none): the beach rule at the pick itself
+function shoreNmAt(la, lo, max) {
+  for (let r = 0.5; r <= max; r += 0.5) for (let a = 0; a < 360; a += 20) { const y = la + r / 60 * Math.cos(a * Math.PI / 180), x = lo + r / 60 * Math.sin(a * Math.PI / 180) / Math.cos(la * Math.PI / 180); if (!(depthAt(y, x) < 0)) return r; }
+  return 99;
+}
 function depthAt(lat, lon) {
   const h = sample(S.data.hidem, lat, lon); if (h === h) return h;
   const b = S.data.bathy, x = b && b.dlat > 0.006 ? runDepth(lat, lon) : NaN;      // v247: zoomed out, the chart's own depth is a ~2 nm average
@@ -4357,16 +4362,28 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     if (sp.curOk && cur[k] > 2) why.push('in the Stream: heavy weight and a fast drop');
     // v275: put a Florida sword pick on the feature itself, a little down-current of it (where captains say the bites come)
     let pla = la, plo = lo;
+    let swfFm = 0;
     if (swFL) { const f = swfNear(la, lo, 1.3); if (f && f.w > 0.15) { const c = curAt(f.r[0], f.r[1]), sp0 = c ? Math.hypot(c[0], c[1]) : 0, ue = sp0 > 0.05 ? c[0] / sp0 : 0, vn = sp0 > 0.05 ? c[1] / sp0 : 1;
       pla = f.r[0] + vn * 0.15 / 60; plo = f.r[1] + ue * 0.15 / 60 / Math.cos(f.r[0] * Math.PI / 180);
+      // v321 (overnight test, Dec 13): the pick lists the feature's surveyed depth, as its reason does (a Keys pick "by a drop-off
+      // in 1,341 ft" listed its cell's 224 fm)
+      swfFm = f.r[2] / 6;
       why.unshift(f.r[4] > 0 ? `just down-current of a ${f.r[3]} ft rise in ${f.r[2].toLocaleString()} ft` : `by a ${f.r[3]} ft drop-off in ${f.r[2].toLocaleString()} ft`); } }
     // v299: a Florida bottom pick that the depth survey made (not a charted reef or wreck) goes on the ledge itself
-    let fmP = fmK;
+    let fmP = swfFm || fmK;
+    if (swfFm) { const iD = why.indexOf(fmTxt(fmK)); if (iD >= 0) why[iD] = fmTxt(swfFm); }
     if (btRel && btRel[k] > 0.3 && !(hardC && hardC[k] >= 0.6)) { const f = btfNear(la, lo, btR, btLo, btHi); if (f) { pla = f.r[0]; plo = f.r[1]; fmP = f.r[2] / 6;
       const iD = why.indexOf(fmTxt(fmK)); if (iD >= 0) why[iD] = fmTxt(fmP);
       why.unshift(f.r[4] > 0 ? `on a ${f.r[3]} ft ledge or hump in ${f.r[2]} ft (NOAA depth survey, not a charted spot)` : `at the foot of a ${f.r[3]} ft ledge in ${f.r[2]} ft (NOAA depth survey, not a charted spot)`); } }
     // v300: check the pick where it ends up, not just its cell: a reef snap or a feature move can carry it over the line
     if (usOnly || noCuba) { const w = B0.waters(home, pla, plo); if (w && (usOnly || w === 'cu')) continue; }
+    // v321 (overnight test, Dec 13): the listed depth was the cell's, so a pick on a steep wall or nudged onto a feature read
+    // wrong (Keys swordfish listed 224 fm in 152, Cat Cay snapper 12 fm in 35). The sharp chart at the pick wins, unless the
+    // NOAA survey already set it. And the beach rule saw only the cell, which misses small islands and a pick that moved:
+    // offshore fish are checked again where they end up (Bimini 3.5 nm in 49 fm, Islamorada mako 5 nm in 22 fm)
+    if (fmP === fmK && !swfFm) { const zr = runDepth(pla, plo); if (zr < 0) { const fr = -zr / FATHOM; if (Math.abs(fr - fmK) > Math.max(3, 0.2 * fr)) { const iD = why.indexOf(fmTxt(fmK)); if (iD >= 0) why[iD] = fmTxt(fr); fmP = fr; } } }
+    if (offs && !sp.inshore) { const sh = shoreNmAt(pla, plo, ePac ? 20 : 6);
+      if ((sh < 3 && fmP < 100) || (sh < 6 && fmP < 50 && !eAfr) || (ePac && sh < 10 && fmP < 100 && !pinas) || (ePac && sh < 20 && fmP < 50)) continue; }
     spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), zone: zoneOf(k, score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
       sub: sf === sf ? { T: Tsub[k], fit: sf, at: ZLEV[sp.sub[0]].l, ok: [subWin[1], subWin[2]] } : null, bot: bf === bf ? { T: Tbot[k], fit: bf, ok: [sp.bot[1], sp.bot[2]] } : null,
       vis: clr[k] === clr[k] ? clr[k] : NaN, visOk: sp.clr, pp, plkOnly: pp > 0.6 && !(lchl[k] === lchl[k]), pf, pl, pw, weed, weedIn: !fxW ? '' : weedCoast(la, lo) ? 'land' : 'cloud', pr, rig, ox, ml, md, gb, oxAs: sp.ox, oxAt: ok ? ZLEV[FX[ok].lev].l : '', sal: rec.sal, chl: lchl[k] === lchl[k] ? 10 ** lchl[k] : NaN, plk: lplk[k] === lplk[k] ? 10 ** lplk[k] : NaN,
