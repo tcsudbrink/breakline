@@ -2390,7 +2390,8 @@ function renderRaster() {
     // cloud = no reading over water: hourly knows from its 24 h fill, daily from the depth chart when it's loaded
     const wet = g.fill ? (la, lo2) => nearest(g, la, lo2, g.fill) === nearest(g, la, lo2, g.fill) : B ? (la, lo2) => nearest(B, la, lo2) < 0 : () => false;
     r = rasterize(g, (lat, lon, o) => {
-      const v = nearest(g, lat, lon);
+      // v330 (Tyler: "less pixelated, more like RipCharts"): smooth inside the clear water, a crisp edge at the cloud
+      const n0 = nearest(g, lat, lon), v = n0 === n0 ? sample(g, lat, lon) : NaN;
       if (v !== v) { if (wet(lat, lon)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
       if (v < rng[0]) { o[0] = lo[0]; o[1] = lo[1]; o[2] = lo[2]; o[3] = 255; return; }
       if (v > rng[1]) { o[0] = hi[0]; o[1] = hi[1]; o[2] = hi[2]; o[3] = 255; return; }
@@ -2412,7 +2413,7 @@ function renderRaster() {
   }
   if (dataLayer) { dataLayer.setUrl(r.url); dataLayer.setBounds(L.latLngBounds(r.bounds)); }
   else dataLayer = L.imageOverlay(r.url, r.bounds, { pane: 'data', className: 'smooth' }).addTo(map);
-  dataLayer.getElement()?.classList.toggle('pixel', !!g.classic);
+  dataLayer.getElement()?.classList.remove('pixel');
   // Weedlines view: the temp chart goes gray and dim so the yellow weed stands out
   dataLayer.setOpacity(S.weedOnly ? 0.6 : 1); const de = dataLayer.getElement(); if (de) de.style.filter = S.weedOnly ? 'grayscale(1) brightness(.55)' : '';
 }
