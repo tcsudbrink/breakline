@@ -224,6 +224,22 @@ async function falseLand(z) {
 
 // ---------- Run ----------
 await launch(); await open();
+// v334: Classic tiles (--reg=fla --hour=ISO): the region framed with the satellite picture under it, then the browser
+if (MODE === 'tiles') {
+  await js(`(()=>{const s=document.getElementById('zone');s.value='${arg('zone', 'sefl')}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
+  await js(`(()=>{const b=document.querySelector('.prod[data-prod="goes"]');b&&!b.classList.contains('active')&&b.click();return 1})()`); await sleep(9000);
+  const r = await app(`(async()=>{const R=CLASSIC_REGIONS.find(x=>x.id==='${arg('reg', 'fla')}');map.fitBounds([[R.s,R.w],[R.n,R.e]],{animate:false});await new Promise(r=>setTimeout(r,3000));
+    if(!S.classic)document.querySelector('.lg-cls').click();await new Promise(r=>setTimeout(r,6000));
+    if('${arg('hour', '')}'){S.hour='${arg('hour', '')}';invalidateTimeData();await refresh();await new Promise(r=>setTimeout(r,9000));}
+    autoRange(true);renderRaster();drawLegend();await new Promise(r=>setTimeout(r,5000));
+    const g=PG();return {reg:S.clsReg,range:S.range.goes,domain:S.domain,times:g.times,img:clsImgLayer?.t||null,clear:g.clearPct,legend:document.getElementById('lgTitle').innerText,status:document.getElementById('status').innerText}})()`, 90000);
+  console.log(JSON.stringify(r, null, 1)); await sleep(2500);
+  let sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', 'tiles.png'), Buffer.from(sh.result.data, 'base64'));
+  const r2 = await app(`(async()=>{clsTilesOpen();await new Promise(r=>setTimeout(r,12000));return {n:CLS.list.length,first:CLS.list.slice(0,3).map(x=>x[0]),grid:document.querySelector('.ct-grid').innerText.slice(0,200)}})()`, 60000);
+  console.log(JSON.stringify(r2, null, 1));
+  sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', 'tiles.png').replace('.png', '_grid.png'), Buffer.from(sh.result.data, 'base64'));
+  ws.close(); chrome.kill(); process.exit(0);
+}
 // v326: Classic hourly temps (--classic=0|1), Florida east coast like the RipCharts screenshot
 if (MODE === 'classic') {
   await js(`(()=>{const s=document.getElementById('zone');s.value='${arg('zone', 'sefl')}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);

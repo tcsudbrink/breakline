@@ -1170,6 +1170,31 @@ function lut(stops) {
 const CLASSIC_COL = { stops: ['#1f3fe0', '#1c8ff0', '#22d3e6', '#3fdc8a', '#b6e83a', '#f4e033', '#f7a42a', '#f0642a'], loH: '#7b1fa2', hiH: '#8e1a0e', lo: [123, 31, 162], hi: [142, 26, 14] };   // v331: warmer than your range is dark red, like RipCharts
 const LUTS = Object.fromEntries(Object.entries(PRODUCTS).filter(([k]) => k !== 'wx').map(([k, p]) => [k, lut(p.stops)]));
 LUTS.classic = lut(CLASSIC_COL.stops);
+// v334 Classic tiles (Tyler: "revise our tiles to look more like theirs with the Florida coast in the tile / Carolina
+// coast etc."): fixed boxes, each framed on one stretch of coast, with a default temperature scale that suits the season
+// there, so a color means the same temperature tile after tile. Keep in sync with CLASSIC_REGIONS in prefetch.py.
+const CLASSIC_REGIONS = [
+  { id: 'fla', name: 'Florida & Bahamas', s: 23, n: 31, w: -84, e: -74, sc: [63, 88] },
+  { id: 'keys', name: 'Keys & Bimini', s: 22.5, n: 26.5, w: -83.5, e: -78.5, sc: [68, 84] },
+  { id: 'ganc', name: 'Georgia to Hatteras', s: 30.5, n: 36.5, w: -81.5, e: -73, sc: [55, 84] },
+  { id: 'vany', name: 'Virginia to New York', s: 34, n: 41, w: -78, e: -66, sc: [48, 84] },
+  { id: 'cnyn', name: 'Northeast canyons', s: 39, n: 42, w: -75, e: -65.25, sc: [46, 73] },
+  { id: 'njme', name: 'New Jersey to Maine', s: 40, n: 45, w: -74, e: -65, sc: [44, 71] },
+  { id: 'egulf', name: 'Eastern Gulf', s: 24, n: 31, w: -90, e: -80.5, sc: [60, 86] },
+  { id: 'wgulf', name: 'Western Gulf', s: 25.5, n: 30.5, w: -98, e: -88, sc: [60, 84] },
+  { id: 'cancun', name: 'Cancun & Cozumel', s: 18.5, n: 23.5, w: -89, e: -84, sc: [74, 84] },
+  { id: 'dr', name: 'Punta Cana & Mona', s: 16.5, n: 21.5, w: -72.5, e: -66, sc: [76, 84] },
+  { id: 'pr', name: 'Puerto Rico & USVI', s: 16.5, n: 20, w: -68.5, e: -63.5, sc: [76, 84] },
+  { id: 'cr', name: 'Costa Rica (Pacific)', s: 7, n: 11.5, w: -88, e: -83, sc: [80, 88] },
+  { id: 'cabo', name: 'Cabo San Lucas', s: 21, n: 25.5, w: -113, e: -108, sc: [66, 82] },
+];
+// the region for a spot: the smallest box that holds it
+function clsRegionAt(ll) {
+  const lon = ((ll.lng + 540) % 360) - 180;
+  return CLASSIC_REGIONS.filter((r) => ll.lat >= r.s && ll.lat <= r.n && lon >= r.w && lon <= r.e)
+    .sort((a, b) => (a.n - a.s) * (a.e - a.w) - (b.n - b.s) * (b.e - b.w))[0] || null;
+}
+const clsRanges = () => store.get('clsRng', {}) || {};
 { // weather has two palettes (wind / waves)
   const keep = S.wxMode, mk = (m) => { S.wxMode = m; return lut(PRODUCTS.wx.stops); };
   const WXL = { wind: mk('wind'), waves: mk('waves') }; S.wxMode = keep;
@@ -1742,8 +1767,9 @@ function drawChart(ctx, size) {
 
   if (S.prod === 'ana') drawAnaShading(ctx, size, boxes);
   if (S.geo.land.length && !encOn()) {            // zoomed in, NOAA's chart has the real shoreline
-    ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#2b2f33'; fillRings(ctx, S.geo.land);
-    ctx.strokeStyle = '#c9d1d9'; ctx.lineWidth = 1; strokeRings(ctx, S.geo.land);
+    let img = false; try { img = clsImgOn(); } catch (e) { /* still loading */ }
+    if (!img) { ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#2b2f33'; fillRings(ctx, S.geo.land); }   // v334: Classic shows the satellite's own land
+    ctx.strokeStyle = img ? 'rgba(201,209,217,.55)' : '#c9d1d9'; ctx.lineWidth = 1; strokeRings(ctx, S.geo.land);
   }
 
   if ((S.ov.cur || S.prod === 'cur') && (S.data.curb || S.data.hf)) drawCurrents(ctx, size);
@@ -2372,6 +2398,7 @@ function rasterize(g, pixel) {   // pixel(lat, lon, out[4]) -> sets rgba; return
 
 function renderRaster() {
   const p = PRODUCTS[S.prod], g = PG();
+  try { clsImgSync(g); } catch (e) { /* still loading */ }
   if (!g) { if (dataLayer) { map.removeLayer(dataLayer); dataLayer = null; } return; }
   let r;
   if (S.prod === 'bottom') {
@@ -2388,11 +2415,12 @@ function renderRaster() {
     // solid orange (so a tight range like 75-83 shows just the water you care about); cloud over water is black
     const lt = LUTS.classic, rng = S.range[S.prod], lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi, B = S.data.bathy;
     // cloud = no reading over water: hourly knows from its 24 h fill, daily from the depth chart when it's loaded
+    let img = false; try { img = clsImgOn(g); } catch (e) { /* still loading */ }   // v334: the satellite's own picture of cloud and land shows through instead
     const wet = (la, lo2) => (g.fill && nearest(g, la, lo2, g.fill) === nearest(g, la, lo2, g.fill)) || (B ? nearest(B, la, lo2) < 0 : false);   // v331: water never seen all day is cloud too
     r = rasterize(g, (lat, lon, o) => {
       // v330 (Tyler: "less pixelated, more like RipCharts"): smooth inside the clear water, a crisp edge at the cloud
       const n0 = nearest(g, lat, lon), v = n0 === n0 ? sample(g, lat, lon) : NaN;
-      if (v !== v) { if (wet(lat, lon)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
+      if (v !== v) { if (!img && wet(lat, lon)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
       if (v < rng[0]) { o[0] = lo[0]; o[1] = lo[1]; o[2] = lo[2]; o[3] = 255; return; }
       if (v > rng[1]) { o[0] = hi[0]; o[1] = hi[1]; o[2] = hi[2]; o[3] = 255; return; }
       const i = Math.round(clamp((v - rng[0]) / (rng[1] - rng[0] || 1), 0, 1) * 255) * 3;
@@ -2504,6 +2532,17 @@ function autoRange(force) {
   }
   // v151: zoomed far in (zoom 14+), fewer than 10 data cells fall on screen; the range used to be dropped and the chart
   // drew nothing (blank grey). Take the colors from the water around the view instead.
+  // v334: Classic over a coast we frame uses that coast's fixed scale (like the tiles do), or the range you set there
+  if (g.classic) {
+    const R = clsRegionAt(map.getCenter());
+    if (R) {
+      const mine = clsRanges()[R.id], sc = R.sc;
+      S.domain = [Math.min(sc[0], mine?.[0] ?? sc[0]) - 4, Math.max(sc[1], mine?.[1] ?? sc[1]) + 4];
+      if (S.auto || force || !S.range[S.prod] || S.clsReg !== R.id) S.range[S.prod] = (mine || sc).slice();
+      S.clsReg = R.id; delete EQ[S.prod]; return;
+    }
+    S.clsReg = null;
+  }
   let vals = viewValues(g); for (const pad of [3, 15, 60]) { if (vals.length >= 10) break; vals = viewValues(g, pad); }
   if (vals.length < 10) { delete S.range[S.prod]; S.domain = null; return; }
   let dlo = vals[0], dhi = vals[vals.length - 1];
@@ -2551,7 +2590,7 @@ function drawLegend() {
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
   const bk = g?.met ? '' : g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked all day)">saved copy</b>' : '';
   const wn = S.weedOnly ? weedNote() : null;
-  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? `<button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic look: sharp pixels, solid colors outside your range">${tx('Classic')}</button> ` : ''}${when}${via}${bk}</span>`;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? `<button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic look: sharp pixels, solid colors outside your range">${tx('Classic')}</button> ${S.classic && S.prod === 'goes' ? `<button class="lg-cls lg-tiles" type="button" title="Browse the hourly tiles for each coast">${tx('Tiles')}</button> ` : ''}` : ''}${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
@@ -2590,7 +2629,7 @@ function dragThumb(which, ev) {
     S.auto = false; S.range[S.prod] = rng; drawLegend();
     if (!rafPending) { rafPending = true; setTimeout(() => { rafPending = false; renderRaster(); }, 60); }
   };
-  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); renderRaster(); };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); renderRaster(); clsSaveRange(); };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 }
 $('thLo').addEventListener('pointerdown', (e) => dragThumb(0, e));
@@ -6321,7 +6360,7 @@ async function refresh() {
     else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
     else if (p.hourly && gg && gg.anyPct < 3) status('Clouds: GOES has had almost no clear view here in the last 24 hours. Use daily Temp.', true);
     else if (cloudNote()) { /* said it */ }
-    else if (p.hourly && gg) status(tx('{p}% clear this hour · black is cloud', { p: gg.clearPct }));
+    else if (p.hourly && gg) { let im = false; try { im = clsImgOn(); } catch (e) { /* */ } status(tx(im ? '{p}% clear this hour · the rest is the satellite picture of the cloud' : '{p}% clear this hour · black is cloud', { p: gg.clearPct })); }
     else if (S.prod === 'mld' && gg && !gg.via && viewValues(gg).length < 0.3 * gg.nx * gg.ny * 0.5) status('NOAA only computes mixed layer depth in warm (Gulf Stream) water; blank elsewhere.', true);
     else status('');
   } catch (e) {
@@ -9476,6 +9515,7 @@ function guideShow(open) {
 }
 $('lgTitle').addEventListener('click', (ev) => {
   if (ev.target.closest('.lg-i')) { ev.stopPropagation(); guideShow(); return; }
+  if (ev.target.closest('.lg-tiles')) { ev.stopPropagation(); clsTilesOpen(); return; }
   if (ev.target.closest('.lg-cls')) {
     ev.stopPropagation(); S.classic = !S.classic; store.set('classic', S.classic);
     const g = S.data.goes;
@@ -9484,6 +9524,104 @@ $('lgTitle').addEventListener('click', (ev) => {
   }
 });
 $('layerInfo').addEventListener('click', (ev) => { if (ev.target.closest('.li-x')) guideShow(false); });
+
+// ---------- v334 Classic tiles: the satellite's own picture under Classic, and a tile browser per coast ----------
+// Under Classic Hourly the land, the cloud tops and (at night) the city lights come from GOES-East's GeoColor picture
+// of that same hour (NASA GIBS), so the chart reads like a classic satellite tile: water temps where the sky was
+// clear, the real cloud everywhere else. GOES-East sees about 135 W to 15 W; elsewhere cloud stays black.
+const GIBS = 'https://gibs.earthdata.nasa.gov/', clsBgPane = map.createPane('clsbg'); clsBgPane.style.zIndex = 290; clsBgPane.style.pointerEvents = 'none';
+let clsImgLayer = null;
+const clsImgWanted = () => store.get('clsImg', true) !== false;
+const clsEast = (lon) => lon > -135 && lon < -15;
+function clsImgTime(iso) {
+  // GIBS posts each 10 minute picture about 30-40 minutes late: ask for the newest one that is surely there
+  const t = Math.min(new Date(iso).getTime(), Date.now() - 45 * 60e3);
+  return new Date(Math.floor(t / 600e3) * 600e3).toISOString().slice(0, 19) + 'Z';
+}
+function clsImgOn(g = PG()) { return !!(g?.classic && S.prod === 'goes' && clsImgWanted() && clsEast(((map.getCenter().lng + 540) % 360) - 180)); }
+function clsImgSync(g) {
+  const on = clsImgOn(g), t = on ? clsImgTime(g.times[g.times.length - 1]) : null;
+  if (!on) { if (clsImgLayer) { map.removeLayer(clsImgLayer); clsImgLayer = null; } return; }
+  if (clsImgLayer?.t === t) return;
+  const nl = L.tileLayer(`${GIBS}wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/${t}/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png`,
+    { pane: 'clsbg', maxNativeZoom: 7, maxZoom: 16, opacity: 1, crossOrigin: true, attribution: 'NASA GIBS / NOAA GOES-East' });
+  nl.t = t; nl.addTo(map);
+  const old = clsImgLayer; clsImgLayer = nl;
+  if (old) nl.once('load', () => map.removeLayer(old)), setTimeout(() => { if (map.hasLayer(old) && clsImgLayer !== old) map.removeLayer(old); }, 4000);
+}
+function clsSaveRange() {
+  const g = PG(); if (!g?.classic || !S.clsReg || !S.range[S.prod]) return;
+  const m = clsRanges(); m[S.clsReg] = S.range[S.prod].map((x) => Math.round(x * 10) / 10); store.set('clsRng', m);
+}
+// The tile browser: every saved hour for one coast, newest first, each drawn small on that hour's satellite picture.
+const CLS = { reg: null, days: 0, list: [] };
+const clsWms = (R, t, w, h) => `${GIBS}wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=GOES-East_ABI_GeoColor&CRS=EPSG:4326&BBOX=${R.s},${R.w},${R.n},${R.e}&WIDTH=${w}&HEIGHT=${h}&FORMAT=image/jpeg&TIME=${clsImgTime(t)}`;
+async function clsEntries(R, days) {
+  const out = new Map();
+  for (const [k, e] of Object.entries(PRE?.items || {})) if (k.startsWith(`${R.id}/goest/`) && e.file) out.set(k.split('/')[2], { ...e });
+  const today = isoDate(new Date());
+  for (let d = 0; d <= days; d++) {
+    const day = addDays(today, -d - 1); if (day < ARCH_START) break;
+    const ix = await archDay(day); if (!ix) continue;
+    for (const [k, e] of Object.entries(ix.items)) if (k.startsWith(`${R.id}/goest/`) && e.file && !out.has(k.split('/')[2])) out.set(k.split('/')[2], { ...e, url: `${ARCH_BASE}${day}/${e.file}` });
+  }
+  return [...out.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+}
+function clsThumbDraw(cv, g, rng) {
+  const ctx = cv.getContext('2d'), W = g.nx, H = g.ny, im = ctx.createImageData(W, H), lt = LUTS.classic, lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const v = g.v[(H - 1 - j) * W + i], o = (j * W + i) * 4; if (v !== v) continue;
+    const c = v < rng[0] ? lo : v > rng[1] ? hi : null;
+    if (c) { im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; }
+    else { const k = Math.round(clamp((v - rng[0]) / (rng[1] - rng[0] || 1), 0, 1) * 255) * 3; im.data[o] = lt[k]; im.data[o + 1] = lt[k + 1]; im.data[o + 2] = lt[k + 2]; }
+    im.data[o + 3] = 255;
+  }
+  cv.width = W; cv.height = H; ctx.putImageData(im, 0, 0);
+}
+async function clsTilesPaint() {
+  const box = $('clsTiles'), R = CLASSIC_REGIONS.find((r) => r.id === CLS.reg) || CLASSIC_REGIONS[0], rng = clsRanges()[R.id] || R.sc;
+  box.querySelector('.ct-regs').innerHTML = CLASSIC_REGIONS.map((r) => `<button type="button" data-r="${r.id}" class="${r.id === R.id ? 'on' : ''}">${tx(r.name)}</button>`).join('');
+  box.querySelector('.ct-sc').textContent = `${tx('Scale')} ${rng[0]}-${rng[1]} °F · ${tx('purple below, dark red above')}`;
+  const grid = box.querySelector('.ct-grid'); grid.innerHTML = `<div class="dim">${tx('Loading tiles…')}</div>`;
+  const my = (CLS.tok = (CLS.tok || 0) + 1);
+  const list = await clsEntries(R, CLS.days); if (my !== CLS.tok) return;
+  CLS.list = list;
+  if (!list.length) { grid.innerHTML = `<div class="dim">${tx('No saved tiles here yet. They start with the next hourly pass.')}</div>`; return; }
+  const ar = (R.n - R.s) / ((R.e - R.w) * Math.cos(((R.n + R.s) / 2) * Math.PI / 180));
+  grid.innerHTML = list.map(([t, e], i) => `<button type="button" class="ct-t" data-i="${i}"><span class="ct-im" style="aspect-ratio:${(1 / ar).toFixed(3)}"><img loading="lazy" alt="" src="${clsWms(R, t, 240, Math.round(240 * ar))}"><canvas></canvas></span><span class="ct-l">${niceHour(t).replace(/^\w+, /, '')}${e.clearPct != null ? ` · ${e.clearPct}% ${tx('clear')}` : ''}</span></button>`).join('')
+    + `<button type="button" class="ct-more">${tx('Older days')}</button>`;
+  // draw the temps lazily, a few at a time, as the tiles scroll into view
+  const io = new IntersectionObserver((ents) => {
+    for (const en of ents) {
+      if (!en.isIntersecting) continue; io.unobserve(en.target);
+      const [, e] = list[+en.target.dataset.i];
+      preGrid(e, SST_C).then((g) => { if (my === CLS.tok) clsThumbDraw(en.target.querySelector('canvas'), g, rng); }).catch(() => {});
+    }
+  }, { root: grid, rootMargin: '200px' });
+  grid.querySelectorAll('.ct-t').forEach((b) => io.observe(b));
+}
+function clsTilesOpen() {
+  const R = clsRegionAt(map.getCenter()); CLS.reg = (R || CLASSIC_REGIONS[0]).id; CLS.days = 0;
+  $('clsTiles').hidden = false; clsTilesPaint();
+}
+$('clsTiles').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.classList.contains('ct-x')) { $('clsTiles').hidden = true; return; }
+  if (b.dataset.r) { CLS.reg = b.dataset.r; CLS.days = 0; clsTilesPaint(); return; }
+  if (b.classList.contains('ct-more')) { CLS.days += 2; clsTilesPaint(); return; }
+  if (b.classList.contains('ct-play')) { $('clsTiles').hidden = true; playHourly(); return; }
+  if (b.classList.contains('ct-img')) { store.set('clsImg', !clsImgWanted()); b.classList.toggle('on', clsImgWanted()); renderRaster(); return; }
+  if (b.dataset.i != null) {
+    const [t] = CLS.list[+b.dataset.i], R = CLASSIC_REGIONS.find((r) => r.id === CLS.reg);
+    $('clsTiles').hidden = true; playStop();
+    S.classic = true; store.set('classic', true); S.auto = true;
+    map.fitBounds([[R.s, R.w], [R.n, R.e]], { animate: false });
+    S.hour = S.latestHour && t >= S.latestHour ? null : t;
+    if (S.prod !== 'goes') document.querySelector('[data-prod="goes"]')?.click();
+    else { invalidateTimeData(); await refresh(); }
+    status(`${tx(R.name)} · ${niceHour(t)}. ${tx('Drag the color bar ends to home in; the range is kept for this coast.')}`);
+  }
+});
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('layerInfo').hidden) guideShow(false); });
 function guideSync() { const el = $('layerInfo'), key = S.prod + zlevTxt(); if (el.dataset.k !== key) guideShow(true); }
 

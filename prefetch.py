@@ -263,7 +263,7 @@ def run_goes(items, now, deadline, per_run=30):
 AOML_GOES = "https://cwcgom.aoml.noaa.gov/erddap/griddap/goes19SSThourly"
 
 
-def run_goes_aoml(items, now, deadline, per_run=24):
+def run_goes_aoml(items, now, deadline, per_run=12, hours_back=48):
     """v334: NOAA AOML's hourly GOES-19 water temps (0.02 deg) use a much better cloud screen than the satellite's own
     Level-2 product (Dec 11 4 PM off Florida: 46% of the water clear vs 18%; RipCharts' tiles match AOML). AOML posts each
     hour about 4-5 h late, so the newest hours stay on the Level-2 cut from run_goes() and are swapped for AOML's when it
@@ -274,7 +274,7 @@ def run_goes_aoml(items, now, deadline, per_run=24):
         lines = get(f"{AOML_GOES}.csv?time", 60).splitlines()[2:]
     except Exception as ex:  # noqa: BLE001
         print("AOML hourly: no time list:", str(ex)[:100], flush=True); return False
-    cut = (now - dt.timedelta(hours=GOES_HOURS)).strftime("%Y-%m-%dT%H:00:00Z")
+    cut = (now - dt.timedelta(hours=min(GOES_HOURS, hours_back))).strftime("%Y-%m-%dT%H:00:00Z")
     hours = sorted({ln.strip() for ln in lines if ln.strip() >= cut}, reverse=True)
     zs = {z: ZONES[z] for z, s in GOES_SAT.items() if s == 19 and ZONES[z]["w"] >= -134 and ZONES[z]["e"] <= -16 and abs(ZONES[z]["s"]) <= 60 and abs(ZONES[z]["n"]) <= 60}
     changed, n, fails = False, 0, 0
