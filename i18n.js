@@ -58,7 +58,7 @@
         "Classic": "Clásico",
         "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clásico: solo esta hora. Lo negro son nubes. Arrastra los extremos de la barra de color para fijar tu rango.",
         "Filled: each spot shows the newest clear look from the last 24 hours.": "Relleno: cada punto muestra la vista despejada más reciente de las últimas 24 horas.",
-        "{p}% clear this hour · black is cloud (Classic)": "{p}% despejado esta hora · lo negro son nubes (Clásico)",
+        "{p}% clear this hour · black is cloud": "{p}% despejado esta hora · lo negro son nubes",
         "Classic: sharp pixels, solid colors outside your range. Drag the color bar ends to set it.": "Clásico: píxeles nítidos, colores sólidos fuera de tu rango. Arrastra los extremos de la barra de color para fijarlo.",
         "Classic off.": "Clásico apagado.",
     // v325: next drift
@@ -1214,7 +1214,7 @@
         "Classic": "Clássico",
         "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clássico: só esta hora. O preto são nuvens. Arraste as pontas da barra de cores para definir sua faixa.",
         "Filled: each spot shows the newest clear look from the last 24 hours.": "Preenchido: cada ponto mostra a vista limpa mais recente das últimas 24 horas.",
-        "{p}% clear this hour · black is cloud (Classic)": "{p}% limpo nesta hora · o preto são nuvens (Clássico)",
+        "{p}% clear this hour · black is cloud": "{p}% limpo nesta hora · o preto são nuvens",
         "Classic: sharp pixels, solid colors outside your range. Drag the color bar ends to set it.": "Clássico: pixels nítidos, cores sólidas fora da sua faixa. Arraste as pontas da barra de cores para definir.",
         "Classic off.": "Clássico desligado.",
         // v322: inshore pick reasons
