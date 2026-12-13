@@ -231,7 +231,7 @@ if (MODE === 'classic') {
   const r = await app(`(async()=>{map.setView([28.6,-80.3],8,{animate:false});await new Promise(r=>setTimeout(r,4000));
     if(${arg('classic', '1')}&&!S.classic)document.querySelector('.lg-cls').click();await new Promise(r=>setTimeout(r,9000));
     if('${arg('hour', '')}'){S.hour='${arg('hour', '')}';invalidateTimeData();refresh();await new Promise(r=>setTimeout(r,12000));}
-    if(${arg('tight', '0')}){S.auto=false;S.range[S.prod]=[75,83];renderRaster();drawLegend();}
+    if(${arg('tight', '0')}){S.auto=false;S.range[S.prod]='${arg('tight', '0')}'.includes('-')?'${arg('tight', '0')}'.split('-').map(Number):[75,83];renderRaster();drawLegend();}
     const g=PG();let n=0,nan=0;for(const x of g.raw||[]){n++;if(x!==x)nan++;}
     return {classic:S.classic,hasRaw:!!S.data.goes?.raw,pg:!!g.classic,times:g.times,range:S.range.goes,rawNaNpct:n?Math.round(100*nan/n):null,pixel:dataLayer?.getElement()?.className,legend:document.getElementById('lgTitle').innerText}})()`, 60000);
   console.log(JSON.stringify(r, null, 1)); await sleep(1500);

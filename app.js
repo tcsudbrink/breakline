@@ -1166,8 +1166,8 @@ function lut(stops) {
   }
   return out;
 }
-// v326 Classic hourly temps: blue to red inside your range, flat purple below it, flat burnt orange above it
-const CLASSIC_COL = { stops: ['#1f3fe0', '#1c8ff0', '#22d3e6', '#3fdc8a', '#b6e83a', '#f4e033', '#f7a42a', '#f0642a'], loH: '#7b1fa2', hiH: '#c2410c', lo: [123, 31, 162], hi: [194, 65, 12] };
+// v326 Classic temps: blue to orange inside your range, flat purple below it, flat dark red above it
+const CLASSIC_COL = { stops: ['#1f3fe0', '#1c8ff0', '#22d3e6', '#3fdc8a', '#b6e83a', '#f4e033', '#f7a42a', '#f0642a'], loH: '#7b1fa2', hiH: '#8e1a0e', lo: [123, 31, 162], hi: [142, 26, 14] };   // v331: warmer than your range is dark red, like RipCharts
 const LUTS = Object.fromEntries(Object.entries(PRODUCTS).filter(([k]) => k !== 'wx').map(([k, p]) => [k, lut(p.stops)]));
 LUTS.classic = lut(CLASSIC_COL.stops);
 { // weather has two palettes (wind / waves)
@@ -2388,7 +2388,7 @@ function renderRaster() {
     // solid orange (so a tight range like 75-83 shows just the water you care about); cloud over water is black
     const lt = LUTS.classic, rng = S.range[S.prod], lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi, B = S.data.bathy;
     // cloud = no reading over water: hourly knows from its 24 h fill, daily from the depth chart when it's loaded
-    const wet = g.fill ? (la, lo2) => nearest(g, la, lo2, g.fill) === nearest(g, la, lo2, g.fill) : B ? (la, lo2) => nearest(B, la, lo2) < 0 : () => false;
+    const wet = (la, lo2) => (g.fill && nearest(g, la, lo2, g.fill) === nearest(g, la, lo2, g.fill)) || (B ? nearest(B, la, lo2) < 0 : false);   // v331: water never seen all day is cloud too
     r = rasterize(g, (lat, lon, o) => {
       // v330 (Tyler: "less pixelated, more like RipCharts"): smooth inside the clear water, a crisp edge at the cloud
       const n0 = nearest(g, lat, lon), v = n0 === n0 ? sample(g, lat, lon) : NaN;
@@ -2403,10 +2403,10 @@ function renderRaster() {
   } else {
     const lt = LUTS[S.prod], rng = S.range[S.prod];
     if (!rng) { if (dataLayer) { map.removeLayer(dataLayer); dataLayer = null; } return; }
-    const cloud = S.prod === 'goes' && g.fill;
+    const cloud = S.prod === 'goes' && g.fill, B2 = S.data.bathy;
     r = rasterize(g, (lat, lon, o) => {
       const v = sample(g, lat, lon);
-      if (v !== v) { if (cloud && nearest(g, lat, lon, g.fill) === nearest(g, lat, lon, g.fill)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
+      if (v !== v) { if (cloud && (nearest(g, lat, lon, g.fill) === nearest(g, lat, lon, g.fill) || (B2 && nearest(B2, lat, lon) < 0))) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
       const i = Math.round(clamp(tOf(p, v, rng), 0, 1) * 255) * 3;
       o[0] = lt[i]; o[1] = lt[i + 1]; o[2] = lt[i + 2]; o[3] = 255;
     });
