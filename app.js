@@ -1393,6 +1393,103 @@ const INSHORE_WHY = {
   drop: 'drop-off: fish sit at the base and ambush bait washing off the edge',
 };
 const INSHORE_LBL = { inlet: 'Inlet', jetty: 'Jetty', pier: 'Pier', bridge: 'Bridge', rock: 'Rocks', shoal: 'Shoal', reef: 'Reef', drop: 'Drop-off' };
+// v322 (Tyler: "why do you have tarpon where you do. It needs to explain that better. Same is true for trout, flounder, red
+// drum"): each inshore fish says why it uses this kind of spot, what put the spot where it ranks, and how to fish it
+const INSHORE_FISH = {
+  tarpon: {
+    about: 'Tarpon move along the coast and through the passes, roll at the surface at dawn and dusk, and feed where moving water carries bait and crabs to them.',
+    kind: { inlet: 'Inlets and passes are the main tarpon highway. They stack up in the mouth and eat the crabs and bait the outgoing tide flushes out.',
+      bridge: 'Tarpon hold in the shadow line on the up-current side of bridge pilings, mostly at night and on a moving tide, waiting for bait to sweep through.',
+      drop: 'Tarpon travel along channel edges and rest in the deeper holes off the flats between feeds.',
+      jetty: 'Tarpon cruise the jetty tips and the rip line off the end, where the tide pushes bait out of the inlet.',
+      pier: 'Pier pilings and lights draw bait at night, and tarpon cruise just outside them.',
+      shoal: 'Tarpon cruise the edges of bars and beaches in clean water on their way along the coast.',
+      reef: 'Tarpon will cruise over hard bottom, but it is not where they usually stack up.',
+      rock: 'Tarpon will cruise over rocks, but it is not where they usually stack up.' },
+    how: { inlet: 'Drift a live crab or mullet with the outgoing tide through the mouth, and watch for fish rolling.',
+      bridge: 'Fish the outgoing tide after dark: drift a live crab or swim a jig into the shadow line and let it swing past the pilings.',
+      drop: 'Anchor up-current of the channel edge and drift a live mullet or pinfish back to it.', def: 'Watch for rolling fish at first light and put a live bait in front of them.' },
+  },
+  reddrum: {
+    about: 'Red drum feed on crabs and baitfish in shallow water: on flats and oyster bars, along marsh edges and bars, and the big ones school at inlets and beaches in the fall.',
+    kind: { shoal: 'Bars and shallow flats are classic redfish water. They push up on the rising tide to feed and drop back to the edges as it falls.',
+      inlet: 'Inlets hold the big schooling bull reds, especially in the fall when they gather at the mouth to spawn.',
+      jetty: 'The rocks along a jetty are full of crabs, and reds root along the base of them.',
+      reef: 'Oyster bars and shell bottom are full of crabs and mud minnows, a redfish staple. Fish the edges on a falling tide.',
+      drop: 'In cold water reds pull off the flats into deeper holes and channel edges, where the water holds its temperature.',
+      rock: 'Rocks and hard bottom hold crabs, so reds work along them.',
+      pier: 'Reds feed around the pilings, where crabs and baitfish live.', bridge: 'Reds feed around bridge pilings on a moving tide.' },
+    how: { shoal: 'Work the edge of the bar on the falling tide with a cut mullet, a shrimp or a gold spoon, and look for tails or pushes in the shallows.',
+      inlet: 'For bulls, anchor on the edge of the inlet channel and soak a chunk of mullet or menhaden on the bottom.',
+      reef: 'Cast a shrimp or a soft plastic to the edge of the oysters, and keep it moving so it does not snag.', def: 'Fish a shrimp or cut bait on the bottom along the edge.' },
+  },
+  trout: {
+    about: 'Speckled trout live on grass flats and along the edges where shallow water drops to a channel, ambushing shrimp and small baitfish. In winter they move into deeper creeks and holes.',
+    kind: { drop: 'Trout sit on the edge where a flat drops into a channel, ambushing shrimp and bait as the tide pulls it off the shallows.',
+      shoal: 'Trout feed around bars and points on a moving tide, where the current carries shrimp past them.',
+      reef: 'Oyster bars and shell bottom hold shrimp and small baitfish, and trout feed along the edges.',
+      bridge: 'Bridge lights at night pull shrimp to the surface, and trout feed in the shadow line.',
+      inlet: 'Trout use the inlet edges, but they usually sit back inside on the flats and channel edges.',
+      rock: 'Trout feed along rocks and hard bottom where shrimp hide.', pier: 'Trout feed under pier lights at night.', jetty: 'Trout feed along the jetty rocks on a moving tide.' },
+    how: { drop: 'Drift along the edge and work a soft plastic or a live shrimp under a popping cork, from the shallow side out into the deeper water.',
+      shoal: 'Fish the up-current side of the point on a moving tide with a shrimp under a cork.',
+      bridge: 'After dark, cast past the lights and work a small jig or shrimp back through the shadow line.', def: 'A shrimp under a popping cork, moved slowly along the edge.' },
+  },
+  flounder: {
+    about: 'Flounder lie buried in sand and wait for bait to wash past. They sit where sand meets structure or a slope, and in the fall they move out through the inlets to nearshore reefs and wrecks.',
+    kind: { drop: 'Flounder lie at the base of a drop-off, facing up-current, and grab bait as the tide washes it off the edge.',
+      inlet: 'Inlets are the flounder highway: they line the sandy sides of the channel, and in the fall the run goes out through them to the ocean.',
+      reef: 'Nearshore reefs and wrecks hold big flounder, mostly in the fall after they leave the inlets.',
+      shoal: 'Flounder sit along the sandy edges of bars, where the slope meets the channel.',
+      bridge: 'Flounder lie in the sand right at the base of the pilings, out of the current.',
+      jetty: 'Flounder sit where the sand meets the jetty rocks.',
+      pier: 'Flounder sit in the sand around the pilings.', rock: 'Flounder sit on the sand next to rock piles and hard bottom.' },
+    how: { drop: 'Drag a live minnow or a jig and Gulp slowly down the slope on a moving tide. Give them a few seconds to eat before you set the hook.',
+      inlet: 'Drift the sandy edges of the inlet with a live minnow on a light Carolina rig, keeping it on the bottom.',
+      reef: 'Jig a bucktail tipped with a strip bait right on the reef or wreck, touching bottom.', def: 'Keep a live minnow or a jig moving slowly along the bottom.' },
+  },
+  snook: {
+    about: 'Snook are ambush feeders that face into the current around structure: inlets, jetties, bridges and docks. They cannot take cold, and move into warm creeks and canals in winter.',
+    kind: { inlet: 'Snook stack in inlets, facing the current along the edges and the jetty rocks, and eat what the tide sweeps past.',
+      jetty: 'Snook hold tight to jetty rocks, out of the current, and dart out at bait swept past.',
+      bridge: 'Snook hold in the shadow lines of bridge pilings and lights at night, facing up-current.',
+      pier: 'Snook hang around pier pilings and under the lights at night.',
+      drop: 'Snook use channel edges and deeper holes, especially when the water cools.',
+      rock: 'Snook hold along rocks out of the current.', shoal: 'Snook cruise the edges of bars and beaches in warm months.', reef: 'Snook use nearshore hard bottom, but structure with current is better.' },
+    how: { inlet: 'Fish the outgoing tide with a live pilchard, pinfish or a bucktail, close to the rocks.',
+      bridge: 'At night, cast up-current of the pilings and let a jig or live bait swing into the shadow line.', def: 'Put a live bait right against the structure on a moving tide.' },
+  },
+  striper: {
+    about: 'Striped bass feed where current and structure break up bait: inlet rips, jetty rocks, bridges and points, often hardest at night and at dawn.',
+    kind: { inlet: 'The rips in an inlet on the moving tide are prime striper water: bait gets swept through and they feed in the seams.',
+      jetty: 'Stripers work the jetty rocks and the rip off the tip, where the current breaks over them.',
+      bridge: 'Stripers hold in bridge shadow lines at night and feed on bait the tide sweeps through.',
+      rock: 'Rocks and points break the current, and stripers feed in the wash around them.',
+      drop: 'Stripers follow channel edges and drop-offs where bait gathers.', shoal: 'Stripers feed along bars and points where the current rips over them.',
+      pier: 'Stripers feed around pier pilings and lights at night.', reef: 'Stripers use hard bottom, but they prefer structure with current.' },
+    how: { inlet: 'Fish the rips on the moving tide with bucktails, swimming plugs or live eels, working the seams.',
+      jetty: 'Cast swimming plugs or bucktails along the rocks at dawn, dusk and after dark.', def: 'Work a bucktail or a plug through the current seam on a moving tide.' },
+  },
+};
+// The longer "Why go here" for an inshore pick (v322). s carries the scoring parts from inshoreSpots
+function inshoreWhy(s, spk, i, say, tip) {
+  const sp = SPECIES[spk], F = INSHORE_FISH[spk], nm = tx(sp.label).toLowerCase(), k = s.kind, n = (S.fishSpots || []).length;
+  say(`<b>${s.name ? `${esc(s.name)}: ${tx(INSHORE_LBL[k]).toLowerCase()}` : tx(INSHORE_LBL[k])}.</b> ${tx(F?.kind[k] || INSHORE_WHY[k])}`);
+  // what it ranked on: the spot type for this fish, the depth and the temperature
+  const types = Object.entries(sp.like).sort((a, b) => b[1] - a[1]), rank = types.findIndex(([x]) => x === k), top = types.filter(([, v]) => v >= 0.9).map(([x]) => tx(INSHORE_LBL[x]).toLowerCase());
+  say(rank === 0 || (s.like >= 0.9) ? 'This is one of the best kinds of spot for {f} ({x}).' : 'For {f}, {x} usually rate higher than this kind of spot; it made the list on depth and temperature.', { x: top.join(', ') });
+  const [a, b] = sp.ft;
+  if (k === 'drop' && s.top === s.top) say(s.df >= 1 ? 'It drops from {t} to {b} ft, through the {a1}-{b1} ft {f} use.' : 'It drops from {t} to {b} ft, outside the {a1}-{b1} ft {f} use, so it scores lower.', { t: Math.round(s.top), b: Math.round(s.bot), a1: a, b1: b });
+  else if (s.ft === s.ft) say(s.df >= 1 ? '{n} ft of water, inside the {a1}-{b1} ft {f} use.' : s.df >= 0.9 ? '{n} ft of water, right at the edge of the {a1}-{b1} ft {f} use.' : s.ft < a ? '{n} ft of water: shallower than the {a1}-{b1} ft {f} use, so it scores lower. Fish it on the higher part of the tide.' : '{n} ft of water: deeper than the {a1}-{b1} ft {f} use, so it scores lower. Fish the shallower edges.', { n: Math.round(s.ft), a1: a, b1: b });
+  else say('No charted depth right at this spot, so it scores on the kind of spot and the water temperature.');
+  const t = s.t, [t0, t1, t2, t3] = sp.t;
+  if (t === t) say(t >= t1 && t <= t2 ? '<b>{n}°F</b> nearby, right in the {a1}-{b1}°F {f} like best.' : t < t1 && t >= t0 ? '<b>{n}°F</b> nearby: cooler than the {a1}-{b1}°F {f} like best, so they will be slower. Fish the warmest part of the day and the deeper water close by.'
+    : t > t2 && t <= t3 ? '<b>{n}°F</b> nearby: warmer than the {a1}-{b1}°F {f} like best. Fish early, late and at night, and the deeper, moving water.' : '<b>{n}°F</b> nearby: outside the range {f} are usually caught in ({a0}-{b0}°F), so expect few fish here now.', { n: t.toFixed(0), a1: t1, b1: t2, a0: t0, b0: t3 });
+  if (s.tb === s.tb) say('{n}°F on the bottom nearby (ocean model).', { n: s.tb.toFixed(0) });
+  if (F?.about) say(F.about);
+  say('Inshore spots are ranked on the kind of spot for {f}, the depth and the water temperature. The best tide for this one is in the Where to fish list.');
+  tip(F?.how[k] || F?.how.def || 'Fish the edges on a moving tide.');
+}
 function inshoreCandidates() {
   const b = map.getBounds().pad(-0.04), out = [];
   const inV = (la, lo) => la > b.getSouth() && la < b.getNorth() && lo > b.getWest() && lo < b.getEast();
@@ -1417,7 +1514,7 @@ function tempNear(la, lo) {
   return NaN;
 }
 function inshoreSpots(sp) {
-  const cand = inshoreCandidates(), res = [];
+  const cand = inshoreCandidates(), res = [], spK = Object.keys(SPECIES).find((x) => SPECIES[x] === sp);
   for (const c of cand) {
     const t = tempNear(c.lat, c.lon), tb = sp.bot && S.data.fx_bot ? sample(S.data.fx_bot, c.lat, c.lon) : NaN;
     const tf = (t === t ? tempFit(t, sp.t) : 0.5) * (tb === tb ? 0.6 + 0.4 * tempFit(tb, sp.bot) : 1);
@@ -1434,8 +1531,8 @@ function inshoreSpots(sp) {
     if (c.kind === 'drop') { if (c.bot - c.top < 3) continue; why.push(`${Math.round(c.top)} → ${Math.round(c.bot)} ft`); } else if (ft === ft) why.push(`${Math.round(ft)} ft`);
     if (t === t) why.push(`${t.toFixed(1)}°F${tf >= 1 ? '' : tf > 0 ? ` (${sp.t[1]}-${sp.t[2]}° is best)` : ' (outside their range)'}`);
     if (tb === tb) why.push(`${tb.toFixed(0)}°F on the bottom nearby (model)`);
-    why.push(INSHORE_WHY[c.kind]);
-    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' ? c.top : ft });
+    why.push((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''));   // v322: this fish's reason, not the spot's
+    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' ? c.top : ft, top: c.top, bot: c.bot, t, tb, tf, df, like });
   }
   res.sort((a, b) => b.score - a.score);
   const out = [], per = {};
@@ -9183,7 +9280,8 @@ function hotWhy(s, i) {
     pts.push(txD('{n} fm of water.', { f: nm }, fmTxt(d.fm)));
     const W = { brk: 'temp breaks', chl: 'color edges', bot: 'steep bottom', eddy: 'eddy edges', hard: 'reefs and wrecks', frt: 'fronts', sal: 'salinity edges' }, top = Object.entries(spc?.w || {}).sort((a, b) => b[1] - a[1])[0];
     if (top) say('For {f}, Breakline weighs {x} the most.', { x: tx(W[top[0]]) });
-  } else pts.push(...s.why.map((x) => esc(x)));
+  } else if (spc?.inshore && s.kind) inshoreWhy(s, spk, i, say, tip);
+  else pts.push(...s.why.map((x) => esc(x)));
   const fl = (L0, u) => L0.map(([l, x]) => `${tx(l).toLowerCase()} (${x}${u})`).join(', ');
   if (watersTxt(s.lat, s.lon)) pts.unshift(`<b class="wtr">${watersTxt(s.lat, s.lon)}</b>`);
   if (s.also?.length) say('Also good here for {x}.', { x: fl(s.also, '') });
