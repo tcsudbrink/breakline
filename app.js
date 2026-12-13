@@ -9500,6 +9500,19 @@ function tripReviewPast(id) {
 }
 
 // species list for a spot: offshore and inshore species for that ocean, plus anything already logged
+// v320 (overnight UAT): the bite card listed fish in catalog order, so off Fort Pierce in December it offered bluefin and not
+// sailfish. Now: fish they've caught most, then the usual fish there (sailfish off Central America), with fish out of season
+// or seldom caught there moved to the back.
+function biteOrder(la, lo) {
+  const keys = speciesNear(la, lo), n = {}, O = window.BLOutlook, d = new Date();
+  for (const c of S.catches) if (!c.deleted && c.species !== 'unknown') n[c.species] = (n[c.species] || 0) + (c.n || 1);
+  const lead = la > 20 && la < 28 && lo > -116 && lo < -105 ? ['striped', 'dorado', 'yellowfin', 'blueP', 'sailP']   // Cabo and the Sea of Cortez mouth
+    : la > -6 && la < 24 && lo > -112 && lo < -77 ? ['sailP', 'blueP', 'dorado', 'yellowfin']        // Central America, Mexico's Pacific
+    : la > 24.3 && la < 28.3 && lo > -82 && lo < -78.7 ? ['sailA', 'mahi', 'blackfin', 'kingmack', 'wahoo']   // Southeast Florida and the Keys
+    : la > 18 && la < 23 && lo > -161 && lo < -154 ? ['blueP', 'yellowfin', 'mahi', 'wahoo', 'striped'] : [];   // Hawaii
+  const rank = (k, i) => -(n[k] || 0) * 1000 + (lead.includes(k) ? lead.indexOf(k) * 10 - 500 : 0) + (O?.offSeason?.(k, la, lo) ? 200 : 0) + ((O?.rareHere?.(k, la, lo, d)?.f ?? 1) < 1 ? 100 : 0) + i;
+  return keys.map((k, i) => [k, rank(k, i)]).sort((a, b) => a[1] - b[1]).map(([k]) => k);
+}
 function speciesNear(la, lo) {
   const keys = speciesFor(oceanAt(la, lo), la, lo).map(([k]) => k);
   for (const c of S.catches) if (!keys.includes(c.species)) keys.push(c.species);
@@ -9692,10 +9705,11 @@ document.querySelectorAll('.tripPin').forEach((b) => { b.onclick = () => {
   // while tracking, log it right where the boat is; otherwise the next tap on the chart places it
   const last = BITE.raw[BITE.raw.length - 1] || S.trip?.pts[S.trip.pts.length - 1];
   if (S.trip && last && b.closest('#tripLive')) { biteAsk({ type: 'mark', t: last[0], lat: last[1], lon: last[2] }); return; }
-  TRIP.pinning = true; status('Tap the chart where you got the bite.');
+  // v320 (overnight UAT): on a phone the open Trip panel covered the water you needed to tap; it steps aside until the tap
+  TRIP.pinning = true; $('tripPanel').classList.add('pinning'); status('Tap the chart where you got the bite.');
 }; });
 map.on('click', (e) => {
-  if (!TRIP.pinning) return; TRIP.pinning = false; status('');
+  if (!TRIP.pinning) return; TRIP.pinning = false; $('tripPanel').classList.remove('pinning'); status('');
   biteAsk({ type: 'pin', lat: e.latlng.lat, lon: e.latlng.lng });
 });
 if (S.trip) { tripWatch(); }
@@ -9705,6 +9719,7 @@ ACCT_HOOK.trips = tripSync;
 // ---------- v318 Logbook: every day on the water, tracked or not, to bring back on the chart ----------
 // A tracked day is its trip; bites added after the fact with no trip are grouped by the day they were logged for.
 // Tapping a tracked day reopens its review (track, stops, circles, bites); an untracked day shows its bites and zooms to them.
+function logLoc() { return { es: 'es', pt: 'pt-BR' }[window.BL_I18N?.lang] || 'en-US'; }   // v320: logbook dates in the app's language (a declaration: tripUi runs this at load)
 function logDays() {
   const tripIds = new Set(S.trips.map((t) => t.id)), live = S.trip?.id, out = [];
   for (const t of S.trips) out.push({ k: `t:${t.id}`, id: t.id, start: t.start, end: t.end, nm: t.nm, pts: t.pts, cs: S.catches.filter((c) => !c.deleted && c.trip_id === t.id) });
@@ -9739,10 +9754,10 @@ function logRender() {
   const nm = days.reduce((s, d) => s + (d.nm || 0), 0);
   let html = `<p class="log-tot">${days.length} day${days.length === 1 ? '' : 's'} · ${fish} fish${nm ? ` · ${Math.round(nm)} nm run` : ''}</p>`, mon = '';
   for (const d of days.slice(0, 300)) {
-    const dt = new Date(d.start), m = dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const dt = new Date(d.start), m = dt.toLocaleDateString(logLoc(), { month: 'long', year: 'numeric' });
     if (m !== mon) { html += `${mon ? '</ul>' : ''}<h4 class="log-mon">${m}</h4><ul class="log-list">`; mon = m; }
     const meta = [logNear(d), d.nm ? `${Math.round(d.nm)} nm` : '', d.end ? hhmm(d.end - d.start) : '', d.id ? '' : 'not tracked'].filter(Boolean).join(' · ');
-    html += `<li><button class="log-row${LOG.day === d.k ? ' on' : ''}" data-k="${d.k}"><b>${dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</b>${meta ? `<small>${esc(meta)}</small>` : ''}<span class="log-fish">${logFish(d.cs)}</span></button></li>`;
+    html += `<li><button class="log-row${LOG.day === d.k ? ' on' : ''}" data-k="${d.k}"><b>${dt.toLocaleDateString(logLoc(), { weekday: 'short', month: 'short', day: 'numeric' })}</b>${meta ? `<small>${esc(meta)}</small>` : ''}<span class="log-fish">${logFish(d.cs)}</span></button></li>`;
   }
   box.innerHTML = html + '</ul>';
   if (LOG.day && !$('logDay').hidden) logOpen(LOG.day, false);   // a bite added or removed on the open day
@@ -9750,7 +9765,7 @@ function logRender() {
 function logOpen(k, fit = true) {
   if (k.startsWith('t:')) { LOG.day = null; tripReviewPast(k.slice(2)); return; }
   LOG.day = k; const cs = logDayCatches(k);
-  const dt = new Date(`${k.slice(2)}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  const dt = new Date(`${k.slice(2)}T12:00:00`).toLocaleDateString(logLoc(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   $('logDay').innerHTML = `<h4 class="log-mon">${dt}</h4><p class="hint">Not tracked. These are the bites you added for this day.</p>
     ${cs.map((c) => `<div class="tc-row">${catchTxt(c)} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
     <div class="row"><button class="ghost" id="logAdd">Add a bite to this day</button><button class="ghost" id="logBack">Back to logbook</button></div>`;
@@ -9837,7 +9852,7 @@ function biteBack(R) {
 // The card. On the water: "Was that a fish?" with the likely species. After the fact (a tap on the chart): the same card for that spot.
 function biteAsk(ev) {
   BITE.open = ev; BITE.logged = null;
-  const keys = speciesNear(ev.lat, ev.lon), first = [S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
+  const keys = biteOrder(ev.lat, ev.lon), first = [S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
   const live = ev.type !== 'pin', title = { circle: 'You turned a full circle. Get a bite?', back: 'You backed down hard. Was that a fish?', mark: 'Fish on? What was it?', pin: 'What happened here?' }[ev.type];
   const card = $('biteCard');
   card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>

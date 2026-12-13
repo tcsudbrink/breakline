@@ -993,7 +993,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   .more-btn { display: grid; }
   .leaflet-right:not(.more-open) .key-btn, .leaflet-right:not(.more-open) .b3d-btn, .leaflet-right:not(.more-open) .measure-btn:not(.on), .leaflet-right:not(.more-open) .radar-btn:not(.on) { display: none; }
   .locate-btn { width: 40px; height: 40px; border-radius: 10px; }
-  #topLeft > #homeTop { max-width: calc(100% - 96px); }
+  #topLeft > #homeTop { max-width: calc(100vw - var(--rail) - 164px); }   /* v320: a % of the shrink-wrapped row cut "Los Sueños" to "Los ..." */
   #topLeft > #zoneBtn { min-height: 36px; align-self: stretch; }
   #pickBar { left: 8px; right: 8px; width: auto; transform: none; bottom: calc(var(--bar) + 8px + env(safe-area-inset-bottom)); }
   body.picking #foot { display: none; }
@@ -1242,3 +1242,6 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 /* credits clear WCAG AA (was 4.37:1) */
 .credits { opacity: 1; color: #8796a6; }
 .dep-note { margin: -2px 0 6px; font-size: 0.7188rem; }
+/* v320 (overnight UAT): bigger targets on the bite card for a rocking boat; the Trip panel steps aside on a phone while you pick the spot */
+#biteCard button { min-height: 42px; }
+@media (max-width: 640px) { #tripPanel.pinning { display: none !important; } }
