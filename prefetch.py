@@ -260,6 +260,61 @@ def run_goes(items, now, deadline, per_run=30):
     return changed
 
 
+AOML_GOES = "https://cwcgom.aoml.noaa.gov/erddap/griddap/goes19SSThourly"
+
+
+def run_goes_aoml(items, now, deadline, per_run=24):
+    """v334: NOAA AOML's hourly GOES-19 water temps (0.02 deg) use a much better cloud screen than the satellite's own
+    Level-2 product (Dec 11 4 PM off Florida: 46% of the water clear vs 18%; RipCharts' tiles match AOML). AOML posts each
+    hour about 4-5 h late, so the newest hours stay on the Level-2 cut from run_goes() and are swapped for AOML's when it
+    has them. Newest first, a few zone-hours per run, so NOAA sees a gentle client."""
+    import io
+    try:
+        from scipy.io import netcdf_file
+        lines = get(f"{AOML_GOES}.csv?time", 60).splitlines()[2:]
+    except Exception as ex:  # noqa: BLE001
+        print("AOML hourly: no time list:", str(ex)[:100], flush=True); return False
+    cut = (now - dt.timedelta(hours=GOES_HOURS)).strftime("%Y-%m-%dT%H:00:00Z")
+    hours = sorted({ln.strip() for ln in lines if ln.strip() >= cut}, reverse=True)
+    zs = {z: ZONES[z] for z, s in GOES_SAT.items() if s == 19 and ZONES[z]["w"] >= -134 and ZONES[z]["e"] <= -16 and abs(ZONES[z]["s"]) <= 60 and abs(ZONES[z]["n"]) <= 60}
+    changed, n, fails = False, 0, 0
+    for hs in hours:
+        for z, box in zs.items():
+            k = f"{z}/goes/{hs}"; e = items.get(k) or {}
+            if e.get("src") == "aoml" and _fits(e, box):
+                continue
+            if e.get("aomlNone") == hs:                  # AOML had nothing here for this hour: keep the Level-2 cut
+                continue
+            if n >= per_run or time.time() > deadline or fails >= 3:
+                return changed
+            n += 1
+            q = f"sst[({hs})][({box['s']}):1:({box['n']})][({box['w']}):1:({box['e']})]"
+            try:
+                raw = urllib.request.urlopen(urllib.request.Request(f"{AOML_GOES}.nc?{urllib.parse.quote(q, safe='():[],')}", headers={"User-Agent": "Breakline-prefetch/1.0"}), timeout=120).read()
+                f = netcdf_file(io.BytesIO(raw), "r", mmap=False); s = f.variables["sst"]
+                v = s.data[0].astype(np.float32)
+                fv = getattr(s, "_FillValue", None)
+                if fv is not None:
+                    v[v == fv] = np.nan
+                v = v * float(getattr(s, "scale_factor", 1.0)) + float(getattr(s, "add_offset", 0.0))
+                lat = np.asarray(f.variables["latitude"].data, float); lon = np.asarray(f.variables["longitude"].data, float)
+                if lat[0] < lat[-1]:
+                    lat = lat[::-1]; v = v[::-1]
+                v[(v < -2.5) | (v > 40)] = np.nan
+            except Exception as ex:  # noqa: BLE001
+                fails += 1; print("FAIL", "aoml", z, hs, str(ex)[:90], flush=True); continue
+            if not np.isfinite(v).any():
+                items[k] = {**e, "aomlNone": hs}; changed = True; continue
+            fn = f"{z}_goes_{hs.replace(':', '').replace('-', '')}a.png"
+            if e.get("file") and e["file"] != fn:
+                retire(e["file"])
+            Image.fromarray(encode("sst", v), "L").save(os.path.join(OUT, fn), optimize=True)
+            items[k] = {"file": fn, "enc": "sst", "time": hs, "src": "aoml", "lat0": round(float(lat[0]), 5), "dlat": round(float(lat[1] - lat[0]), 6),
+                        "lon0": round(float(lon[0]), 5), "dlon": round(float(lon[1] - lon[0]), 6), "nx": int(len(lon)), "ny": int(len(lat)), "got": now_iso()}
+            changed = True; print("OK  ", "aoml", z, hs, flush=True)
+    return changed
+
+
 def build_goes_fill(items):
     """One ready-made "latest" hourly chart per zone: the newest hour with its cloud gaps filled from the 23 before it
     (newest clear look wins, same as the app does). The app's hourly layer then loads ONE file instead of 24
@@ -1375,6 +1430,7 @@ def main():
     # Hourly GOES first, on its own clock: it comes from NOAA's AWS bucket, which stays up when ERDDAP doesn't
     if not only or "goes" in only:
         changed |= run_goes(items, now, time.time() + 200)
+        changed |= run_goes_aoml(items, now, time.time() + 150)
     changed |= build_goes_fill(items)
     deadline = time.time() + float(os.environ.get("PREFETCH_BUDGET_S", "2400"))
     # NOAA asks for gentle clients: 4 at a time, and stop at the time budget (the rest waits for next hour)

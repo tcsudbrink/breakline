@@ -34,7 +34,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: .github/workflows/prefetch.yml
-      - run: pip install numpy pillow h5py
+      - run: pip install numpy pillow h5py scipy
       # v151: our own full-resolution MUR water temp (prefetch.py run_mur1k) rides between runs in the Actions cache
       - uses: actions/cache/restore@v4
         with:
