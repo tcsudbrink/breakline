@@ -1248,5 +1248,6 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 .nd-pop p { margin: 4px 0; font-size: 0.82rem; } .nd-pop .drf-ll { font-variant-numeric: tabular-nums; font-size: 0.75rem; }   /* v325: next drift */
 /* v326: Classic hourly temps */
 .leaflet-image-layer.pixel { image-rendering: pixelated; image-rendering: crisp-edges; }
-.lg-cls { margin-left: 6px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 0.6875rem; cursor: pointer; }
+.lg-cls { position: relative; margin: 0 6px 0 0; padding: 3px 10px; font-weight: 600; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 0.6875rem; cursor: pointer; }
 .lg-cls.on { color: #04121d; background: var(--accent); border-color: var(--accent); }
+.lg-cls::after { content: ''; position: absolute; inset: -8px -4px; }   /* v328: a finger-sized tap target */
