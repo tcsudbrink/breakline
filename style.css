@@ -1246,3 +1246,7 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 #biteCard button { min-height: 42px; }
 @media (max-width: 640px) { #tripPanel.pinning { display: none !important; } }
 .nd-pop p { margin: 4px 0; font-size: 0.82rem; } .nd-pop .drf-ll { font-variant-numeric: tabular-nums; font-size: 0.75rem; }   /* v325: next drift */
+/* v326: Classic hourly temps */
+.leaflet-image-layer.pixel { image-rendering: pixelated; image-rendering: crisp-edges; }
+.lg-cls { margin-left: 6px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 0.6875rem; cursor: pointer; }
+.lg-cls.on { color: #04121d; background: var(--accent); border-color: var(--accent); }

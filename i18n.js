@@ -54,7 +54,17 @@
     es: {
       name: 'Español',
       STR: {
-        // v325: next drift
+        // v326: classic hourly temps
+    "{p}% clear this hour · black is cloud (Classic)": "{p}% despejado esta hora · lo negro son nubes (Clásico)",
+    "Classic": "Clásico",
+    "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clásico: solo esta hora. Lo negro son nubes. Arrastra los extremos de la barra de color para fijar tu rango.",
+    "Filled: each spot shows the newest clear look from the last 24 hours.": "Relleno: cada punto muestra la vista despejada más reciente de las últimas 24 horas.",
+    // v326: classic hourly temps
+    "{p}% clear this hour · black is cloud (Classic)": "{p}% limpo nesta hora · o preto são nuvens (Clássico)",
+    "Classic": "Clássico",
+    "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clássico: só esta hora. O preto são nuvens. Arraste as pontas da barra de cores para definir sua faixa.",
+    "Filled: each spot shows the newest clear look from the last 24 hours.": "Preenchido: cada ponto mostra a vista limpa mais recente das últimas 24 horas.",
+    // v325: next drift
     "Your last drift went {k} kt toward {d}; the forecast said {fk} kt toward {fd}, so this one is corrected for that.": "Tu última deriva fue de {k} nudos hacia el {d}; el pronóstico decía {fk} nudos hacia el {fd}, así que esta está corregida.",
     "Your last drift went {k} kt toward {d}. There is no current forecast here, so this one uses that drift as it was.": "Tu última deriva fue de {k} nudos hacia el {d}. Aquí no hay pronóstico de corriente, así que esta usa esa deriva tal cual.",
     "It takes you back over where you got bit.": "Te lleva de nuevo por donde tuviste la picada.",

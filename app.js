@@ -627,6 +627,7 @@ const S = {
   latest: null, latestHour: null,
   data: {},                       // key -> grid (window-tagged)
   range: {}, auto: true,
+  classic: store.get('classic', false) === true,   // v326: hourly temp the old way (one hour, clouds black, sharp pixels)
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, rigs: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
   species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90),
@@ -644,7 +645,16 @@ S.curSrc = CUR_SRC[store.get('curSrc', 'sat')] ? store.get('curSrc', 'sat') : 's
 S.zlev = Math.min(ZLEV.length - 1, Math.max(0, store.get('zlev', 0) | 0));          // depth level for salinity / oxygen   // weather: wind or waves, hours ahead
 // the grid on screen: the temp-drift forecast when one is showing, otherwise the loaded data
 let ANA_SM = null, ANA_RASTER = null, ANA_ISO = null, HATCH = null;   // Analysis shading caches
-const PG = () => (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift ? S.data.drift : S.data[S.prod]);
+// v326 (Tyler: "I like the way RipCharts does the SST hourly better. Can we have a classic mode"): Classic shows only the newest
+// hour itself, so clouds are clouds (black) instead of being filled from the last 24 hours. The fill stays underneath for the fish.
+const CLASSIC = new WeakMap();
+const classicOn = () => S.classic && S.prod === 'goes' && !(S.fc > 0);
+const PG = () => {
+  if (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift) return S.data.drift;
+  const g = S.data[S.prod];
+  if (g && g.raw && classicOn()) { let c = CLASSIC.get(g); if (!c) { c = { ...g, v: g.raw, fill: g.v, times: g.times.slice(-1), classic: true }; CLASSIC.set(g, c); } return c; }
+  return g;
+};
 
 // ---------- Helpers ----------
 // Running inside the iOS / Android app (Capacitor). App Store and Play rules: no Stripe purchase buttons or price pitches in there.
@@ -869,6 +879,13 @@ function toGrid(sec, v, conv, all) {
   return g;
 }
 
+// v326: the pixel itself, no blending (Classic hourly temps)
+function nearest(g, lat, lon, vals) {
+  if (!g) return NaN;
+  const fy = (lat - g.lat0) / g.dlat, fx = (lon - g.lon0) / g.dlon, x = Math.round(fx), y = Math.round(fy);
+  if (x < 0 || y < 0 || x >= g.nx || y >= g.ny) return NaN;
+  return (vals || g.v)[y * g.nx + x];
+}
 function sample(g, lat, lon, vals) {
   if (!g) return NaN;
   const v = vals || g.v;
@@ -1142,7 +1159,10 @@ function lut(stops) {
   }
   return out;
 }
+// v326 Classic hourly temps: blue to red inside your range, flat purple below it, flat burnt orange above it
+const CLASSIC_COL = { stops: ['#1f3fe0', '#1c8ff0', '#22d3e6', '#3fdc8a', '#b6e83a', '#f4e033', '#f7a42a', '#f0642a'], loH: '#7b1fa2', hiH: '#c2410c', lo: [123, 31, 162], hi: [194, 65, 12] };
 const LUTS = Object.fromEntries(Object.entries(PRODUCTS).filter(([k]) => k !== 'wx').map(([k, p]) => [k, lut(p.stops)]));
+LUTS.classic = lut(CLASSIC_COL.stops);
 { // weather has two palettes (wind / waves)
   const keep = S.wxMode, mk = (m) => { S.wxMode = m; return lut(PRODUCTS.wx.stops); };
   const WXL = { wind: mk('wind'), waves: mk('waves') }; S.wxMode = keep;
@@ -2356,6 +2376,18 @@ function renderRaster() {
       const t = clamp(Math.sqrt(clamp(-z / FATHOM / rng[1], 0, 1)), 0, 1), i = Math.round(t * 255) * 3;
       o[0] = Math.min(255, lt[i] * f); o[1] = Math.min(255, lt[i + 1] * f); o[2] = Math.min(255, lt[i + 2] * f); o[3] = 255;
     });
+  } else if (S.prod === 'goes' && g.classic && S.range.goes) {
+    // Classic: each satellite pixel as one flat block; inside your range the rainbow, below it solid purple, above it
+    // solid orange (so a tight range like 75-83 shows just the water you care about); cloud over water is black
+    const lt = LUTS.classic, rng = S.range.goes, lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi;
+    r = rasterize(g, (lat, lon, o) => {
+      const v = nearest(g, lat, lon);
+      if (v !== v) { if (nearest(g, lat, lon, g.fill) === nearest(g, lat, lon, g.fill)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
+      if (v < rng[0]) { o[0] = lo[0]; o[1] = lo[1]; o[2] = lo[2]; o[3] = 255; return; }
+      if (v > rng[1]) { o[0] = hi[0]; o[1] = hi[1]; o[2] = hi[2]; o[3] = 255; return; }
+      const i = Math.round(clamp((v - rng[0]) / (rng[1] - rng[0] || 1), 0, 1) * 255) * 3;
+      o[0] = lt[i]; o[1] = lt[i + 1]; o[2] = lt[i + 2]; o[3] = 255;
+    });
   } else if (S.prod === 'ana' && S.range.ana) {
     { const T0 = performance.now(); r = anaRaster(g); ANA_RASTER = r; (window.__perf ||= {}).raster = performance.now() - T0; }
   } else {
@@ -2369,6 +2401,7 @@ function renderRaster() {
   }
   if (dataLayer) { dataLayer.setUrl(r.url); dataLayer.setBounds(L.latLngBounds(r.bounds)); }
   else dataLayer = L.imageOverlay(r.url, r.bounds, { pane: 'data', className: 'smooth' }).addTo(map);
+  dataLayer.getElement()?.classList.toggle('pixel', !!g.classic);
   // Weedlines view: the temp chart goes gray and dim so the yellow weed stands out
   dataLayer.setOpacity(S.weedOnly ? 0.6 : 1); const de = dataLayer.getElement(); if (de) de.style.filter = S.weedOnly ? 'grayscale(1) brightness(.55)' : '';
 }
@@ -2484,7 +2517,7 @@ function drawLegend() {
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
   const bk = g?.met ? '' : g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked all day)">saved copy</b>' : '';
   const wn = S.weedOnly ? weedNote() : null;
-  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}</span>`;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}${S.prod === 'goes' && !(S.fc > 0) ? ` <button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic: just this hour, clouds black, solid colors outside your range">${tx('Classic')}</button>` : ''}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
@@ -2502,9 +2535,10 @@ function drawLegend() {
     for (const id of ['thLo', 'thHi']) $(id).firstChild.textContent = '';
     return;
   }
-  const a = domT(rng[0]) * 100, b = domT(rng[1]) * 100, n = p.stops.length - 1;
-  const stops = p.stops.map((c, i) => `${c} ${(a + (b - a) * i / n).toFixed(2)}%`);
-  $('lgBar').style.background = `linear-gradient(90deg, ${p.stops[0]} 0%, ${stops.join(',')}, ${p.stops[n]} 100%)`;
+  const a = domT(rng[0]) * 100, b = domT(rng[1]) * 100, cl = g?.classic, ps = cl ? CLASSIC_COL.stops : p.stops, n = ps.length - 1;
+  const stops = ps.map((c, i) => `${c} ${(a + (b - a) * i / n).toFixed(2)}%`);
+  $('lgBar').style.background = cl ? `linear-gradient(90deg, ${CLASSIC_COL.loH} 0%, ${CLASSIC_COL.loH} ${a.toFixed(2)}%, ${stops.join(',')}, ${CLASSIC_COL.hiH} ${b.toFixed(2)}%, ${CLASSIC_COL.hiH} 100%)`
+    : `linear-gradient(90deg, ${p.stops[0]} 0%, ${stops.join(',')}, ${p.stops[n]} 100%)`;
   $('thLo').style.left = `${a}%`; $('thHi').style.left = `${b}%`;
   $('thLo').firstChild.textContent = fmtTick(p, rng[0]); $('thHi').firstChild.textContent = fmtTick(p, rng[1]);
   $('lgMin').textContent = fmtTick(p, S.domain[0]); $('lgMax').textContent = fmtTick(p, S.domain[1]);
@@ -6253,7 +6287,7 @@ async function refresh() {
     else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
     else if (p.hourly && gg && gg.anyPct < 3) status('Clouds: GOES has had almost no clear view here in the last 24 hours. Use daily Temp.', true);
     else if (cloudNote()) { /* said it */ }
-    else if (p.hourly && gg) status(`${gg.clearPct}% clear this hour · rest filled from the last 24 h`);
+    else if (p.hourly && gg) status(S.classic ? tx('{p}% clear this hour · black is cloud (Classic)', { p: gg.clearPct }) : `${gg.clearPct}% clear this hour · rest filled from the last 24 h`);
     else if (S.prod === 'mld' && gg && !gg.via && viewValues(gg).length < 0.3 * gg.nx * gg.ny * 0.5) status('NOAA only computes mixed layer depth in warm (Gulf Stream) water; blank elsewhere.', true);
     else status('');
   } catch (e) {
@@ -6546,9 +6580,9 @@ async function preGoesZone(zone, main = true) {
     // "now": the prefetch's ready-made fill (one file) instead of 24 hour files (1-2 MB and 24 decodes: 5+ s on a phone)
     const fill = !S.hour && preEntry(`${zone}/goesfill/latest`), newest = Object.keys(ENT).sort().pop()?.split('/')[2];
     if (fill?.file && fill.hours?.[fill.hours.length - 1] === newest) {
-      const g = await preGrid(fill, SST_C);
+      const [g, one] = await Promise.all([preGrid(fill, SST_C), S.classic ? preGrid(ENT[`${zone}/goes/${newest}`], SST_C).catch(() => null) : null]);
       if (main) { S.latestHour = newest; warmGoesHours(ENT); }
-      return { ...g, times: fill.hours, clearPct: fill.clearPct, anyPct: fill.anyPct, win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
+      return { ...g, raw: one && one.v.length === g.v.length ? one.v : undefined, times: fill.hours, clearPct: fill.clearPct, anyPct: fill.anyPct, win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
     }
     // newest-clear-pixel fill across the prefetched hours, same as live
     // older than the live copy (~3 days): fill from the permanent daily archive
@@ -6564,7 +6598,7 @@ async function preGoesZone(zone, main = true) {
     for (let k = grids.length - 2; k >= 0; k--) { const sl = grids[k].v; for (let i = 0; i < v.length; i++) if (v[i] !== v[i]) v[i] = sl[i]; }
     let fresh = 0, any = 0; for (let i = 0; i < v.length; i++) { if (last.v[i] === last.v[i]) fresh++; if (v[i] === v[i]) any++; }
     if (!S.hour && main) S.latestHour = pick[pick.length - 1].split('/')[2];
-    return { ...last, v, times: pick.map((k) => k.split('/')[2]), clearPct: Math.round(100 * fresh / v.length), anyPct: Math.round(100 * any / v.length), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
+    return { ...last, v, raw: last.v, times: pick.map((k) => k.split('/')[2]), clearPct: Math.round(100 * fresh / v.length), anyPct: Math.round(100 * any / v.length), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
 }
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
@@ -6594,13 +6628,14 @@ async function preForView(prod, force) {
     const all = [main, ...others], d = Math.abs(main.dlat), lo1 = (g) => g.lon0 + (g.nx - 1) * g.dlon, la1 = (g) => g.lat0 + (g.ny - 1) * g.dlat;
     const pad = 1, s0 = Math.max(b2.s - pad, Math.min(...all.map((g) => Math.min(g.lat0, la1(g))))), n0 = Math.min(b2.n + pad, Math.max(...all.map((g) => Math.max(g.lat0, la1(g)))));
     const w0 = Math.max(b2.w - pad, Math.min(...all.map((g) => Math.min(g.lon0, lo1(g))))), e0 = Math.min(b2.e + pad, Math.max(...all.map((g) => Math.max(g.lon0, lo1(g)))));
-    const nx = Math.max(2, Math.round((e0 - w0) / d) + 1), ny = Math.max(2, Math.round((n0 - s0) / d) + 1), v = new Float32Array(nx * ny);
+    const nx = Math.max(2, Math.round((e0 - w0) / d) + 1), ny = Math.max(2, Math.round((n0 - s0) / d) + 1), v = new Float32Array(nx * ny), raw = all.every((g) => g.raw) ? new Float32Array(nx * ny) : null;
     for (let jj = 0; jj < ny; jj++) for (let ii = 0; ii < nx; ii++) {
       const la = s0 + jj * d, lo = w0 + ii * d; let x = NaN;
       for (const g of all) { x = sample(g, la, lo); if (x === x) break; }
       v[jj * nx + ii] = x;
+      if (raw) { let y = NaN; for (const g of all) { if (g.raw && sample(g, la, lo) === sample(g, la, lo)) { y = nearest(g, la, lo, g.raw); break; } } raw[jj * nx + ii] = y; }
     }
-    return { ...main, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1 } };
+    return { ...main, raw: raw || undefined, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1 } };
   }
   // Breakline's own copy of Copernicus clarity / gap-free color (prefetch.py run_cmems): the backup when Copernicus fails
   const cmK = !S.date && cmSavedKey(prod);
@@ -9403,7 +9438,16 @@ function guideShow(open) {
   if (!open || !LAYER_GUIDE[k]) { el.hidden = true; return; }
   el.innerHTML = guideHtml(k); el.dataset.k = k + zlevTxt(); el.hidden = false; el.scrollTop = 0;
 }
-$('lgTitle').addEventListener('click', (ev) => { if (ev.target.closest('.lg-i')) { ev.stopPropagation(); guideShow(); } });
+$('lgTitle').addEventListener('click', (ev) => {
+  if (ev.target.closest('.lg-i')) { ev.stopPropagation(); guideShow(); return; }
+  if (ev.target.closest('.lg-cls')) {
+    ev.stopPropagation(); S.classic = !S.classic; store.set('classic', S.classic);
+    const g = S.data.goes;
+    if (S.classic && g && !g.raw) { S.data.goes = null; refresh(); }      // the saved fill alone: fetch the hour itself
+    else { autoRange(true); renderRaster(); drawLegend(); chart.draw(); }
+    status(S.classic ? tx('Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.') : tx('Filled: each spot shows the newest clear look from the last 24 hours.'));
+  }
+});
 $('layerInfo').addEventListener('click', (ev) => { if (ev.target.closest('.li-x')) guideShow(false); });
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('layerInfo').hidden) guideShow(false); });
 function guideSync() { const el = $('layerInfo'), key = S.prod + zlevTxt(); if (el.dataset.k !== key) guideShow(true); }

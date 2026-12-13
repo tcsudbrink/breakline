@@ -224,6 +224,20 @@ async function falseLand(z) {
 
 // ---------- Run ----------
 await launch(); await open();
+// v326: Classic hourly temps (--classic=0|1), Florida east coast like the RipCharts screenshot
+if (MODE === 'classic') {
+  await js(`(()=>{const s=document.getElementById('zone');s.value='${arg('zone', 'sefl')}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
+  await js(`(()=>{const b=document.querySelector('.prod[data-prod="goes"]');b&&b.click();return 1})()`); await sleep(9000);
+  const r = await app(`(async()=>{map.setView([28.6,-80.3],8,{animate:false});await new Promise(r=>setTimeout(r,4000));
+    if(${arg('classic', '1')}&&!S.classic)document.querySelector('.lg-cls').click();await new Promise(r=>setTimeout(r,9000));
+    if('${arg('hour', '')}'){S.hour='${arg('hour', '')}';invalidateTimeData();refresh();await new Promise(r=>setTimeout(r,12000));}
+    if(${arg('tight', '0')}){S.auto=false;S.range.goes=[75,83];renderRaster();drawLegend();}
+    const g=PG();let n=0,nan=0;for(const x of g.raw||[]){n++;if(x!==x)nan++;}
+    return {classic:S.classic,hasRaw:!!S.data.goes?.raw,pg:!!g.classic,times:g.times,range:S.range.goes,rawNaNpct:n?Math.round(100*nan/n):null,pixel:dataLayer?.getElement()?.className,legend:document.getElementById('lgTitle').innerText}})()`, 60000);
+  console.log(JSON.stringify(r, null, 1)); await sleep(1500);
+  const sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', 'classic.png'), Buffer.from(sh.result.data, 'base64'));
+  ws.close(); chrome.kill(); process.exit(0);
+}
 // v325: the corrected next drift on a made-up track (--case=kite|bottom)
 if (MODE === 'drifttest') {
   const CASE = arg('case', 'kite'), C = CASE === 'kite' ? { zone: 'crs', home: 'Los Sueños', sp: 'sailP', at: [9.30, -84.75] } : { zone: arg('zone', 'sefl'), home: arg('home', 'Palm Beach Inlet'), sp: arg('sp', 'grouper'), at: arg('at', '26.72,-80.01').split(',').map(Number) };
