@@ -912,9 +912,9 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 
 /* v156 (round 5: on very narrow phones the date bar, Jump to and the home chip stacked down half the map):
    Jump to and the home chip sit side by side and smaller under 430 px */
-@media (max-width: 430px) {
+@media (max-width: 640px) {   /* v319: was 430 px; Jump to sits beside the home chip on every phone now */
   #topLeft { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; max-width: calc(100vw - var(--rail) - 64px); }
-  #topLeft > #zoneBtn { max-width: 46%; font-size: 0.75rem; padding-top: 4px; padding-bottom: 4px; }
+  #topLeft > #zoneBtn { max-width: 92px; flex: 0 0 auto; font-size: 0.75rem; padding-top: 4px; padding-bottom: 4px; }
   #topLeft > #homeTop { max-width: 50%; font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 4px; padding-bottom: 4px; }
 }
 
@@ -993,8 +993,8 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
   .more-btn { display: grid; }
   .leaflet-right:not(.more-open) .key-btn, .leaflet-right:not(.more-open) .b3d-btn, .leaflet-right:not(.more-open) .measure-btn:not(.on), .leaflet-right:not(.more-open) .radar-btn:not(.on) { display: none; }
   .locate-btn { width: 40px; height: 40px; border-radius: 10px; }
-  #homePick > #zoneBtn { width: 100%; text-align: left; max-width: none; border-radius: 8px; margin-bottom: 6px; }
-  #topLeft > #homeTop { max-width: none; }
+  #topLeft > #homeTop { max-width: calc(100% - 96px); }
+  #topLeft > #zoneBtn { min-height: 36px; align-self: stretch; }
   #pickBar { left: 8px; right: 8px; width: auto; transform: none; bottom: calc(var(--bar) + 8px + env(safe-area-inset-bottom)); }
   body.picking #foot { display: none; }
   body:has(.panel:not([hidden])) #pickBar, body:has(.ask-panel:not([hidden])) #pickBar, body:has(#picker:not([hidden])) #pickBar { display: none; }

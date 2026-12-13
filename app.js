@@ -11597,7 +11597,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   } });
   new MoreCtl().addTo(map);
   const z = $('zoneBtn'), home = z.parentElement, after = z.nextSibling;
-  const place = () => { const phone = innerWidth <= 640; if (phone && z.parentElement === home) $('homePick').querySelector('.hp-head').after(z); else if (!phone && z.parentElement !== home) home.insertBefore(z, after); };
+  // v319 (Tyler: "on mobile I can't see Jump to"): it sat inside the home port menu on phones. It stays on the chart now, beside the home chip
+  const place = () => { const phone = innerWidth <= 640, hb = $('homeTop'); if (phone && z.previousElementSibling !== hb) hb.after(z); else if (!phone && z.nextSibling !== after) home.insertBefore(z, after); };
   place(); addEventListener('resize', place);
 }
 // ---------- v205/v256: first-time tour. It opens each page on their own water and says what they're looking at and why it
