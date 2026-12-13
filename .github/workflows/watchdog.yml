@@ -46,7 +46,9 @@ jobs:
             || { mkdir arch && cd arch && git init -q -b archive && git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" \
                  && printf '# Breakline archive\n\nEvery day of hourly GOES-19 water temps, as saved by the prefetch. See archive.py on main.\n' > README.md; }
       - name: Copy finished days
-        run: python3 main/archive.py arch
+        run: |
+          python3 -m pip install --quiet pillow numpy || true
+          python3 main/archive.py arch
       - name: Commit and push
         working-directory: arch
         run: |

@@ -61,9 +61,9 @@ class Scene:
         ok = vis & (i >= 0) & (i < self.nx) & (j >= 0) & (j < self.ny)
         return np.where(ok, i, -1), np.where(ok, j, -1)
 
-    def cut(self, box):
-        """SST in deg C on a regular CELL grid, north row first: lat, lon, v."""
-        lat = np.arange(box["n"], box["s"] - 1e-9, -CELL); lon = np.arange(box["w"], box["e"] + 1e-9, CELL)
+    def cut(self, box, cell=CELL):
+        """SST in deg C on a regular grid (default CELL), north row first: lat, lon, v."""
+        lat = np.arange(box["n"], box["s"] - 1e-9, -cell); lon = np.arange(box["w"], box["e"] + 1e-9, cell)
         LA, LO = np.meshgrid(lat, lon, indexing="ij")
         i, j = self._index(LA, LO)
         out = np.full(LA.shape, np.nan, np.float32)

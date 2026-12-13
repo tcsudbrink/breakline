@@ -27,6 +27,22 @@ def get(url, timeout=60):
         return r.read()
 
 
+def shrink(e, data, dst):
+    """v331: live hours are 2 km (0.02 deg) now; the permanent archive keeps every other pixel (4 km, as before), so a
+    year of it stays a few GB instead of ~10. Falls back to the full file if Pillow isn't there."""
+    if abs(e.get("dlat", 0.04)) >= 0.03:
+        open(dst, "wb").write(data); return e
+    try:
+        import io
+        import numpy as np
+        from PIL import Image
+        a = np.asarray(Image.open(io.BytesIO(data)).convert("L"))[::2, ::2]
+        Image.fromarray(np.ascontiguousarray(a), "L").save(dst, optimize=True)
+        return {**e, "dlat": round(e["dlat"] * 2, 6), "dlon": round(e["dlon"] * 2, 6), "nx": int(a.shape[1]), "ny": int(a.shape[0])}
+    except ImportError:
+        open(dst, "wb").write(data); return e
+
+
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     base = os.path.join(root, "goes")
@@ -57,9 +73,12 @@ def main():
             dst = os.path.join(ddir, e["file"])
             if not os.path.exists(dst):
                 try:
-                    open(dst, "wb").write(get(LIVE + e["file"]))
+                    data = get(LIVE + e["file"])
+                    e = shrink(e, data, dst)
                 except Exception as ex:  # noqa: BLE001
                     print("skip", e["file"], str(ex)[:60]); continue
+            elif abs(e.get("dlat", 0.04)) < 0.03:
+                e = (old.get(k) or e)                    # already archived (shrunk): keep that entry's grid
             merged[k] = e
         json.dump({"items": merged, "enc": man.get("enc"), "zones": man.get("zones")}, open(ipath, "w"), separators=(",", ":"))
         wrote.append(f"{day} ({sum(1 for e in merged.values() if e.get('file'))} hours x zones)")

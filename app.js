@@ -6606,6 +6606,8 @@ async function preGoesZone(zone, main = true) {
     const got = await Promise.allSettled(pick.map((k) => preGrid(ENT[k], SST_C)));
     const okk = pick.filter((k, i) => got[i].status === 'fulfilled'), grids = got.filter((x) => x.status === 'fulfilled').map((x) => x.value);
     if (!grids.length) return null; pick.splice(0, pick.length, ...okk);
+    // v331: hours are saved at 2 km now and 4 km before; fill only from hours on the same grid as the one shown
+    { const L0 = grids[grids.length - 1]; for (let k = grids.length - 1; k >= 0; k--) if (grids[k].nx !== L0.nx || grids[k].ny !== L0.ny) { grids.splice(k, 1); pick.splice(k, 1); } }
     const last = grids[grids.length - 1], v = last.v.slice();
     for (let k = grids.length - 2; k >= 0; k--) { const sl = grids[k].v; for (let i = 0; i < v.length; i++) if (v[i] !== v[i]) v[i] = sl[i]; }
     let fresh = 0, any = 0; for (let i = 0; i < v.length; i++) { if (last.v[i] === last.v[i]) fresh++; if (v[i] === v[i]) any++; }

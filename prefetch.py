@@ -118,6 +118,7 @@ NOT_IN = {"mld/ohc": {"cr", "cabo", "cv", "cam", "ecu", "brn", "brs", "per", "ch
 MODELS = ("hycom", "rtofs")                           # ocean-model currents, see models.py
 MODEL_MAX_AGE_H = 3
 DAYS = {"sst": 4, "chl": 7}
+GOES_CELL = 0.02                                      # v331: the satellite's own ~2 km (0.04 threw away 70% of the detail)
 GOES_HOURS = 72                                       # 3 days of hourly scans: feeds the 3-day composite and the offshore pack
 # 8-bit encodings (0 = no data): SST in deg C, chlorophyll as log10(mg/m3). Mirrored in app.js (PRE_ENC).
 ENC = {"sst": (-2.0, 34.0, False), "chl": (0.01, 50.0, True),
@@ -238,7 +239,7 @@ def run_goes(items, now, deadline, per_run=30):
                     changed = True; print("none", f"goes{sat}", hs, flush=True); continue
                 sc = goes.Scene(key, sat)
                 for z, box in zs.items():
-                    lat, lon, v = sc.cut(box)
+                    lat, lon, v = sc.cut(box, GOES_CELL)
                     if not np.isfinite(v).any():
                         items[f"{z}/goes/{hs}"] = {"none": True, "cloud": True, "got": now_iso()}; continue
                     old = items.get(f"{z}/goes/{hs}") or {}

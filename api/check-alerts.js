@@ -103,7 +103,8 @@ async function matchAlert(man, c) {
     if (src === 'hourly') {
       const hrs = Object.keys(items).filter((k) => k.startsWith(`${zone}/goes/`) && items[k].file).sort().slice(-24);
       if (hrs.length) {
-        const gs = await Promise.all(hrs.map((k) => grid(man, items[k], SST_C))), last = gs[gs.length - 1], v = last.v.slice();
+        const gs0 = await Promise.all(hrs.map((k) => grid(man, items[k], SST_C))), last = gs0[gs0.length - 1], v = last.v.slice();
+        const gs = gs0.filter((g) => g.nx === last.nx && g.ny === last.ny);   // v331: hours saved at 4 km and 2 km both live for 3 days
         for (let k = gs.length - 2; k >= 0; k--) for (let i = 0; i < v.length; i++) if (v[i] !== v[i]) v[i] = gs[k].v[i];
         T = { ...last, v };
       }
