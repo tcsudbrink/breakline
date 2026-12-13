@@ -54,16 +54,13 @@
     es: {
       name: 'Español',
       STR: {
-        // v326: classic hourly temps
-    "{p}% clear this hour · black is cloud (Classic)": "{p}% despejado esta hora · lo negro son nubes (Clásico)",
-    "Classic": "Clásico",
-    "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clásico: solo esta hora. Lo negro son nubes. Arrastra los extremos de la barra de color para fijar tu rango.",
-    "Filled: each spot shows the newest clear look from the last 24 hours.": "Relleno: cada punto muestra la vista despejada más reciente de las últimas 24 horas.",
-    // v326: classic hourly temps
-    "{p}% clear this hour · black is cloud (Classic)": "{p}% limpo nesta hora · o preto são nuvens (Clássico)",
-    "Classic": "Clássico",
-    "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clássico: só esta hora. O preto são nuvens. Arraste as pontas da barra de cores para definir sua faixa.",
-    "Filled: each spot shows the newest clear look from the last 24 hours.": "Preenchido: cada ponto mostra a vista limpa mais recente das últimas 24 horas.",
+        // v326-327: classic temps
+        "Classic": "Clásico",
+        "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clásico: solo esta hora. Lo negro son nubes. Arrastra los extremos de la barra de color para fijar tu rango.",
+        "Filled: each spot shows the newest clear look from the last 24 hours.": "Relleno: cada punto muestra la vista despejada más reciente de las últimas 24 horas.",
+        "{p}% clear this hour · black is cloud (Classic)": "{p}% despejado esta hora · lo negro son nubes (Clásico)",
+        "Classic: sharp pixels, solid colors outside your range. Drag the color bar ends to set it.": "Clásico: píxeles nítidos, colores sólidos fuera de tu rango. Arrastra los extremos de la barra de color para fijarlo.",
+        "Classic off.": "Clásico apagado.",
     // v325: next drift
     "Your last drift went {k} kt toward {d}; the forecast said {fk} kt toward {fd}, so this one is corrected for that.": "Tu última deriva fue de {k} nudos hacia el {d}; el pronóstico decía {fk} nudos hacia el {fd}, así que esta está corregida.",
     "Your last drift went {k} kt toward {d}. There is no current forecast here, so this one uses that drift as it was.": "Tu última deriva fue de {k} nudos hacia el {d}. Aquí no hay pronóstico de corriente, así que esta usa esa deriva tal cual.",
@@ -81,29 +78,9 @@
     "the wreck": "el naufragio",
     "the artificial reef": "el arrecife artificial",
     "the charted obstruction": "la obstrucción de la carta",
-    // v325: next drift
-    "Your last drift went {k} kt toward {d}; the forecast said {fk} kt toward {fd}, so this one is corrected for that.": "Sua última deriva foi de {k} nós para {d}; a previsão dizia {fk} nós para {fd}, então esta já está corrigida.",
-    "Your last drift went {k} kt toward {d}. There is no current forecast here, so this one uses that drift as it was.": "Sua última deriva foi de {k} nós para {d}. Aqui não há previsão de corrente, então esta usa aquela deriva como foi.",
-    "It takes you back over where you got bit.": "Leva você de volta onde teve a batida.",
-    "It takes you back over the spot you planned the drift for.": "Leva você de volta ao ponto para o qual planejou a deriva.",
-    "It takes you over {n}.": "Leva você sobre {n}.",
-    "It covers the first part of your last drift again.": "Repete a primeira parte da sua última deriva.",
-    "Bottom fishing: the start leaves time to get baits down before the spot, and you pick up a little past it.": "Pesca de fundo: o início dá tempo de descer as iscas antes do ponto, e você recolhe um pouco depois.",
-    "Kites and trolling: start 20 minutes up-drift and pick up where the water stops scoring.": "Pipas e corrico: comece 20 minutos antes na deriva e recolha onde a água deixa de pontuar.",
-    "Next drift": "Próxima deriva",
-    "Run {n} nm {d} to the green dot, then drift to the red one (about {m} min).": "Navegue {n} mn para {d} até o ponto verde e derive até o vermelho (cerca de {m} min).",
-    "Start at the green dot and drift to the red one (about {m} min).": "Comece no ponto verde e derive até o vermelho (cerca de {m} min).",
-    "At the start of the next drift. Lines in.": "No início da próxima deriva. Linhas na água.",
-    "Pick up: you are at the end of the drift.": "Recolha: você está no fim da deriva.",
-    "the wreck": "o naufrágio",
-    "the artificial reef": "o recife artificial",
-    "the charted obstruction": "a obstrução da carta",
     // v324: current edges
     "On a current edge: one current slides past another here, and bait gathers along it.": "En un borde de corriente: una corriente se desliza junto a otra aquí y la carnada se junta a lo largo.",
     "A weaker current edge runs close by.": "Un borde de corriente más débil pasa cerca.",
-    // v324: current edges
-    "On a current edge: one current slides past another here, and bait gathers along it.": "Numa borda de corrente: uma corrente desliza ao lado de outra aqui e a isca se junta ao longo dela.",
-    "A weaker current edge runs close by.": "Uma borda de corrente mais fraca passa perto.",
     // v322: inshore pick reasons
         'Inshore fish': 'Peces de costa',
         'Inshore fish are rated on the water temperature at your port. Tap one, then zoom in on the inlet, bays and sounds to see its spots.': 'Los peces de costa se califican por la temperatura del agua en su puerto. Toque uno y luego acérquese a la boca, las bahías y los esteros para ver sus puntos.',
@@ -1213,6 +1190,33 @@
     pt: {
       name: 'Português',
       STR: {
+        // v325: next drift
+        "Your last drift went {k} kt toward {d}; the forecast said {fk} kt toward {fd}, so this one is corrected for that.": "Sua última deriva foi de {k} nós para {d}; a previsão dizia {fk} nós para {fd}, então esta já está corrigida.",
+        "Your last drift went {k} kt toward {d}. There is no current forecast here, so this one uses that drift as it was.": "Sua última deriva foi de {k} nós para {d}. Aqui não há previsão de corrente, então esta usa aquela deriva como foi.",
+        "It takes you back over where you got bit.": "Leva você de volta onde teve a batida.",
+        "It takes you back over the spot you planned the drift for.": "Leva você de volta ao ponto para o qual planejou a deriva.",
+        "It takes you over {n}.": "Leva você sobre {n}.",
+        "It covers the first part of your last drift again.": "Repete a primeira parte da sua última deriva.",
+        "Bottom fishing: the start leaves time to get baits down before the spot, and you pick up a little past it.": "Pesca de fundo: o início dá tempo de descer as iscas antes do ponto, e você recolhe um pouco depois.",
+        "Kites and trolling: start 20 minutes up-drift and pick up where the water stops scoring.": "Pipas e corrico: comece 20 minutos antes na deriva e recolha onde a água deixa de pontuar.",
+        "Next drift": "Próxima deriva",
+        "Run {n} nm {d} to the green dot, then drift to the red one (about {m} min).": "Navegue {n} mn para {d} até o ponto verde e derive até o vermelho (cerca de {m} min).",
+        "Start at the green dot and drift to the red one (about {m} min).": "Comece no ponto verde e derive até o vermelho (cerca de {m} min).",
+        "At the start of the next drift. Lines in.": "No início da próxima deriva. Linhas na água.",
+        "Pick up: you are at the end of the drift.": "Recolha: você está no fim da deriva.",
+        "the wreck": "o naufrágio",
+        "the artificial reef": "o recife artificial",
+        "the charted obstruction": "a obstrução da carta",
+        // v324: current edges
+        "On a current edge: one current slides past another here, and bait gathers along it.": "Numa borda de corrente: uma corrente desliza ao lado de outra aqui e a isca se junta ao longo dela.",
+        "A weaker current edge runs close by.": "Uma borda de corrente mais fraca passa perto.",
+        // v326-327: classic temps
+        "Classic": "Clássico",
+        "Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.": "Clássico: só esta hora. O preto são nuvens. Arraste as pontas da barra de cores para definir sua faixa.",
+        "Filled: each spot shows the newest clear look from the last 24 hours.": "Preenchido: cada ponto mostra a vista limpa mais recente das últimas 24 horas.",
+        "{p}% clear this hour · black is cloud (Classic)": "{p}% limpo nesta hora · o preto são nuvens (Clássico)",
+        "Classic: sharp pixels, solid colors outside your range. Drag the color bar ends to set it.": "Clássico: pixels nítidos, cores sólidas fora da sua faixa. Arraste as pontas da barra de cores para definir.",
+        "Classic off.": "Clássico desligado.",
         // v322: inshore pick reasons
         'Inshore fish': 'Peixes de costa',
         'Inshore fish are rated on the water temperature at your port. Tap one, then zoom in on the inlet, bays and sounds to see its spots.': 'Os peixes de costa são avaliados pela temperatura da água no seu porto. Toque em um e aproxime o mapa da barra, das baías e dos canais para ver os pontos.',

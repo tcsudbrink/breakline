@@ -648,11 +648,11 @@ let ANA_SM = null, ANA_RASTER = null, ANA_ISO = null, HATCH = null;   // Analysi
 // v326 (Tyler: "I like the way RipCharts does the SST hourly better. Can we have a classic mode"): Classic shows only the newest
 // hour itself, so clouds are clouds (black) instead of being filled from the last 24 hours. The fill stays underneath for the fish.
 const CLASSIC = new WeakMap();
-const classicOn = () => S.classic && S.prod === 'goes' && !(S.fc > 0);
+const classicOn = () => S.classic && (S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0);   // v327: daily Temp too
 const PG = () => {
   if (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift) return S.data.drift;
   const g = S.data[S.prod];
-  if (g && g.raw && classicOn()) { let c = CLASSIC.get(g); if (!c) { c = { ...g, v: g.raw, fill: g.v, times: g.times.slice(-1), classic: true }; CLASSIC.set(g, c); } return c; }
+  if (g && classicOn() && (g.raw || S.prod === 'sst')) { let c = CLASSIC.get(g); if (!c) { c = g.raw ? { ...g, v: g.raw, fill: g.v, times: g.times.slice(-1), classic: true } : { ...g, classic: true }; CLASSIC.set(g, c); } return c; }
   return g;
 };
 
@@ -2376,13 +2376,15 @@ function renderRaster() {
       const t = clamp(Math.sqrt(clamp(-z / FATHOM / rng[1], 0, 1)), 0, 1), i = Math.round(t * 255) * 3;
       o[0] = Math.min(255, lt[i] * f); o[1] = Math.min(255, lt[i + 1] * f); o[2] = Math.min(255, lt[i + 2] * f); o[3] = 255;
     });
-  } else if (S.prod === 'goes' && g.classic && S.range.goes) {
+  } else if (g.classic && S.range[S.prod]) {
     // Classic: each satellite pixel as one flat block; inside your range the rainbow, below it solid purple, above it
     // solid orange (so a tight range like 75-83 shows just the water you care about); cloud over water is black
-    const lt = LUTS.classic, rng = S.range.goes, lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi;
+    const lt = LUTS.classic, rng = S.range[S.prod], lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi, B = S.data.bathy;
+    // cloud = no reading over water: hourly knows from its 24 h fill, daily from the depth chart when it's loaded
+    const wet = g.fill ? (la, lo2) => nearest(g, la, lo2, g.fill) === nearest(g, la, lo2, g.fill) : B ? (la, lo2) => nearest(B, la, lo2) < 0 : () => false;
     r = rasterize(g, (lat, lon, o) => {
       const v = nearest(g, lat, lon);
-      if (v !== v) { if (nearest(g, lat, lon, g.fill) === nearest(g, lat, lon, g.fill)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
+      if (v !== v) { if (wet(lat, lon)) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
       if (v < rng[0]) { o[0] = lo[0]; o[1] = lo[1]; o[2] = lo[2]; o[3] = 255; return; }
       if (v > rng[1]) { o[0] = hi[0]; o[1] = hi[1]; o[2] = hi[2]; o[3] = 255; return; }
       const i = Math.round(clamp((v - rng[0]) / (rng[1] - rng[0] || 1), 0, 1) * 255) * 3;
@@ -2517,7 +2519,7 @@ function drawLegend() {
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
   const bk = g?.met ? '' : g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked all day)">saved copy</b>' : '';
   const wn = S.weedOnly ? weedNote() : null;
-  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}${S.prod === 'goes' && !(S.fc > 0) ? ` <button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic: just this hour, clouds black, solid colors outside your range">${tx('Classic')}</button>` : ''}</span>`;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${when}${via}${bk}${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? ` <button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic: just this hour, clouds black, solid colors outside your range">${tx('Classic')}</button>` : ''}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
@@ -9443,9 +9445,9 @@ $('lgTitle').addEventListener('click', (ev) => {
   if (ev.target.closest('.lg-cls')) {
     ev.stopPropagation(); S.classic = !S.classic; store.set('classic', S.classic);
     const g = S.data.goes;
-    if (S.classic && g && !g.raw) { S.data.goes = null; refresh(); }      // the saved fill alone: fetch the hour itself
+    if (S.classic && S.prod === 'goes' && g && !g.raw) { S.data.goes = null; refresh(); }      // the saved fill alone: fetch the hour itself
     else { autoRange(true); renderRaster(); drawLegend(); chart.draw(); }
-    status(S.classic ? tx('Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.') : tx('Filled: each spot shows the newest clear look from the last 24 hours.'));
+    status(S.classic ? (S.prod === 'goes' ? tx('Classic: just this hour. Black is cloud. Drag the color bar ends to set your range.') : tx('Classic: sharp pixels, solid colors outside your range. Drag the color bar ends to set it.')) : (S.prod === 'goes' ? tx('Filled: each spot shows the newest clear look from the last 24 hours.') : tx('Classic off.')));
   }
 });
 $('layerInfo').addEventListener('click', (ev) => { if (ev.target.closest('.li-x')) guideShow(false); });
