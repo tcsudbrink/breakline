@@ -17,7 +17,7 @@
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=334">
+<link rel="stylesheet" href="style.css?v=335">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -500,7 +500,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <span id="pkScale"></span>
     <button id="pkClose" aria-label="Close">&times;</button>
   </header>
-  <p class="hint pkHint">Every satellite source for the area on your screen, newest first. Dark gaps are clouds. Tap one to load it.</p>
+  <p class="hint pkHint">Every satellite source for the area on your screen, newest first, drawn on the satellite picture of that hour: where there are no colors, the satellite saw cloud. Tap one to load it.</p>
   <div id="pkGrid"></div>
 </section>
 
@@ -508,11 +508,6 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <!-- Bottom: cursor readout + legend -->
 <footer id="foot">
   <div id="readout">Move over the chart</div>
-  <div id="clsTiles" class="cls-tiles" hidden>
-    <div class="ct-hd"><b>Classic tiles</b><span class="ct-sc dim"></span><button type="button" class="ct-img on" title="Show land and cloud from the satellite picture">Satellite picture</button><button type="button" class="ct-play" title="Play the last 24 hours here">&#9654; Animate</button><button type="button" class="ct-x" aria-label="Close">&times;</button></div>
-    <div class="ct-regs"></div>
-    <div class="ct-grid"></div>
-  </div>
   <div id="legend">
     <button id="lgMini" type="button"></button>
     <div id="lgTitle"></div>
@@ -529,12 +524,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=334"></script>
-<script src="loran.js?v=334"></script>
+<script src="i18n.js?v=335"></script>
+<script src="loran.js?v=335"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=334"></script>
+<script src="outlook.js?v=335"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=334"></script>
+<script src="app.js?v=335"></script>
 </body>
 </html>

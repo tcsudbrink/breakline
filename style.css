@@ -238,6 +238,10 @@ button.ghost { background: transparent !important; }
 .pk { background: #0e1c2c; border: 1px solid var(--line); border-radius: 8px; padding: 6px; text-align: left; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 2px; font: inherit; }
 .pk:hover { border-color: var(--accent); }
 .pk canvas { width: 100%; height: auto; border-radius: 4px; background: #14202e; }
+.pk-im { position: relative; display: block; border-radius: 4px; overflow: hidden; background: #05080b; }   /* v334b: tile look */
+.pk-im canvas { display: block; }
+.pk-im.sat canvas { background: transparent; position: relative; }
+.pk-im img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pk b { font-size: 0.7812rem; margin-top: 4px; }
 .pk small { color: var(--muted); font-size: 0.6875rem; }
 .pk em { font-style: normal; font-size: 0.7188rem; color: #9fe08a; }
@@ -1252,20 +1256,3 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 .lg-cls.on { color: #04121d; background: var(--accent); border-color: var(--accent); }
 .lg-cls::after { content: ''; position: absolute; inset: -8px -4px; }   /* v328: a finger-sized tap target */
 
-/* v334 Classic tiles browser */
-.cls-tiles { position: absolute; z-index: 1200; left: 8px; right: 8px; bottom: 8px; top: 64px; max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel, #0b1a26); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.45); }
-.cls-tiles[hidden] { display: none; }
-.ct-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ct-hd .ct-sc { flex: 1; font-size: .75rem; }
-.ct-hd button, .ct-regs button, .ct-more { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: .75rem; cursor: pointer; }
-.ct-hd .ct-img.on, .ct-regs button.on { color: #04121d; background: var(--accent); border-color: var(--accent); font-weight: 600; }
-.ct-hd .ct-x { font-size: 1.1rem; line-height: 1; padding: 3px 10px; }
-.ct-regs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.ct-regs button { white-space: nowrap; flex: none; }
-.ct-grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-content: start; }
-.ct-t { display: flex; flex-direction: column; gap: 3px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #000; color: var(--text, #e6eef4); cursor: pointer; overflow: hidden; text-align: left; }
-.ct-im { position: relative; display: block; width: 100%; background: #05080b; }
-.ct-im img, .ct-im canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ct-im canvas { image-rendering: auto; }
-.ct-l { font-size: .6875rem; padding: 2px 6px 5px; }
-.ct-more { grid-column: 1 / -1; justify-self: center; margin: 6px 0 12px; }

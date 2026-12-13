@@ -235,7 +235,7 @@ if (MODE === 'tiles') {
     const g=PG();return {reg:S.clsReg,range:S.range.goes,domain:S.domain,times:g.times,img:clsImgLayer?.t||null,clear:g.clearPct,legend:document.getElementById('lgTitle').innerText,status:document.getElementById('status').innerText}})()`, 90000);
   console.log(JSON.stringify(r, null, 1)); await sleep(2500);
   let sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', 'tiles.png'), Buffer.from(sh.result.data, 'base64'));
-  const r2 = await app(`(async()=>{clsTilesOpen();await new Promise(r=>setTimeout(r,12000));return {n:CLS.list.length,first:CLS.list.slice(0,3).map(x=>x[0]),grid:document.querySelector('.ct-grid').innerText.slice(0,200)}})()`, 60000);
+  const r2 = await app(`(async()=>{openPicker('${arg('fam', 'goes')}');await new Promise(r=>setTimeout(r,15000));return {n:PK.items.length,sat:document.querySelectorAll('.pk-im.sat').length,scale:document.getElementById('pkScale').innerText}})()`, 60000);
   console.log(JSON.stringify(r2, null, 1));
   sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', 'tiles.png').replace('.png', '_grid.png'), Buffer.from(sh.result.data, 'base64'));
   ws.close(); chrome.kill(); process.exit(0);

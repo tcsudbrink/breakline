@@ -2590,7 +2590,7 @@ function drawLegend() {
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
   const bk = g?.met ? '' : g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked all day)">saved copy</b>' : '';
   const wn = S.weedOnly ? weedNote() : null;
-  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? `<button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic look: sharp pixels, solid colors outside your range">${tx('Classic')}</button> ${S.classic && S.prod === 'goes' ? `<button class="lg-cls lg-tiles" type="button" title="Browse the hourly tiles for each coast">${tx('Tiles')}</button> ` : ''}` : ''}${when}${via}${bk}</span>`;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? `<button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic look: sharp pixels, solid colors outside your range">${tx('Classic')}</button>` : ''}${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
@@ -6523,10 +6523,21 @@ function openPicker(fam = PK.fam) {
   }, { root: $('picker'), rootMargin: '400px' });
   for (const it of PK.items) {
     const card = document.createElement('button'); card.className = 'pk';
-    card.innerHTML = `<canvas width="160" height="${Math.round(160 * aspect)}"></canvas><b>${it.label}</b><small>${it.when}${it.who ? ` · ${it.who}` : ''}</small><em>loading…</em>`;
+    const bg = pkPhoto(fam, it, view, aspect);
+    card.innerHTML = `<span class="pk-im${bg ? ' sat' : ''}">${bg ? `<img loading="lazy" alt="" src="${bg}">` : ''}<canvas width="160" height="${Math.round(160 * aspect)}"></canvas></span><b>${it.label}</b><small>${it.when}${it.who ? ` · ${it.who}` : ''}</small><em>loading…</em>`;
     card.onclick = () => choosePicked(it);
     card._it = it; it.el = card; grid.appendChild(card); io.observe(card);
   }
+}
+// v334b (Tyler: "I want the thumbnails in the charts functionality to look more like the classic view tiles of
+// RipCharts"): a water temp card is drawn like a classic satellite tile. Under it is GOES-East's GeoColor picture of that
+// same hour (NASA GIBS): real land, cloud tops by day, city lights at night. Temps sit on top only where the satellite
+// saw water, in the Classic colors (purple below the scale, dark red above). Outside GOES-East's view, the old look.
+function pkPhoto(fam, it, v, aspect) {
+  if (fam === 'chl' || !it.t || !clsEast((v.w + v.e) / 2)) return null;
+  const R = 6378137, d = Math.PI / 180, W = 320, H = Math.round(W * aspect);
+  const t = it.fam === 'goes' ? it.t : `${it.day}T17:00:00Z`;   // a daily card: the early afternoon picture of that day
+  return `${GIBS}wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=GOES-East_ABI_GeoColor&CRS=EPSG:3857&BBOX=${Math.round(v.w * d * R)},${Math.round(merc(v.s) * R)},${Math.round(v.e * d * R)},${Math.round(merc(v.n) * R)}&WIDTH=${W}&HEIGHT=${H}&FORMAT=image/jpeg&TIME=${clsImgTime(t)}`;
 }
 const THUMBS = new Map();   // thumbnails already fetched this session, so reopening the picker is instant
 // ---------- Prefetched charts (hourly GitHub Action -> live/*.png on the CDN) ----------
@@ -6784,22 +6795,31 @@ function drawThumbs(only) {
   drawThumbsAll(PK.items.filter((x) => x.g));
 }
 function drawThumbsAll(list) {
-  const fam = PK.fam === 'goes' ? 'sst' : PK.fam, p = PRODUCTS[fam], lt = LUTS[fam], rng = PK.rng;
-  if (!rng) return;
+  const fam = PK.fam === 'goes' ? 'sst' : PK.fam, p = PRODUCTS[fam], lt = LUTS[fam];
+  if (!PK.rng) return;
+  // temp cards over a coast we frame use that coast's fixed scale (or the range you set there), like the tiles do
+  const cls = fam === 'sst', V0 = PK.view, R0 = cls && clsRegionAt(L.latLng((V0.s + V0.n) / 2, (V0.w + V0.e) / 2));
+  const rng = R0 ? (clsRanges()[R0.id] || R0.sc) : PK.rng;
   const V = PK.view, y0 = merc(V.s), y1 = merc(V.n);
   for (const it of list) {
     if (!it.g) continue;
     const cv = it.el.querySelector('canvas'), ctx = cv.getContext('2d'), W = cv.width, H = cv.height, img = ctx.createImageData(W, H);
+    const sat = !!it.el.querySelector('.pk-im.sat');
     let water = 0, clear = 0;
     for (let py = 0; py < H; py++) {
       const lat = imerc(y1 - (py + 0.5) / H * (y1 - y0));
       for (let px = 0; px < W; px++) {
         const lon = V.w + (px + 0.5) / W * (V.e - V.w), o = (py * W + px) * 4, z = sample(S.data.bathy, lat, lon);
-        if (z === z && z >= 0) { img.data.set([43, 47, 51, 255], o); continue; }
+        if (z === z && z >= 0) { if (!sat) img.data.set([43, 47, 51, 255], o); continue; }
         water++;
         const v = sample(it.g, lat, lon);
-        if (v !== v) { img.data.set([20, 30, 44, 255], o); continue; }
+        if (v !== v) { if (!sat) img.data.set([20, 30, 44, 255], o); continue; }
         clear++;
+        if (cls) {
+          if (v < rng[0]) { img.data.set([...CLASSIC_COL.lo, 255], o); continue; }
+          if (v > rng[1]) { img.data.set([...CLASSIC_COL.hi, 255], o); continue; }
+          const i = Math.round(clamp((v - rng[0]) / (rng[1] - rng[0] || 1), 0, 1) * 255) * 3; img.data.set([LUTS.classic[i], LUTS.classic[i + 1], LUTS.classic[i + 2], 255], o); continue;
+        }
         const i = Math.round(clamp(tOf(p, v, rng), 0, 1) * 255) * 3; img.data.set([lt[i], lt[i + 1], lt[i + 2], 255], o);
       }
     }
@@ -6808,7 +6828,7 @@ function drawThumbsAll(list) {
     it.el.querySelector('em').textContent = it.key === 'dineof' ? `base ${nice(it.g.date)} + newer clear passes on load` : it.g.comp ? `${it.g.looks} looks · ${pct}% covered` : `${pct}% clear`;
     it.el.classList.toggle('cloudy', pct < 25);
   }
-  $('pkScale').textContent = `Same color scale on every thumbnail: ${fmtTick(p, rng[0])} to ${fmtTick(p, rng[1])} ${p.unit}`;
+  $('pkScale').textContent = cls ? `${R0 ? `${tx(R0.name)} · ` : ''}${fmtTick(p, rng[0])} to ${fmtTick(p, rng[1])} ${p.unit} · purple colder, dark red warmer` : `Same color scale on every thumbnail: ${fmtTick(p, rng[0])} to ${fmtTick(p, rng[1])} ${p.unit}`;
 }
 function choosePicked(it) {
   if (it.el.classList.contains('none')) return;
@@ -9515,7 +9535,6 @@ function guideShow(open) {
 }
 $('lgTitle').addEventListener('click', (ev) => {
   if (ev.target.closest('.lg-i')) { ev.stopPropagation(); guideShow(); return; }
-  if (ev.target.closest('.lg-tiles')) { ev.stopPropagation(); clsTilesOpen(); return; }
   if (ev.target.closest('.lg-cls')) {
     ev.stopPropagation(); S.classic = !S.classic; store.set('classic', S.classic);
     const g = S.data.goes;
@@ -9553,75 +9572,6 @@ function clsSaveRange() {
   const g = PG(); if (!g?.classic || !S.clsReg || !S.range[S.prod]) return;
   const m = clsRanges(); m[S.clsReg] = S.range[S.prod].map((x) => Math.round(x * 10) / 10); store.set('clsRng', m);
 }
-// The tile browser: every saved hour for one coast, newest first, each drawn small on that hour's satellite picture.
-const CLS = { reg: null, days: 0, list: [] };
-const clsWms = (R, t, w, h) => `${GIBS}wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=GOES-East_ABI_GeoColor&CRS=EPSG:4326&BBOX=${R.s},${R.w},${R.n},${R.e}&WIDTH=${w}&HEIGHT=${h}&FORMAT=image/jpeg&TIME=${clsImgTime(t)}`;
-async function clsEntries(R, days) {
-  const out = new Map();
-  for (const [k, e] of Object.entries(PRE?.items || {})) if (k.startsWith(`${R.id}/goest/`) && e.file) out.set(k.split('/')[2], { ...e });
-  const today = isoDate(new Date());
-  for (let d = 0; d <= days; d++) {
-    const day = addDays(today, -d - 1); if (day < ARCH_START) break;
-    const ix = await archDay(day); if (!ix) continue;
-    for (const [k, e] of Object.entries(ix.items)) if (k.startsWith(`${R.id}/goest/`) && e.file && !out.has(k.split('/')[2])) out.set(k.split('/')[2], { ...e, url: `${ARCH_BASE}${day}/${e.file}` });
-  }
-  return [...out.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
-}
-function clsThumbDraw(cv, g, rng) {
-  const ctx = cv.getContext('2d'), W = g.nx, H = g.ny, im = ctx.createImageData(W, H), lt = LUTS.classic, lo = CLASSIC_COL.lo, hi = CLASSIC_COL.hi;
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const v = g.v[(H - 1 - j) * W + i], o = (j * W + i) * 4; if (v !== v) continue;
-    const c = v < rng[0] ? lo : v > rng[1] ? hi : null;
-    if (c) { im.data[o] = c[0]; im.data[o + 1] = c[1]; im.data[o + 2] = c[2]; }
-    else { const k = Math.round(clamp((v - rng[0]) / (rng[1] - rng[0] || 1), 0, 1) * 255) * 3; im.data[o] = lt[k]; im.data[o + 1] = lt[k + 1]; im.data[o + 2] = lt[k + 2]; }
-    im.data[o + 3] = 255;
-  }
-  cv.width = W; cv.height = H; ctx.putImageData(im, 0, 0);
-}
-async function clsTilesPaint() {
-  const box = $('clsTiles'), R = CLASSIC_REGIONS.find((r) => r.id === CLS.reg) || CLASSIC_REGIONS[0], rng = clsRanges()[R.id] || R.sc;
-  box.querySelector('.ct-regs').innerHTML = CLASSIC_REGIONS.map((r) => `<button type="button" data-r="${r.id}" class="${r.id === R.id ? 'on' : ''}">${tx(r.name)}</button>`).join('');
-  box.querySelector('.ct-sc').textContent = `${tx('Scale')} ${rng[0]}-${rng[1]} °F · ${tx('purple below, dark red above')}`;
-  const grid = box.querySelector('.ct-grid'); grid.innerHTML = `<div class="dim">${tx('Loading tiles…')}</div>`;
-  const my = (CLS.tok = (CLS.tok || 0) + 1);
-  const list = await clsEntries(R, CLS.days); if (my !== CLS.tok) return;
-  CLS.list = list;
-  if (!list.length) { grid.innerHTML = `<div class="dim">${tx('No saved tiles here yet. They start with the next hourly pass.')}</div>`; return; }
-  const ar = (R.n - R.s) / ((R.e - R.w) * Math.cos(((R.n + R.s) / 2) * Math.PI / 180));
-  grid.innerHTML = list.map(([t, e], i) => `<button type="button" class="ct-t" data-i="${i}"><span class="ct-im" style="aspect-ratio:${(1 / ar).toFixed(3)}"><img loading="lazy" alt="" src="${clsWms(R, t, 240, Math.round(240 * ar))}"><canvas></canvas></span><span class="ct-l">${niceHour(t).replace(/^\w+, /, '')}${e.clearPct != null ? ` · ${e.clearPct}% ${tx('clear')}` : ''}</span></button>`).join('')
-    + `<button type="button" class="ct-more">${tx('Older days')}</button>`;
-  // draw the temps lazily, a few at a time, as the tiles scroll into view
-  const io = new IntersectionObserver((ents) => {
-    for (const en of ents) {
-      if (!en.isIntersecting) continue; io.unobserve(en.target);
-      const [, e] = list[+en.target.dataset.i];
-      preGrid(e, SST_C).then((g) => { if (my === CLS.tok) clsThumbDraw(en.target.querySelector('canvas'), g, rng); }).catch(() => {});
-    }
-  }, { root: grid, rootMargin: '200px' });
-  grid.querySelectorAll('.ct-t').forEach((b) => io.observe(b));
-}
-function clsTilesOpen() {
-  const R = clsRegionAt(map.getCenter()); CLS.reg = (R || CLASSIC_REGIONS[0]).id; CLS.days = 0;
-  $('clsTiles').hidden = false; clsTilesPaint();
-}
-$('clsTiles').addEventListener('click', async (ev) => {
-  const b = ev.target.closest('button'); if (!b) return;
-  if (b.classList.contains('ct-x')) { $('clsTiles').hidden = true; return; }
-  if (b.dataset.r) { CLS.reg = b.dataset.r; CLS.days = 0; clsTilesPaint(); return; }
-  if (b.classList.contains('ct-more')) { CLS.days += 2; clsTilesPaint(); return; }
-  if (b.classList.contains('ct-play')) { $('clsTiles').hidden = true; playHourly(); return; }
-  if (b.classList.contains('ct-img')) { store.set('clsImg', !clsImgWanted()); b.classList.toggle('on', clsImgWanted()); renderRaster(); return; }
-  if (b.dataset.i != null) {
-    const [t] = CLS.list[+b.dataset.i], R = CLASSIC_REGIONS.find((r) => r.id === CLS.reg);
-    $('clsTiles').hidden = true; playStop();
-    S.classic = true; store.set('classic', true); S.auto = true;
-    map.fitBounds([[R.s, R.w], [R.n, R.e]], { animate: false });
-    S.hour = S.latestHour && t >= S.latestHour ? null : t;
-    if (S.prod !== 'goes') document.querySelector('[data-prod="goes"]')?.click();
-    else { invalidateTimeData(); await refresh(); }
-    status(`${tx(R.name)} · ${niceHour(t)}. ${tx('Drag the color bar ends to home in; the range is kept for this coast.')}`);
-  }
-});
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('layerInfo').hidden) guideShow(false); });
 function guideSync() { const el = $('layerInfo'), key = S.prod + zlevTxt(); if (el.dataset.k !== key) guideShow(true); }
 
