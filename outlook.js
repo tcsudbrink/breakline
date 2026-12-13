@@ -558,14 +558,36 @@
   };
   // v233: Cape Cod north. Sea bass are gone from New England's inshore bottom by about mid-November, at 53 F (Moser & Shepherd 2009)
   SEASON.gom = { ...SEASON.north, seabass: [5, 11.5] }; RULES.gom = RULES.north;
+  // v322 (inshore research, qa/species-evidence.md Inshore): Virginia tarpon June-September (Eastern Shore seaside), NC
+  // late June-September; Chesapeake trout April-December; Virginia and Maryland red drum mid-April to November; fluke inshore
+  // May-October (offshore on the shelf edge in winter); New England stripers May-November (Maine and the Canal fall runs)
+  // (by stretch of coast: INSEASON, below)
   const MON = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   // US Atlantic and Gulf only; everywhere else there's no calendar kept, so nothing is held back
   const coastOf = (la, lo) => (la < 24 || la > 47 || lo > -60 || lo < -98.5 ? null : la >= 41.2 && lo > -71.2 ? 'gom' : la >= 36.5 ? 'north' : la >= 33.8 && lo > -79 ? 'obx' : la < 31 && lo < -81.2 ? 'gulf' : 'south');
   const during = (w, ymd) => { const m = +ymd.slice(5, 7) + (+ymd.slice(8, 10) - 1) / 31, end = Number.isInteger(w[1]) ? w[1] + 1 : w[1]; return w[0] <= w[1] ? m >= w[0] && m < end : m >= w[0] || m < end; };
   const today = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   // null = usually around (or no calendar kept), else when they are: { when: 'June to October 7' }
+  // v322 (Tyler: "add the seasonality of the inshore fish too"): inshore runs by stretch of coast, finer than coastOf.
+  // [fish, south, north, west, east, [first month, last month]]; the first box that holds the port wins. Sources in
+  // qa/species-evidence.md (Inshore). Florida from the Keys to Tampa keeps tarpon all year (resident fish; Miami Dec-Jun,
+  // the Keys Apr-Jun migrants, Boca Grande May-Jul), so it has no box.
+  const INSEASON = [
+    ['tarpon', 36.5, 38.6, -77.5, -74.5, [6, 9]],      // Virginia's Eastern Shore seaside, June to end of September
+    ['tarpon', 33.8, 36.5, -79.0, -74.5, [6, 9]],      // Pamlico and Neuse, late June-September
+    ['tarpon', 32.0, 33.8, -81.5, -78.0, [4, 10]],     // South Carolina, April-October (SC DNR)
+    ['tarpon', 30.0, 32.0, -82.0, -80.0, [6, 9]],      // Georgia and the First Coast, June-September, peak August
+    ['tarpon', 28.5, 30.8, -94.0, -88.5, [7, 10]],     // Louisiana and Mississippi, July-October (Grand Isle July-September)
+    ['tarpon', 25.8, 30.0, -98.0, -94.0, [7, 10]],     // Texas passes, summer into fall
+    ['trout', 36.5, 39.0, -77.5, -74.5, [4, 12]],      // Chesapeake: in April-May, out November-December
+    ['reddrum', 36.5, 39.0, -77.5, -74.5, [4, 11]],    // Virginia shoals mid-April on, Virginia Beach and the lower Bay through fall
+    ['flounder', 36.5, 41.2, -77.5, -69.0, [5, 10]],   // fluke inshore May-October, on the outer shelf in winter
+    ['flounder', 41.2, 44.5, -71.2, -65.0, [6, 10]],
+    ['striper', 41.2, 47.5, -71.2, -60.0, [5, 11]],    // New England: spring arrival, fall run gone by late November
+  ];
   function offSeason(k, la, lo, ymd) {
-    const w = SEASON[coastOf(la, lo)]?.[k]; if (!w || during(w, ymd || today())) return null;
+    const box = INSEASON.find(([f, s, n, w, e]) => f === k && la >= s && la < n && lo >= w && lo < e);
+    const w = box ? box[5] : SEASON[coastOf(la, lo)]?.[k]; if (!w || during(w, ymd || today())) return null;
     const e = Math.floor(w[1]), d = Math.round((w[1] - e) * 31);
     return { when: `${MON[w[0]]} to ${MON[e]}${d ? ` ${d}` : ''}` };
   }

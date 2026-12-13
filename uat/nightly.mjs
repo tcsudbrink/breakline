@@ -1,5 +1,5 @@
 // Overnight tester: drives a real Chrome through every fishing region on the live site and writes a report.
-//   node uat/nightly.mjs --mode=full|phone|picks [--zones=ma,sefl] [--out=dir] [--shots]
+//   node uat/nightly.mjs --mode=full|phone|picks|inshore [--zones=ma,sefl] [--out=dir] [--shots]
 //   full  = desktop, every chart in every region
 //   phone = 390x844 touch, the main charts in every region
 //   picks = Where to fish for every fish on every region's list: on water, inside the run, right depth, right temps
@@ -11,10 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}`)); return a ? (a.split('=')[1] ?? true) : d; };
-const MODE = arg('mode', 'full'), ONLY = arg('zones', ''), OUT = path.resolve(arg('out', 'uat-out')), SHOTS = !!arg('shots', false), CAP = MODE === 'picks' ? 0 : +arg('cap', 500);   // picks: 25 fish x 52 regions, all from Breakline's own copies
+const MODE = arg('mode', 'full'), ONLY = arg('zones', ''), OUT = path.resolve(arg('out', 'uat-out')), SHOTS = !!arg('shots', false), CAP = MODE === 'picks' || MODE === 'inshore' ? 0 : +arg('cap', 500);   // picks: 25 fish x 52 regions, all from Breakline's own copies
 const SITE = arg('site', 'https://www.breaklinefishing.com'), PHONE = MODE === 'phone', W = PHONE ? 390 : 1280, H = PHONE ? 844 : 800;
 const ALL = ['sst', 'goes', 'chl', 'ssh', 'cur', 'sss', 'mld', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'ftle', 'shear', 'weed', 'wx', 'bottom', 'fish', 'ana'];
-const LAYERS = MODE === 'picks' ? ['sst', 'fish'] : PHONE ? ['sst', 'chl', 'cur', 'wx', 'fish', 'ana'] : ALL;
+const LAYERS = MODE === 'inshore' ? ['sst'] : MODE === 'picks' ? ['sst', 'fish'] : PHONE ? ['sst', 'chl', 'cur', 'wx', 'fish', 'ana'] : ALL;
 const SLOW = 30000;                                       // the house rule: nothing may take 30 s
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -152,6 +152,41 @@ async function picks(zone) {
   return out;
 }
 
+// ---------- v322: inshore fish, every region (Tyler: "Loop through the world on the inshore species") ----------
+// Where each one actually lives (FishBase / NOAA / FWC ranges), to catch a fish offered where it isn't, or missing where it is
+const INSHORE_RANGE = {
+  reddrum: [[24.6, 39, -98, -74.5], [21, 26, -98, -96.4]], trout: [[24.6, 39, -98, -74.5], [18.5, 26, -98, -89]], flounder: [[25, 44.5, -98, -65]],
+  striper: [[34.3, 47.5, -82, -60]], snook: [[24.3, 29.5, -83.2, -79.8], [-23, 23.5, -98, -34]], tarpon: [[-25, 38.5, -98, -34]] };
+// none of the US estuary fish in the Bahamas or Bermuda; tarpon are in the Bahamas (Andros, Bimini) but not Bermuda
+const NOEST = (la, lo) => (la < 27.5 && la > 20.5 && lo > -79.8 && lo < -72) || (la > 31 && la < 33.5 && lo > -66 && lo < -63.5);
+const inRange = (k, la, lo) => (INSHORE_RANGE[k] || []).some(([s, n, w, e]) => la >= s && la <= n && lo >= w && lo <= e) && !(NOEST(la, lo) && (k !== 'tarpon' || la > 31)) && !(k === 'snook' && NOEST(la, lo));
+async function inshore(zone) {
+  const h = await app(`(()=>{const h=PORTS.find(x=>x[0]===S.home);return [h[1],h[2],oceanAt(h[1],h[2]),speciesFor(oceanAt(h[1],h[2]),h[1],h[2],true).filter(([,v])=>v.inshore).map(([k])=>k)]})()`), out = { offered: h[3] };
+  for (const k of Object.keys(INSHORE_RANGE)) { const off = h[3].includes(k), live = inRange(k, h[0], h[1]);
+    if (off && !live) bad(zone, `inshore: ${k} offered here, outside where it lives`);
+    if (!off && live && h[2] === 'atl') bad(zone, `inshore: ${k} lives here but is not offered`); }
+  if (!h[3].length) return out;
+  await app(`(map.setView([${h[0]},${h[1]}],12,{animate:false}),1)`); await sleep(6000);
+  for (const k of h[3]) {
+    const sel = await js(`(()=>{const s=document.getElementById('species');if(![...s.options].some(o=>o.value==='${k}'))return 0;s.value='${k}';s.dispatchEvent(new Event('change'));return 1})()`);
+    if (!sel) { bad(zone, `inshore: ${k} not in the fish menu`); continue; }
+    let r = null; for (let i = 0; i < 12; i++) { await sleep(1000); r = await app(`(()=>{const k='${k}',sp=SPECIES[k],h=PORTS.find(x=>x[0]===S.home),L=S.fishSpots||[],bad=[];
+      for(const s of L){const t=s.lat.toFixed(3)+','+s.lon.toFixed(3),z=depthAt(s.lat,s.lon),d=rangeBearing([h[1],h[2]],[s.lat,s.lon])[0];
+        if(!(z<0)&&!s.name&&!['pier','jetty','inlet','bridge'].includes(s.kind))bad.push('on land '+s.kind+' '+t);
+        if(d>40)bad.push('far from home: '+d.toFixed(0)+' nm '+t);
+        if(!(s.score>=15&&s.score<=100))bad.push('score '+s.score+' '+t);
+        if(!INSHORE_FISH[k]?.kind[s.kind])bad.push('no reason for '+s.kind+' '+t);
+        if(s.t===s.t&&(s.t<sp.t[0]||s.t>sp.t[3])&&s.score>=50)bad.push('water '+s.t.toFixed(0)+'F outside its range but scored '+s.score+' '+t);
+        if(s.ft===s.ft&&s.ft>sp.ft[1]*3)bad.push('listed '+Math.round(s.ft)+' ft, it uses '+sp.ft.join('-')+' '+t);
+        let w='';try{w=hotWhy(s,0).html}catch(e){bad.push('why card failed: '+e.message)}if(w&&w.length<300)bad.push('why card is short '+t)}
+      return {n:L.length,off:!!S.fishOff,kinds:L.map(s=>s.kind),top:L[0]?[L[0].score,L[0].kind,L[0].name||'',+L[0].lat.toFixed(3),+L[0].lon.toFixed(3)]:null,bad}})()`); if (r.n) break; }
+    out[k] = r;
+    if (!r.n && !r.off) bad(zone, `inshore: ${k}: no picks near the home port`);
+    for (const b of (r.bad || []).slice(0, 3)) bad(zone, `inshore: ${k}: ${b}`);
+  }
+  return out;
+}
+
 async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 55 }); fs.writeFileSync(path.join(OUT, `${name}.jpg`), Buffer.from(r.result.data, 'base64')); }
 
 // Water with a temp but no depth is drawn as land (open ocean off Madeira was a grey block until v246). COVER can't see it: it
@@ -189,6 +224,98 @@ async function falseLand(z) {
 
 // ---------- Run ----------
 await launch(); await open();
+// v322 (Tyler: "I want to do this daily ... the 1am picks then later that day we get the results ... I don't want 2 days on
+// the same picture"): --mode=forecast saves the day's picks (qa/compare/<date>.json) and a picture of them on that night's
+// water (<date>-am.png, with where the map sat so catches can be drawn on it later: uat/compare_catches.py)
+if (MODE === 'forecast') {
+  const HOME = arg('home', 'Los Sueños'), ZONE = arg('zone', 'crs'), RUN = +arg('run', 60), DIR = arg('dir', 'qa/compare');
+  const PORTS2 = arg('ports', 'Los Sueños|Quepos (Pez Vela)').split('|');
+  const day = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  await js(`(()=>{const s=document.getElementById('zone');s.value='${ZONE}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
+  await app(`(setHome(${JSON.stringify(HOME)},{remember:false}),1)`); await sleep(4000);
+  await js(`(()=>{const b=document.querySelector('.prod[data-prod="fish"]');if(b&&!b.classList.contains('active'))b.click();return 1})()`); await sleep(5000);
+  // --asof=YYYY-MM-DD rebuilds a past day's picks from that day's daily water (the hourly satellite is only kept ~5 days)
+  if (arg('asof', '')) { await app(`(S.prod='fish',S.hour=null,S.date='${arg('asof', '')}',invalidateTimeData(),refresh(),1)`); await sleep(15000); }
+  await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(12000);
+  const F = await app(`(()=>{DEPBY={};S.maxRun=${RUN};const P=${JSON.stringify(PORTS2)}.map(n=>PORTS.find(p=>p[0]===n)).filter(Boolean);
+    const one=(k,n)=>(scoreFish(k,true)?.fishSpots||[]).slice(0,n).map((s,i)=>({fish:k==='sailP'?'Sailfish':'Blue marlin',n:i+1,score:s.score,lat:+s.lat.toFixed(4),lon:+s.lon.toFixed(4),fm:Math.round(s.d?.fm||0),
+      from:P.map(p=>{const[d,b]=rangeBearing([p[1],p[2]],[s.lat,s.lon]);return [p[0],Math.round(d),Math.round(b)]})}));
+    const o={sail:one('sailP',8),blue:one('blueP',3)};buildFish();
+    return {water:S.data.goes?.times?.slice(-1)[0]||S.data.sst?.date||'',ports:P.map(p=>p.slice(0,3)),picks:[...o.sail,...o.blue]}})()`, 120000);
+  const pre = `${DIR}/${arg('asof', '') || arg('date', day)}`;
+  // --keep: picks already saved for that day (made at 1 AM) are kept; only the picture is redrawn
+  const old = arg('keep', false) && fs.existsSync(`${pre}.json`) ? JSON.parse(fs.readFileSync(`${pre}.json`, 'utf8')) : null;
+  if (old) { F.picks = old.picks.map((p) => ({ ...p, n: p.n })); }
+  const C = { date: arg('asof', '') || arg('date', day), made: old?.made || (arg('asof', '') ? `Rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} from that day's water` : '') || `${new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET forecast`, home: HOME, run: RUN, zone: ZONE, water: F.water, ports: F.ports, picks: F.picks, catches: old?.catches || [], extent: arg('extent', '8.75,-85.1,9.75,-84.0').split(',').map(Number) };
+  const draw = (C) => { const g = L.layerGroup().addTo(map), all = [];
+    try { setFishCollapsed(true); } catch (e) {}
+    Object.defineProperty(S, 'fishSpots', { get: () => [], set: () => {}, configurable: true });   // only the saved tags on the picture
+    const st = document.createElement('style'); st.textContent = `#fishPanel,#pickBar,.pn-pin,.pn-ring,.pn-hit{display:none!important}
+      .cmp{transform:translate(-50%,-50%);white-space:nowrap;font:700 12px system-ui;border-radius:12px;padding:2px 7px;box-shadow:0 1px 4px #0008}
+      .cmp.p{background:#fff;color:#0b3d5c;border:2px solid #0b3d5c}.cmp.b{background:#1f4fd1;color:#fff;border:2px solid #fff;transform:translate(-50%,40%)}.cmp.h{background:#222;color:#fff}
+      .cmpL{position:absolute;z-index:2000;left:0;right:0;bottom:0;background:#fffffff5;color:#111;font:13px/1.4 system-ui;padding:8px 14px 10px;box-shadow:0 -2px 8px #0006}
+      .cmpL b{font-size:15px}.cmpL .ks{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;margin-top:5px}.cmpL .k{display:flex;gap:8px;align-items:center}.cmpL .sw{flex:0 0 84px;text-align:center}
+      .cmpL em{font-style:normal;display:inline-block}.cmpL .dot{width:16px;height:16px;border-radius:8px;background:#e8272f;border:3px solid #fff;box-shadow:0 0 0 1px #999}
+      .cmpL .grad{width:78px;height:12px;border-radius:3px;background:linear-gradient(90deg,#1a1030,#7b2a8c,#e8603c,#fbd35a)}
+      .leaflet-bottom,.lg,#legend,#hint,.hint-move{display:none!important}`; document.head.appendChild(st);
+    const tag = (ll, html, cls) => { all.push(ll); L.marker(ll, { interactive: false, icon: L.divIcon({ className: '', html: `<div class="cmp ${cls}">${html}</div>`, iconSize: null }) }).addTo(g); };
+    const at = {}; for (const p of C.picks) (at[p.lat + ',' + p.lon] ||= []).push(p);
+    for (const L0 of Object.values(at)) tag([L0[0].lat, L0[0].lon], L0.map((p) => `${p.fish === 'Sailfish' ? 'S' : 'B'}${p.n} · ${p.score}`).join(' &nbsp;'), L0[0].fish === 'Sailfish' ? 'p' : 'b');
+    for (const [n, la, lo] of C.ports) tag([la, lo], n, 'h');
+    const B = L.latLngBounds(all); if (C.extent) B.extend(L.latLngBounds([C.extent[0], C.extent[1]], [C.extent[2], C.extent[3]]));   // where the boats run, so the day's catches land on the picture
+    map.fitBounds(B.pad(0.06), { animate: false, paddingTopLeft: [20, 70], paddingBottomRight: [60, 175] });   // clear of the key at the bottom
+    const M = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], dd = new Date(C.date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    const d = document.createElement('div'); d.className = 'cmpL';
+    const water = /T/.test(C.water) ? new Date(C.water).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric' }) + ' ET satellite' : new Date(C.water.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) + ' daily satellite';
+    const row = (sw, t) => `<div class="k"><span class="sw">${sw}</span><span>${t}</span></div>`;
+    d.innerHTML = `<b>${dd} ${M[+C.date.slice(5, 7)]} ${+C.date.slice(8)}: where Breakline said to go, and what was caught</b>`
+      + `<div class="ks">${row('<em class="cmp p" style="transform:none">S1 · 96</em>', `Sailfish pick, #1 = best, with its score out of 100. ${C.made}, from ${C.home}, ${C.run} nm run, no depth limit.`)}`
+      + row('<em class="cmp b" style="transform:none">B1 · 87</em>', 'Blue marlin pick from the same forecast.')
+      + row('<em class="dot"></em>', 'A reported catch or bite that day, with the count. A red line is a boat\'s run with bites along it.')
+      + row('<em class="grad"></em>', `Shading: the sailfish score of the water (${water}). Bright yellow is the best water, purple is fair, dark is poor.`)
+      + row('<em class="cmp h" style="transform:none">Quepos</em>', 'Home ports. Thin lines are depth contours in fathoms (1 fm = 6 ft); small gold diamonds are named spots and FADs.')
+      + `</div>`;
+    document.body.appendChild(d); return 1; };
+  await app(`(${draw.toString()})(${JSON.stringify(C)})`); await sleep(7000);
+  C.view = await app(`(()=>{const b=map.getBounds(),r=map.getContainer().getBoundingClientRect();return {n:b.getNorth(),s:b.getSouth(),w:b.getWest(),e:b.getEast(),x:r.left,y:r.top,w_px:r.width,h_px:r.height}})()`);
+  const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${pre}-am.png`, Buffer.from(r.result.data, 'base64'));
+  fs.writeFileSync(`${pre}.json`, JSON.stringify(C, null, 1)); console.log('saved', `${pre}.json`, `${pre}-am.png`, C.picks.length, 'picks');
+  ws.close(); chrome.kill(); process.exit(0);
+}
+// v322 (Tyler: "show me where you thought the fishing should be and then overlay the bites on the map"): --mode=compare
+// --file=qa/compare/<date>.json draws the saved picks and the reported catches on the chart and saves a picture
+if (MODE === 'compare') {
+  const C = JSON.parse(fs.readFileSync(arg('file', ''), 'utf8'));
+  await js(`(()=>{const s=document.getElementById('zone');s.value='${C.zone}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(9000);
+  await js(`(()=>{const b=document.querySelector('.prod[data-prod="fish"]');if(b&&!b.classList.contains('active'))b.click();return 1})()`); await sleep(6000);
+  await js(`(()=>{const s=document.getElementById('species');s.value='${C.species}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(9000);
+  const draw = (C) => { const g = L.layerGroup().addTo(map), all = [];
+    // only the saved picks: the app's own live picks, its panel and the spot bar come off the picture
+    try { setFishCollapsed(true); } catch (e) {} try { chart.draw(); } catch (e) {}
+    map.eachLayer((l) => { if (l instanceof L.Marker && l.options.icon?.options?.html && /hs|hot|pick/i.test(l.options.icon.options.className + l.options.icon.options.html)) map.removeLayer(l); });
+    const tag = (ll, html, cls) => { all.push(ll); L.marker(ll, { interactive: false, icon: L.divIcon({ className: '', html: `<div class="cmp ${cls}">${html}</div>`, iconSize: null }) }).addTo(g); };
+    const st = document.createElement('style'); st.textContent = `.cmp{transform:translate(-50%,-50%);white-space:nowrap;font:700 12px system-ui;border-radius:12px;padding:2px 7px;box-shadow:0 1px 4px #0008}
+      .cmp.p{background:#fff;color:#0b3d5c;border:2px solid #0b3d5c}.cmp.b{background:#1f4fd1;color:#fff;border:2px solid #fff}
+      .cmp.c{background:#e8272f;color:#fff;border:2px solid #fff;font-size:13px}.cmp.e{background:#ffd23f;color:#222;border:2px solid #222;font-weight:600}
+      .cmp.h{background:#222;color:#fff}.cmp.side{transform:translate(12px,4px)}#fishPanel,#pickBar,.pn{display:none!important}.cmpL{position:absolute;z-index:2000;left:12px;top:12px;background:#fffffff2;color:#111;font:13px/1.45 system-ui;padding:10px 12px;border-radius:8px;max-width:330px;box-shadow:0 2px 8px #0006}
+      .cmpL b{font-size:15px}.cmpL i{display:inline-block;width:12px;height:12px;border-radius:6px;margin-right:6px;vertical-align:-1px}`; document.head.appendChild(st);
+    const at = {}; for (const p of C.picks) (at[p.lat + ',' + p.lon] ||= []).push(p);   // same spot for two fish: one tag
+    for (const L0 of Object.values(at)) tag([L0[0].lat, L0[0].lon], L0.map((p) => `${p.fish === 'Sailfish' ? 'S' : 'B'}${p.n} · ${p.score}`).join(' &nbsp;'), L0[0].fish === 'Sailfish' ? 'p' : 'b');
+    // catches: a dot on the exact spot, the words beside it, so they never sit on a pick
+    const dot = (ll, txt, cls) => { all.push(ll); L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: cls === 'c' ? '#e8272f' : '#ffd23f', fillOpacity: 1, interactive: false }).addTo(g);
+      L.marker(ll, { interactive: false, icon: L.divIcon({ className: '', html: `<div class="cmp ${cls} side">${txt}</div>`, iconSize: null }) }).addTo(g); };
+    for (const c of C.earlier || []) dot([c.lat, c.lon], `${c.date}: ${c.label}`, 'e');
+    for (const c of C.catches) dot([c.lat, c.lon], c.label, 'c');
+    for (const [n, la, lo] of C.ports) tag([la, lo], n, 'h');
+    map.fitBounds(L.latLngBounds(all).pad(0.12), { animate: false });
+    const d = document.createElement('div'); d.className = 'cmpL';
+    const M = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], day = `${M[+C.date.slice(5, 7)]} ${+C.date.slice(8)}`;
+    d.innerHTML = `<b>${C.title}</b><br><i style="background:#fff;border:2px solid #0b3d5c"></i>${C.made || 'Forecast'}: sailfish picks (S, score)<br><i style="background:#1f4fd1"></i>Same forecast: blue marlin picks (B)<br><i style="background:#e8272f"></i>Reported ${day} catches${C.catches.length ? '' : ' (none sent yet)'}<br><i style="background:#ffd23f;border:1px solid #222"></i>Earlier days' catches<br><span style="font-weight:700;color:#b8860b">&#9670;</span> Numbered diamonds: the app's own picks now, on the newest water${S.home ? ` (from ${S.home})` : ''}<br><small>Shading: the sailfish score for that newest water.</small>`;
+    document.body.appendChild(d); return all.length; };
+  await app(`(${draw.toString()})(${JSON.stringify(C)})`); await sleep(6000);
+  const out = arg('png', C.date + '-compare.png'), r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(out, Buffer.from(r.result.data, 'base64')); console.log('saved', out);
+  ws.close(); chrome.kill(); process.exit(0);
+}
 let zones = await app(`ZONE_GROUPS.flatMap(([,k])=>k)`); if (ONLY) zones = ONLY.split(',');
 // Every home port needs a sea direction (data/inlets.json, build_inlets.py): without one the outlook judged the day 20 nm due
 // east, which from Denarau was a mountain. And picking a port by the dateline must bring the map to it.
@@ -211,6 +338,7 @@ for (const [n, z] of zones.entries()) {
     o.home = here.home; if (!here.inView) bad(z, 'Jump to did not land on the region');
     for (const p of LAYERS) { o.layers[p] = await layer(z, p); if (p === 'sst') { await move(z); if (SHOTS) await shot(`${MODE}-${z}-sst`); if (MODE === 'full') { await falseLand(z); await js(`(()=>{const s=document.getElementById('zone');s.value='${z}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(1500); } } if (p === 'fish' && SHOTS) { await sleep(1500); await shot(`${MODE}-${z}-fish`); } }
     if (MODE === 'picks') o.picks = await picks(z);
+    if (MODE === 'inshore') o.inshore = await inshore(z);
   } catch (e) { bad(z, 'test stopped here', e.message); try { await open(); } catch (x) { bad('all', 'the app would not reopen', x.message); break; } }
   o.sec = Math.round((Date.now() - t0) / 1000);
   console.log(`${n + 1}/${zones.length} ${z} ${o.sec}s noaa ${rep.noaa}  ${Object.entries(o.layers).map(([k, v]) => `${k}:${v?.ok ? (v.ms / 1000).toFixed(1) : v?.expected ? 'none' : 'BLANK'}`).join(' ')}`);

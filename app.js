@@ -1519,6 +1519,9 @@ function inshoreSpots(sp) {
     const t = tempNear(c.lat, c.lon), tb = sp.bot && S.data.fx_bot ? sample(S.data.fx_bot, c.lat, c.lon) : NaN;
     const tf = (t === t ? tempFit(t, sp.t) : 0.5) * (tb === tb ? 0.6 + 0.4 * tempFit(tb, sp.bot) : 1);
     const z = depthAt(c.lat, c.lon), ft = z < 0 ? -z * 3.28084 : NaN;
+    // v322 (inshore sweep): an offshore reef in 467 ft off Palm Beach was a pick for trout, red drum and snook. Not deeper than
+    // twice the depth the fish uses (a drop-off by its shallow top)
+    if ((c.kind === 'drop' ? c.top : ft) > sp.ft[1] * 2) continue;
     let df;
     if (c.kind === 'drop') { const lo = Math.max(c.top, sp.ft[0]), hi = Math.min(c.bot, sp.ft[1]); df = hi > lo ? 1 : 0.35; }
     else if (ft !== ft) df = ['pier', 'jetty', 'inlet', 'bridge'].includes(c.kind) ? 0.75 : 0.4;
@@ -3658,12 +3661,14 @@ const SPECIES = {
   golden: { label: 'Golden tilefish', ocean: 'atl', region: 'gt', latMax: 41.5, bottom: true, t: [55, 62, 84, 88], fm: 50, fmBest: [80, 200], surfW: 0.1, botW: 0.7, structW: 0.5, curOk: 2, mud: true, bot: [46, 49, 59, 63], w: { brk: 0.1, chl: 0.05, bot: 0.85, eddy: 0 } },
   // Inshore (sounds, bays, inlets, beaches). ft = depth window; like = how much each kind of structure matters.
   // region: fl = Florida only, north = Outer Banks and north, south = Chesapeake and south
-  flounder: { label: 'Flounder', ocean: 'atl', inshore: true, t: [46, 58, 80, 90], ft: [4, 45], like: { drop: 1, inlet: 0.9, reef: 0.85, shoal: 0.7, bridge: 0.65, pier: 0.6, jetty: 0.65, rock: 0.55 } },
-  striper: { label: 'Striped bass', ocean: 'atl', inshore: true, region: 'north', t: [41, 50, 74, 84], ft: [3, 60], like: { inlet: 1, jetty: 1, bridge: 0.95, rock: 0.9, drop: 0.8, shoal: 0.8, pier: 0.6, reef: 0.5 } },
-  reddrum: { label: 'Red drum', ocean: 'atl', inshore: true, t: [52, 62, 82, 88], ft: [1, 20], like: { shoal: 1, inlet: 0.9, jetty: 0.9, reef: 0.75, drop: 0.65, rock: 0.6, pier: 0.6, bridge: 0.6 } },
-  trout: { label: 'Speckled trout', ocean: 'atl', inshore: true, region: 'south', t: [55, 64, 80, 86], ft: [2, 15], like: { drop: 1, shoal: 0.9, reef: 0.85, bridge: 0.7, inlet: 0.6, rock: 0.6, pier: 0.6, jetty: 0.6 } },
-  snook: { label: 'Snook', ocean: 'atl', inshore: true, region: 'fl', t: [58, 70, 86, 92], ft: [2, 25], like: { bridge: 1, jetty: 1, inlet: 1, pier: 0.9, drop: 0.6, rock: 0.6, shoal: 0.5, reef: 0.4 } },
-  tarpon: { label: 'Tarpon', ocean: 'atl', inshore: true, region: 'fl', t: [68, 76, 88, 92], ft: [4, 40], like: { inlet: 1, bridge: 0.9, drop: 0.8, jetty: 0.7, pier: 0.6, shoal: 0.5, reef: 0.4, rock: 0.4 } },
+  // v322 (Tyler: "Loop through ... the inshore fish ... what they like in terms of bottom, structure, temperature"): all six
+  // re-set from state agency, ASMFC, FishBase and tagging sources plus guide and forum reports (qa/species-evidence.md, Inshore)
+  flounder: { label: 'Flounder', ocean: 'atl', inshore: true, region: 'fln', t: [48, 58, 82, 92], ft: [2, 95], like: { drop: 1, inlet: 0.95, reef: 0.85, shoal: 0.75, bridge: 0.7, pier: 0.65, jetty: 0.65, rock: 0.6 } },
+  striper: { label: 'Striped bass', ocean: 'atl', inshore: true, region: 'stb', t: [41, 54, 68, 80], ft: [3, 60], like: { inlet: 1, jetty: 1, bridge: 0.95, rock: 0.9, shoal: 0.85, drop: 0.75, pier: 0.6, reef: 0.4 } },
+  reddrum: { label: 'Red drum', ocean: 'atl', inshore: true, region: 'rdr', t: [46, 60, 84, 92], ft: [1, 30], like: { shoal: 1, reef: 0.9, inlet: 0.9, jetty: 0.85, pier: 0.65, drop: 0.65, bridge: 0.55, rock: 0.55 } },
+  trout: { label: 'Speckled trout', ocean: 'atl', inshore: true, region: 'sst', t: [48, 62, 80, 90], ft: [1, 20], like: { drop: 1, shoal: 0.95, reef: 0.85, bridge: 0.7, pier: 0.6, jetty: 0.5, inlet: 0.45, rock: 0.45 } },
+  snook: { label: 'Snook', ocean: 'atl', inshore: true, region: 'snk', t: [57, 70, 85, 91], ft: [1, 25], like: { inlet: 1, bridge: 1, jetty: 0.9, pier: 0.8, drop: 0.6, shoal: 0.6, rock: 0.4, reef: 0.3 } },
+  tarpon: { label: 'Tarpon', ocean: 'atl', inshore: true, region: 'tpn', t: [68, 76, 90, 98], ft: [3, 45], like: { inlet: 1, bridge: 0.9, drop: 0.8, shoal: 0.7, jetty: 0.7, pier: 0.5, reef: 0.3, rock: 0.3 } },
 };
 // v207: nearshore fish had a minimum depth but no maximum, so cobia could score best in 1,000 fathoms 74 miles out
 for (const [k, m] of Object.entries({ cobia: 30, spanish: 15, kingmack: 40, falsealb: 40, bonito: 40, amberjack: 60, seabass: 75 })) SPECIES[k].fmMax = m;
@@ -3887,7 +3892,17 @@ async function loadFx(k, lev) {
   const g = await loadCmems(cs, win, S.date || null);
   return { ...g, win, lev, v: g.v.map((x) => (x === x ? f.conv(x) : x)) };
 }
-const REGION_OK = { fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6,
+// v322: where each inshore fish is really fished (qa/species-evidence.md, Inshore). The Bahamas (east of 79.8 W below 27.5 N)
+// and Bermuda have none of the US estuary fish; tarpon and snook run on through the Caribbean to Brazil.
+const BAH_BDA = (la, lo) => (la < 27.5 && la > 20.5 && lo > -79.8 && lo < -72) || (la > 31 && la < 33.5 && lo > -66 && lo < -63.5);
+const USEST = (la, lo, n) => la >= 24.6 && la <= n && lo >= -98 && lo <= -74.5 && !BAH_BDA(la, lo);
+const REGION_OK = { rdr: (la, lo) => USEST(la, lo, 39.0) || (la >= 21 && la < 26 && lo < -96.4),          // Long Island is a stray; Tuxpan, Veracruz the south end
+  sst: (la, lo) => USEST(la, lo, 39.0) || (la >= 18.5 && la < 26 && lo < -89 && lo > -98),  // Tangier Sound the real north end; Gulf to Campeche
+  fln: (la, lo) => la >= 25 && la <= 44.5 && lo >= -98 && lo <= -65 && !BAH_BDA(la, lo),     // fluke to Maine, southern and Gulf flounder to Texas
+  stb: (la, lo) => la >= 34.3 && la <= 47.5 && lo >= -82 && lo <= -60 && !BAH_BDA(la, lo),   // Topsail is the coastal wintering limit
+  snk: (la, lo) => (la < 29.5 && la > 24.3 && lo > -83.2 && lo < -79.8) || (la >= 25.8 && la <= 27.0 && lo < -96.8) || (la < 23.5 && la > -23 && lo < -34 && lo > -98 && !BAH_BDA(la, lo)),
+  tpn: (la, lo) => la < 38.5 && la > -25 && lo < -34 && !(la > 31 && lo > -66),   // the Bahamas and Turks and Caicos yes (mangrove tarpon), Bermuda no                              // Virginia to Brazil (the season gates the north)
+  fl: (la, lo) => la < 30.8 && lo > -87.7, north: (la) => la > 34.5, south: (la) => la < 39.8, se: (la) => la < 35.6,
   usse: (la, lo) => la > 24.3 && la < 35.6 && !(la < 27.4 && lo > -79.6),
   gagN: (la, lo) => la > 24.3 && la < 36.0 && !(la < 27.4 && lo > -79.6),   // v303 (Tyler: "there are some grouper in Hatteras"): gag up through Oregon Inlet (35.8N); OBX charters list it   // v261 (round 18): red snapper, gag and triggerfish are US Gulf and Southeast fish, not Caribbean Mexico or the Bahamas
   bsb: (la) => la > 32,
@@ -4747,8 +4762,14 @@ function paintRank() {
   const row = (x) => { const [w, c] = rankWord(x.s); return `<li><button type="button" data-k="${x.k}"${x.k === S.species && !S.mix ? ' class="on"' : ''}><span class="rk-n"><b>${esc(tx(SPECIES[x.k].label))}</b><small>${esc(x.why)}${x.nm === x.nm ? ` · ${Math.round(x.nm)} nm` : ''}</small>${x.f < 1 ? `<small class="rk-v s">${esc(tx(x.f <= 0.6 ? 'Rarely caught here: the water scores {w}, the score is cut for the odds.' : 'Not often caught here: the water scores {w}, the score is cut for the odds.', { w: x.water }))}</small>` : ''}${rankVs(x)}</span><span class="rk-s ${c}"><b>${tx(w)}</b><small>${x.s ? `${x.s}/100` : tx('under 25')}</small></span></button></li>`; };
   const part = (bot) => { const r = L0.filter((x) => onBottom(x.k) === bot).sort((a, c) => c.s - a.s || (a.nm || 999) - (c.nm || 999)); return r.length ? `<h4>${tx(bot ? 'Bottom fish' : 'Surface fish')}</h4><ol>${r.map(row).join('')}</ol>` : ''; };
   const bot = S.mix ? S.mix === 'bot' : onBottom(S.species), [la, lo] = homeLL();
-  const off = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => !SPECIES[k].inshore && !inSeason(k)).map((k) => tx(SPECIES[k].label)), sword = speciesFor(spOcean, la, lo).some(([k]) => k === 'swordD' || k === 'swordN');
-  el.innerHTML = `<p class="hint">${busy ? tx('Updating with the newest charts…') : tx('Each fish by its best water in your run. It rates the water, not the bite. Tap one to see its spots.')}</p>${part(bot)}${part(!bot)}`
+  // v322 (Tyler: "add the seasonality of the inshore fish too with the ranking fish"): the inshore fish get their own part,
+  // rated on the water at your port (their spots need the chart zoomed in, so there is no run to score). Out of season, they
+  // go in the list below like any fish
+  const T0 = tempNear(la, lo), insK = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => SPECIES[k].inshore && inSeason(k));
+  const insL = T0 === T0 ? insK.map((k) => ({ k, s: Math.round(100 * tempFit(T0, SPECIES[k].t)), f: 1, nm: NaN, why: tx('{n}°F at {p}', { n: T0.toFixed(0), p: S.home || '' }) })).sort((a, c) => c.s - a.s) : [];
+  const insPart = insL.length ? `<h4>${tx('Inshore fish')}</h4><ol>${insL.map(row).join('')}</ol><p class="hint">${tx('Inshore fish are rated on the water temperature at your port. Tap one, then zoom in on the inlet, bays and sounds to see its spots.')}</p>` : '';
+  const off = speciesFor(spOcean, la, lo).map(([k]) => k).filter((k) => !inSeason(k)).map((k) => tx(SPECIES[k].label)), sword = speciesFor(spOcean, la, lo).some(([k]) => k === 'swordD' || k === 'swordN');
+  el.innerHTML = `<p class="hint">${busy ? tx('Updating with the newest charts…') : tx('Each fish by its best water in your run. It rates the water, not the bite. Tap one to see its spots.')}</p>${part(bot)}${part(!bot)}${insPart}`
     + `${off.length ? `<p class="hint">${tx('Not the season, or mostly closed: {l}.', { l: esc(off.join(', ')) })}</p>` : ''}${RANK.miss?.length ? `<p class="hint">${tx('Could not be scored right now: {l}.', { l: esc(RANK.miss.map((k) => tx(SPECIES[k].label)).join(', ')) })}</p>` : ''}${sword ? `<p class="hint">${tx('Swordfish are their own trip, so they are not ranked here.')}</p>` : ''}<p class="hint">${tx('A normal day is the same water at its usual warmth for the date (NOAA 1991-2020 average). Bottom fish are not compared.')}</p><p class="hint">${tx('Check the season and limits first')}.</p>`;
   el.querySelectorAll('button[data-k]').forEach((e) => { e.onclick = () => {
     RANK.on = false; map.closePopup(); $('species').value = e.dataset.k; $('species').onchange();
