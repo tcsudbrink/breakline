@@ -2407,7 +2407,7 @@ function renderRaster() {
     r = rasterize(g, (lat, lon, o) => {
       const v = sample(g, lat, lon);
       if (v !== v) { if (cloud && (nearest(g, lat, lon, g.fill) === nearest(g, lat, lon, g.fill) || (B2 && nearest(B2, lat, lon) < 0))) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
-      const i = Math.round(clamp(tOf(p, v, rng), 0, 1) * 255) * 3;
+      const i = Math.round(clamp(tEq(p, v, rng), 0, 1) * 255) * 3;
       o[0] = lt[i]; o[1] = lt[i + 1]; o[2] = lt[i + 2]; o[3] = 255;
     });
   }
@@ -2513,6 +2513,28 @@ function autoRange(force) {
   else { lo = Math.floor(lo / p.step) * p.step; hi = Math.ceil(hi / p.step) * p.step; if (hi - lo < p.step * 4) hi = lo + p.step * 4; dlo = Math.min(dlo, lo); dhi = Math.max(dhi, hi); }
   S.domain = [dlo, dhi];
   if (S.auto || force || !S.range[S.prod]) S.range[S.prod] = [lo, hi];
+  // v333 (Tyler: "make our hourly tiles have more contrast"): on Auto, Hourly spreads its colors by how much water is at
+  // each temperature, so every color gets an equal share of the water on screen and a 1 degree break inside the Stream
+  // shows. Each stop sits at that temperature (the color bar shows it); dragging an end goes back to straight steps.
+  delete EQ[S.prod];
+  if (S.prod === 'goes' && !g.classic && (S.auto || force)) {
+    const n = p.stops.length - 1, a = vals.findIndex((x) => x >= lo), b = vals.length - 1 - [...vals].reverse().findIndex((x) => x <= hi);
+    if (a >= 0 && b > a + 20) {
+      const q = []; for (let k = 0; k <= n; k++) q.push(vals[Math.round(a + (b - a) * k / n)]);
+      q[0] = lo; q[n] = hi;
+      for (let k = 1; k <= n; k++) if (q[k] < q[k - 1] + 0.1) q[k] = q[k - 1] + 0.1;      // at least 0.1 F per color
+      if (q[n] > hi) { for (let k = n; k >= 1; k--) q[k] = Math.min(q[k], hi - 0.1 * (n - k)); }
+      if (q.every((x, k) => !k || x > q[k - 1])) EQ[S.prod] = q;
+    }
+  }
+}
+const EQ = {};
+// value -> 0..1 along the color bar: the even-share stops when Auto made them, otherwise straight
+function tEq(p, v, rng) {
+  const q = S.auto && EQ[S.prod]; if (!q) return tOf(p, v, rng);
+  const n = q.length - 1; if (v <= q[0]) return 0; if (v >= q[n]) return 1;
+  let k = 0; while (k < n - 1 && v >= q[k + 1]) k++;
+  return (k + (v - q[k]) / (q[k + 1] - q[k])) / n;
 }
 
 // ---------- Legend + dual-handle slider ----------
@@ -2548,7 +2570,7 @@ function drawLegend() {
     return;
   }
   const a = domT(rng[0]) * 100, b = domT(rng[1]) * 100, cl = g?.classic, ps = cl ? CLASSIC_COL.stops : p.stops, n = ps.length - 1;
-  const stops = ps.map((c, i) => `${c} ${(a + (b - a) * i / n).toFixed(2)}%`);
+  const eq = !cl && S.auto && EQ[S.prod], stops = ps.map((c, i) => `${c} ${(eq ? domT(eq[i]) * 100 : a + (b - a) * i / n).toFixed(2)}%`);
   $('lgBar').style.background = cl ? `linear-gradient(90deg, ${CLASSIC_COL.loH} 0%, ${CLASSIC_COL.loH} ${a.toFixed(2)}%, ${stops.join(',')}, ${CLASSIC_COL.hiH} ${b.toFixed(2)}%, ${CLASSIC_COL.hiH} 100%)`
     : `linear-gradient(90deg, ${p.stops[0]} 0%, ${stops.join(',')}, ${p.stops[n]} 100%)`;
   $('thLo').style.left = `${a}%`; $('thHi').style.left = `${b}%`;
