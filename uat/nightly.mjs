@@ -224,6 +224,49 @@ async function falseLand(z) {
 
 // ---------- Run ----------
 await launch(); await open();
+// v324: shear on vs off, same page, same data (--zones=crs:Los Sueños:sailP,...)
+if (MODE === 'shab') {
+  const res = [];
+  for (const z of arg('zones', 'crs:Los Sueños:sailP').split(',')) {
+    const [zone, home, spk] = z.split(':');
+    await js(`(()=>{const s=document.getElementById('zone');s.value='${zone}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
+    await app(`(setHome(${JSON.stringify(home)},{remember:false}),1)`); await sleep(3000);
+    await js(`(()=>{const b=document.querySelector('.prod[data-prod="fish"]');if(b&&!b.classList.contains('active'))b.click();return 1})()`); await sleep(5000);
+    await js(`(()=>{const s=document.getElementById('species');s.value='${spk}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(14000);
+    const r = await app(`(()=>{const one=(off)=>{S.noShr=off;FISH_OUT.clear();const t=performance.now();const o=scoreFish('${spk}',true);const ms=Math.round(performance.now()-t);
+      return {ms,top:(o?.fishSpots||[]).slice(0,8).map(s=>[s.score,+s.lat.toFixed(2),+s.lon.toFixed(2)])}};
+      const a=one(true),b=one(false);S.noShr=false;FISH_OUT.clear();return {off:a,on:b}})()`, 120000);
+    res.push({ zone, spk, ...r }); console.log(zone, spk, 'off', r.off.ms + 'ms', JSON.stringify(r.off.top)); console.log(zone, spk, 'on ', r.on.ms + 'ms', JSON.stringify(r.on.top));
+  }
+  ws.close(); chrome.kill(); process.exit(0);
+}
+// v323 (Tyler: "tell me ... if there's any kind of correlation between more bites and a condition"): --mode=cond --file=<day>.json
+// measures the water at each reported catch on that day's data and writes it into the file as catches[i].cond. The picture is
+// left alone. Reports are approximate, so each reading is the spot itself and the strongest temperature break within 3 nm.
+if (MODE === 'cond') {
+  const F0 = arg('file', ''), C = JSON.parse(fs.readFileSync(F0, 'utf8'));
+  await js(`(()=>{const s=document.getElementById('zone');s.value='${C.zone || 'crs'}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
+  await app(`(setHome(${JSON.stringify(C.home || 'Los Sueños')},{remember:false}),1)`); await sleep(3000);
+  await js(`(()=>{const b=document.querySelector('.prod[data-prod="fish"]');if(b&&!b.classList.contains('active'))b.click();return 1})()`); await sleep(5000);
+  const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  if (C.date < today) { await app(`(S.prod='fish',S.hour=null,S.date='${C.date}',invalidateTimeData(),refresh(),1)`); await sleep(15000); }
+  await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(12000);
+  const out = await app(`(()=>{const g=S.fishT||S.data.sst, n=(v,d)=>v===v&&v!=null?+v.toFixed(d):null;
+    return ${JSON.stringify(C.catches.map((c) => [c.lat, c.lon]))}.map(([la,lo])=>{
+      let br=0; for(let r=0.01;r<=0.05;r+=0.01) for(let a=0;a<8;a++){const x=la+r*Math.sin(a*Math.PI/4),y=lo+r*Math.cos(a*Math.PI/4);
+        for(const [dx,dy] of [[0.02,0],[0,0.02]]){const t1=sample(g,x-dx,y-dy),t2=sample(g,x+dx,y+dy); if(t1===t1&&t2===t2) br=Math.max(br,Math.abs(t2-t1)/(Math.hypot(dx,dy*Math.cos(la*Math.PI/180))*2*60));}}
+      const cu=curAt(la,lo), d=depthAt(la,lo);
+      return {score:n(sample(S.data.fish,la,lo),0), temp:n(tempNear(la,lo),1), breakF:n(br,2), chl:S.data.chl?n(sample(S.data.chl,la,lo),2):null,
+        depthFm:d===d?Math.round(Math.abs(d)/1.8288):null, curKt:cu?n(Math.hypot(cu[0],cu[1])*1.944,2):null, ssh:S.data.ssh?n(sample(S.data.ssh,la,lo),2):null,
+        ...(()=>{const D=S.data,mx=(gr,f)=>{if(!gr)return null;let b=NaN;for(let r=0;r<=0.05;r+=0.01)for(let a=0;a<(r?8:1);a++){const v=f(la+r*Math.sin(a*Math.PI/4),lo+r*Math.cos(a*Math.PI/4));if(v===v&&!(b>=v))b=v;}return b===b?b:null;};
+          const edge=(gr,dd)=>mx(gr,(x,y)=>{const a1=sample(gr,x-dd,y),a2=sample(gr,x+dd,y),b1=sample(gr,x,y-dd),b2=sample(gr,x,y+dd);return Math.hypot((a2-a1),(b2-b1))/(2*dd*60);});
+          let sh=null;{const q=(x,y)=>{const c=curAt(x,y);return c?[c[0]*1.944,c[1]*1.944]:null;};sh=mx(1,(x,y)=>{const dd=0.083,a1=q(x-dd,y),a2=q(x+dd,y),b1=q(x,y-dd),b2=q(x,y+dd);if(!a1||!a2||!b1||!b2)return NaN;const k=2*dd*60;
+            return Math.hypot((a2[0]-a1[0])/k,(b2[0]-b1[0])/k,(a2[1]-a1[1])/k,(b2[1]-b1[1])/k);});}
+          return {plk:D.fx_plk?n(sample(D.fx_plk,la,lo),2):null, plkEdge:D.fx_plk?n(edge(D.fx_plk,0.25),3):null, sal:D.fx_sal?n(sample(D.fx_sal,la,lo),2):null, salEdge:D.fx_sal?n(edge(D.fx_sal,0.083),3):null,
+            o2:D.fx_ox?n(sample(D.fx_ox,la,lo),2):null, mldFt:D.fx_mld?Math.round(sample(D.fx_mld,la,lo))||null:null, front:D.fx_frt?n(mx(D.fx_frt,(x,y)=>sample(D.fx_frt,x,y)),2):null, shear:sh==null?null:n(sh,3)};})()};})})()`, 60000);
+  C.catches.forEach((c, i) => { c.cond = out[i]; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
+  console.log(JSON.stringify(out)); ws.close(); chrome.kill(); process.exit(0);
+}
 // v322 (Tyler: "I want to do this daily ... the 1am picks then later that day we get the results ... I don't want 2 days on
 // the same picture"): --mode=forecast saves the day's picks (qa/compare/<date>.json) and a picture of them on that night's
 // water (<date>-am.png, with where the map sat so catches can be drawn on it later: uat/compare_catches.py)

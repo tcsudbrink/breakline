@@ -4235,6 +4235,35 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
       ripE = new Float32Array(n); for (let k = 0; k < n; k++) if (ripSh[k] === ripSh[k]) ripE[k] = clamp((ripSh[k] - 0.04) / (top - 0.04), 0, 1);
     }
   }
+  // v324 (Tyler: "make sure ... fronts and shear are all incorporated into your scoring"): offshore fish get current shear too,
+  // the edges where one current slides past another (Olson et al. 1994; Woodson & Litvin 2015: fronts and current edges hold bait
+  // and the fish that eat it). It joins the fronts term as "a front or a current edge, whichever is stronger", so one edge isn't
+  // counted twice. Satellite/model currents (~5 nm) or HF radar where there is one; off the shelf only, like the fronts.
+  let shrE = null;
+  if (sp.offs && !sp.rip && sp.w.frt && !S.fc && !S.noShr && (S.data.curb || S.data.hf)) {
+    const U = new Float32Array(n).fill(NaN), V = new Float32Array(n).fill(NaN), h6 = S.data.hf, cb = S.data.curb, fin = new Uint8Array(n);
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const k = j * g.nx + i; if (!(dep[k] < -55 * FATHOM)) continue;
+      const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
+      let u = h6 ? sample(h6, la, lo, h6.u) : NaN, v = h6 ? sample(h6, la, lo, h6.vv) : NaN; fin[k] = 1;
+      if (!(u === u && v === v) && cb) { u = sample(cb, la, lo, cb.u); v = sample(cb, la, lo, cb.vv); fin[k] = 0; }
+      if (u === u && v === v) { U[k] = u * 1.94384; V[k] = v * 1.94384; }
+    }
+    const SPC = [cb?.model ? 0.083 : 0.25, 0.055], sh = new Float32Array(n).fill(NaN), all = [];
+    for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+      const k = j * g.nx + i; if (U[k] !== U[k]) continue;
+      const m = Math.max(1, Math.round(SPC[fin[k]] / Math.abs(g.dlat))); if (i < m || j < m || i >= g.nx - m || j >= g.ny - m) continue;
+      const nb = [k - m, k + m, k - m * g.nx, k + m * g.nx]; if (nb.some((x) => U[x] !== U[x] || fin[x] !== fin[k])) continue;
+      const la = g.lat0 + j * g.dlat, dx = 2 * m * g.dlon * 60 * Math.cos(la * Math.PI / 180), dy = 2 * m * g.dlat * 60;
+      const ux = (U[nb[1]] - U[nb[0]]) / dx, uy = (U[nb[3]] - U[nb[2]]) / dy, vx = (V[nb[1]] - V[nb[0]]) / dx, vy = (V[nb[3]] - V[nb[2]]) / dy;
+      sh[k] = Math.sqrt(ux * ux + uy * uy + vx * vx + vy * vy); all.push(sh[k]);
+    }
+    if (all.length > 20) {
+      all.sort((a, b) => a - b); const top = Math.max(0.1, all[Math.floor(all.length * 0.95)]);   // under 0.1 kt/nm offshore is no real edge
+      const sm = maxFilter(g, sh, r); shrE = new Float32Array(n).fill(NaN);
+      for (let k = 0; k < n; k++) if (sm[k] === sm[k] && dep[k] < -55 * FATHOM) shrE[k] = clamp((sm[k] - 0.02) / (top - 0.02), 0, 1);
+    }
+  }
   const zLo = onBottom(spk) ? sp.fm / 2 : 0, zHi = onBottom(spk) ? sp.fmMax || (sp.fmBest ? sp.fmBest[1] * 1.3 : Infinity) : Infinity;
   const nbo = struct0.nbo[`${zLo}|${zHi}`] ??= normOf(bot, (k) => { const f = -dep[k] / FATHOM; return f > zLo && f <= zHi; });
   // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
@@ -4322,7 +4351,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     const pcC = chlE[k] === chlE[k] ? Math.min(1, chlE[k] / nc) : NaN, pp = plkE && plkE[k] === plkE[k] ? Math.min(1, plkE[k] / np) : 0;
     const pb = Math.min(1, (brk[k] || 0) / nb), pc = pcC === pcC ? Math.max(pcC, 0.6 * pp) : pp, po = swRel ? Math.max(0.3 * Math.min(1, (bot[k] || 0) / nbo), swRel[k]) : btRel ? Math.max(Math.min(1, (bot[k] || 0) / nbo), W.hard ? 0.4 * btRel[k] : btRel[k]) : Math.min(1, (bot[k] || 0) / nbo), pe = eddy ? Math.min(1, (eddy[k] || 0) / ne) : 0;
     const ph = hard ? hard[k] : 0;
-    const pf = W.frt && frtE && frtE[k] === frtE[k] ? clamp(frtE[k] / nf, 0, 1) : NaN, pl = W.sal && salE && salE[k] === salE[k] ? Math.min(1, salE[k] / nl) : NaN;
+    const pf0 = W.frt && frtE && frtE[k] === frtE[k] ? clamp(frtE[k] / nf, 0, 1) : NaN, psh = W.frt && shrE && shrE[k] === shrE[k] ? shrE[k] : NaN, pf = pf0 === pf0 || psh === psh ? Math.max(pf0 === pf0 ? pf0 : 0, psh === psh ? psh : 0) : NaN, pl = W.sal && salE && salE[k] === salE[k] ? Math.min(1, salE[k] / nl) : NaN;
     // no front or salinity reading here: the rest carries the score, as if that layer weren't part of it
     const wk = wAll / (wAll - (W.frt && pf !== pf ? W.frt : 0) - (W.sal && pl !== pl ? W.sal : 0));
     const base = wk * (W.brk * pb + W.chl * pc + W.bot * po + W.eddy * pe + (W.hard || 0) * ph + (pf === pf ? W.frt * pf : 0) + (pl === pl ? W.sal * pl : 0));
@@ -4349,7 +4378,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     const ox = oxy[k];
     if (ox === ox) { s = Math.min(100, s * (sp.ox === 'up' ? 1 + 0.1 * clamp((OX_UP - ox) / 2, 0, 1) : 1 - 0.5 * clamp((OX_DN - ox) / 1.5, 0, 1))); on2('ox'); }
     const ml = mix[k]; if (ml === ml) { s = Math.min(100, s * mldFit(ml)); on2('mld'); }
-    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pl, pw, pr, pg, prip, ox, ml, sal: sal[k], frt: frt[k] });
+    if (rec) Object.assign(rec, { md, gb, pb, pc, po, pe, sf, bf, pp, ph, pf, pf0, psh, pl, pw, pr, pg, prip, ox, ml, sal: sal[k], frt: frt[k] });
     if (sp.inshore) { const ftd = fm * 6; if (ftd < sp.ft[0] || ftd > sp.ft[1] * 1.5) s *= 0.3; return s; }
     const s1 = s;
     if (lag && lag[k]) return NaN;
@@ -11873,6 +11902,7 @@ const WHYP = { on: false };
     if (key === 'brk') return tx(d.pb > 0.6 ? 'Right on a temp break, the bright line. Bait stacks up here.' : d.pb > 0.3 ? 'A weaker temp break runs close by.' : 'No temp break here, so it adds little.');
     if (key === 'chl') return `${d.chl === d.chl ? `${d.chl.toFixed(2)} mg/m³. ` : ''}${edge(d.pc)}`;
     if (key === 'plk') return edge(d.pc);
+    if (key === 'frt' && d.psh === d.psh && d.psh > (d.pf0 === d.pf0 ? d.pf0 : 0) && d.psh > 0.3) return tx(d.psh > 0.6 ? 'On a current edge: one current slides past another here, and bait gathers along it.' : 'A weaker current edge runs close by.');
     if (key === 'frt') return tx(d.pf > 0.6 ? 'On a front: currents pull water, weed and bait together here.' : d.pf > 0.3 ? 'A weaker front runs close by.' : 'No front here, so it adds little.');
     if (key === 'sal') return `${d.sal === d.sal ? `${d.sal.toFixed(1)} PSU. ` : ''}${edge(d.pl)}`;
     if (key === 'reef') return txD(d.pr > 0.5 ? (d.ph > 0.3 ? 'On the reef edge in {n} ft, with charted reefs or wrecks close by.' : 'On the reef edge in {n} ft, where captains fish for {f}.') : d.fm < 14 ? 'Just inside the reef edge, in {n} ft. The edge is a little farther out.' : 'Just outside the reef edge, in {n} ft.', { ...v }, reefTxt(d.fm));

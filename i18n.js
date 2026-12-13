@@ -54,7 +54,13 @@
     es: {
       name: 'Español',
       STR: {
-        // v322: inshore pick reasons
+        // v324: current edges
+    "On a current edge: one current slides past another here, and bait gathers along it.": "En un borde de corriente: una corriente se desliza junto a otra aquí y la carnada se junta a lo largo.",
+    "A weaker current edge runs close by.": "Un borde de corriente más débil pasa cerca.",
+    // v324: current edges
+    "On a current edge: one current slides past another here, and bait gathers along it.": "Numa borda de corrente: uma corrente desliza ao lado de outra aqui e a isca se junta ao longo dela.",
+    "A weaker current edge runs close by.": "Uma borda de corrente mais fraca passa perto.",
+    // v322: inshore pick reasons
         'Inshore fish': 'Peces de costa',
         'Inshore fish are rated on the water temperature at your port. Tap one, then zoom in on the inlet, bays and sounds to see its spots.': 'Los peces de costa se califican por la temperatura del agua en su puerto. Toque uno y luego acérquese a la boca, las bahías y los esteros para ver sus puntos.',
         '{n}°F at {p}': '{n}°F en {p}',

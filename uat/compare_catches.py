@@ -1,6 +1,6 @@
 """v322: draw a day's reported catches onto its 1 AM forecast picture (Tyler: one picture per day, picks then results).
 usage: python uat/compare_catches.py qa/compare/2026-12-14.json
-The json's "catches" list: {"lat": 9.0167, "lon": -84.60, "label": "5 of 5 sails"}. Writes qa/compare/<date>.png."""
+The json's "catches" list: {"lat": 9.0167, "lon": -84.60, "label": "5 of 5 sails", "by": "who reported it"}. Writes qa/compare/<date>.png."""
 import json, math, sys
 from PIL import Image, ImageDraw, ImageFont
 p = sys.argv[1]; C = json.load(open(p, encoding='utf-8')); V = C['view']
@@ -29,7 +29,7 @@ for c in C['catches']:
 W, H = img.size; key_top = V['y'] + V['h_px'] - 170
 def hit(b, boxes): return any(not (b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3]) for o in boxes)
 for (x, y), c in zip(dots, C['catches']):
-    t = c['label']; w = d.textlength(t, font=F) + 14; h = 22
+    t = c['label'] + (f" ({c['by']})" if c.get('by') else ''); w = d.textlength(t, font=F) + 14; h = 22
     best = None
     for dx, dy in [(13, -11), (-13 - w, -11), (-w / 2, 13), (-w / 2, -13 - h), (13, 14), (13, -36), (-13 - w, 14), (-13 - w, -36), (-w / 2, 40), (-w / 2, -40 - h)]:
         b = (x + dx, y + dy, x + dx + w, y + dy + h)
