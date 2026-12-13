@@ -52,7 +52,7 @@ def main():
     by_day = {}
     for k, e in items.items():
         parts = k.split("/")
-        if len(parts) == 3 and parts[1] == "goes":
+        if len(parts) == 3 and parts[1] in ("goes", "goest"):    # v334: the Classic tile previews too
             by_day.setdefault(parts[2][:10], {})[k] = e
     wrote = []
     for day, ents in sorted(by_day.items()):

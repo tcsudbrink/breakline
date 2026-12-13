@@ -315,6 +315,61 @@ def run_goes_aoml(items, now, deadline, per_run=24):
     return changed
 
 
+# v334 Classic tiles (Tyler: "revise our tiles to look more like theirs with the Florida coast in the tile / Carolina
+# coast"): fixed boxes framed on a stretch of coast, a small preview of every saved hour for the tile browser. Keep the
+# list in sync with CLASSIC_REGIONS in app.js. src = the saved zone the hour is cut from.
+CLASSIC_REGIONS = {
+    "fla":  dict(s=23.0, n=31.0, w=-84.0, e=-74.0, src="east"),      # Florida and the Bahamas
+    "ganc": dict(s=30.5, n=36.5, w=-81.5, e=-73.0, src="east"),      # Georgia to Cape Hatteras
+    "vany": dict(s=34.0, n=41.0, w=-78.0, e=-66.0, src="east"),      # Virginia to New York
+    "njme": dict(s=40.0, n=45.0, w=-74.0, e=-65.0, src="east"),      # New Jersey to Maine
+    "cnyn": dict(s=39.0, n=42.0, w=-75.0, e=-65.25, src="east"),     # Northeast canyons
+    "egulf": dict(s=24.0, n=31.0, w=-90.0, e=-80.5, src="east"),     # eastern Gulf: Panhandle to the Keys
+    "wgulf": dict(s=25.5, n=30.5, w=-98.0, e=-88.0, src="east"),     # western Gulf: Texas and Louisiana
+    "keys": dict(s=22.5, n=26.5, w=-83.5, e=-78.5, src="fl"),        # Keys, Straits and Bimini
+    "dr":   dict(s=16.5, n=21.5, w=-72.5, e=-66.0, src="puntacana"), # Punta Cana and the Mona Passage
+    "pr":   dict(s=16.5, n=20.0, w=-68.5, e=-63.5, src="pr"),        # Puerto Rico and the Virgin Islands
+    "cr":   dict(s=7.0,  n=11.5, w=-88.0, e=-83.0, src="cr"),        # Costa Rica, Pacific side
+    "cancun": dict(s=18.5, n=23.5, w=-89.0, e=-84.0, src="cancun"),  # Cancun and Cozumel
+    "cabo": dict(s=21.0, n=25.5, w=-113.0, e=-108.0, src="cabo"),    # Cabo San Lucas
+}
+THUMB_CELL = 0.04
+
+
+def build_classic_thumbs(items):
+    """One small water-temp grid per Classic region per saved hour, cut from the zone's hour file (8-bit codes, nearest
+    pixel, 0.04 deg). Re-cut when the source hour is replaced (AOML's better cloud screen arriving)."""
+    changed = False
+    cache = {}
+    for r, box in CLASSIC_REGIONS.items():
+        z = box["src"]
+        for k in sorted(k for k, e in items.items() if k.startswith(f"{z}/goes/") and e.get("file")):
+            hs, src = k.split("/")[2], items[k]
+            tk = f"{r}/goest/{hs}"; old = items.get(tk) or {}
+            if old.get("srcFile") == src["file"] and old.get("file") and os.path.exists(os.path.join(OUT, old["file"])):
+                continue
+            try:
+                if src["file"] not in cache:
+                    cache.clear(); cache[src["file"]] = np.asarray(Image.open(os.path.join(OUT, src["file"])).convert("L"))
+                a = cache[src["file"]]
+            except Exception as ex:  # noqa: BLE001
+                print("thumb", tk, "no source:", str(ex)[:60], flush=True); continue
+            lat = np.arange(box["n"] - THUMB_CELL / 2, box["s"], -THUMB_CELL); lon = np.arange(box["w"] + THUMB_CELL / 2, box["e"], THUMB_CELL)
+            jj = np.rint((lat - src["lat0"]) / src["dlat"]).astype(int); ii = np.rint((lon - src["lon0"]) / src["dlon"]).astype(int)
+            okj = (jj >= 0) & (jj < a.shape[0]); oki = (ii >= 0) & (ii < a.shape[1])
+            q = np.zeros((len(lat), len(lon)), np.uint8)
+            q[np.ix_(okj, oki)] = a[np.ix_(jj[okj], ii[oki])]
+            fn = f"{r}_goest_{hs.replace(':', '').replace('-', '')}{'a' if src.get('src') == 'aoml' else ''}.png"
+            if old.get("file") and old["file"] != fn:
+                retire(old["file"])
+            Image.fromarray(q, "L").save(os.path.join(OUT, fn), optimize=True)
+            items[tk] = {"file": fn, "enc": "sst", "time": src.get("time", hs), "src": src.get("src", "l2"), "srcFile": src["file"],
+                         "lat0": round(float(lat[0]), 5), "dlat": -THUMB_CELL, "lon0": round(float(lon[0]), 5), "dlon": THUMB_CELL,
+                         "nx": int(len(lon)), "ny": int(len(lat)), "clearPct": round(100 * int((q > 1).sum()) / q.size), "got": now_iso()}
+            changed = True
+    return changed
+
+
 def build_goes_fill(items):
     """One ready-made "latest" hourly chart per zone: the newest hour with its cloud gaps filled from the 23 before it
     (newest clear look wins, same as the app does). The app's hourly layer then loads ONE file instead of 24
@@ -1432,6 +1487,10 @@ def main():
         changed |= run_goes(items, now, time.time() + 200)
         changed |= run_goes_aoml(items, now, time.time() + 150)
     changed |= build_goes_fill(items)
+    try:
+        changed |= build_classic_thumbs(items)
+    except Exception as ex:  # noqa: BLE001
+        print("classic thumbs failed:", str(ex)[:120], flush=True)
     deadline = time.time() + float(os.environ.get("PREFETCH_BUDGET_S", "2400"))
     # NOAA asks for gentle clients: 4 at a time, and stop at the time budget (the rest waits for next hour)
     with cf.ThreadPoolExecutor(4) as ex:
@@ -1489,7 +1548,8 @@ def main():
     keep_hr = (now - dt.timedelta(hours=GOES_HOURS + 6)).strftime("%Y-%m-%dT%H")
     for ident in list(items):
         parts = ident.split("/"); when = parts[-1]
-        old = (parts[1] == "goes" and when[:13] < keep_hr) or (parts[1] != "goes" and when != "latest" and when < keep_day)
+        hourly = parts[1] in ("goes", "goest")
+        old = (hourly and when[:13] < keep_hr) or (not hourly and when != "latest" and when < keep_day)
         if old:
             fn = items[ident].get("file")
             if fn and os.path.exists(os.path.join(OUT, fn)):
