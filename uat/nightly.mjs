@@ -224,6 +224,28 @@ async function falseLand(z) {
 
 // ---------- Run ----------
 await launch(); await open();
+// v325: the corrected next drift on a made-up track (--case=kite|bottom)
+if (MODE === 'drifttest') {
+  const CASE = arg('case', 'kite'), C = CASE === 'kite' ? { zone: 'crs', home: 'Los Sueños', sp: 'sailP', at: [9.30, -84.75] } : { zone: arg('zone', 'sefl'), home: arg('home', 'Palm Beach Inlet'), sp: arg('sp', 'grouper'), at: arg('at', '26.72,-80.01').split(',').map(Number) };
+  await js(`(()=>{const s=document.getElementById('zone');s.value='${C.zone}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
+  await app(`(setHome(${JSON.stringify(C.home)},{remember:false}),1)`); await sleep(3000);
+  await js(`(()=>{const b=document.querySelector('.prod[data-prod="fish"]');if(b&&!b.classList.contains('active'))b.click();return 1})()`); await sleep(5000);
+  await js(`(()=>{const s=document.getElementById('species');s.value='${C.sp}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(10000);
+  // a run out at 20 kt, then a 25 minute drift at a made-up 1.1 kt toward 060 (so the correction has something to fix), then running
+  const r = await app(`(async()=>{const now=Date.now(),[la0,lo0]=${JSON.stringify(C.at)},P=[];let t=now-60*60e3;
+    for(let k=0;k<6;k++){P.push([t,la0-0.05+k*0.008,lo0-0.03+k*0.004,20]);t+=60e3;}
+    let la=la0,lo=lo0;const ve=1.1*Math.sin(60*Math.PI/180),vn=1.1*Math.cos(60*Math.PI/180);
+    if('${CASE}'==='bottom'){const W=(WRECKS||[]).filter(w=>w[2]==='W').map(w=>[Math.hypot(w[0]-la0,w[1]-lo0),w]).sort((a,b)=>a[0]-b[0])[0][1];
+      la=W[0]-0.2*vn/1.1/60;lo=W[1]-0.2*ve/1.1/60/Math.cos(W[0]*Math.PI/180);window.__wreck=W;}
+    for(let k=0;k<=25;k++){P.push([t,+la.toFixed(5),+lo.toFixed(5),1.1]);t+=60e3;la+=vn/60/60;lo+=ve/60/60/Math.cos(la*Math.PI/180);}
+    for(let k=0;k<3;k++){P.push([t,la+0.01*(k+1),lo,18]);t+=60e3;}
+    S.trip={id:'test',pts:P,t0:P[0][0]};map.setView([la0,lo0],12,{animate:false});
+    const t1=performance.now();const r=await nextDrift(P,now);if(r.err)return r;drawNextDrift(r);
+    return {ms:Math.round(performance.now()-t1),wreck:window.__wreck,nd:r.nd,start:r.pts[0],pick:r.pts.at(-1),mins:r.mins,kt:r.kt,dir:r.dir,html:NEXTD.html.replace(/<[^>]+>/g,' ')}})()`, 60000);
+  console.log(JSON.stringify(r, null, 1)); await sleep(2500);
+  const sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', `drift-${CASE}.png`), Buffer.from(sh.result.data, 'base64'));
+  ws.close(); chrome.kill(); process.exit(0);
+}
 // v324: shear on vs off, same page, same data (--zones=crs:Los Sueños:sailP,...)
 if (MODE === 'shab') {
   const res = [];

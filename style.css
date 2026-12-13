@@ -1245,3 +1245,4 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 /* v320 (overnight UAT): bigger targets on the bite card for a rocking boat; the Trip panel steps aside on a phone while you pick the spot */
 #biteCard button { min-height: 42px; }
 @media (max-width: 640px) { #tripPanel.pinning { display: none !important; } }
+.nd-pop p { margin: 4px 0; font-size: 0.82rem; } .nd-pop .drf-ll { font-variant-numeric: tabular-nums; font-size: 0.75rem; }   /* v325: next drift */

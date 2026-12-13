@@ -7887,14 +7887,24 @@ function tideVec(T, ms) {                                        // the tidal cu
   return [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w];
 }
 // o: t = when (for the wind), up = minutes up-current to start, max = longest drift in minutes, grid = fish scores to stop on (null: time only)
+// v325: the forecast drift (kt east, north) at a place and time, for checking a measured drift against
+async function driftModelVel(lat, lon) {
+  if (!S.fc && !S.data.curb && !S.data.hf) { try { S.data.curb = await preCurrents(preZoneAt(L.latLng(lat, lon))); } catch (e) { /* none saved here */ } }
+  const [W, TD] = await Promise.all([driftWinds(lat, lon), tideAt(lat, lon)]);
+  return (la, lo, ms) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; const w = driftWindAt(W, ms), td = tideVec(TD, ms);
+    if (w) { u += DRIFT.LEEWAY * w.u; v += DRIFT.LEEWAY * w.v; } if (td) { u += td[0]; v += td[1]; } return [u, v]; };
+}
 async function planDrift(lat, lon, o = {}) {
   if (!S.fc && !S.data.curb && !S.data.hf) { try { S.data.curb = await preCurrents(preZoneAt(L.latLng(lat, lon))); } catch (e) { /* none saved here */ } }
-  const c0 = curAt(lat, lon); if (!c0) return { err: tx('No current reading here, so I can\'t work out the drift. Try a spot farther offshore.') };
+  const c0 = curAt(lat, lon) || (o.obs ? [o.obs[0] / 1.94384, o.obs[1] / 1.94384] : null); if (!c0) return { err: tx('No current reading here, so I can\'t work out the drift. Try a spot farther offshore.') };
   const t0 = o.t ?? Date.now() + S.fc * 3600e3, UP = o.up ?? 20, MAX = o.max ?? 120;
   const [W, TD] = await Promise.all([driftWinds(lat, lon), tideAt(lat, lon)]);    // both cached, both capped at 5 s
   // the drift starts at t0 at the start point and reaches the spot UP minutes later; wind and tide are read for each step's time
-  const vel = (la, lo, ms) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; const w = driftWindAt(W, ms), td = tideVec(TD, ms);
+  // v325: o.resid = how far this boat's own last drift was off the forecast (kt east, north), added at every step; o.obs = the
+  // measured drift itself, used as-is where there is no current reading to correct
+  const vel0 = (la, lo, ms) => { const c = curAt(la, lo); if (!c) return null; let u = c[0] * 1.94384, v = c[1] * 1.94384; const w = driftWindAt(W, ms), td = tideVec(TD, ms);
     if (w) { u += DRIFT.LEEWAY * w.u; v += DRIFT.LEEWAY * w.v; } if (td) { u += td[0]; v += td[1]; } return [u, v]; };
+  const vel = (la, lo, ms) => { const m = vel0(la, lo, ms); if (!m) return o.obs ? [o.obs[0], o.obs[1]] : null; return o.resid ? [m[0] + o.resid[0], m[1] + o.resid[1]] : m; };
   const dry = (la, lo) => { const z = sample(S.data.bathy, la, lo); return z === z && z > -2; };
   const step = (p, sgn, ms) => { const w = vel(p[0], p[1], ms); if (!w) return null; const h = DRIFT.STEP / 60 * sgn; const q = llMove(p[0], p[1], w[0] * h, w[1] * h); return dry(q[0], q[1]) ? null : q; };
   const tAt = t0 + UP * 60e3, v0 = vel(lat, lon, tAt), kt = Math.hypot(...v0), wind = driftWindAt(W, tAt), tide = tideVec(TD, tAt);
@@ -7943,7 +7953,7 @@ function drawDrift(r) {
     .on('click', (e) => {
       const b = document.createElement('div');
       b.innerHTML = `<button type="button" class="btn">${tx(r.kind === 'drift' ? 'Remove drift line' : 'Remove troll line')}</button>`;
-      b.firstChild.onclick = () => { map.closePopup(); clearDrift(); };
+      b.firstChild.onclick = () => { map.closePopup(); clearDrift(); if (r.auto) NEXTD.muted = NEXTD.seg || ''; };
       L.popup({ closeButton: true, autoPan: false }).setLatLng(e.latlng).setContent(b).openOn(map);
     }).addTo(DRIFT.layer);
   const dot = (p, c, txt) => L.circleMarker(p, { radius: 7, color: '#000', weight: 2, fillColor: c, fillOpacity: 1 }).bindTooltip(txt, { permanent: true, direction: 'right', offset: [8, 0], className: 'wpt-label' }).addTo(DRIFT.layer);
@@ -7977,6 +7987,7 @@ function mountDrift(el, lat, lng, pop, showOut) {
     const other = kind === 'drift' ? 'troll' : 'drift';
     out.innerHTML = `<h5 class="pp-h">${tx(kind === 'drift' ? 'Drift line' : 'Troll line')}</h5>${r.err ? `<p>${esc(r.err)}</p>` : driftHtml(r)}<div class="pp-btns">${r.err ? '' : `<button type="button" class="drSave">${tx('Save start and end as spots')}</button>`}<button type="button" class="drOther">${tx(other === 'drift' ? 'Drift line instead' : 'Troll line instead')}</button></div>`;
     if (!r.err) {
+      if (kind === 'drift') DRIFT.target = [lat, lng, Date.now()];
       drawDrift(r);
       out.querySelector('.drSave').onclick = (e) => {
         const nm = (el.querySelector('.ppName')?.value || '').trim() || tx(kind === 'drift' ? 'Drift' : 'Troll'), now = new Date().toISOString();
@@ -9577,11 +9588,110 @@ function tripWatch() {
     }
     S.trip.pts.push([t, +la.toFixed(5), +lo.toFixed(5), kt === kt ? +kt.toFixed(1) : null]);
     tripSave(); tripDraw(); tripUi();
+    try { driftAuto(); } catch (e) { console.warn('next drift', e); }
   }, (e) => { if (e.code === 1) { showLocHelp(); } }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 60000 });
 }
 function tripStopWatch() {
   if (TRIP.watch != null) navigator.geolocation.clearWatch(TRIP.watch);
   TRIP.watch = null; try { TRIP.lock?.release(); } catch (e) { /* already released */ } TRIP.lock = null;
+}
+
+// ---------- v325: the next drift, corrected from your last one ----------
+// Tyler: "When tracking is on, and you see the first drift will you be able to adjust the revised drift in the target area ...
+// tell them when to start and stop their drift whether it be bottom fishing or kite fishing? Based off of the wind and the tide."
+// Track my day splits the track into drifts (under 3 kt). After one of 8+ minutes that moved 0.1 nm+, the boat's real drift is
+// compared with the forecast drift (current + tide + 5% of the wind) over the same minutes. The difference is this boat, this rig
+// and today's real water; it's added to the forecast for the next drift, so a tide turn or a wind shift still swings the line.
+// The next drift goes back over the target: where a fish was logged on that drift, else the spot a drift line was planned for,
+// else (bottom fish) the charted wreck or reef the drift passed, else the first third of the drift. Bottom fishing starts just
+// far enough up-drift to get baits down before the structure and picks up a little past it; kite and troll fish start 20 min
+// up-drift and pick up where the water stops scoring. It redraws when a drift ends, and every 10 minutes into a long one.
+const NEXTD = { key: '', muted: '', busy: false };
+const ndWait = (ms) => new Promise((r) => setTimeout(r, ms));
+function tripDriftSegs(P) {
+  const kt = (i) => { const p = P[i]; if (p[3] != null) return p[3]; if (!i) return 0; const dt = (p[0] - P[i - 1][0]) / 3600e3; return dt > 0 ? nmBetween(P[i - 1], p) / dt : 0; };
+  const segs = []; let cur = null;
+  for (let i = 0; i < P.length; i++) {
+    const k = kt(i), gap = i && P[i][0] - P[i - 1][0] > 15 * 60e3;
+    if (k < 3 && !gap) { if (!cur) cur = [i, i]; else cur[1] = i; }
+    else if (k >= 5 || gap) { if (cur) segs.push(cur); cur = k < 3 ? [i, i] : null; }
+  }
+  if (cur) segs.push(cur);
+  return { segs: segs.filter(([a, b]) => P[b][0] - P[a][0] >= 5 * 60e3), kt };
+}
+// the latest drift that really drifted: 8+ minutes and 0.1 nm+ (anchored, or holding on the motor, isn't a drift)
+function lastRealDrift(P) { return [...tripDriftSegs(P).segs].reverse().find(([a, b]) => P[b][0] - P[a][0] >= 8 * 60e3 && nmBetween(P[a], P[b]) >= 0.1) || null; }
+async function nextDrift(P = S.trip?.pts || [], now = Date.now()) {
+  if (P.length < 4) return { err: 'Not enough track yet.' };
+  const seg = lastRealDrift(P); if (!seg) return { err: 'No drift yet: 8+ minutes drifting at least 0.1 nm.' };
+  const [i, j] = seg, A = P[i], B = P[j], hrs = (B[0] - A[0]) / 3600e3;
+  const ex = (B[2] - A[2]) * 60 * Math.cos(A[1] * Math.PI / 180), ny = (B[1] - A[1]) * 60, obs = [ex / hrs, ny / hrs];
+  const mv = await Promise.race([driftModelVel(A[1], A[2]).catch(() => null), ndWait(8e3).then(() => null)]);
+  let mod = null;
+  if (mv) { let su = 0, sv = 0, n = 0; for (let k = i; k <= j; k++) { const m = mv(P[k][1], P[k][2], P[k][0]); if (m) { su += m[0]; sv += m[1]; n++; } } if (n) mod = [su / n, sv / n]; }
+  let resid = mod ? [obs[0] - mod[0], obs[1] - mod[1]] : null;
+  if (resid) { const r = Math.hypot(...resid); if (r > 2.5) resid = [resid[0] * 2.5 / r, resid[1] * 2.5 / r]; }   // a GPS jump, not the water
+  const sp = SPECIES[S.species] || {}, bottom = !!(sp.bottom || sp.inshore || sp.drop);
+  const fish = (S.catches || []).filter((c) => !c.deleted && c.trip_id === S.trip?.id && Date.parse(c.t) >= A[0] - 60e3 && Date.parse(c.t) <= B[0] + 60e3);
+  let tgt = null, why = 'redo', name = '';
+  if (fish.length) { tgt = [fish[0].lat, fish[0].lon]; why = 'bite'; }
+  else if (DRIFT.target && now - DRIFT.target[2] < 6 * 3600e3 && rangeBearing([DRIFT.target[0], DRIFT.target[1]], [A[1], A[2]])[0] < 3) { tgt = [DRIFT.target[0], DRIFT.target[1]]; why = 'plan'; }
+  else if (bottom) {
+    let best = null;
+    for (let k = i; k <= j; k++) {
+      for (const [d, w] of wrecksNear(P[k][1], P[k][2], 0.25)) if (!best || d < best[0]) best = [d, w[0], w[1], w[2] === 'W' ? tx('the wreck') : w[2] === 'F' ? tx('the artificial reef') : tx('the charted obstruction')];
+      for (const [d, , r] of spotsNear(P[k][1], P[k][2], 0.25)) if (!best || d < best[0]) best = [d, r[0], r[1], r[2]];
+    }
+    if (best) { tgt = [best[1], best[2]]; why = 'structure'; name = best[3]; }
+  }
+  if (!tgt) { const k = i + Math.round((j - i) / 3); tgt = [P[k][1], P[k][2]]; }
+  const kt0 = Math.hypot(...obs), up = bottom ? Math.max(5, Math.min(30, Math.round(0.25 / Math.max(0.2, kt0) * 60))) : 20;
+  const r = await planDrift(tgt[0], tgt[1], { t: now + 10 * 60e3, up, max: bottom ? up * 2 + 5 : 120, grid: bottom ? null : undefined, resid, obs });
+  if (r.err) return r;
+  const deg = (v) => (Math.atan2(v[0], v[1]) * 180 / Math.PI + 360) % 360;
+  return { ...r, auto: true, nd: { from: A[0], to: B[0], live: j === P.length - 1, obsKt: kt0, obsTo: deg(obs), modKt: mod ? Math.hypot(...mod) : null, modTo: mod ? deg(mod) : null, resid, tgt, why, name, bottom } };
+}
+function nextDriftHtml(r, here) {
+  const n = r.nd, a = r.pts[0], b = r.pts[r.pts.length - 1];
+  const run = here ? rangeBearing(here, a) : null;
+  const was = n.modKt != null ? tx('Your last drift went {k} kt toward {d}; the forecast said {fk} kt toward {fd}, so this one is corrected for that.', { k: n.obsKt.toFixed(1), d: dir8(n.obsTo), fk: n.modKt.toFixed(1), fd: dir8(n.modTo) })
+    : tx('Your last drift went {k} kt toward {d}. There is no current forecast here, so this one uses that drift as it was.', { k: n.obsKt.toFixed(1), d: dir8(n.obsTo) });
+  const over = n.why === 'bite' ? tx('It takes you back over where you got bit.') : n.why === 'plan' ? tx('It takes you back over the spot you planned the drift for.')
+    : n.why === 'structure' ? tx('It takes you over {n}.', { n: esc(n.name) }) : tx('It covers the first part of your last drift again.');
+  const how = n.bottom ? tx('Bottom fishing: the start leaves time to get baits down before the spot, and you pick up a little past it.') : tx('Kites and trolling: start 20 minutes up-drift and pick up where the water stops scoring.');
+  return `<p><b>${tx('Next drift')}</b>: ${was} ${over}</p><p>${run ? tx('Run {n} nm {d} to the green dot, then drift to the red one (about {m} min).', { n: run[0].toFixed(1), d: dir8(run[1]), m: r.mins }) : tx('Start at the green dot and drift to the red one (about {m} min).', { m: r.mins })} ${how}</p>`
+    + `<p class="drf-ll">${tx('Start')}: ${posTxt(a[0], a[1])}<br>${tx('Pick up')}: ${posTxt(b[0], b[1])}</p>`;
+}
+function drawNextDrift(r) {
+  drawDrift(r);
+  const here = ME.pos ? [ME.pos[0], ME.pos[1]] : (() => { const p = S.trip?.pts?.at(-1); return p ? [p[1], p[2]] : null; })();
+  if (here && rangeBearing(here, r.pts[0])[0] > 0.05) L.polyline([here, r.pts[0]], { color: '#3ce07a', weight: 2, dashArray: '3 6', opacity: 0.9, interactive: false }).addTo(DRIFT.layer);
+  const html = nextDriftHtml(r, here);
+  // the whole run on screen, the note above the line's top end so it doesn't sit on the line; tap the Start dot to see it again
+  const all = here ? [here, ...r.pts] : r.pts, top = r.pts.reduce((m, p) => (p[0] > m[0] ? p : m), r.pts[0]);
+  map.fitBounds(L.latLngBounds(all).pad(0.15), { paddingTopLeft: [20, 240], paddingBottomRight: [20, 120], maxZoom: 13, animate: false });
+  L.popup({ closeButton: true, autoPan: false, maxWidth: 300, className: 'nd-pop' }).setLatLng(top).setContent(html).openOn(map);
+  L.circleMarker(r.pts[0], { radius: 12, opacity: 0, fillOpacity: 0, bubblingMouseEvents: false }).on('click', () => L.popup({ maxWidth: 300, className: 'nd-pop' }).setLatLng(top).setContent(html).openOn(map)).addTo(DRIFT.layer);
+  NEXTD.html = html; NEXTD.plan = { pts: r.pts, said: 0 };
+}
+function driftAuto() {
+  if (!S.trip || NEXTD.busy) return;
+  const P = S.trip.pts;
+  // on a planned next drift: say so at the start, and when the boat reaches the pick-up end
+  const pl = NEXTD.plan, me = P.at(-1);
+  if (pl && me && DRIFT.layer.getLayers().length && (me[3] ?? 0) < 3) {
+    const a = pl.pts[0], b = pl.pts.at(-1), dA = rangeBearing([me[1], me[2]], a)[0], dB = rangeBearing([me[1], me[2]], b)[0];
+    if (pl.said < 1 && dA < 0.1) { pl.said = 1; status(tx('At the start of the next drift. Lines in.')); }
+    else if (pl.said < 2 && pl.said >= 1 && dB < 0.08) { pl.said = 2; status(tx('Pick up: you are at the end of the drift.')); try { navigator.vibrate?.([200, 100, 200]); } catch (e) { /* no vibration */ } }
+  }
+  const seg = lastRealDrift(P); if (!seg) return;
+  const live = seg[1] === P.length - 1, mins = (P[seg[1]][0] - P[seg[0]][0]) / 60e3;
+  if (live && (mins < 10 || NEXTD.plan?.said === 1)) return;   // not mid-way through the drift it planned: the pick-up would move under them
+  const key = `${P[seg[0]][0]}|${live ? Math.floor(mins / 10) : 'done'}`;
+  if (key === NEXTD.key || NEXTD.muted === String(P[seg[0]][0])) return;
+  NEXTD.key = key; NEXTD.busy = true;
+  nextDrift().then((r) => { if (!r.err && S.trip && NEXTD.muted !== String(P[seg[0]][0])) { NEXTD.seg = String(P[seg[0]][0]); drawNextDrift(r); } })
+    .catch((e) => console.warn('next drift', e)).finally(() => { NEXTD.busy = false; });
 }
 
 // Where you stopped (under 2 kt for 8+ minutes) and where you turned hard while moving (60°+ over ~2 minutes).
@@ -10848,7 +10958,11 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       }
       // the app's own drift forecast from here (current + tide + wind now), to say whether the next drift will set the same way
       const model = await Promise.race([planDrift(here[0], here[1], { t: Date.now(), up: 0, max: 30 }).catch(() => null), sleep(8e3).then(() => null)]);
-      return { tracking: true, drifts_today: drifts.length, last_finished_drift: last, current_drift: now, ahead_of_the_boat: ahead,
+      const nd = await Promise.race([nextDrift().catch(() => null), sleep(9e3).then(() => null)]);
+      const next_drift = nd && !nd.err ? { corrected_from_last_drift: nd.nd.modKt != null, last_drift: `${nd.nd.obsKt.toFixed(2)} kt toward ${Math.round(nd.nd.obsTo)}°`, forecast_for_that_drift: nd.nd.modKt != null ? `${nd.nd.modKt.toFixed(2)} kt toward ${Math.round(nd.nd.modTo)}°` : null,
+        target: { why: nd.nd.why, name: nd.nd.name || null, position: posTxt(nd.nd.tgt[0], nd.nd.tgt[1]) }, style: nd.nd.bottom ? 'bottom fishing' : 'kites/trolling',
+        start: posTxt(nd.pts[0][0], nd.pts[0][1]), pick_up: posTxt(nd.pts.at(-1)[0], nd.pts.at(-1)[1]), minutes: nd.mins, note: 'The app draws this on the chart with a green start and red pick-up dot.' } : null;
+      return { tracking: true, drifts_today: drifts.length, last_finished_drift: last, current_drift: now, ahead_of_the_boat: ahead, next_drift,
         model_drift_now: model && !model.err ? { kt: +model.kt.toFixed(2), toward_deg: Math.round(model.dir), current: `${model.cur.toFixed(2)} kt toward ${Math.round(model.curTo)}°`, wind: model.wind ? `${Math.round(model.wind.kt)} kt from ${Math.round(model.wind.from)}°` : null, tide: model.tide ? `${model.tide.kt.toFixed(2)} kt toward ${Math.round(model.tide.to)}°` : 'no tide reading' } : null,
         bottom_note: 'Depths are from the chart (NOAA survey/model grid), good to a few feet; small ledges may not show. Their sounder is the truth.' };
     },
