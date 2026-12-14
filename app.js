@@ -12132,7 +12132,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     let r = null;
     const q = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b?.width ? b : null; };
     if (sel === 'map') { const m = map.getContainer().getBoundingClientRect(), w = Math.min(150, m.width * 0.4); r = { left: m.left + m.width / 2 - w / 2, top: m.top + m.height * (phone ? 0.28 : 0.42) - w / 2, width: w, height: w }; }
-    else if (sel) { const s = sel === '@fish' ? '.prod[data-prod=fish]' : sel; if (/prod/.test(s)) document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'center' }); r = q(s) || (sel === '#pbWhy' ? q('#pickBar') : null); }   // v261: never the Where to fish button for Why here; no ring until the pick bar is up
+    else if (sel && sel !== '@3d') { const s = sel === '@fish' ? '.prod[data-prod=fish]' : sel; if (/prod/.test(s)) document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'center' }); r = q(s) || (sel === '#pbWhy' ? q('#pickBar') : null); }   // v261: never the Where to fish button for Why here; no ring until the pick bar is up
     const v3 = sel === '@3d';
     hole.hidden = !r; el.classList.toggle('dim', !r && !v3); el.classList.toggle('live', !!live); el.classList.toggle('v3', v3);
     const P = 6;
