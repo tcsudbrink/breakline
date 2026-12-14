@@ -11038,7 +11038,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   const inView = (lat, lon) => map.getBounds().pad(-0.05).contains([lat, lon]);
   const where = (lat, lon) => { const home = PORTS.find((x) => x[0] === S.home); if (!home) return ''; const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); return `${d.toFixed(1)} nm @ ${Math.round(b)}°T from ${S.home}`; };
   const LAYER = { temp_hourly: 'goes', temp_daily: 'sst', color: 'chl', altimetry: 'ssh', currents: 'cur', weather: 'wx' };
-  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', my_drift: 'Looking at your drift', scan_around: 'Scanning the water around you' };
+  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', my_drift: 'Looking at your drift', scan_around: 'Scanning the water around you', my_spots: 'Looking at your spots' };
 
   const TOOLS = {
     async view_area({ lat, lon, zoom, layer }) {
@@ -11054,6 +11054,25 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       const rows = readings(lat, lon).map(([k, v]) => `${k}: ${plain(v)}`);
       const now = await Promise.race([nowConditions(lat, lon), sleep(12e3).then(() => [])]);
       return { position: fmtLL(lat, lon), readings: [...now.map(([k, v]) => `${k}: ${plain(v)}`), ...rows] };
+    },
+    // v336 (Tim, Port Everglades: "it's by my spot 1 marker" and Ask couldn't find it): their saved spots by name, nearest the
+    // map first, each with the charted wrecks, reefs and rigs right around it, so "the icon by my spot" can be named.
+    async my_spots({ name }) {
+      const c = map.getCenter(), live = (S.wpts || []).filter((w) => !w.deleted_at);
+      if (!live.length) return { error: 'They have no saved spots on this device. A spot is saved by tapping the water and Save.' };
+      const q = (name || '').trim().toLowerCase();
+      let list = live.map((w) => [rangeBearing([c.lat, c.lng], [w.lat, w.lon])[0], w]).sort((a, b) => a[0] - b[0]);
+      if (q) { const exact = list.filter(([, w]) => w.name.toLowerCase() === q), part = list.filter(([, w]) => w.name.toLowerCase().includes(q)); if (exact.length || part.length) list = exact.length ? exact : part; }
+      const yd = (nm) => `${Math.round(nm * 2025.4)} yd`;
+      const spots = list.slice(0, q ? 5 : 25).map(([, w]) => {
+        const near = [];
+        for (const [d, r] of wrecksNear(w.lat, w.lon, 0.5)) near.push(`${r[2] === 'W' ? 'Wreck (orange line with three masts on the map)' : r[2] === 'F' ? 'Fish haven / artificial reef (green square)' : 'Obstruction (grey ring)'}${r[5] ? ` ${r[5]}` : ''}${r[3] ? ` (${r[3]})` : ''}, ${yd(d)} at ${Math.round(rangeBearing([w.lat, w.lon], [r[0], r[1]])[1])}°T`);
+        for (const [d, b, sp] of spotsNear(w.lat, w.lon, 0.5)) near.push(`${sp[3] === 'reef' ? 'Reef (green dot)' : 'Named spot (orange diamond)'} ${sp[2]}${sp[6] ? ` (${sp[6]})` : ''}, ${yd(d)} at ${Math.round(b)}°T`);
+        for (const [d, b, g] of rigsNear(w.lat, w.lon)) if (d <= 0.5) near.push(`Rig (derrick symbol) ${rigName(g)}, ${yd(d)} at ${Math.round(b)}°T`);
+        const z = depthAt(w.lat, w.lon);
+        return { name: w.name, position: fmtLL(w.lat, w.lon), lat: w.lat, lon: w.lon, icon: SPOT_ICON[iconOf(w)][0], saved: w.t ? w.t.slice(0, 10) : null, chart_depth_fm: z === z && z < 0 ? Math.round(-z / FATHOM) : w.fm ?? null, note: w.note || null, charted_within_half_nm: near.length ? near : ['nothing charted'] };
+      });
+      return { count: live.length, spots };
     },
     async where_am_i() {
       if (!ME.pos) return { error: 'My location is off. Ask them to tap the location button (the circle at the top right of the chart) and allow location, then ask again.' };

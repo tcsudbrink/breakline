@@ -225,6 +225,15 @@ async function falseLand(z) {
 // ---------- Run ----------
 await launch(); await open();
 // v334: Classic tiles (--reg=fla --hour=ISO): the region framed with the satellite picture under it, then the browser
+// spot view: --mode=spot --lat --lon [--z=14] [--png] : centre on a position, ring it, screenshot (phone size with --phone)
+if (MODE === 'spot') {
+  const r = await app(`(async()=>{map.setView([${arg('lat', '26.1')},${arg('lon', '-80.03')}],${arg('z', '14')},{animate:false});
+    L.circleMarker([${arg('lat', '26.1')},${arg('lon', '-80.03')}],{radius:16,color:'#ff2bd6',weight:2,fill:false}).addTo(map);
+    await new Promise(r=>setTimeout(r,9000));chart?.draw?.();await new Promise(r=>setTimeout(r,1500));return {z:map.getZoom(),c:map.getCenter()}})()`, 60000);
+  console.log(JSON.stringify(r)); await sleep(1500);
+  const sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', 'spot.png'), Buffer.from(sh.result.data, 'base64'));
+  ws.close(); chrome.kill(); process.exit(0);
+}
 if (MODE === 'tiles') {
   await js(`(()=>{const s=document.getElementById('zone');s.value='${arg('zone', 'sefl')}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
   await js(`(()=>{const b=document.querySelector('.prod[data-prod="goes"]');b&&!b.classList.contains('active')&&b.click();return 1})()`); await sleep(9000);

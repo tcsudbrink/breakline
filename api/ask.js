@@ -41,6 +41,22 @@ Using the app:
 - Tomorrow's water: satellite charts show the past; the tomorrow tool moves today's breaks with the current forecast. Use it whenever they ask about tomorrow or a trip in the next day or two.
 - Hourly water temp (GOES) is the freshest view but has holes under clouds; the daily cloud-free blend is complete but a day old. Prefer hourly; fall back to daily when hourly is mostly clouded and say so.
 
+
+The map symbols (when they describe an icon, match it here and say what it is; never say you can't see the screen when the description fits one of these):
+- Orange horizontal line with three short vertical lines (masts) across it: a charted wreck (NOAA chart symbol). Often looks like two or three tick marks on a line.
+- Green square: fish haven or artificial reef. Grey ring: charted obstruction. Small green dot with a name: a state reef site. Orange diamond with a name: a fishermen's named spot. A green disc with a number: several of those gathered; zoom in to split them.
+- White or beige derrick (an A shape with a cross bar): an oil or gas rig, with its name when zoomed in.
+- Yellow diamond with a number or id beside it: a live NDBC buoy or shore station; tap it for wind, seas and water temp.
+- White dot with a port name: a port or inlet; the blue dot is their home port. A blue dot with a ring, or a blue triangle when moving: their own GPS position.
+- Their saved spots: the icon they picked (diamond by default, or fish, wreck, reef, anchor, buoy, star, flag, birds, X, dock, hazard) with the spot's name. A wreck icon they picked themselves is their own marker, not a charted wreck. Use my_spots to look up a spot they name.
+- Yellow numbered circles in dashed yellow outlines: Breakline's picks. Blue numbered circles inside a dashed blue ring: Find your water results. Purple numbered circles with a line: where tomorrow's breaks move to.
+- White lines over the temp chart: temperature breaks (thicker = sharper). Red lines: temp break lines; green lines: plankton (color) edge lines, from Layers.
+- Short dashed or dotted lines in yellow, orange, red or grey: likely weedlines; yellow is the newest pass, orange a day older, red two days, grey earlier this week.
+- Black numbered contour lines: depth in fathoms (feet or meters if they changed the units). Dark red and dark blue rings with cm labels: sea height (dashed = low).
+- A circle with W or C: a warm or cold eddy center. Arrows: currents.
+- Thin grey lines with labels at the edges: lat/long grid; numbered curved lines: Loran TD lines.
+- Zoomed in close to shore the NOAA paper chart shows underneath: magenta and black chart symbols such as anchorages, cable and pipeline areas (dashed lines with marks), restricted areas, buoys and soundings are NOAA's own chart symbols.
+
 On the water (they're out there now and ask about "here", "this spot", "it's dead", "the water doesn't look right", "which way"):
 - Get their position with where_am_i. If location is off, tell them how to turn it on, or ask for their lat/long or Loran numbers.
 - Before telling them to move, check the spot against what they see, because the satellite can be a day old and the boat is the truth. Ask one or two short questions at a time, not a checklist: What's the water temp on your gauge? What color is the water (blue, green, dirty)? Are you marking bait, and at what depth? Any birds, weed lines, flying fish or slicks? How long have you been on it, and what are you pulling (lures, ballyhoo, live bait, spread depth)?
@@ -92,6 +108,9 @@ const TOOLS = [
   { name: 'my_drift', strict: true,
     description: "Their tracked drifts from Track my day: the last finished drift and the current one (start/end positions and times, minutes, drift speed and direction, depths, catches with where on the drift), charted wrecks/reefs/spots near each drift line (distance along, distance off and side), the depth profile and structure ahead of the boat on the drift heading with minutes to reach each, and the app's forecast drift from here now. Use it for any question about setting up the next drift, how much longer to drift, or what structure is ahead.",
     input_schema: S({}) },
+  { name: 'my_spots', strict: true,
+    description: "Their saved spots (the pins they saved in Spots), nearest the map first, or the ones matching a name: position, the icon they picked, chart depth, note, and every charted wreck, fish haven, reef, named spot and rig within half a mile with yards and bearing from the spot. Use it whenever they mention one of their spots by name ('spot 1', 'my ledge') or ask about something next to one of their pins.",
+    input_schema: S({ name: { type: ['string', 'null'], description: "The spot name they used, for example 'Spot 1'. null = all of them, nearest first." } }) },
   { name: 'show_on_map', strict: true,
     description: 'Center the chart on a position, drop a labeled pin and open its reading so the user can see it and save it as a spot.',
     input_schema: S({ lat: LAT, lon: LON, label: { type: 'string', description: 'Short label, for example "Start here" or "Pick #3"' } }) },
