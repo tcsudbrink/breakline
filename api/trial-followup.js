@@ -1,4 +1,4 @@
-// POST /api/trial-followup: emails anyone whose 5-day free trial ended without subscribing, once, asking why.
+// POST /api/trial-followup: the trial-ended email flow (api/_lapse.js, v340), plus the jobs below that ride along.
 // The prefetch Action calls this every run (about every 10 minutes). No secret needed: it only ever emails people
 // the database says are due (public.trial_followups_due(), see supabase/schema.sql v42), and marks each one
 // (profiles.trial_followup_at) so nobody gets it twice. Replies go to info@breaklinefishing.com.
@@ -9,37 +9,10 @@ import { runOutlook, unsubscribe, unsubPage, wrappedOpen } from './_outlook.js';
 import { fishWater } from './_fishwater.js';   // the water half of the fishing score (GET ?job=water)
 import { wrappedFor, wrappedCards } from './_wrapped.js';     // Breakline Wrapped, the year in review (GET ?job=wrapped, signed in)
 import { userFrom } from './_lib.js';
+import { runLapse, lapsePreview } from './_lapse.js';   // v340: trial ended, didn't subscribe (replaces the single "Quick question" email)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const REASONS = [
-  'The price ($100 a year for Pro, $200 with the AI assistant)',
-  "It's missing an area, layer or feature you need",
-  "You didn't get out on the water during the trial",
-  "It was hard to use, or something didn't work",
-  'You already use another app (which one?)',
-];
-
-function message(first) {
-  const hi = first ? `Hi ${first},` : 'Hi,';
-  const text = [hi, '',
-    "Your 5-day Breakline trial ended and I noticed you didn't sign up. No hard feelings, but I'd really like to know why. I'm building Breakline myself, and every answer changes what I work on next.",
-    '', 'Could you hit reply and tell me in a sentence or two? For example:',
-    ...REASONS.map((r) => `- ${r}`), '',
-    'Even a one-word answer helps.', '',
-    'If you want to keep using it, you can subscribe any time at https://www.breaklinefishing.com/app', '',
-    'Best,', 'Tyler', 'Breakline', 'info@breaklinefishing.com'].join('\n');
-  const p = 'margin:0 0 14px;';
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a;max-width:560px">
-<p style="${p}">${esc(hi)}</p>
-<p style="${p}">Your 5-day Breakline trial ended and I noticed you didn't sign up. No hard feelings, but I'd really like to know why. I'm building Breakline myself, and every answer changes what I work on next.</p>
-<p style="${p}">Could you hit reply and tell me in a sentence or two? For example:</p>
-<ul style="margin:0 0 14px;padding-left:22px">${REASONS.map((r) => `<li style="margin:3px 0">${esc(r)}</li>`).join('')}</ul>
-<p style="${p}">Even a one-word answer helps.</p>
-<p style="${p}">If you want to keep using it, you can <a href="https://www.breaklinefishing.com/app">subscribe any time</a>.</p>
-<p style="margin:0">Best,<br>Tyler<br>Breakline<br><a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a></p>
-</div>`;
-  return { text, html };
-}
+// v340: the old single "Quick question" trial-followup email is now Email 2 of the flow in api/_lapse.js
 
 // One-time "founding member month" email (Tyler 2026-12-07): trial users, confirmed email, not on the free list.
 // public.founding_recipients() + profiles.founding_at (claimed before sending) mean nobody gets it twice, even if
@@ -165,6 +138,8 @@ export async function POST(request) {
     const qs = new URL(request.url).searchParams;
     if (qs.get('job') === 'founding') return json(await runFounding(qs));
     if (qs.get('job') === 'welcome') return json(await runWelcome(qs));
+    // ?job=lapse&preview=1: every email of the trial-ended flow to our inbox. &dry=1[&at=ISO]: who would get what (sends nothing)
+    if (qs.get('job') === 'lapse') return json(qs.get('preview') ? await lapsePreview() : await runLapse({ dry: true, at: qs.get('at') || undefined }));
     if (qs.get('job') === 'outlook') {
       const force = qs.get('force'), only = qs.get('only');
       if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly', 'wrapped'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);
@@ -179,32 +154,7 @@ export async function POST(request) {
   try { checkins = await runCheckins(); } catch (e) { console.error('checkins', String(e).slice(0, 200)); checkins = { error: true }; }
   let water = null;
   try { water = await runTrialWater(); } catch (e) { console.error('trial-water', String(e).slice(0, 200)); water = { error: true }; }
-  // ?preview=1 sends one sample (first name "Garrett") to our own inbox only, to see what customers get
-  if (new URL(request.url).searchParams.get('preview')) {
-    const { text, html } = message('Garrett');
-    await sendEmail({ to: ['info@breaklinefishing.com'], subject: '[Preview] Quick question about Breakline', html, text,
-      from: 'Tyler at Breakline <info@breaklinefishing.com>', reply_to: 'info@breaklinefishing.com' });
-    return json({ preview: 'sent to info@breaklinefishing.com' });
-  }
-  const due = (await sbAdmin('rpc/trial_followups_due', { method: 'POST', body: '{}' })) || [];
-  const sent = [], failed = [];
-  for (const u of due.slice(0, 20)) {
-    if (!u.email) continue;
-    // claim the row first so two overlapping runs can't both send
-    const claimed = await sbAdmin(`profiles?id=eq.${u.id}&trial_followup_at=is.null`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ trial_followup_at: new Date().toISOString() }),
-    });
-    if (!claimed?.length) continue;
-    try {
-      const { text, html } = message((u.first_name || '').trim());
-      await sendEmail({ to: [u.email], subject: 'Quick question about Breakline', html, text,
-        from: 'Tyler at Breakline <info@breaklinefishing.com>', reply_to: 'info@breaklinefishing.com' });
-      sent.push(u.id);
-    } catch (e) {
-      console.error('trial-followup', u.id, String(e).slice(0, 200));
-      await sbAdmin(`profiles?id=eq.${u.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ trial_followup_at: null }) });
-      failed.push(u.id);
-    }
-  }
-  return json({ due: due.length, sent: sent.length, failed: failed.length, checkins, water });
+  let lapse = null;
+  try { lapse = await runLapse(); } catch (e) { console.error('lapse', String(e).slice(0, 200)); lapse = { error: true }; }
+  return json({ lapse: lapse && { due: lapse.due, sent: lapse.sent?.length, failed: lapse.failed?.length }, checkins, water });
 }

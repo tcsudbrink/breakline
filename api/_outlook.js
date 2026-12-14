@@ -32,12 +32,14 @@ async function ports() {
 }
 async function inlets() { return INLETS || (INLETS = await (await fetch(`${SITE}/data/inlets.json`)).json()); }
 
-// one-click unsubscribe links: /api/trial-followup?job=unsub&u=<id>&w=<good|reports|all>&k=<hmac>
+// one-click unsubscribe links: /api/trial-followup?job=unsub&u=<id>&w=<good|reports|all|lapse>&k=<hmac>
+// lapse = the trial-ended emails (api/_lapse.js): stops that flow only
 const sign = (u, w) => crypto.createHmac('sha256', env.SUPABASE_SECRET_KEY || 'x').update(`${u}|${w}`).digest('hex').slice(0, 24);
-const unsubUrl = (u, w) => `${SITE}/api/trial-followup?job=unsub&u=${u}&w=${w}&k=${sign(u, w)}`;
+export const unsubUrl = (u, w) => `${SITE}/api/trial-followup?job=unsub&u=${u}&w=${w}&k=${sign(u, w)}`;
 export async function unsubscribe(qs) {
   const u = qs.get('u'), w = qs.get('w'), k = qs.get('k');
-  if (!u || !/^[0-9a-f-]{36}$/.test(u) || !['good', 'reports', 'all'].includes(w) || k !== sign(u, w)) return { ok: false };
+  if (!u || !/^[0-9a-f-]{36}$/.test(u) || !['good', 'reports', 'all', 'lapse'].includes(w) || k !== sign(u, w)) return { ok: false };
+  if (w === 'lapse') { await sbAdmin(`profiles?id=eq.${u}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ lapse_step: 99 }) }); return { ok: true, w }; }
   const rows = await sbAdmin(`profiles?id=eq.${u}&select=settings`);
   const st = rows?.[0]?.settings || {}, n = { ...NOTIFY_DEFAULT, ...(st.notify || {}) };
   if (w === 'good' || w === 'all') n.good = false;
@@ -48,7 +50,7 @@ export async function unsubscribe(qs) {
 export const unsubPage = (r) => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Breakline emails</title>
 <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:60px auto;padding:0 20px;line-height:1.5;color:#1a1a1a">
 <h2 style="margin:0 0 12px">${r.ok ? 'Done' : 'That link did not work'}</h2>
-<p>${r.ok ? (r.w === 'good' ? "You won't get good-day alerts anymore." : r.w === 'reports' ? "You won't get Breakline reports anymore." : "You won't get Breakline alerts or reports anymore.") : 'It may be old or cut off.'}
+<p>${r.ok ? (r.w === 'lapse' ? "You won't get any more emails about your Breakline trial." : r.w === 'good' ? "You won't get good-day alerts anymore." : r.w === 'reports' ? "You won't get Breakline reports anymore." : "You won't get Breakline alerts or reports anymore.") : 'It may be old or cut off.'}
  You can turn any of them back on in the app: tap the inlet chip under your home port, then Alerts &amp; reports.</p>
 <p><a href="${APP}?outlook">Open Breakline</a></p></div>`;
 

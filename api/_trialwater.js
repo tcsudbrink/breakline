@@ -40,13 +40,14 @@ export function isPac(lat, lon) {
 }
 export const spAt = (s, lat, lon) => (s?.pac && isPac(lat, lon) ? { ...s, ...s.pac } : s);
 
-function localHour(u, now = new Date()) {
+export function localHour(u, now = new Date()) {
   const lon = Number.isFinite(u.lon) ? u.lon : PORT_LON[u.port] ?? -76;
   return ((now.getUTCHours() + Math.round(lon / 15)) % 24 + 24) % 24;
 }
 
 // pick the species: theirs if it's an offshore surface fish, else yellowfin (mahi down south)
 function speciesFor(u, sp, lat, lon) {
+  if (u.force && sp[u.force]) return [u.force, sp[u.force]];       // v340: the trial-ended flow sends Florida ports sailfish
   const s = sp[u.species], O = globalThis.BLOutlook;
   if (s && !s.inshore && !s.bottom && !O.offSeason(u.species, lat, lon)) return [u.species, s];
   const k = O.standIn(lat < 30 ? 'mahi' : 'yellowfin', lat, lon).key;      // v208: never email about a fish that isn't around

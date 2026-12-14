@@ -8639,6 +8639,8 @@ function applyAccess() {
 }
 // ---------- v255: a gift code (breaklinefishing.com/gift). The card's link brings it in as ?gift=CODE; it waits here through sign-up ----------
 const readGift = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+// v340: the trial-ended Email 5 links here with ?promo=CODE (10% off the first year); it waits for the payment page
+if (!NATIVE) { const pc = String((location.search.match(/[?&]promo=([^&]*)/) || [])[1] || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20); if (pc) { store.set('promo', pc); history.replaceState(null, '', location.pathname); } }
 if (!NATIVE) { const g = readGift((location.search.match(/[?&]gift=([^&]*)/) || [])[1]); if (g) { store.set('giftCode', g); history.replaceState(null, '', location.pathname); } }
 const giftSay = (t, bad) => { $('giftMsg').textContent = t; $('giftMsg').classList.toggle('bad', !!bad); };
 function giftOpen() {
@@ -8679,11 +8681,12 @@ async function payApi(path, body) {
 }
 async function startCheckout(btn, say, plan = 'pro') {
   btn.disabled = true; say(ACCT.access?.status === 'pro' ? 'Switching your plan…' : 'Opening the secure payment page…');
-  try { await payApi('/api/checkout', { plan }); } catch (e) { say(e.message, true); btn.disabled = false; }
+  try { const promo = NATIVE ? '' : store.get('promo', ''); await payApi('/api/checkout', { plan, ...(promo ? { promo } : {}) }); } catch (e) { say(e.message, true); btn.disabled = false; }
 }
 ACCT_HOOK.checkout = startCheckout;
 // back from Stripe: the webhook can take a few seconds to land
 if (/[?&]paid=1/.test(location.search)) {
+  localStorage.removeItem('breakline.promo');
   const want = (location.search.match(/[?&]plan=(pro_ai|pro)/) || [])[1];
   history.replaceState(null, '', location.pathname);
   const there = () => ACCT.access?.status === 'pro' && (!want || ACCT.access.plan === want);

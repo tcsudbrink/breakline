@@ -53,6 +53,10 @@ export async function POST(request) {
       });
       return json({ url: `${base}/app?paid=1&plan=${plan}` });     // the webhook records the new plan
     }
+    // v340: ?promo=CODE from the trial-ended Email 5 (a single-use 10% code) comes in as body.promo and is applied up front;
+    // anything not a live code just falls back to the normal "Add promotion code" box
+    const promo = String(body?.promo || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+    const disc = promo && (await stripe('promotion_codes', { code: promo, active: 'true', limit: 1 }, 'GET').catch(() => null))?.data?.[0]?.id;
     const session = await stripe('checkout/sessions', {
       mode: 'subscription',
       line_items: { 0: { price, quantity: 1 } },
@@ -60,7 +64,7 @@ export async function POST(request) {
       ...(sub?.stripe_customer_id ? { customer: sub.stripe_customer_id } : { customer_email: user.email }),
       subscription_data: { metadata: { user_id: user.id, plan } },
       metadata: { user_id: user.id, plan },
-      allow_promotion_codes: 'true',
+      ...(disc ? { discounts: { 0: { promotion_code: disc } } } : { allow_promotion_codes: 'true' }),
       billing_address_collection: 'required',
       phone_number_collection: { enabled: 'true' },
       success_url: `${base}/app?paid=1&plan=${plan}`,

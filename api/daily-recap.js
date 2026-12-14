@@ -74,7 +74,7 @@ async function build(now, request, am = false) {
   const since = new Date(now - (am ? 14 : 24) * 36e5), sinceIso = since.toISOString(), span = am ? 'overnight' : 'in the last 24 hours';
   const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback, authAct, aiLog] = await Promise.all([
     fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
-    all('profiles?select=id,first_name,last_name,email,home_port'),
+    all('profiles?select=id,first_name,last_name,email,home_port,lapse_step,lapse_at'),
     all('subscriptions?select=user_id,plan,status,current_period_end,cancel_at_period_end'),
     all('free_accounts?select=email,note'),
     all(`usage_events?select=at,sid,user_id,kind,prod,area,ms,msg,platform&at=gte.${sinceIso}&order=at.asc`),
@@ -253,6 +253,12 @@ async function build(now, request, am = false) {
   if (bugs.length) flags.push(`${bugs.length} bug report${bugs.length > 1 ? 's' : ''} came in (below).`);
   if (ac.pastdue) flags.push(`${ac.pastdue} subscriber${ac.pastdue > 1 ? 's have' : ' has'} a failed payment.`);
   const ending = real.filter((u) => { const a = access(u); return a.k === 'trial' && a.left <= 1.5; });
+  // v340: the trial-ended email flow (api/_lapse.js): who got one in the window, and who has subscribed since getting any
+  const STEP = ['heads-up', 'trial ended', 'quick question', 'water', 'three things', '10% off'];
+  const lp = (u) => prof.get(u.id) || {};
+  const lapsed = real.filter((u) => Number.isInteger(lp(u).lapse_step) && lp(u).lapse_step < 99 && lp(u).lapse_at), lapsedToday = lapsed.filter((u) => Date.parse(lp(u).lapse_at) >= Date.parse(sinceIso));
+  const lapsePaid = lapsed.filter((u) => access(u).k === 'pro').length;
+  const lapseLine = lapsed.length ? `<p style="font-size:13px;margin:8px 0 0">Trial-ended emails: ${lapsedToday.length ? `${lapsedToday.map((u) => `${esc(name(u.id))} (${STEP[lp(u).lapse_step] ?? lp(u).lapse_step})`).join(', ')} today` : 'none today'}; ${lapsePaid} of ${lapsed.length} who got one have subscribed since.</p>` : '';
 
   // ---- email ----
   const activeN = per.size, anonN = anon.length;
@@ -299,7 +305,7 @@ ${platRows.length ? `<p style="font-size:13px;color:#555;margin:6px 0 0">Devices
 ${regionRows.length ? `<p style="font-size:13px;margin:10px 0 4px"><b>Regions picked</b> (Jump to and home port; anonymous)</p>${table(['Region', 'Jumps', 'Homes set', 'Sessions'], regionRows.map((r) => [esc(r.z), r.jump, r.home, r.sids]))}` : ''}
 ${h2('New sign-ups')}
 ${newUsers.length ? table(null, newUsers.map((u) => [esc(name(u.id)), esc(u.email), esc(prof.get(u.id)?.home_port || '-'), esc(access(u).t), esc(fmtEt(u.created_at, { hour: 'numeric', minute: '2-digit' }))])) : '<p style="margin:0;color:#777">None.</p>'}
-${ending.length ? `<p style="font-size:13px;margin:8px 0 0">Trials ending in the next day and a half: ${ending.map((u) => esc(name(u.id))).join(', ')}.</p>` : ''}
+${lapseLine}${ending.length ? `<p style="font-size:13px;margin:8px 0 0">Trials ending in the next day and a half: ${ending.map((u) => esc(name(u.id))).join(', ')}.</p>` : ''}
 ${h2('Performance')}
 ${table(null, health.map((h) => [esc(h.k), `${h.bad ? '<b style="color:#c0392b">' : ''}${esc(h.v)}${h.bad ? '</b>' : ''}${h.note ? ` <span style="font-size:12px;color:#888">(${esc(h.note)})</span>` : ''}`]))}
 ${byProd.length ? table(['Chart', 'Loads', 'Median', 'Slowest 10%'], byProd.map((r) => [esc(r.p), r.n, sec(r.med), sec(r.p90)])) : ''}
