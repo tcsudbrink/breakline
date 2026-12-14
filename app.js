@@ -2643,7 +2643,8 @@ for (const [id, k] of [['thLo', 0], ['thHi', 1]]) {
   });
 }
 $('lgKey').onclick = () => openKey();
-$('lgAuto').onclick = () => { S.auto = true; autoRange(true); renderRaster(); drawLegend(); };
+$('lgAuto').onclick = () => { if (PG()?.classic && S.clsReg) { const m = clsRanges(); delete m[S.clsReg]; store.set('clsRng', m); }   // v339 (UAT R23-02): Auto goes back to the coast's own scale
+  S.auto = true; autoRange(true); renderRaster(); drawLegend(); };
 
 // ---------- Loading ----------
 const dayArg = (p) => (S.date ? p.day(S.date) : null);
@@ -6498,10 +6499,11 @@ function pickerItems(fam) {
 function openPicker(fam = PK.fam) {
   PK.fam = fam; const my = ++PK.token;
   $('picker').hidden = false;
+  document.querySelector('.pkHint').textContent = fam === 'chl' ? 'Every satellite source for the area on your screen, newest first. Where there are no colors, the satellite saw cloud or had no reading. Tap one to load it.' : 'Every satellite source for the area on your screen, newest first, drawn on the satellite picture of that hour: where there are no colors, the satellite saw cloud. Tap one to load it.';   // v339 (UAT R23-05): chlorophyll cards have no satellite picture under them
   document.querySelectorAll('#pkTabs button').forEach((b) => b.classList.toggle('on', b.dataset.fam === fam));
   const b = map.getBounds(), view = { s: +b.getSouth().toFixed(2), n: +b.getNorth().toFixed(2), w: +b.getWest().toFixed(2), e: +b.getEast().toFixed(2) };
   const aspect = (merc(view.n) - merc(view.s)) / ((view.e - view.w) * Math.PI / 180);
-  PK.items = pickerItems(fam); PK.view = view; PK.aspect = aspect;
+  PK.items = pickerItems(fam); PK.view = view; PK.aspect = aspect; PK.ctr = map.getCenter();   // v339 (UAT R23-01): the region is picked at the chart's center, like the main legend
   const grid = $('pkGrid'); grid.innerHTML = ''; PK.rng = null;
   const vkey = [view.s, view.n, view.w, view.e].map((x) => Math.round(x * 2) / 2).join(',');
   // Only fetch what you can see (plus a screen ahead); fast servers get more parallel requests than slow ones
@@ -6534,7 +6536,9 @@ function openPicker(fam = PK.fam) {
 // same hour (NASA GIBS): real land, cloud tops by day, city lights at night. Temps sit on top only where the satellite
 // saw water, in the Classic colors (purple below the scale, dark red above). Outside GOES-East's view, the old look.
 function pkPhoto(fam, it, v, aspect) {
-  if (fam === 'chl' || !it.t || !clsEast((v.w + v.e) / 2)) return null;
+  if (fam === 'chl' || !(it.t || it.s?.comp) || !clsEast((v.w + v.e) / 2)) return null;
+  // v339 (UAT R23-04): a composite (1/3/7-day) sits on the newest early-afternoon picture
+  if (!it.t) { const n = new Date(), d = isoDate(n); it = { ...it, day: n.getUTCHours() * 60 + n.getUTCMinutes() >= 17 * 60 + 40 ? d : addDays(d, -1) }; it.t = `${it.day}T17:00:00Z`; }
   const R = 6378137, d = Math.PI / 180, W = 320, H = Math.round(W * aspect);
   const t = it.fam === 'goes' ? it.t : `${it.day}T17:00:00Z`;   // a daily card: the early afternoon picture of that day
   return `${GIBS}wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=GOES-East_ABI_GeoColor&CRS=EPSG:3857&BBOX=${Math.round(v.w * d * R)},${Math.round(merc(v.s) * R)},${Math.round(v.e * d * R)},${Math.round(merc(v.n) * R)}&WIDTH=${W}&HEIGHT=${H}&FORMAT=image/jpeg&TIME=${clsImgTime(t)}`;
@@ -6798,7 +6802,7 @@ function drawThumbsAll(list) {
   const fam = PK.fam === 'goes' ? 'sst' : PK.fam, p = PRODUCTS[fam], lt = LUTS[fam];
   if (!PK.rng) return;
   // temp cards over a coast we frame use that coast's fixed scale (or the range you set there), like the tiles do
-  const cls = fam === 'sst', V0 = PK.view, R0 = cls && clsRegionAt(L.latLng((V0.s + V0.n) / 2, (V0.w + V0.e) / 2));
+  const cls = fam === 'sst', R0 = cls && clsRegionAt(PK.ctr || map.getCenter());
   const rng = R0 ? (clsRanges()[R0.id] || R0.sc) : PK.rng;
   const V = PK.view, y0 = merc(V.s), y1 = merc(V.n);
   for (const it of list) {
@@ -9566,7 +9570,8 @@ function clsImgSync(g) {
     { pane: 'clsbg', maxNativeZoom: 7, maxZoom: 16, opacity: 1, crossOrigin: true, attribution: 'NASA GIBS / NOAA GOES-East' });
   nl.t = t; nl.addTo(map);
   const old = clsImgLayer; clsImgLayer = nl;
-  if (old) nl.once('load', () => map.removeLayer(old)), setTimeout(() => { if (map.hasLayer(old) && clsImgLayer !== old) map.removeLayer(old); }, 4000);
+  // v339 (UAT R23-03): the last picture stays until the new one has loaded (it used to go after 4 s, loaded or not); anything older goes then too
+  if (old) { (nl._olds = (old._olds || []).concat(old)); old._olds = null; nl.once('load', () => { for (const o of nl._olds || []) if (map.hasLayer(o)) map.removeLayer(o); nl._olds = null; }); setTimeout(() => { for (const o of nl._olds || []) if (map.hasLayer(o) && clsImgLayer !== o) map.removeLayer(o); }, 20000); }
 }
 function clsSaveRange() {
   const g = PG(); if (!g?.classic || !S.clsReg || !S.range[S.prod]) return;
