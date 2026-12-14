@@ -6,7 +6,7 @@
 //   1  day 0 (6 h+ after it ends)             "Your Breakline Trial Has Ended"
 //   2  day 2                                  "Quick Question About Breakline" (skipped if they already got the old one)
 //   3  day 4 to 10, only if their water shows up (Florida ports: sailfish)
-//   4  day 12                                 "Three Things Most People Miss In Breakline"
+//   4  day 12                                 "Four Things Most People Miss In Breakline" (3-D bottom added 12-14)
 //   5  day 25, with a personal single-use 10% off code    "Should I Stop Emailing You?"
 // Each goes out 9-11 AM their time (step 3: 9 AM-5 PM), never on New Year's Day, at least 40 h apart. Each person is claimed
 // (lapse_step moved on) before the email goes out, so overlapping runs can't double send.
@@ -79,12 +79,13 @@ export function lapseMessage(step, u, extra = {}) {
       `The biggest patch is ${w.m.dist} miles at ${w.m.brg}° from ${w.port}. Subscribe and the chart opens right on it, with the ranked spots and the reasons for each.`,
       { btn: 'Show me the water', href: `${APP}?at=${w.m.lat},${w.m.lon}` }, { small: `Data: ${w.m.asof}. Not for navigation.` }];
   } else if (step === 4) {
-    subject = 'Three Things Most People Miss In Breakline';
+    subject = 'Four Things Most People Miss In Breakline';
     blocks = ['Most people try Breakline for the water temps and never get to the parts that save the most fuel:',
       { list: ['Where to fish: Breakline ranks the spots inside your run by temp, breaks, color and depth, with the reason for each',
         `Good-day alerts: an email when the water lines up off ${port || 'your port'}, so you know which days are worth the run`,
+        '3-D bottom: see the ledges, humps and canyon walls under any spot in 3-D before you make the run',
         `Ask Breakline: ask "where should I go tomorrow for ${fish || 'my fish'}?" and get a heading and a distance`] },
-      'All three come back the minute you subscribe.', { btn: 'Keep Breakline', href: APP }];
+      'All four come back the minute you subscribe.', { btn: 'Keep Breakline', href: APP }];
   } else {
     const code = extra.code;
     subject = 'Should I Stop Emailing You?';
@@ -192,12 +193,12 @@ export async function runLapse({ dry = false, at } = {}) {
 }
 
 // every email to our own inbox, for a sample person: Jake, Oregon Inlet, yellowfin; plus Email 3 for Jupiter Inlet (sailfish)
-export async function lapsePreview() {
+export async function lapsePreview(only) {
   const u = { first_name: 'Jake', port: 'Oregon Inlet', species: 'yellowfin', max_run: 60, founding: true, trial_end: '2027-01-01T05:00:00Z' };
   const sent = [], none = [];
-  const go = async (step, uu, extra) => { const m = lapseMessage(step, uu, extra); await sendEmail({ to: [REPLY], subject: `[Preview ${step}] ${m.subject}`, html: m.html, text: m.text, from: FROM, reply_to: REPLY }); sent.push(`${step}: ${m.subject}`); };
+  const go = async (step, uu, extra) => { if (only != null && step !== only) return; const m = lapseMessage(step, uu, extra); await sendEmail({ to: [REPLY], subject: `[Preview ${step}] ${m.subject}`, html: m.html, text: m.text, from: FROM, reply_to: REPLY }); sent.push(`${step}: ${m.subject}`); };
   for (const s of [0, 1, 2]) await go(s, u);
-  for (const uu of [u, { ...u, port: 'Jupiter Inlet', species: 'mahi' }]) {
+  if (only == null || only === 3) for (const uu of [u, { ...u, port: 'Jupiter Inlet', species: 'mahi' }]) {
     const w = await water(uu); if (w.skip) none.push(`${uu.port}: ${w.skip}`); else await go(3, uu, { w });
   }
   await go(4, u, { fish: await fishName(u) });

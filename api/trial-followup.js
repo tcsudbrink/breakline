@@ -139,7 +139,7 @@ export async function POST(request) {
     if (qs.get('job') === 'founding') return json(await runFounding(qs));
     if (qs.get('job') === 'welcome') return json(await runWelcome(qs));
     // ?job=lapse&preview=1: every email of the trial-ended flow to our inbox. &dry=1[&at=ISO]: who would get what (sends nothing)
-    if (qs.get('job') === 'lapse') return json(qs.get('preview') ? await lapsePreview() : await runLapse({ dry: true, at: qs.get('at') || undefined }));
+    if (qs.get('job') === 'lapse') return json(qs.get('preview') ? await lapsePreview(qs.get('step') ? +qs.get('step') : undefined) : await runLapse({ dry: true, at: qs.get('at') || undefined }));
     if (qs.get('job') === 'outlook') {
       const force = qs.get('force'), only = qs.get('only');
       if (force && (!only || !['good', 'daily', 'weekly', 'monthly', 'quarterly', 'wrapped'].includes(force))) return json({ error: 'force needs a kind and only=<user id>' }, 400);
