@@ -75,7 +75,7 @@ export function lapseMessage(step, u, extra = {}) {
   } else if (step === 3) {
     const w = extra.w, nm = w.sp.label.toLowerCase();
     subject = `${w.sp.label} Water Is Inside Your Run From ${w.port}`;
-    blocks = [`Breakline still checks the water off ${w.port}. This morning there is ${w.m.nm2.toLocaleString()} square nautical miles of ${w.sp.best[0]}-${w.sp.best[1]}°F water, the ${nm} sweet spot,${w.onBreak ? ' sitting on temp breaks' : ''} in 20+ fathoms inside your ${w.run} mile run.`,
+    blocks = [`Breakline still checks the water off ${w.port}. Today there is ${w.m.nm2.toLocaleString()} square nautical miles of ${w.sp.best[0]}-${w.sp.best[1]}°F water, the ${nm} sweet spot,${w.onBreak ? ' sitting on temp breaks' : ''} in 20+ fathoms inside your ${w.run} mile run.`,
       `The biggest patch is ${w.m.dist} miles at ${w.m.brg}° from ${w.port}. Subscribe and the chart opens right on it, with the ranked spots and the reasons for each.`,
       { btn: 'Show me the water', href: `${APP}?at=${w.m.lat},${w.m.lon}` }, { small: `Data: ${w.m.asof}. Not for navigation.` }];
   } else if (step === 4) {
@@ -99,15 +99,16 @@ export function lapseMessage(step, u, extra = {}) {
 
 // ---------- the 10% code (single use, first year only, made the moment Email 5 goes out) ----------
 const COUPON = 'comeback10';
+const SV = { 'Stripe-Version': '2026-09-30.endive' };   // same version and call shape as the gift codes in _gift.js
 const ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const codeFor = (id) => 'BACK' + [...crypto.createHmac('sha256', env.SUPABASE_SECRET_KEY || 'x').update(`lapse|${id}`).digest()].slice(0, 6).map((b) => ABC[b % ABC.length]).join('');
 async function comebackCode(id) {
   const code = codeFor(id);   // 10 characters, so it can't be mistaken for a 12-character gift code
-  const have = (await stripe('promotion_codes', { code, limit: 1 }, 'GET')).data?.[0];
+  const have = (await stripe('promotion_codes', { code, limit: 1 }, 'GET', SV)).data?.[0];
   if (have) return code;
-  await stripe('coupons', { id: COUPON, percent_off: 10, duration: 'once', name: 'Come back: 10% off the first year', metadata: { lapse: '1' } })
+  await stripe('coupons', { id: COUPON, percent_off: 10, duration: 'once', name: 'Come back: 10% off the first year', metadata: { lapse: '1' } }, 'POST', SV)
     .catch((e) => { if (!/already exists/i.test(e.message)) throw e; });
-  await stripe('promotion_codes', { coupon: COUPON, code, max_redemptions: 1, metadata: { lapse: '1', user_id: id } }, 'POST', { 'Idempotency-Key': `lapse-${id}` });
+  await stripe('promotion_codes', { promotion: { type: 'coupon', coupon: COUPON }, code, max_redemptions: 1, metadata: { lapse: '1', user_id: id } }, 'POST', { ...SV, 'Idempotency-Key': `lapse-${id}` });
   return code;
 }
 
