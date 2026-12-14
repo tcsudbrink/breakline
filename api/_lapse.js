@@ -22,8 +22,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const portName = (p) => String(p || '').replace(/\s*\(.*\)\s*$/, '').trim();
 
 // Florida ports (Tyler: "if they say somewhere in Florida do sailfish"): east of Orange Beach AL, west of Bimini, south of
-// the Georgia line (St. Marys on the Atlantic side, 31N in the panhandle)
-export const inFlorida = (lat, lon) => lat > 24.3 && lon > -87.5 && lon < -79.95 && (lon < -82.2 ? lat < 31.0 : lat < 30.71);
+// the Georgia line (Fernandina, 30.71N, is Florida; St. Simons, 31.1N, is not; 31N in the panhandle)
+export const inFlorida = (lat, lon) => lat > 24.3 && lon > -87.5 && lon < -79.95 && (lon < -82.2 ? lat < 31.0 : lat < 30.75);
 
 // ---------- the emails ----------
 const PLANS_LINES = ['Pro: $100 a year. Every chart, Where to fish and the good-day alerts', 'Pro + AI: $200 a year. Everything in Pro, plus Ask Breakline'];
