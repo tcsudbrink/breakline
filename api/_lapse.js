@@ -165,7 +165,7 @@ export async function runLapse({ dry = false, at } = {}) {
     if (!u.email) continue;
     const nx = nextFor(u, t);
     if (nx.wait) { out.waiting[nx.wait] = (out.waiting[nx.wait] || 0) + 1; continue; }
-    if (dry) { out.sent.push({ first: u.first_name, step: nx.step, port: u.port, trial_end: u.trial_end }); continue; }
+    if (dry) { out.sent.push({ step: nx.step, trial_end: u.trial_end }); continue; }   // public endpoint: no names or emails
     if (out.sent.length >= 20) break;
     try {
       if (nx.step === 3) {
