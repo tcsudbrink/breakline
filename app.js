@@ -12084,6 +12084,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
 // ---------- v205/v256: first-time tour. It opens each page on their own water and says what they're looking at and why it
 // matters (Tyler 2026-12-11). Runs once on each device for a new account; Settings > Show me around replays it ----------
 {
+  const show3D = () => { prod('bottom')(); const c = map.getCenter(); load3D().then(() => { if (el && STEPS[i][0] === '@3d') open3D(c.lat, wrapLon(c.lng), '', tx('Chart center')).then(() => el?.querySelector('.tour-card [data-d="1"]')?.focus({ preventScroll: true })); }, () => {}); };   // the 3-D view takes focus; Next keeps it
+  const shut3D = () => window.BL3D?.close();
   const prod = (k) => () => { const b = document.querySelector(`.prod[data-prod=${k}]`); if (S.prod !== k || S.weedOnly) b.onclick(); if (k === 'fish') setFishCollapsed(true); };
   // [what to ring, title, what you're looking at, why it matters, what to open]; a step that opens something leaves the chart undimmed
   const STEPS = [
@@ -12094,6 +12096,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     ['.prod[data-prod=ssh]', 'Altimetry', 'The height of the sea. Red is high, usually a warm eddy. Blue is low, usually a cold one.', 'Eddies are slow spinning pools of water miles wide. Their edges carry strong current and good breaks, and this chart sees them through clouds.', prod('ssh')],
     ['.prod[data-prod=cur]', 'Currents', 'The colors are how fast the surface water is moving. The arrows are which way.', 'Bait stacks up where current runs into a canyon, ledge or wreck. It also tells you which way you will drift.', prod('cur')],
     ['.prod[data-prod=bottom]', 'Bottom', 'The shape of the sea floor: canyons, ledges and humps.', 'Structure holds bait. The best spots are often where a ledge or canyon sits under a temperature or color edge.', prod('bottom')],
+    // v337 (Tyler: "show the 3D bottom mapping during the tutorial"): opens the real 3-D view on their water; the card floats over it and they can turn it
+    ['@3d', '3-D bottom', "This is the sea floor under your chart in 3-D. Drag to turn it, and pinch or scroll to zoom. Open it any time with the mountain button at the top right of the chart, or from any spot you tap.", 'Ledges, humps and canyon walls are much easier to see in 3-D, so you know the shape of the bottom before you get there.', show3D],
     ['.prod[data-prod=wx]', 'Weather', 'The wind and wave forecast. Use the arrows at the top to step ahead in time.', 'It decides if you go at all. Wind blowing against the current makes the seas steeper. Check the official marine forecast before you leave.', prod('wx')],
     ['.lg-i', 'Not sure what a chart means?', 'Every chart has this i button. It explains the chart and what to look for.', 'There are more charts along the bar, like hourly temps, weedlines and bottom temperature. You can learn each one when you need it.', () => {}],
     ['@fish', 'Where to fish', 'Pick a fish, and Breakline scores the water you can reach from 0 to 100. The numbered circles are the best spots. The arrows step through them.', "It weighs temperature, edges, depth and current together, so you don't have to compare the charts yourself.", prod('fish')],
@@ -12106,7 +12110,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   ];
   let i = 0, el = null, was = null, run = 0;
   const end = (done) => {
-    if (!el) return; el.remove(); el = null; clearTimeout(run); store.set('tour', 1); removeEventListener('resize', show); removeEventListener('keydown', key);
+    if (!el) return; if (STEPS[i][0] === '@3d') shut3D(); el.remove(); el = null; clearTimeout(run); store.set('tour', 1); removeEventListener('resize', show); removeEventListener('keydown', key);
     PN_HOOK.touring = false; USE_HOOK.tour?.(done === true ? 'finished' : `left at ${i + 1} of ${STEPS.length}: ${STEPS[i][1]}`);
     if (done === true) { prod('fish')(); if (innerWidth <= 1024) PN_HOOK.setup?.(true); else setFishCollapsed(false); }
     else if (was && (was.weed !== !!S.weedOnly || was.prod !== S.prod)) document.querySelector(`.prod[data-prod=${was.weed ? 'weed' : was.prod}]`)?.onclick();   // stopped early: back to the chart they had
@@ -12116,6 +12120,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     if (e.key === 'Escape') end(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1);
   };
   const go = (d) => {
+    if (STEPS[i]?.[0] === '@3d') shut3D();
     i += d; if (i >= STEPS.length) { i = STEPS.length - 1; end(true); return; }
     i = Math.max(0, i); show(); clearTimeout(run);
     // v261 (round 18: chart a card behind, rings on the wrong button): load sooner, and keep re-measuring while the page and the pick bar settle
@@ -12128,7 +12133,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     const q = (s) => { const b = document.querySelector(s)?.getBoundingClientRect(); return b?.width ? b : null; };
     if (sel === 'map') { const m = map.getContainer().getBoundingClientRect(), w = Math.min(150, m.width * 0.4); r = { left: m.left + m.width / 2 - w / 2, top: m.top + m.height * (phone ? 0.28 : 0.42) - w / 2, width: w, height: w }; }
     else if (sel) { const s = sel === '@fish' ? '.prod[data-prod=fish]' : sel; if (/prod/.test(s)) document.querySelector(s)?.scrollIntoView({ block: 'nearest', inline: 'center' }); r = q(s) || (sel === '#pbWhy' ? q('#pickBar') : null); }   // v261: never the Where to fish button for Why here; no ring until the pick bar is up
-    hole.hidden = !r; el.classList.toggle('dim', !r); el.classList.toggle('live', !!live);
+    const v3 = sel === '@3d';
+    hole.hidden = !r; el.classList.toggle('dim', !r && !v3); el.classList.toggle('live', !!live); el.classList.toggle('v3', v3);
     const P = 6;
     if (r) {
       const l = Math.max(2, r.left - P), t = Math.max(2, r.top - P), R = Math.min(innerWidth - 2, r.left + r.width + P), B = Math.min(innerHeight - 2, r.top + r.height + P);
@@ -12140,7 +12146,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
       card.querySelector('[data-d="1"]').focus({ preventScroll: true });
     }
     const c = card.getBoundingClientRect(); let x = (innerWidth - c.width) / 2, y = (innerHeight - c.height) / 2;
-    if (live && phone) {                     // the chart stays in view: the card sits low, on top of whatever is above the buttons it points at
+    if (v3) { x = phone ? 12 : innerWidth - c.width - 16; y = phone ? innerHeight - c.height - (q('#b3d footer')?.height ?? 150) - 10 : 70; }   // over the 3-D view, clear of its title and its buttons
+    else if (live && phone) {                     // the chart stays in view: the card sits low, on top of whatever is above the buttons it points at
       const low = Math.min(...['#legend', '#pickBar', '#rail'].map(q).filter((b) => b && b.top > innerHeight * 0.35).map((b) => b.top), innerHeight);
       y = Math.max(12, (sel === 'map' ? q('#rail')?.top ?? innerHeight : Math.min(low, sel === '.lg-i' || sel === '#pbWhy' ? r?.t ?? low : low)) - 10 - c.height);
     } else if (r) {

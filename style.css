@@ -1256,3 +1256,6 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 .lg-cls.on { color: #04121d; background: var(--accent); border-color: var(--accent); }
 .lg-cls::after { content: ''; position: absolute; inset: -8px -4px; }   /* v328: a finger-sized tap target */
 
+
+/* v337: the tour's 3-D step - the 3-D view stays live under the card, so they can turn it */
+#tour.v3 { pointer-events: none; } #tour.v3 .tour-card { pointer-events: auto; }
