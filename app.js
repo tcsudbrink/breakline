@@ -1075,7 +1075,7 @@ function covers(g, res, cells) {
   // prefetched snapshot: good until you zoom in past 8. v341 (Tyler: "1-day composite... delayed movement"): hourly temps
   // and the composites only exist as that saved copy, so there is nothing sharper to fetch: every pan past zoom 8 used
   // to rebuild the whole composite (up to 28 satellite looks) and freeze the chart
-  if (w.pre) return inside && (map.getZoom() <= 8 || !!w.only);
+  if (w.pre) return inside && (map.getZoom() <= 8 || !!w.only || !!g.comp || (g === S.data[S.prod] && savedOnlyProd(S.prod)));
   return inside && w.stride <= Math.max(1, want.stride * 1.5) && w.stride * 4 >= want.stride;
 }
 
@@ -3433,6 +3433,7 @@ async function gtDepth(win) {
 }
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
+if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ S, map, covers, PRODUCTS, curSrc });   // local testing only
 async function fillDepth(g, win) {
   const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
   const d = g.dlat, e = g.dlon, j0 = Math.ceil((g.lat0 - win.s) / d - 1e-6), i0 = Math.ceil((g.lon0 - win.w) / e - 1e-6);
