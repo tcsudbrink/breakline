@@ -12,8 +12,11 @@ and the app won't sell to someone with a website plan or gift.
 |---|---|---|
 | Product id (both stores) | `breakline_pro_yearly` | `breakline_pro_ai_yearly` |
 | Length | 1 year | 1 year |
-| US price | $99.99, or $100 if offered | $199.99, or $200 if offered |
+| US price | $100.00, same as the website | $200.00, same as the website |
 | Google base plan id | `yearly` | `yearly` |
+
+Website, Google and Apple all charge the same US price. Google rounds a bulk price to $99.99 / $199.99, so set the US row by hand.
+Google: both plans made and activated 2026-12-15. Apple: not made yet; choose the $100.00 and $200.00 price points.
 
 The app itself is listed as **Free** on both stores. "Paid" means paying before the download, which would block the trial.
 Product ids can never be reused once made, even after deleting, so copy them exactly.
@@ -30,6 +33,8 @@ No free trial or intro offer in the stores: the 5-day trial already runs in the 
    store credentials it asks for, import both products, and put both in one **current** offering as two packages.
    For Google this is a service account key file (guide: revenuecat.com/docs/service-credentials/creating-play-service-credentials). It can take up to 36 hours to start working, so do it early.
    Restore behavior: transfer to the new app user id (the default).
+   Done 2026-12-15: project, Android app, both Google products, and the `default` offering (packages `pro_yearly`, `pro_ai_yearly`).
+   No entitlements needed: the server reads subscriptions. Google Cloud project, service account and Play Console access (Breakline only) are done too. Key file uploaded, credentials valid, both products Published, Google real-time notifications connected and tested 2026-12-15. Still to do: the iOS app and its products.
 4. **RevenueCat webhook:** `https://www.breaklinefishing.com/api/account?op=store-hook`, all events, production and sandbox,
    with an Authorization header value Tyler makes up (long and random).
 5. **Vercel env (Tyler pastes):** `REVENUECAT_SECRET_KEY` (RevenueCat secret API key, v1) and `REVENUECAT_WEBHOOK_AUTH` (the same header value). Redeploy.
