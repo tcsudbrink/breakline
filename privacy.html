@@ -52,14 +52,16 @@
 <h2 id="collect">1. What we collect</h2>
 <table>
   <tr><th>What</th><th>Why</th></tr>
-  <tr><td><b>Account details</b>: first and last name, email, phone number, home port and password, plus anything you choose to tell us when you sign up. Your password is stored scrambled (hashed) by our sign-in provider; we can't see it.</td><td>To create your account, sign you in, send account emails and contact you about your account.</td></tr>
+  <tr><td><b>Account details</b>: first and last name, email, phone number, home port and password, plus anything you choose to tell us when you sign up. Your password is stored scrambled (hashed) by our sign-in provider; we can't see it.</td><td>To create your account, sign you in, and contact you about your account, your trial and Breakline (see Emails below).</td></tr>
   <tr><td><b>Your fishing data</b>: saved spots (position, name, notes, Loran TDs, water temp and depth at save time), routes, app settings and home ports, water alerts, and crew membership.</td><td>To sync them across your devices, run the alerts you set up, and share with your crew when you choose to.</td></tr>
   <tr><td><b>Trips and catches</b> (only if you use Track my day): the GPS track of the trip, stops and turns, fish you log with their position, time and water conditions, and your notes.</td><td>To show your history and tune your fishing picks to how you fish. We also use them, without your name or account attached, to improve Breakline's picks for everyone. Your tracks, spots and catches are never shown to other users.</td></tr>
-  <tr><td><b>Location</b> (only when you turn it on): your device's position, speed and heading.</td><td>To show your boat on the chart, navigate to a spot and mark a man-overboard point. It stays on your device unless you record a trip, share your position with a crew, or ask Ask Breakline about where you are (then your current position, speed and heading go with that question so it can read the water around you).</td></tr>
+  <tr><td><b>Precise location</b> (only when you turn it on): your device's GPS position, speed and heading. The phone apps read it only while you have Breakline open; they don't ask for background location.</td><td>To show your boat on the chart, navigate to a spot and mark a man-overboard point. It stays on your device unless you record a trip, log a catch, save a spot, share your position with a crew, or ask Ask Breakline about where you are (then your current position, speed and heading go with that question so it can read the water around you).</td></tr>
   <tr><td><b>Notifications</b> (only if you turn them on in Settings &gt; Notifications on a device): a push token for that device from Apple Push Notification service (iPhone), Firebase Cloud Messaging (Android) or your browser's Web Push service, plus the device type. A push token identifies the device to the push service, not to us or to other apps.</td><td>To send the water alerts and reports you chose to that device. The token is deleted when you turn notifications off, delete your account, or the push service tells us it is no longer valid.</td></tr>
   <tr><td><b>Subscription status</b>: your plan, renewal date, where you bought it (our website, the App Store or Google Play), and Stripe customer and subscription IDs.</td><td>To know whether your account has access. Your card details go straight to Stripe, Apple or Google; we never see or store your card number.</td></tr>
   <tr><td><b>How you found us</b>: ad and campaign tags in the link you arrived from (for example utm_source, a Google Ads click ID or a Facebook click ID), the referring site and the first page you landed on. These are kept in your browser and saved to your account when you sign up.</td><td>To learn which ads and sources bring customers.</td></tr>
-  <tr><td><b>Usage and performance</b>: which charts and tools you open, the general area the chart is showing (the nearest port and a position rounded to about 6 miles, not your device's location), how long you use the app, how long charts take to load, and error messages. Tied to your account when you're signed in; kept 90 days.</td><td>To see which features get used, where to add coverage, and to find and fix slow or broken charts.</td></tr>
+  <tr><td><b>Usage and performance</b>: which charts and tools you open, the general area the chart is showing (the nearest port and a position rounded to about 6 miles, not your device's location), how long you use the app, how long charts take to load, and error messages. Tied to your account when you're signed in. The detailed log is kept 90 days. A daily summary (times opened, minutes used, charts viewed, nearest ports looked at and time of day) is kept while you have an account.</td><td>To see which features get used, where to add coverage, to find and fix slow or broken charts, and to build your year-end Breakline Wrapped.</td></tr>
+  <tr><td><b>Feedback</b> you send us: your message, name and email, the page you sent it from, and your device type and IP address.</td><td>To answer you, fix problems and stop spam.</td></tr>
+  <tr><td><b>Gifts</b> (website only): the names and note you type for the gift card, and the buyer's email.</td><td>To make the gift card, email the code to the buyer and help if something goes wrong.</td></tr>
   <tr><td><b>Ask Breakline</b> (Pro + AI and the free trial): how many questions you ask each day, and a log of each question, the chart readings the assistant looked up and the answer it gave, tied to your account and kept 90 days. The chat on your screen is gone when you start a new chat or close the app.</td><td>To apply the daily question allowance, and to see how the assistant is used and where its answers fall short, so we can improve it and the app.</td></tr>
   <tr><td><b>Technical data</b>: IP address, browser and device type, and request logs kept by our hosting provider.</td><td>To run, secure and troubleshoot the service.</td></tr>
 </table>
@@ -70,11 +72,11 @@
 <ul>
   <li><b>Supabase</b>: database and sign-in (account details, fishing data, trips, catches, alerts, crews).</li>
   <li><b>Vercel</b>: website and app hosting, and server functions (request logs, and data passing through our servers).</li>
-  <li><b>Stripe</b>: payments and subscription billing.</li>
+  <li><b>Stripe</b>: payments, subscription billing and gift purchases made on our website.</li>
   <li><b>Apple, Google Play and RevenueCat</b> (if you subscribe inside a phone app): Apple or Google takes the payment. RevenueCat checks the purchase for us. It receives your Breakline account ID (not your name or email), the purchase record, and basic device and app details.</li>
   <li><b>Anthropic</b> (if you use Ask Breakline): your questions, the chart readings and picks the assistant looks up, and the app details it needs to answer (today's date, your home port, selected species and the area the map is showing, plus your boat's position, speed and heading only when you ask about where you are and My location is on). Anthropic processes this to generate answers under its commercial terms, doesn't use it to train its models, and may keep it for a limited time for safety and abuse monitoring. We keep a log of your questions and the assistant's answers for 90 days (see above) to improve Ask Breakline; it's only seen by us.</li>
-  <li><b>Resend</b>: sending account emails, password resets and water alerts.</li>
-  <li><b>Zoho Mail</b>: our own inbox, where new sign-up notices and your emails to us arrive.</li>
+  <li><b>Resend</b>: sending our emails: account emails, alerts, reports, and trial and follow-up emails.</li>
+  <li><b>Zoho Mail</b>: our own inbox, where new sign-up notices, feedback and your emails to us arrive.</li>
   <li><b>Apple, Google (Firebase Cloud Messaging) and browser push services</b> (if you turn on notifications): the push token and the text of each notification, to deliver it to your device.</li>
   <li><b>Cloudflare</b>: delivers our processed chart tiles (breakline-tiles.tcsudbrink.workers.dev). Requests carry normal web information like your IP address and the map area being loaded, but no account details.</li>
   <li><b>Open-Meteo</b>: wind, wave and weather forecasts. Your device sends it the position being forecast, rounded to about half a mile (0.01 degree), with no account details.</li>
@@ -88,16 +90,23 @@
 <p>We may also disclose information if the law requires it, to protect someone's safety, or as part of a sale or transfer of the business (in which case this policy would continue to apply to your information).</p>
 
 <h2 id="email">3. Emails</h2>
-<p>We send account emails (confirming your email, password resets, sign-in links) and, if you set them up, water alerts. You can turn alerts off in the app. If your free trial ends without a subscription, we send one short email asking why, so we can make Breakline better; replying is optional. We don't send marketing emails today; if we ever do, you'll be able to unsubscribe from them.</p>
+<p>We send these emails:</p>
+<ul>
+  <li><b>Account emails</b>: confirming your email, password resets, sign-in links and billing notices.</li>
+  <li><b>Alerts and reports</b>: water alerts you set up, good-day alerts, and weekly, monthly, quarterly and year-end reports. Good-day alerts and most reports are on to start with. Turn any of them on or off in the app under Alerts &amp; reports, or use the link at the bottom of the email.</li>
+  <li><b>Trial and follow-up emails</b>: a check-in after you sign up, a note about the water near your port during your trial, and a few emails around the end of your trial that may include an offer to subscribe. The trial-ended emails have a link to stop them. You can stop any of these by replying or emailing us.</li>
+</ul>
+<p>We don't sell or rent your email address or phone number, or give them to anyone for their own marketing.</p>
 
 <h2 id="keep">4. How long we keep it</h2>
-<p>We keep your account and fishing data while you have an account. When you delete your account, we delete your profile, spots, routes, trips, catches, alerts and crew data from our database, and they drop out of our backups within about 30 days. We keep billing records for as long as tax and accounting law requires.</p>
+<p>We keep your account and fishing data while you have an account. When you delete your account, we delete your profile, spots, routes, trips, catches, alerts and crew data from our database, and they drop out of our backups within about 30 days. Feedback you sent us, emails between us, and a short log of emails that bounced or were marked as spam aren't deleted automatically; ask us and we'll delete those too. We keep billing records for as long as tax and accounting law requires.</p>
 
 <h2 id="choices">5. Your choices and rights</h2>
 <ul>
   <li><b>See, fix or export</b>: you can see and edit most of your information in the app. Email us for a copy of everything we hold about you.</li>
   <li><b>Delete</b>: in the app, tap <b>Settings</b>, then <b>Delete my account</b>. It cancels a subscription bought on our website and deletes your account and data right away. Cancel a subscription bought in the App Store or Google Play in your phone's subscription settings. You can also email <a href="mailto:info@breaklinefishing.com">info@breaklinefishing.com</a> from your account's email address and we'll do it for you.</li>
   <li><b>Location</b>: turn location off in the app or in your device settings at any time.</li>
+  <li><b>Emails</b>: turn alerts and reports off in the app, use the link at the bottom of the email, or ask us to stop.</li>
   <li><b>Notifications</b>: turn them off in Settings &gt; Notifications in the app, or in your device settings, at any time.</li>
   <li><b>Ad measurement</b>: you can block third-party cookies or use your browser's privacy controls.</li>
 </ul>
