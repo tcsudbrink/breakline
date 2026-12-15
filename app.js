@@ -680,7 +680,17 @@ const $ = (id) => document.getElementById(id);
 // v153 (round 4: "the retry toast still doesn't clear"): a "tap to try again" note now always goes away by itself
 // after 12 s, whatever else is loading; the same failure isn't shown again for 90 s after that (a pan used to re-run
 // the load and put it straight back); and "Trying again…" clears itself too if nothing replaces it.
-const ST = { t: 0, quiet: {} };
+const ST = { t: 0, quiet: {}, mute: new Set() };
+// v341 (Tyler: the composite box "should have an x where you minimize it or get rid of it"): every note has an x on its
+// right end. Closing one hides it and keeps that kind of note (same words, any numbers) away for the rest of the visit.
+const muteKey = (m) => String(m).replace(/[\d.,%]+/g, '#');
+{ const el = document.getElementById('status');
+  if (el) el.addEventListener('click', (e) => {
+    const r = el.getBoundingClientRect(); if (e.clientX < r.right - 30) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (el.textContent && !/…$/.test(el.textContent)) ST.mute.add(muteKey(el.textContent));
+    clearTimeout(ST.t); el.hidden = true; el.textContent = ''; el.onclick = null; el.classList.remove('retry', 'err');
+  }, true); }
 // v197/v198: connection state. navigator.onLine only knows about the network interface; NET.down is set by a real check
 // (netCheck, near the offline banner) that runs at load, every 60 s, and right after any request fails outright
 const NET = { down: false, t: null, soon: null, busy: false, raw: window.fetch.bind(window), rects: [] };
@@ -693,6 +703,7 @@ const status = (msg, err, retry) => {
   // offline banner (the banner already says why)
   if (err && msg && netOff() && !/offline|signal/i.test(msg)) return;
   if (retry && msg && (ST.quiet[msg] || 0) > Date.now()) return;
+  if (msg && !err && ST.mute.has(muteKey(msg))) return;   // v341: closed with its x
   // v246: what a chart had to say meanwhile ("No hourly satellite temps here") waits its turn instead of getting lost
   if (ST.hold > Date.now() && msg !== ST.holdMsg && (!msg || !/…$/.test(msg))) ST.next = msg ? [S.prod, msg, err, retry] : null;
   if (ST.hold > Date.now() && !(err && msg) && msg !== ST.holdMsg) return;      // v230: the home port note isn't wiped by a chart finishing
@@ -1061,7 +1072,10 @@ function covers(g, res, cells) {
     (b.getWest() >= w.w || w.w <= WORLD.w) && (b.getEast() <= w.e || w.e >= WORLD.e);
   // not too coarse for this zoom, and not wastefully fine after zooming way out
   if (w.static) return inside;
-  if (w.pre) return inside && map.getZoom() <= 8;       // prefetched snapshot: good until you zoom in past 8
+  // prefetched snapshot: good until you zoom in past 8. v341 (Tyler: "1-day composite... delayed movement"): hourly temps
+  // and the composites only exist as that saved copy, so there is nothing sharper to fetch: every pan past zoom 8 used
+  // to rebuild the whole composite (up to 28 satellite looks) and freeze the chart
+  if (w.pre) return inside && (map.getZoom() <= 8 || !!w.only);
   return inside && w.stride <= Math.max(1, want.stride * 1.5) && w.stride * 4 >= want.stride;
 }
 
@@ -2894,7 +2908,7 @@ async function loadGridLive(prod) {
   // v167: global daily tiles first when the flag is on (any other answer falls through to the path below, unchanged)
   if (!p.hourly && !(p.zlev && S.zlev)) { try { const gt = await gtForProd(prod, win); if (gt) return gt; } catch (e) { console.warn('global tiles', e); } }
   // zoomed out over a prefetched zone: the hourly snapshot on our own CDN (about a second)
-  try { const pg = await preForView(prod); if (pg) return pg; } catch (e) { console.warn('prefetch', e); }
+  try { const pg = await preForView(prod); if (pg) { if (savedOnlyProd(prod)) pg.win = { ...pg.win, only: true }; return pg; } } catch (e) { console.warn('prefetch', e); }
   if (prod === 'goes') {
     const old = goesHours()[0];
     { const c = map.getCenter(), z = preZoneAt(c), lo = wrapLon(c.lng); if ((z && NO_HOURLY.has(z)) || (!z && (lo > -30 || lo < -165))) throw noHourly('No hourly satellite temps here: the U.S. GOES satellites only see the Americas. Use daily Temp.'); }
@@ -3027,6 +3041,7 @@ function stackComposite(fam, base, layers) {
 }
 // zone = a prefetched zone (zoomed out: stack the hourly snapshots on our CDN); otherwise fetch the window from NOAA
 async function loadComposite(fam, days, win, zone) {
+  let ck = null;
   const conv = fam === 'sst' ? SST_C : CHL, end = S.date ? `${S.date}T23:00:00Z` : null;
   let layers = [], base = null, polarN = 0;
   if (zone) {
@@ -3051,6 +3066,8 @@ async function loadComposite(fam, days, win, zone) {
     const lastDay = passes.map((k) => k.split('/')[3]).sort().pop();
     if (lastDay) pick.push(...passes.filter((k) => k.split('/')[3] > addDays(lastDay, -days)));
     if (!pick.length) return null;
+    // v341: the same hours stacked again (a pan, the picker, play) comes from memory instead of re-stacking every look
+    ck = `${fam}|${days}|${zone}|${pick.join(',')}`; if (COMP_MEMO.has(ck)) return { ...COMP_MEMO.get(ck), win };
     layers = await Promise.all(pick.map((k) => preGrid(PRE.items[k], conv))); polarN = pick.filter((k) => !k.includes('/goes/')).length;
     base = layers[0];
   } else {
@@ -3072,11 +3089,14 @@ async function loadComposite(fam, days, win, zone) {
   }
   const times = layers.flatMap((g) => g.times || []).sort(), t1 = times[times.length - 1];
   const r = stackComposite(fam, base, layers);
-  return {
+  const out = {
     nx: base.nx, ny: base.ny, lat0: base.lat0, dlat: base.dlat, lon0: base.lon0, dlon: base.dlon, v: r.v, times: [t1], date: t1.slice(0, 10),
     comp: days, looks: r.looks, coverPct: r.coverPct, win, noPolar: !polarN,
   };
+  if (ck) { COMP_MEMO.set(ck, out); if (COMP_MEMO.size > 6) COMP_MEMO.delete(COMP_MEMO.keys().next().value); }
+  return out;
 }
+const COMP_MEMO = new Map();
 
 // Depth: zoomed out, cut it from the 2-arc-minute grid shipped with the app (instant, offline);
 // zoomed in (or outside it), fetch full-resolution ETOPO for the view.
@@ -6460,9 +6480,15 @@ function updateDate() {
 function invalidateTimeData() { for (const k of ['sst', 'goes', 'chl', 'ssh', 'mld', 'cur', 'curb', 'hf', 'hf1', 'cur6', 'ftle', 'shear', 'sss', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'fish', 'ana', 'fx_sub', 'fx_bot', 'fx_plk', 'fx_clr', 'fx_frt', 'fx_sal', 'fx_ox', 'fx_oxb', 'fx_mld', 'fx_weed']) delete S.data[k]; S.geo.iso = []; S.geo.breaks = []; }
 
 // ---------- Chart picker: thumbnails of every source x day for the current view ----------
-const PK = { fam: 'sst', items: [], token: 0 };
+const PK = { fam: 'sst', items: [], token: 0, gday: null };
 function pickerItems(fam) {
   const today = S.date ? addDays(S.date, 1) : isoDate(new Date()), items = [];
+  if (fam === 'goes' && PK.gday) {
+    // v341 (Tyler: "we should allow to go back a week or more"): one Eastern day of hours from the saved archive
+    const off = 12 - +new Date(`${PK.gday}T12:00:00Z`).toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }), now = new Date().toISOString();
+    for (let h = 23; h >= 0; h--) { const t = hourAdd(`${PK.gday}T00:00:00Z`, off + h); if (t <= now) items.push({ fam, key: 'goes', t, arch: true, label: 'GOES-19 hourly', when: niceHour(t), s: { host: 'aoml', id: 'goes19SSThourly', v: 'sst', res: 0.02, asc: true } }); }
+    return items;
+  }
   if (fam === 'goes') {
     const saved = goesHours(), end = saved[saved.length - 1] || S.latestHour || hourAdd(new Date().toISOString(), -2);
     const hrs = saved.length ? saved.slice(-24).reverse() : Array.from({ length: 12 }, (_, h) => hourAdd(end, -h));
@@ -6496,6 +6522,18 @@ function pickerItems(fam) {
   const dk = (it) => (it.stale ? '' : it.day || (it.latest || it.key === 'dineof' ? '9999' : ''));   // stopped feeds go last
   return items.map((it, i) => [it, i]).sort(([a, i], [b, j]) => (!!b.s.comp - !!a.s.comp) || dk(b).localeCompare(dk(a)) || i - j).map(([it]) => it);
 }
+// v341: hourly temps go back to the start of the archive, one day at a time (only the day you pick loads)
+function pkDayRow(fam) {
+  let row = $('pkDays');
+  if (!row) { row = document.createElement('div'); row.id = 'pkDays'; $('pkGrid').before(row); }
+  row.hidden = fam !== 'goes'; if (row.hidden) return;
+  const etDay = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), today = etDay(new Date()), days = [];
+  for (let d = addDays(today, -1); d >= ARCH_START && days.length < 45; d = addDays(d, -1)) days.push(d);
+  const lbl = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  row.innerHTML = `<button data-d=""${PK.gday ? '' : ' class="on"'}>Last 24 h</button>` + days.map((d) => `<button data-d="${d}"${PK.gday === d ? ' class="on"' : ''}>${lbl(d)}</button>`).join('');
+  row.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; PK.gday = b.dataset.d || null; openPicker('goes'); };
+  row.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
 function openPicker(fam = PK.fam) {
   PK.fam = fam; const my = ++PK.token;
   $('picker').hidden = false;
@@ -6503,6 +6541,7 @@ function openPicker(fam = PK.fam) {
   document.querySelectorAll('#pkTabs button').forEach((b) => b.classList.toggle('on', b.dataset.fam === fam));
   const b = map.getBounds(), view = { s: +b.getSouth().toFixed(2), n: +b.getNorth().toFixed(2), w: +b.getWest().toFixed(2), e: +b.getEast().toFixed(2) };
   const aspect = (merc(view.n) - merc(view.s)) / ((view.e - view.w) * Math.PI / 180);
+  pkDayRow(fam);
   PK.items = pickerItems(fam); PK.view = view; PK.aspect = aspect; PK.ctr = map.getCenter();   // v339 (UAT R23-01): the region is picked at the chart's center, like the main legend
   const grid = $('pkGrid'); grid.innerHTML = ''; PK.rng = null;
   const vkey = [view.s, view.n, view.w, view.e].map((x) => Math.round(x * 2) / 2).join(',');
@@ -6690,10 +6729,11 @@ async function preGoesZone(zone, main = true) {
     if (!S.hour && main) S.latestHour = pick[pick.length - 1].split('/')[2];
     return { ...last, v, raw: last.v, times: pick.map((k) => k.split('/')[2]), clearPct: Math.round(100 * fresh / v.length), anyPct: Math.round(100 * any / v.length), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
 }
+function savedOnlyProd(prod) { const f = PRODUCTS[prod]?.family; return prod === 'goes' || !!(f && (curSrc(f).comp || curSrc(f).own)); }
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
   // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
-  const savedOnly = prod === 'goes' || (PRODUCTS[prod].family && (curSrc(PRODUCTS[prod].family).comp || curSrc(PRODUCTS[prod].family).own));
+  const savedOnly = savedOnlyProd(prod);
   if (!force && !savedOnly && map.getZoom() > 8) return null;
   await preReady; if (!PRE) return null;
   const b = map.getBounds(), zone = force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
@@ -6758,9 +6798,10 @@ async function loadThumb(it, vkey) {
   try {
     await preReady;
     const zone = preZone(view) || (it.fam === 'goes' ? preZoneAt(L.latLng((view.s + view.n) / 2, (view.w + view.e) / 2)) : null), pid = zone && (it.fam === 'goes' ? `${zone}/goes/${it.t}` : `${zone}/${it.fam}/${it.key}/${it.key === 'dineof' ? 'latest' : it.day}`);
-    const pe = pid && preEntry(pid);
+    let pe = pid && preEntry(pid);
+    if (!pe && it.arch && zone && !THUMBS.has(key)) pe = (await archEntries(zone, it.t))[pid] || { none: true, miss: true };
     if (THUMBS.has(key)) it.g = THUMBS.get(key);
-    else if (pe && pe.none) { it.el.querySelector('em').textContent = pe.cloud ? 'all cloud' : it.s.gap ? 'not out yet' : 'no pass that day'; it.el.classList.add('none'); return; }
+    else if (pe && pe.none) { it.el.querySelector('em').textContent = pe.miss ? 'not saved' : pe.cloud ? 'all cloud' : it.s.gap ? 'not out yet' : 'no pass that day'; it.el.classList.add('none'); return; }
     else if (pe && it.fam === 'goes' && lowData()) { it.el.querySelector('em').textContent = 'Low data: tap to load'; return; }   // v168
     else if (pe) it.g = await preGrid(pe, conv);
     else if (it.s.own) { it.el.querySelector('em').textContent = zone ? 'not saved yet' : 'outside the saved areas'; it.el.classList.add('none'); return; }
@@ -6846,6 +6887,7 @@ function choosePicked(it) {
 }
 $('dPick').onclick = () => {
   if (!$('picker').hidden) { $('picker').hidden = true; PK.token++; return; }
+  { const et = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), d = S.hour && et(S.hour); PK.gday = d && d < et(Date.now()) ? d : null; }
   openPicker(['chl'].includes(S.prod) ? 'chl' : S.prod === 'goes' ? 'goes' : 'sst');
 };
 $('pkClose').onclick = () => { $('picker').hidden = true; PK.token++; };

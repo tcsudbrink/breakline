@@ -1259,3 +1259,11 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 
 /* v337: the tour's 3-D step - the 3-D view stays live under the card, so they can turn it */
 #tour.v3 { pointer-events: none; } #tour.v3 .tour-card { pointer-events: auto; }
+/* v341: every note on the chart has an x to close it */
+#status { padding-right: 30px; }
+#status::after { content: '\00d7'; position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font-size: 17px; line-height: 1; color: var(--muted); cursor: pointer; opacity: 0.85; }
+#status:hover::after { opacity: 1; color: var(--text); }
+/* v341: hourly temp picker, one chip per day back to the start of the archive */
+#pkDays { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 10px; scrollbar-width: thin; }
+#pkDays button { flex: 0 0 auto; background: #0e1c2c; border: 1px solid var(--line); color: var(--muted); padding: 5px 11px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 0.8rem; white-space: nowrap; }
+#pkDays button.on { background: var(--accent); color: #04121d; font-weight: 700; border-color: var(--accent); }
