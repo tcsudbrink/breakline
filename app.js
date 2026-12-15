@@ -788,7 +788,8 @@ function seaDist(g, land, home, maxNm) {
   const isLand = new Uint8Array(n); let inCircle = 0;
   for (let k = 0; k < n; k++) {
     isLand[k] = land(k) ? 1 : 0;
-    if (!isLand[k] && rangeBearing([home[1], home[2]], [g.lat0 + Math.floor(k / nx) * g.dlat, g.lon0 + (k % nx) * g.dlon])[0] <= maxNm) inCircle++;
+    if (isLand[k] || Math.abs(g.lat0 + Math.floor(k / nx) * g.dlat - home[1]) * 60 > maxNm) continue;   // v345: too far north or south for the run: skip the trig
+    if (rangeBearing([home[1], home[2]], [g.lat0 + Math.floor(k / nx) * g.dlat, g.lon0 + (k % nx) * g.dlon])[0] <= maxNm) inCircle++;
   }
   const lim = maxNm * 1.02 + 2 * Math.max(dy, dxAt(0));
   for (const seedNm of [6, 12, 20]) {
@@ -1150,12 +1151,18 @@ function gradient(g) {
   let sm = Float32Array.from(g.v);
   for (let pass = 0; pass < 2; pass++) {          // two box passes ~ gaussian
     const nxt = new Float32Array(n).fill(NaN);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const k = j * nx + i; if (g.v[k] !== g.v[k]) continue;
-      let s = 0, c = 0;
-      for (let dj = -R; dj <= R; dj++) { const jj = j + dj; if (jj < 0 || jj >= ny) continue;
-        for (let di = -R; di <= R; di++) { const ii = i + di; if (ii < 0 || ii >= nx) continue; const x = sm[jj * nx + ii]; if (x === x) { s += x; c++; } } }
-      nxt[k] = s / c;
+    // v345 (overnight feel test: hourly froze 780-1,340 ms after a pan): the same box average, columns first and then rows,
+    // 10 reads a cell instead of 25
+    const cs = new Float64Array(nx), cc = new Int32Array(nx);
+    for (let j = 0; j < ny; j++) {
+      cs.fill(0); cc.fill(0);
+      for (let jj = Math.max(0, j - R); jj <= Math.min(ny - 1, j + R); jj++) for (let i = 0, k = jj * nx; i < nx; i++, k++) { const x = sm[k]; if (x === x) { cs[i] += x; cc[i]++; } }
+      for (let i = 0, k = j * nx; i < nx; i++, k++) {
+        if (g.v[k] !== g.v[k]) continue;
+        let s = 0, c = 0;
+        for (let ii = Math.max(0, i - R), i1 = Math.min(nx - 1, i + R); ii <= i1; ii++) { s += cs[ii]; c += cc[ii]; }
+        nxt[k] = s / c;
+      }
     }
     sm = nxt;
   }
@@ -2542,7 +2549,7 @@ function viewValues(g, pad) {
       const v = g.v[j * g.nx + i]; if (v === v) out.push(v);
     }
   }
-  return out.sort((a, b2) => a - b2);
+  return Array.from(Float32Array.from(out).sort());   // v345: a typed sort, several times faster on a wide screen (same numbers; every grid is Float32)
 }
 
 // Domain = what's on screen (the slider's full travel); range = what the colors stretch across
@@ -4114,14 +4121,17 @@ function normTemps(g, T, c) {
   for (let k = 0; k < n; k++) out[k] = T[k] - (S0[k] > 0.5 ? S1[k] / S0[k] : 0);
   return out;
 }
-function pctNorm(arr, p = 0.95) { const v = Array.from(arr).filter((x) => x === x && x > 0).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length * p)] || 1 : 1; }
+function pctNorm(arr, p = 0.95) { const v = Float32Array.from(arr).filter((x) => x > 0).sort(); return v.length ? v[Math.floor(v.length * p)] || 1 : 1; }
 function maxFilter(g, vals, r) {
-  const out = new Float32Array(vals.length).fill(NaN);
-  for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
-    let m = NaN;
-    for (let dj = -r; dj <= r; dj++) { const jj = j + dj; if (jj < 0 || jj >= g.ny) continue;
-      for (let di = -r; di <= r; di++) { const ii = i + di; if (ii < 0 || ii >= g.nx) continue; const x = vals[jj * g.nx + ii]; if (x === x && !(x <= m)) m = x; } }
-    out[j * g.nx + i] = m;
+  // v345: the highest value in a square is the highest of its rows' highest: across, then down (same result, far fewer reads)
+  const { nx, ny } = g, row = new Float32Array(vals.length), out = new Float32Array(vals.length);
+  for (let j = 0; j < ny; j++) for (let i = 0, o = j * nx; i < nx; i++) {
+    let m = NaN; for (let ii = Math.max(0, i - r), i1 = Math.min(nx - 1, i + r); ii <= i1; ii++) { const x = vals[o + ii]; if (x === x && !(x <= m)) m = x; }
+    row[o + i] = m;
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0, j0 = Math.max(0, j - r), j1 = Math.min(ny - 1, j + r); i < nx; i++) {
+    let m = NaN; for (let jj = j0; jj <= j1; jj++) { const x = row[jj * nx + i]; if (x === x && !(x <= m)) m = x; }
+    out[j * nx + i] = m;
   }
   return out;
 }
@@ -4188,7 +4198,9 @@ function swfNear(la, lo, nm) {
   }
   return best;
 }
-function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: score it on a normal day's temps (v262)            // rank(cell, score): pick and order the spots by this instead
+// v345: stage 1 = only sample the layers onto the grid, 2 = also the edges and walls. Both are kept (FISH_IN), so refresh() can do
+// them one at a time with a pause between, and the scoring after that starts from them: the same numbers, no long freeze
+function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   // clim: score it on a normal day's temps (v262)            // rank(cell, score): pick and order the spots by this instead
   const fdK = S.mix ? S.fishDepth : depFor(spk);   // v311: the depth limit for this fish (a mix uses its own)
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[spk] || SPECIES.yellowfin, spk);   // nudged by your logged catches
   if (!sst) return null;
@@ -4252,6 +4264,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
     }
     Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, depV, lchl, cur, nh, nw, st: {} });
   }
+  if (stage === 1) return null;
   const { T, Td, hourly, dep, depV, lchl, cur, nh, nw } = FISH_IN;
   const Tsub = new Float32Array(n).fill(NaN), Tbot = new Float32Array(n).fill(NaN), lplk = new Float32Array(n).fill(NaN), clr = new Float32Array(n).fill(NaN);
   const frt = new Float32Array(n).fill(NaN), sal = new Float32Array(n).fill(NaN), oxy = new Float32Array(n).fill(NaN), mix = new Float32Array(n).fill(NaN);
@@ -4345,6 +4358,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null) {   // clim: sc
   const nl = salE ? Math.max(0.02, normOf(salE)) : 1, nf = frtE ? Math.max(0.15, normOf(frtE)) : 1;
   return { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf, nbo: {}, e0: { g, brk: [e0.brk, nb], chl: [e0.chl, nc], plk: [e0.plk, np], sal: [e0.sal, nl], eddy: [e0.eddy, ne], weed: [e0.weed, 1] } };
   })());
+  if (stage === 2) return null;
   const { shore, brk, chlE, bot, eddy, plkE, salE, frtE, weedE, nb, nc, ne, np, nl, nf } = struct0;
   const ePac = !!hpN && oceanAt(hpN[1], hpN[2]) === 'pac', eAfr = at0[0] > -27 && at0[0] < 5 && at0[1] > 32 && at0[1] < 52, pinas = at0[0] > 7.2 && at0[0] < 7.9 && at0[1] > -78.6 && at0[1] < -77.9;
   const lag = offs || spk === 'bluefin' ? noOffMask(g) : null;   // v314: lagoons, gulfs and sounds (NO_OFF)   // v309: see the note at shore above
@@ -6270,6 +6284,15 @@ async function applyForecast() {
 }
 
 let loading = 0, hfCool = hfSkip('lo'), hf1Cool = hfSkip('hi'), hf1Busy = null, drawnAt = 0;   // drawnAt: when the current load last put a picture on screen (usage timing)
+// v345 (overnight feel test: hourly and Where to fish froze 0.8-1.4 s after each pan when zoomed out): a reload did its loading,
+// scoring and drawing in one go, and nothing else could happen until it was done. breathe() lets the page answer between
+// those steps, and while a drag is under way it holds the next step until the chart stops (2.5 s at most).
+let dragOn = false;
+map.on('dragstart', () => { dragOn = true; }); map.on('moveend', () => { dragOn = false; });
+async function breathe() {
+  await new Promise((z) => setTimeout(z, 0));
+  for (const t = performance.now(); dragOn && performance.now() - t < 2500;) await new Promise((z) => setTimeout(z, 30));
+}
 async function refresh() {
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
@@ -6302,7 +6325,7 @@ async function refresh() {
         S.data[prod0] = g; if (p.sst) buildSstGeo(g); partial();
         status(g.sharp ? `Showing your saved chart from ${new Date(g.savedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}; checking NOAA for newer data…` : 'Showing the saved chart; the sharper live one is on its way…');
       }).catch(() => {});
-      add(p.name.toLowerCase(), loadGrid(prod0).then((g) => { live = true; if (S.prod !== prod0) return; S.data[prod0] = g; if (p.sst) buildSstGeo(g); partial(); if (my === loading) status('Loading overlays…'); }));
+      add(p.name.toLowerCase(), loadGrid(prod0).then(async (g) => { live = true; await breathe(); if (S.prod !== prod0) return; S.data[prod0] = g; if (p.sst) buildSstGeo(g); await breathe(); partial(); if (my === loading) status('Loading overlays…'); }));
     }
     else if (p.sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
     if (S.prod === 'ftle') add('currents', (async () => {
@@ -6317,12 +6340,14 @@ async function refresh() {
     const late = []; let built = false, rebT = 0;
     const rebuild = () => {
       if (!built || my !== loading) return; clearTimeout(rebT);
-      rebT = setTimeout(() => {
-        if (my !== loading) return;
+      rebT = setTimeout(async () => {
+        await breathe(); if (my !== loading) return;
         if (S.prod === 'cur' || S.prod === 'shear') { if (S.prod === 'cur') buildCurGrid(); else buildShear(); autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
         if (!(S.prod === 'fish' || S.prod === 'ana')) return;
+        for (const st of [1, 2]) { scoreFish(S.species, true, null, null, st); await breathe(); if (my !== loading) return; }
         buildFish();
         if (S.prod === 'ana') { if (S.data.ssh) buildRings(S.data.ssh); buildAnalysis(); renderAnalysis(); } else showFishTimes();
+        await breathe(); if (my !== loading) return;
         autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate();
       }, 300);
     };
@@ -6364,20 +6389,22 @@ async function refresh() {
     const res = await Promise.allSettled(jobs);
     // HF radar and the extra pick layers redraw the picks when they land (rebuild); don't hold the first picks for them
     if (late.length) await Promise.race([Promise.allSettled(late), new Promise((z) => setTimeout(z, 600))]);
-    if (my !== loading) return;
+    await breathe(); if (my !== loading) return;
     let fail = res.find((r) => r.status === 'rejected' && !r.reason?.plain) || res.find((r) => r.status === 'rejected');
     try { await applyForecast(); } catch (e) { console.error('forecast', e); fail = { reason: new Error(`forecast: ${e.message}`) }; }
     if (my !== loading) return;
     if (S.prod === 'cur') buildCurGrid();
     if (S.prod === 'shear') buildShear();
-    if (fishy) buildFish();
+    if (fishy) { for (const st of [1, 2]) { scoreFish(S.species, true, null, null, st); await breathe(); if (my !== loading) return; } buildFish(); }
     if (S.prod === 'ana') buildAnalysis();
     $('fishPanel').hidden = S.prod !== 'fish' || S.fishCollapsed; PN_HOOK.paint?.();
     $('anaPanel').hidden = S.prod !== 'ana' || S.anaCollapsed;
     if (S.prod === 'fish') showFishTimes();
     if (needSsh && S.data.ssh && S.prod !== 'fish') buildRings(S.data.ssh); else S.geo.rings = [];
     if (S.prod === 'ana') renderAnalysis();
-    built = true; setTimeout(() => { if (my === loading) loadRunDepth().catch(() => {}); }, 2500); firstDrawDone(); drawnAt = performance.now();
+    built = true;        // before the pause: a late layer that lands during it must still re-score the picks
+    if (fishy) { await breathe(); if (my !== loading) return; }
+    setTimeout(() => { if (my === loading) loadRunDepth().catch(() => {}); }, 2500); firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod], ask = gg?.asked ? gg : fishy && S.data.sst?.asked ? S.data.sst : null, md = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     if (fail) {
@@ -6780,10 +6807,10 @@ async function preForView(prod, force) {
     const w0 = Math.max(b2.w - pad, Math.min(...all.map((g) => Math.min(g.lon0, lo1(g))))), e0 = Math.min(b2.e + pad, Math.max(...all.map((g) => Math.max(g.lon0, lo1(g)))));
     const nx = Math.max(2, Math.round((e0 - w0) / d) + 1), ny = Math.max(2, Math.round((n0 - s0) / d) + 1), v = new Float32Array(nx * ny), raw = all.every((g) => g.raw) ? new Float32Array(nx * ny) : null;
     for (let jj = 0; jj < ny; jj++) for (let ii = 0; ii < nx; ii++) {
-      const la = s0 + jj * d, lo = w0 + ii * d; let x = NaN;
-      for (const g of all) { x = sample(g, la, lo); if (x === x) break; }
+      const la = s0 + jj * d, lo = w0 + ii * d; let x = NaN, hit = null;
+      for (const g of all) { x = sample(g, la, lo); if (x === x) { hit = g; break; } }
       v[jj * nx + ii] = x;
-      if (raw) { let y = NaN; for (const g of all) { if (g.raw && sample(g, la, lo) === sample(g, la, lo)) { y = nearest(g, la, lo, g.raw); break; } } raw[jj * nx + ii] = y; }
+      if (raw) raw[jj * nx + ii] = hit ? nearest(hit, la, lo, hit.raw) : NaN;   // v345: from the box that gave the value (it looked them all up again, twice each)
     }
     return { ...main, raw: raw || undefined, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1, zones } };
   }
