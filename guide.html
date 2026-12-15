@@ -34,6 +34,11 @@
   .intro h1 { margin: 0 0 10px; font-size: clamp(30px, 4vw, 44px); }
   .intro p { color: #c4d1de; max-width: 44em; margin: 0 0 8px; }
   .group { margin: 48px 0 0; font-size: 12.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 800; }
+  .lyr { list-style: none; padding: 0; margin: 0; max-width: 46em; }
+  .lyr li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); color: #dde6ee; }
+  .lyr li a { color: #fff; font-weight: 700; text-decoration: none; }
+  .lyr li a:hover { color: var(--accent); }
+  @media (max-width: 560px) { .lyr li { grid-template-columns: 1fr; gap: 2px; } }
   @media (max-width: 860px) { .guide { grid-template-columns: 1fr; } .toc { position: static; max-height: none; columns: 2; } .toc h4 { break-after: avoid; } }
 </style>
 </head>
@@ -63,6 +68,7 @@
   <a href="#legend">The color bar and the i button</a>
   <a href="#dates">Dates, passes and forecasts</a>
   <h4>Chart layers</h4>
+  <a href="#layers">All the layers at a glance</a>
   <a href="#sst">Water temp</a>
   <a href="#goes">Hourly temp</a>
   <a href="#chl">Color (chlorophyll)</a>
@@ -71,7 +77,13 @@
   <a href="#sss">Salinity</a>
   <a href="#mld">Mixed layer</a>
   <a href="#o2">Oxygen</a>
+  <a href="#tdep">Temp deep</a>
+  <a href="#tbot">Bottom temp</a>
+  <a href="#phyc">Plankton</a>
+  <a href="#zsd">Clarity</a>
   <a href="#ftle">Fronts (FSLE)</a>
+  <a href="#shear">Rips (shear)</a>
+  <a href="#weed">Weedlines</a>
   <a href="#wx">Weather</a>
   <a href="#bottom">Bottom</a>
   <a href="#overlays">Overlays</a>
@@ -160,6 +172,33 @@
 </section>
 
 <p class="group">Chart layers</p>
+<section class="tut" id="layers">
+  <h2>All the layers at a glance</h2>
+  <p class="for">Every chart is a button along the bottom of the map (swipe it sideways on a phone). Each one answers a different question about the water. Start with Temp and Color, then use the rest to confirm what you see.</p>
+  <ul class="lyr">
+    <li><a href="#sst">Temp</a><span>Where are the temperature breaks? The sharpest satellite passes, cloud-free blends, and 1, 3 and 7-day composites.</span></li>
+    <li><a href="#goes">Hourly</a><span>Where is the water right now? A new look every hour, so you can watch a break move.</span></li>
+    <li><a href="#chl">Color</a><span>Where is the clean blue water, and where does it meet green, bait-rich water?</span></li>
+    <li><a href="#ssh">Altimetry</a><span>Where are the eddies and the Gulf Stream? Sea height shows them through any cloud.</span></li>
+    <li><a href="#cur">Currents</a><span>Which way and how fast is the water moving, and where will a break go next?</span></li>
+    <li><a href="#sss">Salinity</a><span>Where are river plumes and the edges between water masses?</span></li>
+    <li><a href="#mld">Mixed layer</a><span>How deep is the warm surface layer, and how deep should you fish?</span></li>
+    <li><a href="#o2">Oxygen</a><span>Is low-oxygen water pushing the fish up toward the surface?</span></li>
+    <li><a href="#tdep">Temp deep</a><span>What is the temperature at 50, 100 or 300 ft, where the fish actually swim?</span></li>
+    <li><a href="#tbot">Bottom temp</a><span>What is the temperature on the bottom, for bottom fish?</span></li>
+    <li><a href="#phyc">Plankton</a><span>Where is the food chain starting, even under clouds and below the surface?</span></li>
+    <li><a href="#zsd">Clarity</a><span>How far can a fish see? The clear side of a clarity edge is where to troll.</span></li>
+    <li><a href="#ftle">Fronts</a><span>Where are the currents pushing water together into lines?</span></li>
+    <li><a href="#shear">Rips (shear)</a><span>Where does the current change fast across a short distance: rips and current edges?</span></li>
+    <li><a href="#weed">Weedlines</a><span>Where is sargassum weed likely to be collecting?</span></li>
+    <li><a href="#wx">Weather</a><span>Wind, waves and radar across the whole run.</span></li>
+    <li><a href="#bottom">Bottom</a><span>Canyons, ledges and humps in shaded relief.</span></li>
+    <li><a href="#fish">Where to fish</a><span>All of the above, scored for the fish you pick, with numbered spots to run to.</span></li>
+    <li><a href="#ana">Analysis</a><span>The breaks, edges and eddies Breakline found, drawn and explained on one chart.</span></li>
+  </ul>
+  <p class="tip"><b>Tip:</b> on any chart, tap the <span class="btnlbl">i</span> next to the color bar for what the colors mean and what to look for, and tap the water for every reading at that spot at once.</p>
+</section>
+
 
 <section class="tut" id="sst">
   <h2>Water temp</h2>
@@ -252,6 +291,51 @@
   <p class="tip"><b>Tip:</b> this matters most in the eastern Pacific (Costa Rica, Panama, Guatemala, Chiapas, Cabo). Off the U.S. East Coast it barely changes.</p>
 </section>
 
+<section class="tut" id="tdep">
+  <h2>Temp deep</h2>
+  <p class="for">Water temperature below the surface, from the Copernicus ocean model. Fish don't live on the surface, and a break at 100 ft can be in a different place than the one on top.</p>
+  <ol>
+    <li>Tap <span class="btnlbl">Temp deep</span>, then pick a depth from the <span class="btnlbl">Depth</span> menu at the top.</li>
+    <li>Flip between 50, 100 and 150 ft. Where the temp drops fast between two depths is the thermocline, where bait and gamefish hold.</li>
+    <li>Check a warm eddy deep down: one that is still warm at 300 ft holds fish longer than a thin warm skin the wind can mix away.</li>
+    <li>Tap <span class="btnlbl">▶</span> on the date bar to see the forecast up to 9 days ahead.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> it's a model, smoother than the real ocean, and can place an edge a few miles off. Use it to decide how deep to fish, and the satellite Temp chart for the exact break.</p>
+</section>
+
+<section class="tut" id="tbot">
+  <h2>Bottom temp</h2>
+  <p class="for">Water temperature right on the bottom. Sea bass, tilefish, grouper, snapper and fluke follow the bottom temperature, not the surface.</p>
+  <ol>
+    <li>Tap <span class="btnlbl">Bottom temp</span>.</li>
+    <li>Look for cold bottom water pushing onto the shelf (the "cold pool"). Fish the warm side of it.</li>
+    <li>Tap <span class="btnlbl">▶</span> on the date bar to see the forecast up to 9 days ahead.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> in the fall, the first cooling on the bottom starts many bottom fish moving offshore. Over rough ledges and canyon walls the real bottom changes faster than this chart shows.</p>
+</section>
+
+<section class="tut" id="phyc">
+  <h2>Plankton</h2>
+  <p class="for">Phytoplankton, the tiny plants at the bottom of the food chain, from the Copernicus model. Plankton feeds the bait and the bait feeds the fish.</p>
+  <ol>
+    <li>Tap <span class="btnlbl">Plankton</span>. Blue is poor water, green and yellow is rich.</li>
+    <li>Look for edges between rich and poor water, just like on Color.</li>
+    <li>Use the <span class="btnlbl">Depth</span> menu to look at 100-200 ft. A deep plankton layer often holds bait that shows on your sonar but not on the satellite.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> when clouds block the satellites, this still gives you a picture. When Color has a clear look, Color is sharper.</p>
+</section>
+
+<section class="tut" id="zsd">
+  <h2>Clarity</h2>
+  <p class="for">How deep you could see into the water, in feet. Billfish, tuna and wahoo hunt by sight, so clean water matters.</p>
+  <ol>
+    <li>Tap <span class="btnlbl">Clarity</span>. Deep blue water reads 60 to 150 ft or more; green shelf water reads 10 to 40 ft.</li>
+    <li>Find the line where clear and murky water meet. Bait, weed and mahi collect on it.</li>
+    <li>Troll the clear side for billfish, tuna and wahoo.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> inshore, a little stain (10-25 ft) is good for stripers, reds and trout. After a storm, a brand new edge can take a day to show.</p>
+</section>
+
 <section class="tut" id="ftle">
   <h2>Fronts (FSLE)</h2>
   <p class="for">Breakline works out from the last several days of currents where water is being pushed together into lines. Weed, debris and bait collect on those lines.</p>
@@ -261,6 +345,28 @@
     <li>Use it on cloudy days. It comes from currents, not pictures, so clouds don't matter.</li>
   </ol>
   <p class="tip"><b>Tip:</b> it's coarse (about 15 nm). Use it to choose which area to run to, then find the exact edge on Temp or Color.</p>
+</section>
+
+<section class="tut" id="shear">
+  <h2>Rips (shear)</h2>
+  <p class="for">Where the current changes speed or direction across a short distance. Those are rips and current edges, where water slides past water and collects bait, weed and foam.</p>
+  <ol>
+    <li>Tap <span class="btnlbl">Rips (shear)</span>. The bright bands are the rips.</li>
+    <li>Troll along a bright band, best where it lines up with a temp or color break, or crosses a ledge or canyon wall.</li>
+    <li>Near shore, where there is HF radar, it updates every hour and is sharp (about half a mile zoomed in).</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> offshore, past radar range, it comes from satellite currents and only shows broad current edges. Use it to pick the area, then find the edge on Temp or Color.</p>
+</section>
+
+<section class="tut" id="weed">
+  <h2>Weedlines</h2>
+  <p class="for">Where sargassum weed is likely to be collecting, worked out from where the surface currents pull water together. Mahi, wahoo, tuna and billfish hang under weed for the bait it hides.</p>
+  <ol>
+    <li>Tap <span class="btnlbl">Weedlines</span>. The chart turns gray so the lines stand out, and zooms in if you are too far out to see them.</li>
+    <li>Dots are weed a satellite actually saw: yellow the newest day, then orange, red and gray for older days. Dashed lines are where weed is likely gathering.</li>
+    <li>Troll along a line and work the side with the bluest water. Best where it sits on a temp or color break.</li>
+  </ol>
+  <p class="tip"><b>Tip:</b> weed moves with wind and current through the day, so the lines show where weed is likely, not a photo of it. Watch for birds over scattered patches. Atlantic, Gulf and Caribbean only; sargassum doesn't grow in the Pacific.</p>
 </section>
 
 <section class="tut" id="wx">
