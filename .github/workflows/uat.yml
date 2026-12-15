@@ -5,6 +5,8 @@
 #   feel  = v344: what a hand on the chart feels: frozen moments and needless reloads when panning the composites, hourly,
 #           daily temp and Where to fish at zoom 7, 9 and 11, on a 3440-wide monitor and a phone (Tyler: "make sure none of
 #           the issues of latency exist nightly")
+#   arrive = v346: opens a phone at home with each chart left on, then jumps to Fiji, Tonga, Samoa and San Diego: the chart has to load
+#            there and come back as it was (Tyler: "I went to FIJI on my phone and it wouldn't load")
 # The first round uses live NOAA data (capped); the later ones block NOAA, so they also prove the app works when NOAA is down.
 # It never signs in, saves anything or counts as a visitor. Each round opens a GitHub issue, which GitHub emails to the owner.
 name: uat
@@ -31,13 +33,13 @@ jobs:
     timeout-minutes: 170
     strategy:
       fail-fast: false
-      matrix: { mode: [full, phone, picks, feel] }
+      matrix: { mode: [full, phone, picks, feel, arrive] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - if: matrix.mode != 'feel'
-        run: node uat/nightly.mjs --mode=${{ matrix.mode }} --cap=${{ (matrix.mode == 'full' && inputs.cap != '0') && 400 || 0 }} --shots --out=out
+        run: node uat/nightly.mjs --mode=${{ matrix.mode }} --cap=${{ (matrix.mode == 'full' && inputs.cap != '0') && 400 || 0 }} --shots --out=out ${{ matrix.mode == 'arrive' && '--phone' || '' }}
       - if: matrix.mode == 'feel'
         run: |
           node uat/nightly.mjs --mode=feel --size=3440x1271 --cap=${{ inputs.cap != '0' && 150 || 0 }} --out=out || echo "wide screen round failed"

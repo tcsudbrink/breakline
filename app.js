@@ -2535,6 +2535,7 @@ function cloudNote() {
     if (!(depthAt(la, lo) < -3)) continue; w++; const x = sample(g, la, lo); if (x === x) v++;
   }
   if (w < 12 || v / w > 0.04) return false;
+  if (!hourlyAt(map.getCenter())) return false;             // v346: no hourly satellite here at all, so it isn't clouds
   if ((ST.quiet[CLOUD_MSG] || 0) > Date.now()) { if (/^Loading/.test($('status').textContent)) status(''); return cloudNote.on = true; }      // just said it
   status(CLOUD_MSG, true, () => document.querySelector('.prod[data-prod="sst"]')?.click()); return cloudNote.on = true;
 }
@@ -6293,7 +6294,25 @@ async function breathe() {
   await new Promise((z) => setTimeout(z, 0));
   for (const t = performance.now(); dragOn && performance.now() - t < 2500;) await new Promise((z) => setTimeout(z, 30));
 }
+// v346 (Tyler: "I went to FIJI on my phone and it wouldn't load"): composites, single passes and hourly temps are saved per
+// region, and some water (Fiji, Tonga, Samoa, open ocean between boxes) has none, so a chart left on from home stayed blank
+// there for good. Show the cloud-free daily map instead, say so, and put their own pick back when they return to saved water.
+const HERE = { src: {}, hourly: false, note: '' };
+const hourlyAt = (c) => { const z = preZoneAt(c), lo = wrapLon(c.lng); return z ? !NO_HOURLY.has(z) : lo <= -30 && lo >= -165; };
+function sourcesHere() {
+  const c = map.getCenter(), z = preZoneAt(c); HERE.note = '';
+  for (const [fam, def] of [['sst', 'mur'], ['chl', 'cm_l4']]) {
+    const s = SRC[fam][S.src[fam]];
+    if (!z && s && S.src[fam] !== def && (s.comp || s.own || !S.date)) { HERE.src[fam] = S.src[fam]; S.src[fam] = def; if (S.prod === fam) HERE.note = 'That chart is not saved for this water, so this is the cloud-free daily map.'; }
+    else if (z && HERE.src[fam]) { if (S.src[fam] === def) S.src[fam] = HERE.src[fam]; delete HERE.src[fam]; }
+  }
+  if (S.prod === 'goes' && !hourlyAt(c)) { HERE.hourly = true; S.prod = 'sst'; HERE.note = 'No hourly satellite temps here, so this is the cloud-free daily map.'; }
+  else if (HERE.hourly && z && hourlyAt(c)) { HERE.hourly = false; if (S.prod === 'sst' && !S.weedOnly) S.prod = 'goes'; else return; }
+  else return;
+  S.auto = true; markActiveProd();
+}
 async function refresh() {
+  sourcesHere();
   const my = ++loading, prod0 = S.prod, p = PRODUCTS[prod0];
   status(`Loading ${p.name.toLowerCase()}…`);
   // NOAA can hang for a minute or more. Never sit on "Loading…": at 12 s say so and show the last good chart
@@ -6407,7 +6426,8 @@ async function refresh() {
     setTimeout(() => { if (my === loading) loadRunDepth().catch(() => {}); }, 2500); firstDrawDone(); drawnAt = performance.now();
     autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); updateDate();
     const gg = S.data[S.prod], ask = gg?.asked ? gg : fishy && S.data.sst?.asked ? S.data.sst : null, md = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    if (fail) {
+    if (HERE.note && !fail) status(HERE.note);
+    else if (fail) {
       // v151: tapping used to re-run the load against the same switched-off server, fail at once and put the same
       // message back, so it looked dead and never cleared. Now a tap clears the backoff and says it's retrying, and
       // when a chart is on screen the note goes away by itself after 10 s.
@@ -6924,6 +6944,7 @@ function drawThumbsAll(list) {
 }
 function choosePicked(it) {
   if (it.el.classList.contains('none')) return;
+  delete HERE.src[it.fam]; HERE.hourly = false;
   $('picker').hidden = true; PK.token++;
   if (it.fam === 'goes') { S.prod = 'goes'; S.hour = it.t; }
   else { S.prod = it.fam; S.src[it.fam] = it.key; store.set('src2', S.src); S.date = it.key === 'dineof' || it.latest ? null : it.day; }
@@ -7125,7 +7146,7 @@ document.querySelectorAll('.prod').forEach((b) => {
       status('Weedlines: dots = weed the satellite saw: yellow the newest day, orange the day before, red the day before that, gray earlier this week (tap one for the date), dashed lines = temp breaks the current is pushing together. The temp chart is faded behind them.');
       refresh(); return;
     }
-    setWeedOnly(false);
+    setWeedOnly(false); HERE.hourly = false;
     // a page newer than this script (a saved copy served when the network blinked): reload once to get the matching code
     if (!PRODUCTS[b.dataset.prod]) { if (!sessionStorage.getItem('bl-reloaded')) { sessionStorage.setItem('bl-reloaded', '1'); location.reload(); } return; }
     // tapping Where to fish again just tucks the list away; the numbered spots stay on the chart

@@ -1123,6 +1123,8 @@
         [/^You're offline · only charts you already opened · save an area for offline in Settings$/, () => 'Sin conexión · solo las cartas que ya abriste · guarda una zona sin conexión en Ajustes'],
         // v221: places and hours with no hourly temps saved
         [/^No hourly temps saved for this area\. Use daily Temp\.$/, () => 'No hay temperaturas por hora guardadas para esta zona. Usa la temperatura diaria.'],
+        [/^That chart is not saved for this water, so this is the cloud-free daily map\.$/, () => 'Ese mapa no está guardado para estas aguas, así que este es el mapa diario sin nubes.'],
+        [/^No hourly satellite temps here, so this is the cloud-free daily map\.$/, () => 'No hay temperaturas por hora aquí, así que este es el mapa diario sin nubes.'],
         [/^No hourly satellite temps here: the U\.S\. GOES satellites only see the Americas\. Use daily Temp\.$/, () => 'No hay temperaturas por hora aquí: los satélites GOES de EE. UU. solo ven las Américas. Usa la temperatura diaria.'],
         [/^No hourly temps saved for that hour \(the archive starts (.+)\)\. Use daily Temp\.$/, (m, a) => `No hay temperaturas guardadas para esa hora (el archivo empieza el ${a}). Usa la temperatura diaria.`],
         [/^Some data didn't load \((.+)\)\. (Showing the last good chart\. )?Tap here to try again\.$/, (m, a, b) => `Algunos datos no cargaron (${a}). ${b ? 'Mostrando la última carta buena. ' : ''}Toca aquí para reintentar.`],
@@ -2281,6 +2283,8 @@
         [/^Daily water temp for ([A-Z][a-z]{2}) (\d+) isn't out yet, so this uses ([A-Z][a-z]{2}) (\d+)\.$/, (m, a, b, c, d) => `A temperatura diária de ${b} ${MON.pt[a] || a} ainda não saiu; usamos a de ${d} ${MON.pt[c] || c}.`],
         // v221: places and hours with no hourly temps saved
         [/^No hourly temps saved for this area\. Use daily Temp\.$/, () => 'Não há temperaturas por hora salvas para esta área. Use a temperatura diária.'],
+        [/^That chart is not saved for this water, so this is the cloud-free daily map\.$/, () => 'Esse mapa não está salvo para estas águas, então este é o mapa diário sem nuvens.'],
+        [/^No hourly satellite temps here, so this is the cloud-free daily map\.$/, () => 'Não há temperaturas por hora aqui, então este é o mapa diário sem nuvens.'],
         [/^No hourly satellite temps here: the U\.S\. GOES satellites only see the Americas\. Use daily Temp\.$/, () => 'Não há temperaturas por hora aqui: os satélites GOES dos EUA só veem as Américas. Use a temperatura diária.'],
         [/^No hourly temps saved for that hour \(the archive starts (.+)\)\. Use daily Temp\.$/, (m, a) => `Não há temperaturas salvas para essa hora (o arquivo começa em ${a}). Use a temperatura diária.`],
         [/^Some data didn't load \((.+)\)\. (Showing the last good chart\. )?Tap here to try again\.$/, (m, a, b) => `Alguns dados não carregaram (${a}). ${b ? 'Mostrando a última carta boa. ' : ''}Toque aqui para tentar de novo.`],

@@ -48,7 +48,7 @@ async function launch() {
     else if (d.method === 'Network.loadingFailed' && !p.canceled && !p.blockedReason) bump(rep.failed, `${p.errorText} ${short(reqs.get(p.requestId) || '')}`);
     else if (d.method === 'Fetch.requestPaused') {
       try {                                                // open a door into app.js so the test can ask it questions
-        const b = await send('Fetch.getResponseBody', { requestId: p.requestId }); let s = Buffer.from(b.result.body, b.result.base64Encoded ? 'base64' : 'utf8').toString('utf8');
+        const b = await send('Fetch.getResponseBody', { requestId: p.requestId }); let s = arg('app', '') ? fs.readFileSync(arg('app', ''), 'utf8') : Buffer.from(b.result.body, b.result.base64Encoded ? 'base64' : 'utf8').toString('utf8');   // --app=app.js: unreleased code on the live site's data
         const at = s.lastIndexOf('})();'); if (at > 0) s = `${s.slice(0, at)}window.__x = (c) => eval(c);\n${s.slice(at)}`; else console.log('end of app.js not found');
         const fr = await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/javascript; charset=utf-8' }], body: Buffer.from(s, 'utf8').toString('base64') }); if (fr.error) console.log('hook refused:', fr.error.message);
       } catch (e) { console.log('hook failed:', e.message); send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); }
@@ -83,7 +83,7 @@ async function layer(zone, prod) {
   const there = await js(`(()=>{const b=document.querySelector('.prod[data-prod="${prod}"]');if(!b)return 'missing';b.click();return 'ok'})()`);
   if (there !== 'ok') { bad(zone, `no ${prod} button`); return null; }
   let seen = 0;                                             // two good looks in a row, so a half-drawn or leftover chart doesn't pass
-  while (Date.now() - t0 < SLOW + 5000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); if (c.prod === prod && (GOOD[prod] || ((x) => x.pct > 20))(c)) { if (++seen > 1) { ok = true; break; } } else seen = 0; if (/only see the Americas|Clouds have covered this water/.test(c.status || '')) return { ok: true, ms: Date.now() - t0, pct: 0, none: true }; }
+  while (Date.now() - t0 < SLOW + 5000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); if (c.prod === prod && (GOOD[prod] || ((x) => x.pct > 20))(c)) { if (++seen > 1) { ok = true; break; } } else seen = 0; if (/only see the Americas|No hourly satellite temps here|Clouds have covered this water/.test(c.status || '')) return { ok: true, ms: Date.now() - t0, pct: 0, none: true }; }
   const ms = Date.now() - t0, r = { ok, ms, pct: c?.pct ?? null, grid: c?.gid, status: c?.status || '' };
   if (!ok) { if (!expected.blank.includes(`${zone}/${prod}`)) bad(zone, `${prod}: no chart after ${Math.round(ms / 1000)} s`, `${c?.err || `${c?.pct}% of the water has data`} ${r.status}`); else r.expected = true; }
   else if (ms > 15000) bad(zone, `${prod}: slow, ${(ms / 1000).toFixed(0)} s`, '', 'slow');
@@ -290,6 +290,28 @@ if (MODE === 'feel') {
   fs.writeFileSync(path.join(OUT, `feel-${tag}.json`), JSON.stringify({ ...res, mode: 'feel', finished: true, problems: rep.problems }, null, 1));
   fs.writeFileSync(path.join(OUT, `feel-${tag}.md`), md + '\n');
   console.log(`feel ${tag}: ${rep.problems.length} problems`); ws.close(); chrome.kill(); process.exit(0);
+}
+if (MODE === 'arrive') {
+  // v346 (Tyler: "I went to FIJI on my phone and it wouldn't load"): arrive in a region with each chart the last visit may have left on
+  const ZS = (ONLY || 'fiji,ton,sam,cal').split(','), runs = [];
+  const CASES = [['sst', 'mur'], ['sst', 'comp1'], ['sst', 'comp3'], ['sst', 'comp7'], ['sst', 'geopolar'], ['sst', 'pmday'], ['goes', 'mur'], ['chl', 'cm_l4'], ['chl', 'comp3'], ['chl', 'n21'], ['fish', 'comp1'], ['ana', 'comp1'], ['ssh', 'mur'], ['bottom', 'mur']];
+  for (const z of ZS) for (const [prod, src] of CASES) {
+    try {
+      const fam = prod === 'chl' ? 'chl' : 'sst';
+      await js(`localStorage.clear();localStorage.setItem('breakline.view','[38.1,-74.3]');localStorage.setItem('breakline.zoom','7.5');localStorage.setItem('breakline.home','"Ocean City Inlet"');localStorage.setItem('breakline.prod','"${prod}"');localStorage.setItem('breakline.src2','${JSON.stringify({ [fam]: src })}');1`);
+      await open(); await sleep(3000);
+      const t0 = Date.now(); await js(`(()=>{const s=document.getElementById('zone');s.value='${z}';s.dispatchEvent(new Event('change'));return 1})()`);
+      let c = null, ms = null, seen = 0;
+      while (Date.now() - t0 < 36000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); const now = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse).catch(() => []); c.now = now.join('/'); const at = prod === 'goes' && c.prod === 'sst' ? 'sst' : prod; if (c.prod === at && (GOOD[at] || ((x) => x.pct > 20))(c)) { if (++seen > 1) { ms = Date.now() - t0; break; } } else seen = 0; if (/only see the Americas|Clouds have covered/.test(c.status || '')) { ms = Date.now() - t0; break; } }
+      runs.push({ z, prod, src, ms, pct: c?.pct, now: c?.now, status: c?.status }); console.log(z, prod, src, ms === null ? 'NEVER' : `${(ms / 1000).toFixed(1)} s`, `${c?.pct}%`, c?.now, (c?.status || c?.err || '').slice(0, 140));
+      await js(`(()=>{const s=document.getElementById('zone');s.value='ma';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(2500);
+      const back = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse); if (back[0] !== prod || back[1] !== src) bad(z, `back home from ${z}, ${prod}/${src} became ${back.join('/')}`);
+      if (ms === null) bad(z, `arriving with ${prod}/${src}: no chart after 36 s`, c?.status || ''); else if (ms > 8000) bad(z, `arriving with ${prod}/${src}: ${(ms / 1000).toFixed(0)} s`, '', 'slow');
+    } catch (e) { bad(z, `arriving with ${prod}/${src}: test stopped`, e.message); await open().catch(() => {}); }
+  }
+  fs.writeFileSync(path.join(OUT, 'arrive.json'), JSON.stringify({ mode: 'arrive', finished: true, version: rep.version, runs, problems: rep.problems, failed: rep.failed, errors: rep.errors }, null, 1));
+  fs.writeFileSync(path.join(OUT, 'arrive.md'), [`### Arrive (v${rep.version}): ${rep.problems.filter((p) => p.level === 'fix').length || 'nothing'} to look at`, 'Opens the app in the mid-Atlantic with each chart left on, jumps to the region, and times the first real chart.', '', ...rep.problems.map((p) => `- [${p.level}] ${p.zone}: ${p.what} ${p.detail}`)].join('\n') + '\n');
+  console.log('failed', JSON.stringify(rep.failed), 'errors', JSON.stringify(rep.errors)); ws.close(); chrome.kill(); process.exit(0);
 }
 // v334: Classic tiles (--reg=fla --hour=ISO): the region framed with the satellite picture under it, then the browser
 // spot view: --mode=spot --lat --lon [--z=14] [--png] : centre on a position, ring it, screenshot (phone size with --phone)
