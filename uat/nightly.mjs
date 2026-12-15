@@ -278,7 +278,15 @@ if (MODE === 'feel') {
     await js(`document.getElementById('pkClose').click()`);
   }
   await app(`(S.src.sst='mur',store.set('src2',S.src),1)`).catch(() => {});
-  fs.writeFileSync(path.join(OUT, `feel-${tag}.json`), JSON.stringify({ ...res, problems: rep.problems }, null, 1));
+  // the overnight issue (report.mjs) reads <mode>.json / .md: one table per screen size, worst of the three drags
+  const rows = res.runs.filter((r) => r.drags).map((r) => { const w = (k) => Math.max(...r.drags.map((d) => d[k])); return `| ${r.zone} | ${r.chart} | ${r.zoom} | ${w('lt')} | ${w('gap')} | ${r.drags.reduce((a, d) => a + d.reloads, 0)} | ${(r.loadMs / 1000).toFixed(1)} |`; });
+  const pk = res.runs.filter((r) => r.picker).map((r) => `${r.zone} ${(r.picker / 1000).toFixed(1)} s`).join(', ');
+  const fixN = rep.problems.filter((p) => p.level === 'fix').length;
+  const md = [`### Feel (${tag}, v${rep.version}): ${fixN ? `${fixN} to look at` : 'smooth'}`, 'Worst of 3 drags per chart and zoom. Frozen = longest stretch the page could not respond (over 400 ms is a fault, over 200 a hitch). Reloads = whole-chart reloads in 4 pans (Where to fish re-scores on every pan by design).', '',
+    '| Region | Chart | Zoom | Frozen ms | Stalled frame ms | Reloads | Chart load s |', '|---|---|---|---|---|---|---|', ...rows, '', pk ? `Picker to 3 charts: ${pk}` : '',
+    ...rep.problems.map((p) => `- [${p.level}] ${p.zone}: ${p.what}`)].join('\n');
+  fs.writeFileSync(path.join(OUT, `feel-${tag}.json`), JSON.stringify({ ...res, mode: 'feel', finished: true, problems: rep.problems }, null, 1));
+  fs.writeFileSync(path.join(OUT, `feel-${tag}.md`), md + '\n');
   console.log(`feel ${tag}: ${rep.problems.length} problems`); ws.close(); chrome.kill(); process.exit(0);
 }
 // v334: Classic tiles (--reg=fla --hour=ISO): the region framed with the satellite picture under it, then the browser
