@@ -304,6 +304,18 @@ if (MODE === 'shab') {
 // v323 (Tyler: "tell me ... if there's any kind of correlation between more bites and a condition"): --mode=cond --file=<day>.json
 // measures the water at each reported catch on that day's data and writes it into the file as catches[i].cond. The picture is
 // left alone. Reports are approximate, so each reading is the spot itself and the strongest temperature break within 3 nm.
+async function wxAt(lat, lon, day) {
+  const d0 = new Date(Date.parse(day + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+  const u = `https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl&wind_speed_unit=kn&start_date=${d0}&end_date=${day}&timezone=auto`;
+  const r = await fetch(u); if (!r.ok) throw new Error(`open-meteo ${r.status}`); const h = (await r.json()).hourly;
+  const at = (hh) => h.time.indexOf(`${day}T${String(hh).padStart(2, '0')}:00`), am = [6, 7, 8, 9, 10, 11, 12].map(at).filter((k) => k >= 0);
+  if (!am.length) return {};
+  let ex = 0, ey = 0, sp = 0, gu = 0;
+  for (const k of am) { const s0 = h.wind_speed_10m[k], th = h.wind_direction_10m[k] * Math.PI / 180; sp += s0; ex += s0 * Math.sin(th); ey += s0 * Math.cos(th); gu = Math.max(gu, h.wind_gusts_10m[k] ?? 0); }
+  const k9 = at(9), p9 = h.pressure_msl[k9], p0 = h.pressure_msl[k9 - 24];
+  return { windKt: +(sp / am.length).toFixed(1), windDir: Math.round((Math.atan2(ex, ey) * 180 / Math.PI + 360) % 360), gustKt: +gu.toFixed(1),
+    pressHpa: p9 != null ? +p9.toFixed(1) : null, pressChg: p9 != null && p0 != null ? +(p9 - p0).toFixed(1) : null };
+}
 if (MODE === 'cond') {
   const F0 = arg('file', ''), C = JSON.parse(fs.readFileSync(F0, 'utf8'));
   await js(`(()=>{const s=document.getElementById('zone');s.value='${C.zone || 'crs'}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);
@@ -318,13 +330,17 @@ if (MODE === 'cond') {
         for(const [dx,dy] of [[0.02,0],[0,0.02]]){const t1=sample(g,x-dx,y-dy),t2=sample(g,x+dx,y+dy); if(t1===t1&&t2===t2) br=Math.max(br,Math.abs(t2-t1)/(Math.hypot(dx,dy*Math.cos(la*Math.PI/180))*2*60));}}
       const cu=curAt(la,lo), d=depthAt(la,lo);
       return {score:n(sample(S.data.fish,la,lo),0), temp:n(tempNear(la,lo),1), breakF:n(br,2), chl:S.data.chl?n(sample(S.data.chl,la,lo),2):null,
-        depthFm:d===d?Math.round(Math.abs(d)/1.8288):null, curKt:cu?n(Math.hypot(cu[0],cu[1])*1.944,2):null, ssh:S.data.ssh?n(sample(S.data.ssh,la,lo),2):null,
+        depthFm:d===d?Math.round(Math.abs(d)/1.8288):null, curKt:cu?n(Math.hypot(cu[0],cu[1])*1.944,2):null, curDir:cu?Math.round((Math.atan2(cu[0],cu[1])*180/Math.PI+360)%360):null, ssh:S.data.ssh?n(sample(S.data.ssh,la,lo),2):null,
         ...(()=>{const D=S.data,mx=(gr,f)=>{if(!gr)return null;let b=NaN;for(let r=0;r<=0.05;r+=0.01)for(let a=0;a<(r?8:1);a++){const v=f(la+r*Math.sin(a*Math.PI/4),lo+r*Math.cos(a*Math.PI/4));if(v===v&&!(b>=v))b=v;}return b===b?b:null;};
           const edge=(gr,dd)=>mx(gr,(x,y)=>{const a1=sample(gr,x-dd,y),a2=sample(gr,x+dd,y),b1=sample(gr,x,y-dd),b2=sample(gr,x,y+dd);return Math.hypot((a2-a1),(b2-b1))/(2*dd*60);});
           let sh=null;{const q=(x,y)=>{const c=curAt(x,y);return c?[c[0]*1.944,c[1]*1.944]:null;};sh=mx(1,(x,y)=>{const dd=0.083,a1=q(x-dd,y),a2=q(x+dd,y),b1=q(x,y-dd),b2=q(x,y+dd);if(!a1||!a2||!b1||!b2)return NaN;const k=2*dd*60;
             return Math.hypot((a2[0]-a1[0])/k,(b2[0]-b1[0])/k,(a2[1]-a1[1])/k,(b2[1]-b1[1])/k);});}
           return {plk:D.fx_plk?n(sample(D.fx_plk,la,lo),2):null, plkEdge:D.fx_plk?n(edge(D.fx_plk,0.25),3):null, sal:D.fx_sal?n(sample(D.fx_sal,la,lo),2):null, salEdge:D.fx_sal?n(edge(D.fx_sal,0.083),3):null,
             o2:D.fx_ox?n(sample(D.fx_ox,la,lo),2):null, mldFt:D.fx_mld?Math.round(sample(D.fx_mld,la,lo))||null:null, front:D.fx_frt?n(mx(D.fx_frt,(x,y)=>sample(D.fx_frt,x,y)),2):null, shear:sh==null?null:n(sh,3)};})()};})})()`, 60000);
+  // v343 (Tyler: "add the wind, barometric pressure, wind direction, current direction"): the morning's weather at each catch
+  // (6 AM-noon local, Open-Meteo's archived model hours): mean wind and its direction (from), top gust, pressure at 9 AM and its
+  // change over the 24 h before. curDir (above) is where the current is flowing to.
+  for (const [i, c] of C.catches.entries()) { try { Object.assign(out[i], await wxAt(c.lat, c.lon, C.date)); } catch (e) { console.warn('weather', c.label, e.message); } }
   C.catches.forEach((c, i) => { c.cond = out[i]; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
   console.log(JSON.stringify(out)); ws.close(); chrome.kill(); process.exit(0);
 }
@@ -347,7 +363,7 @@ if (MODE === 'forecast') {
     const o={sail:one('sailP',8),blue:one('blueP',3)};buildFish();
     return {water:S.data.goes?.times?.slice(-1)[0]||S.data.sst?.date||'',ports:P.map(p=>p.slice(0,3)),picks:[...o.sail,...o.blue]}})()`, 120000);
   const pre = `${DIR}/${arg('asof', '') || arg('date', day)}`;
-  // --keep: picks already saved for that day (made at 1 AM) are kept; only the picture is redrawn
+  // --keep: picks already saved for that day (made at 4 AM ET; 1 AM before Dec 15) are kept; only the picture is redrawn
   const old = arg('keep', false) && fs.existsSync(`${pre}.json`) ? JSON.parse(fs.readFileSync(`${pre}.json`, 'utf8')) : null;
   if (old) { F.picks = old.picks.map((p) => ({ ...p, n: p.n })); }
   const C = { date: arg('asof', '') || arg('date', day), made: old?.made || (arg('asof', '') ? `Rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} from that day's water` : '') || `${new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET forecast`, home: HOME, run: RUN, zone: ZONE, water: F.water, ports: F.ports, picks: F.picks, catches: old?.catches || [], extent: arg('extent', '8.75,-85.1,9.75,-84.0').split(',').map(Number) };

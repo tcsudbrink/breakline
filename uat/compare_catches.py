@@ -1,4 +1,4 @@
-"""v322: draw a day's reported catches onto its 1 AM forecast picture (Tyler: one picture per day, picks then results).
+"""v322: draw a day's reported catches onto its morning forecast picture (4 AM ET; 1 AM before Dec 15) (Tyler: one picture per day, picks then results).
 usage: python uat/compare_catches.py qa/compare/2026-12-14.json
 The json's "catches" list: {"lat": 9.0167, "lon": -84.60, "label": "5 of 5 sails", "by": "who reported it"}. Writes qa/compare/<date>.png."""
 import json, math, sys
