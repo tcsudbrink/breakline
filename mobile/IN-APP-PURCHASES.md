@@ -15,6 +15,9 @@ and the app won't sell to someone with a website plan or gift.
 | US price | $99.99, or $100 if offered | $199.99, or $200 if offered |
 | Google base plan id | `yearly` | `yearly` |
 
+The app itself is listed as **Free** on both stores. "Paid" means paying before the download, which would block the trial.
+Product ids can never be reused once made, even after deleting, so copy them exactly.
+
 No free trial or intro offer in the stores: the 5-day trial already runs in the app.
 
 ## Steps, once both developer accounts are open
@@ -25,6 +28,7 @@ No free trial or intro offer in the stores: the 5-day trial already runs in the 
    internal testing before subscriptions can be added. Then make the two subscriptions, each with an auto-renewing yearly base plan.
 3. **RevenueCat:** create the account and one project (Tyler). Add the iOS and Android apps (`com.breaklinefishing.app`), upload the
    store credentials it asks for, import both products, and put both in one **current** offering as two packages.
+   For Google this is a service account key file (guide: revenuecat.com/docs/service-credentials/creating-play-service-credentials). It can take up to 36 hours to start working, so do it early.
    Restore behavior: transfer to the new app user id (the default).
 4. **RevenueCat webhook:** `https://www.breaklinefishing.com/api/account?op=store-hook`, all events, production and sandbox,
    with an Authorization header value Tyler makes up (long and random).
@@ -33,6 +37,8 @@ No free trial or intro offer in the stores: the 5-day trial already runs in the 
 7. **Test with sandbox buyers on real phones:** buy Pro, upgrade, cancel, restore, sign in on a second account. Owner alerts say [TEST].
 
 Submit the two Apple subscriptions together with the first app version that has them.
+
+`MainActivity` must stay `launchMode="singleTop"`: with singleTask, Android can cancel a purchase while the buyer approves it in their bank app.
 
 ## Checks
 - `node uat/store.test.mjs` (server rules, everything faked)
