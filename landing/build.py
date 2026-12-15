@@ -61,7 +61,7 @@ PAGES = {
                 ('Weed adds to the mahi score', 'A weedline on a temp break scores higher. Thin lines satellites miss never count against a spot.'),
                 ('Wahoo and tuna too', 'Switch the fish and the picks move: wahoo ledges and current edges, blackfin and yellowfin water.')],
         faq=[('Can satellites really see weedlines?', 'Big mats and long lines, yes, from NOAA\'s floating algae index. Thin scattered weed is often too small, which is why weed only adds to a score and never takes away.'),
-             ('Where does it cover?', 'The Atlantic, the Gulf and the Caribbean for weedlines, and the whole East Coast, Gulf, Bahamas, Caribbean and Pacific Latin America for the picks.')],
+             ('Where does it cover?', 'The Atlantic, the Gulf and the Caribbean for weedlines, and the whole East Coast, Gulf, Bahamas, Bermuda, Caribbean and Pacific Latin America for the picks.')],
     ),
     'tuna-fishing-charts': dict(
         title='Where to Catch Tuna: Tuna Water Temperature and Spots · Breakline',
@@ -87,7 +87,7 @@ PAGES = {
                 ('Near the bait', 'Billfish picks can favor water that also scores for mahi, tuna or wahoo, where the bait is.'),
                 ('Atlantic and Pacific', 'From the Mid-Atlantic canyons and the Gulf rigs to Cabo, Guatemala, Costa Rica and Panama.')],
         faq=[('Does it show eddies?', 'Yes. Altimetry (sea height) shows warm and cold eddies even under clouds, with the rings drawn on the chart.'),
-             ('Where does it cover?', 'Maine to Brazil: the East Coast canyons, Florida, the Gulf, the Bahamas and Caribbean, Pacific Mexico, Central America and South America.')],
+             ('Where does it cover?', 'Maine to Brazil: the East Coast canyons, Florida, the Gulf, the Bahamas, Bermuda and the Caribbean, Pacific Mexico, Central America and South America.')],
     ),
     'sst-charts': dict(
         title='SST Charts for Fishing, Updated Every Hour · Breakline',
@@ -191,7 +191,7 @@ def page(slug, p):
     <div class="card"><h3>Inlet and weather</h3><p>Wind, seas and a fishing score for each day from NOAA forecasts, so you pick the day before you pick the spot.</p></div>
     <div class="card"><h3>Works when NOAA doesn't</h3><p>Breakline keeps its own copy of every chart, checked every 10 minutes, so an outage doesn't cost you the morning.</p></div>
   </div>
-  <p class="sub center">Covers Maine to Brazil: the canyons, the Carolinas, Florida, the Gulf, the Bahamas and Caribbean, Cabo, Central and South America. <a href="/#coverage">See every port</a>.</p>
+  <p class="sub center">Covers Maine to Brazil: the canyons, the Carolinas, Florida, the Gulf, the Bahamas, Bermuda and the Caribbean, Cabo, Central and South America. <a href="/#coverage">See every port</a>.</p>
 </section>
 
 <section class="band pricing">
