@@ -468,6 +468,7 @@ body.gated #rail, body.gated #topLeft, body.gated #datebar { visibility: hidden;
 #gMsg { margin: 12px 0 0; font-size: 0.8438rem; line-height: 1.45; color: var(--text); }
 #gMsg:empty { display: none; }
 #gMsg.bad { color: #ff9a8a; }
+#gMsg .g-spam { display: inline-block; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(255, 200, 80, .16); color: #ffd479; font-size: 0.9375rem; }
 #gMsg a, .gate-links a, .gate-foot a { color: var(--accent); }
 .gate-links { display: flex; justify-content: space-between; gap: 10px; margin: 16px 0 0; font-size: 0.8438rem; }
 .gate-foot { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.8125rem; text-align: center; }

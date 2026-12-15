@@ -6474,10 +6474,11 @@ function updateDate() {
   if (S.ov?.radar && typeof syncRadar === 'function') setTimeout(syncRadar, 0);   // forecast radar follows the date
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   $('datebar').classList.toggle('static', S.prod === 'bottom');
-  if (S.prod === 'bottom') { $('dLabel').textContent = 'Seafloor · NOAA ETOPO 2022'; return; }
+  // v347: before the Bottom return, or the last layer's buttons stayed on screen over Bottom
   $('wxMode').hidden = S.prod !== 'wx';
   $('curMode').hidden = S.prod !== 'cur' || S.fc > 0;
   $('zMode').hidden = !PRODUCTS[S.prod].zlev;
+  if (S.prod === 'bottom') { $('dLabel').textContent = 'Seafloor · NOAA ETOPO 2022'; return; }
   if (S.prod === 'wx') {
     const t = S.data.wx?.times?.[0];
     $('dLabel').textContent = S.wxH ? `${t ? niceHour(t) : ''} (+${S.wxH} h)` : `Now${t ? ` · ${niceHour(t)}` : ''}`;
@@ -8906,7 +8907,7 @@ async function gateSubmit(ev) {
         // Supabase answers a sign-up for an existing email with a fake success and sends nothing
         gateMode('signin'); $('gEmail').value = email;
         gMsg('That email already has a Breakline account. Sign in, or tap <b>Forgot password?</b> if you never set one.', true);
-      } else { gateMode('signin'); $('gEmail').value = email; gMsg(`Almost there: we sent a confirmation link to <b>${email.replace(/</g, '&lt;')}</b>. Open it, then sign in here. (Check spam if it doesn't show up.)`); }
+      } else { gateMode('signin'); $('gEmail').value = email; gMsg(`Almost there. We sent a confirmation link to <b data-noi18n>${email.replace(/</g, '&lt;')}</b><br><b class="g-spam">Don't see it? Look in your spam or junk folder.</b><br><span>Open the link, then sign in here.</span> <span>Still nothing after a few minutes?</span> <a href="#" id="gResend">Send it again</a><br><span>If that address has a typo, create the account again with the right one.</span>`); }
     } else if (G.mode === 'forgot') {
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: back }); if (error) throw error;
       gMsg(`If ${email.replace(/</g, '&lt;')} has an account, a reset link is on its way.`);
@@ -8924,7 +8925,7 @@ if (SB_URL && SB_KEY) {
   $('gMsg').addEventListener('click', async (e) => {
     if (e.target.id !== 'gResend') return; e.preventDefault();
     const { error } = await ACCT.sb.auth.resend({ type: 'signup', email: $('gEmail').value.trim(), options: { emailRedirectTo: location.origin + '/app' } });
-    gMsg(error ? gErr(error) : 'Sent. Open the newest email.', !!error);
+    gMsg(error ? gErr(error) : 'Sent. Open the newest email, and check your spam or junk folder too.', !!error);
   });
   $('acctOutBtn').onclick = async () => {
     if (!confirm('Sign out of Breakline on this device?')) return;
