@@ -38,7 +38,7 @@ No free trial or intro offer in the stores: the 5-day trial already runs in the 
 4. **RevenueCat webhook:** `https://www.breaklinefishing.com/api/account?op=store-hook`, all events, production and sandbox,
    with an Authorization header value Tyler makes up (long and random).
 5. **Vercel env (Tyler pastes):** `REVENUECAT_SECRET_KEY` (RevenueCat secret API key, v1) and `REVENUECAT_WEBHOOK_AUTH` (the same header value). Redeploy.
-6. **app.js:** put the two public app keys (`appl_...`, `goog_...`) in `RC_KEY`, bump the version, release.
+6. **app.js (Android done in v349, 2026-12-15; iPhone waits for Apple):** put the two public app keys (`appl_...`, `goog_...`) in `RC_KEY`, bump the version, release.
 7. **Test with sandbox buyers on real phones:** buy Pro, upgrade, cancel, restore, sign in on a second account. Owner alerts say [TEST].
 
 Submit the two Apple subscriptions together with the first app version that has them.
