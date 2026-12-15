@@ -2,7 +2,8 @@
 // Stripe -> Developers -> Webhooks -> endpoint https://www.breaklinefishing.com/api/stripe-webhook with events:
 //   checkout.session.completed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted
 import { issue } from './_gift.js';
-import { env, json, stripe, saveSubscription, verifyStripe, planOf, sbAdmin, sendEmail } from './_lib.js';
+import { liveInStore, syncStore } from './_store.js';
+import { env, json, stripe, saveSubscription, subscriptionRow, verifyStripe, planOf, sbAdmin, sendEmail } from './_lib.js';
 
 // Email the owner (Vercel NOTIFY_TO, same list as the sign-up alerts) every time someone finishes checkout.
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,8 +32,11 @@ const periodEnd = (s) => {
 async function record(sub, userId) {
   const uid = userId || sub.metadata?.user_id;
   if (!uid) { console.warn('subscription without user_id', sub.id); return; }
+  // v348: an old website plan ending must not switch off one they've since bought in the App Store or Google Play
+  if (!['active', 'trialing', 'past_due'].includes(sub.status) && liveInStore(await subscriptionRow(uid))) return;
   await saveSubscription({
     user_id: uid,
+    store: 'stripe',
     plan: planOf(sub),                        // pro ($100) or pro_ai ($200, with Ask Breakline)
     status: sub.status,                       // active, trialing, past_due, canceled, unpaid...
     current_period_end: periodEnd(sub),
@@ -40,6 +44,8 @@ async function record(sub, userId) {
     stripe_subscription_id: sub.id,
     cancel_at_period_end: !!(sub.cancel_at_period_end || sub.cancel_at),   // cancelled, still paid up until then
   });
+  // ended here but also paid for in a store while this was running: the store plan takes over
+  if (!['active', 'trialing', 'past_due'].includes(sub.status) && process.env.REVENUECAT_SECRET_KEY) await syncStore(uid).catch((e) => console.error('store after stripe', String(e).slice(0, 200)));
 }
 
 export async function POST(request) {

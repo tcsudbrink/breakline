@@ -2,8 +2,8 @@
 
 A Capacitor shell around https://www.breaklinefishing.com/app. The app loads the live site, so every web update
 reaches the phones with no app-store release. It adds native location permission prompts, the app icon and splash,
-and an offline screen. Inside the app, Stripe purchase buttons and price pitches are hidden (App Store / Play rules:
-digital subscriptions sold in an app must go through Apple / Google billing).
+and an offline screen. Inside the app, Stripe and gift buttons are always hidden (App Store / Play rules: digital
+subscriptions sold in an app must go through Apple / Google billing). In-app purchases: see IN-APP-PURCHASES.md.
 
 ## Builds (GitHub Actions: .github/workflows/mobile.yml)
 Runs on every push that touches `mobile/`, or by hand (Actions > mobile > Run workflow).

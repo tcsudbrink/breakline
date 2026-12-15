@@ -8637,11 +8637,17 @@ function paintAcct() {
     const a = ACCT.access || {}, st = a.status;
     $('acctPlan').textContent = st === 'free' ? 'Free account' : st === 'pro' ? `${a.plan === 'pro_ai' ? 'Pro + AI' : 'Pro'}${a.renews ? ` · ${a.gift ? 'gift, ends' : a.ending ? 'ends' : 'renews'} ${new Date(a.renews).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
       : st === 'trial' ? `Free trial · ${daysLeft(a.trial_ends)} day${daysLeft(a.trial_ends) === 1 ? '' : 's'} left` : st === 'expired' ? 'Trial ended' : '';
-    $('acctSubscribe').hidden = NATIVE || !(st === 'trial' || st === 'expired');
-    $('acctSubscribe').textContent = `Pro · ${PRICE_TXT}`;
-    $('acctSubscribeAi').hidden = NATIVE || a.gift || !(st === 'trial' || st === 'expired' || (st === 'pro' && a.plan === 'pro'));
-    $('acctSubscribeAi').textContent = st === 'pro' ? `Upgrade to Pro + AI · ${PRICE_AI_TXT}` : `Pro + AI · ${PRICE_AI_TXT}`;
-    $('acctManage').hidden = NATIVE || st !== 'pro' || !!a.gift;
+    const sell = !NATIVE || !!ACCT_HOOK.iap?.(), store = inStorePlan(), up = !a.gift && (NATIVE ? store && iapHere() : !store);   // up: this is where their plan can be switched
+    $('acctSubscribe').hidden = !sell || !(st === 'trial' || st === 'expired');
+    $('acctSubscribe').textContent = `Pro · ${NATIVE ? `${iapPrice('pro')} a year` : PRICE_TXT}`;
+    $('acctSubscribeAi').hidden = !sell || (NATIVE && !iapPrice('pro_ai')) || (st === 'pro' && !up) || a.gift || !(st === 'trial' || st === 'expired' || (st === 'pro' && a.plan === 'pro'));
+    const aiTxt = NATIVE ? `${iapPrice('pro_ai')} a year` : PRICE_AI_TXT;
+    $('acctSubscribeAi').textContent = st === 'pro' ? `Upgrade to Pro + AI · ${aiTxt}` : `Pro + AI · ${aiTxt}`;
+    $('acctManage').hidden = st !== 'pro' || !!a.gift || (NATIVE ? !store : false);
+    $('acctRestore').hidden = !sell || !NATIVE || st === 'free';
+    const note = store && st === 'pro' ? `Billed by ${a.store === 'app_store' ? 'the App Store' : 'Google Play'}.` : NATIVE && sell && !$('acctSubscribe').hidden ? iapTerms() : '';
+    $('acctBill').textContent = note; $('acctBill').hidden = !note;
+    if (NATIVE && !sell && iapPlug()) iapReady().then((ok) => { if (ok) paintAcct(); });
     $('acctGift').hidden = NATIVE || st === 'free';
   }
   $('btnWpts').classList.toggle('signed', on);
@@ -8725,10 +8731,12 @@ async function checkAccess() {
   try {
     const { data, error } = await ACCT.sb.rpc('my_access'); if (error) throw error;
     if (data?.status === 'pro') {                    // a gift year (Stripe 'trialing') or a cancelled plan ends instead of renewing
-      const { data: s } = await ACCT.sb.from('subscriptions').select('status,cancel_at_period_end').maybeSingle();
-      if (s) { data.gift = s.status === 'trialing'; data.ending = !!s.cancel_at_period_end; }
+      const { data: s } = await ACCT.sb.from('subscriptions').select('status,cancel_at_period_end,store').maybeSingle();
+      if (s) { data.gift = s.status === 'trialing'; data.ending = !!s.cancel_at_period_end; data.store = s.store; }
     }
     ACCT.access = data; store.set('access', data);
+    // a store plan past its renewal date: the store's note may have been missed, so ask once
+    if (inStorePlan() && Date.parse(data.renews) < Date.now() - 36e5 && !ACCT.asked) { ACCT.asked = true; iapSync().catch(() => {}); }
   } catch (e) { console.warn('access', e); }      // offline: keep the last answer, never lock someone out for no signal
   if (ACCT.access?.status === 'expired' && Date.now() >= PAYWALL_FROM) {
     try { ACCT.payLive = !!(await (await fetch('/api/checkout', { cache: 'no-store' })).json()).live; store.set('payLive', ACCT.payLive); }
@@ -8781,6 +8789,73 @@ window.__paywall = (iso, live, status) => {
     return { gated: !$('gate').hidden && G.mode === 'paywall', title: $('gTitle').textContent, pro: $('gGo').textContent, ai: $('gGoAi').hidden ? null : $('gGoAi').textContent };
   } finally { Date.now = now; ACCT.access = a; ACCT.payLive = l; gateMode(m); showGate(!hid); }
 };
+// ---------- v348: subscriptions inside the iPhone and Android apps (App Store / Google Play billing, through RevenueCat) ----------
+// The two keys are RevenueCat's PUBLIC app keys (Project settings > API keys: appl_... and goog_...), safe to publish. While one
+// is blank, or in an app build without the Purchases plugin, that app sells nothing and says nothing about prices, as before.
+// Products: breakline_pro_yearly and breakline_pro_ai_yearly, in RevenueCat's current offering. Prices shown come from the store.
+const RC_KEY = { ios: '', android: '' };
+const IAP = { uid: null, pk: null, wait: null };
+const iapOS = () => (REAL_NATIVE ? window.Capacitor.getPlatform?.() : '');
+const iapPlug = () => (REAL_NATIVE && RC_KEY[iapOS()] && window.Capacitor.Plugins?.Purchases) || null;
+const iapWhere = () => (iapOS() === 'ios' ? 'App Store' : 'Google Play');
+const inStorePlan = () => /^(app|play)_store$/.test(ACCT.access?.store || '');
+const iapHere = () => ACCT.access?.store === (iapOS() === 'ios' ? 'app_store' : 'play_store');   // billed by the store this phone uses
+const iapPrice = (plan) => IAP.pk?.[plan]?.product?.priceString || '';
+// sign this account in to the store side and fetch the two plans; true when there is something to sell
+function iapReady() {
+  const P = iapPlug(), uid = ACCT.user?.id; if (!P || !uid) return Promise.resolve(false);
+  if (IAP.uid === uid && IAP.pk) return Promise.resolve(true);
+  return IAP.wait ||= (async () => {
+    try {
+      const { isConfigured } = await P.isConfigured();
+      if (isConfigured) await P.logIn({ appUserID: uid }); else await P.configure({ apiKey: RC_KEY[iapOS()], appUserID: uid });
+      const list = (await P.getOfferings())?.current?.availablePackages || [], of = (re) => list.find((p) => re.test(p.product?.identifier || ''));
+      const ai = of(/pro_ai/), pro = list.find((p) => p !== ai && /_pro_/.test(p.product?.identifier || ''));
+      if (ACCT.user?.id !== uid || !pro) return false;
+      IAP.uid = uid; IAP.pk = { pro, ...(ai ? { pro_ai: ai } : {}) }; return true;
+    } catch (e) { console.warn('store', e); return false; } finally { IAP.wait = null; }
+  })();
+}
+async function iapSync() {
+  const { data } = await ACCT.sb.auth.getSession();
+  const r = await fetch('/api/account?op=store', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}` } });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not check your subscription. Try again in a minute.');
+  await checkAccess(); return j;
+}
+const iapCode = (e) => String(e?.code ?? e?.data?.code ?? '');
+async function iapBuy(btn, say, plan) {
+  const P = iapPlug(); btn.disabled = true; say(`Opening ${iapWhere()}…`);
+  try {
+    if (!(await iapReady()) || !IAP.pk[plan]) throw new Error(`${iapWhere()} did not answer. Check your signal and try again.`);
+    const a = ACCT.access || {};
+    // Android needs to be told which plan is being replaced; Apple works it out from the subscription group
+    const old = iapOS() === 'android' && a.status === 'pro' && iapHere() && a.plan !== plan ? IAP.pk[a.plan]?.product?.identifier : null;
+    await P.purchasePackage({ aPackage: IAP.pk[plan], ...(old ? { storeProductChangeInfo: { oldProductIdentifier: old, replacementMode: 'CHARGE_PRORATED_PRICE' } } : {}) });
+    for (let i = 0; i < 6; i++) { say('Thank you. Turning your plan on…'); await iapSync().catch(() => {}); if (ACCT.access?.status === 'pro' && ACCT.access.plan === plan) break; await new Promise((r) => setTimeout(r, 2000)); }
+    if (ACCT.access?.status === 'pro' && ACCT.access.plan === plan) { say(''); status(plan === 'pro_ai' ? 'You are on Pro + AI. Tap Ask to try the assistant. Thank you!' : 'You are subscribed. Thank you!'); }
+    else say('Your payment went through, and your plan should turn on within a few minutes. If it does not, tap Restore purchases.');
+  } catch (e) {
+    const c = iapCode(e);
+    if (c === '1' || e?.userCancelled) say('');                                // they closed the store's sheet
+    else if (c === '20') say('Your purchase is waiting for approval. Your plan turns on as soon as it is approved.');
+    else if (c === '6') { say('You already have this subscription. Restoring it…'); await iapRestore(btn, say); }
+    else { console.warn('buy', e); say(c ? `${iapWhere()} could not finish the purchase. You were not charged. Try again in a minute.` : e.message, true); }
+  }
+  btn.disabled = false;
+}
+async function iapRestore(btn, say) {
+  btn.disabled = true; say('Checking your purchases…');
+  try {
+    if (!(await iapReady())) throw new Error(`${iapWhere()} did not answer. Check your signal and try again.`);
+    await iapPlug().restorePurchases(); await iapSync();
+    const ok = ACCT.access?.status === 'pro'; say(ok ? 'Your subscription is back on. Thank you!' : `No Breakline subscription was found on this ${iapWhere()} account.`, !ok);
+  } catch (e) { say(iapCode(e) ? 'Could not check your purchases. Try again in a minute.' : e.message, true); }
+  btn.disabled = false;
+}
+const iapTerms = () => `Payment is charged to your ${iapOS() === 'ios' ? 'Apple' : 'Google Play'} account. Plans renew every year until you cancel, at least 24 hours before the renewal date, in your ${iapWhere()} subscription settings.`;
+// the store's own page for cancelling or switching; opens outside the app
+const iapManage = () => window.open(ACCT.access?.store === 'play_store' ? 'https://play.google.com/store/account/subscriptions?package=com.breaklinefishing.app' : 'https://apps.apple.com/account/subscriptions', '_blank');
+ACCT_HOOK.iap = () => (IAP.pk && IAP.uid === ACCT.user?.id ? IAP.pk : null);
 const daysLeft = (t) => Math.max(0, Math.ceil((Date.parse(t) - Date.now()) / 864e5));
 async function payApi(path, body) {
   const { data } = await ACCT.sb.auth.getSession();
@@ -8791,6 +8866,7 @@ async function payApi(path, body) {
   location.href = j.url;
 }
 async function startCheckout(btn, say, plan = 'pro') {
+  if (NATIVE) { if (iapPlug()) await iapBuy(btn, say, plan); return; }       // inside the store apps: only ever the store's own billing
   btn.disabled = true; say(ACCT.access?.status === 'pro' ? 'Switching your plan…' : 'Opening the secure payment page…');
   try { const promo = NATIVE ? '' : store.get('promo', ''); await payApi('/api/checkout', { plan, ...(promo ? { promo } : {}) }); } catch (e) { say(e.message, true); btn.disabled = false; }
 }
@@ -8841,9 +8917,14 @@ function gateMode(m) {
     if (m === 'signup') $('gSub').textContent = `${Date.now() < Date.parse('2027-01-01T05:00:00Z') ? 'Free through December 31' : '5 days free'}, no card needed. Your spots and settings follow you to every device.`;
     // v310 (round 22, Apple 2.1/4.2): say where the account stands and what still works, with no price or buy link
     if (m === 'paywall') $('gSub').textContent = "Your free trial has ended and this account doesn't have an active plan, so the charts are paused. Your spots, routes and settings are saved and come back as soon as the account is active again. If it was renewed, tap Check my account. Questions: info@breaklinefishing.com.";
-    $('gGo').hidden = m === 'paywall';
+    const sell = m === 'paywall' && !!ACCT_HOOK.iap?.();      // v348: the store's own billing, at the store's own prices
+    if (sell) {
+      $('gSub').textContent = `Keep every chart, every layer and your saved spots with Pro, ${iapPrice('pro')} a year.${iapPrice('pro_ai') ? ` Pro + AI, ${iapPrice('pro_ai')} a year, adds the Ask Breakline assistant.` : ''} ${iapTerms()}`;
+      $('gGo').textContent = `Pro · ${iapPrice('pro')} a year`; $('gGoAi').textContent = `Pro + AI · ${iapPrice('pro_ai')} a year`;
+    } else if (m === 'paywall') iapReady().then((ok) => { if (ok && G.mode === 'paywall') gateMode('paywall'); });
+    $('gGo').hidden = m === 'paywall' && !sell; $('gPayRestore').hidden = !sell;
   }
-  $('gGoAi').hidden = NATIVE || m !== 'paywall';
+  $('gGoAi').hidden = m !== 'paywall' || (NATIVE && !iapPrice('pro_ai'));
   if (!NATIVE && store.get('giftCode', '') && (m === 'signup' || m === 'signin')) { $('gTitle').textContent = 'Use your gift'; $('gSub').textContent = m === 'signup' ? 'Your gift code is saved. Create an account to use it, or sign in if you already have one. No card needed.' : 'Your gift code is saved. Sign in to use it.'; }
   $('gNames').hidden = $('gPhone').hidden = $('gPort').hidden = $('gAbout').hidden = $('gLegal').hidden = m !== 'signup';
   if (m === 'signup' && $('gPort').options.length < 2) {
@@ -8938,7 +9019,7 @@ if (SB_URL && SB_KEY) {
   $('acctDelete').onclick = async (e) => {
     e.preventDefault();
     const typed = prompt('This permanently deletes your Breakline account: your saved spots, routes, trips, catches, alerts and crews, on every device. '
-      + (ACCT.plan === 'pro' ? 'Your subscription is cancelled right away, with no refund for the rest of the year. ' : '')
+      + (inStorePlan() && ACCT.access.status === 'pro' ? `It does NOT cancel your subscription: ${ACCT.access.store === 'app_store' ? 'Apple' : 'Google Play'} bills that, so cancel it in your phone's subscription settings first. ` : ACCT.plan === 'pro' ? 'Your subscription is cancelled right away, with no refund for the rest of the year. ' : '')
       + 'This can\'t be undone.\n\nType DELETE to confirm.');
     if (typed == null) return;
     if (typed.trim().toUpperCase() !== 'DELETE') { acctMsg('Not deleted. Type DELETE to confirm.', true); return; }
@@ -8957,7 +9038,9 @@ if (SB_URL && SB_KEY) {
   $('acctSubscribe').onclick = () => startCheckout($('acctSubscribe'), acctMsg, 'pro');
   $('acctSubscribeAi').onclick = () => startCheckout($('acctSubscribeAi'), acctMsg, 'pro_ai');
   $('gGoAi').onclick = () => startCheckout($('gGoAi'), gMsg, 'pro_ai');
-  $('acctManage').onclick = async () => { $('acctManage').disabled = true; try { await payApi('/api/account?op=portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
+  $('acctRestore').onclick = () => iapRestore($('acctRestore'), acctMsg);
+  $('gPayRestore').onclick = (e) => { e.preventDefault(); iapRestore($('gPayRestore'), gMsg); };
+  $('acctManage').onclick = async () => { if (inStorePlan()) { iapManage(); return; } $('acctManage').disabled = true; try { await payApi('/api/account?op=portal'); } catch (e) { acctMsg(e.message, true); } $('acctManage').disabled = false; };
   $('giftForm').onsubmit = giftUse; $('giftClose').onclick = giftClose;
   $('acctGift').onclick = giftOpen; $('gPayGift').onclick = (e) => { e.preventDefault(); giftOpen(); }; $('gPayGift').hidden = NATIVE;
   $('gPayOut').onclick = async (e) => { e.preventDefault(); await ACCT.sb.auth.signOut({ scope: 'local' }); };
@@ -11375,10 +11458,10 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     $('askLeft').textContent = a?.limit ? `${Math.max(0, a.limit - a.used)} of ${a.limit} left today` : '';
   }
   function paintUpsell() {
-    const a = ACCT.access?.ai, tier = a?.tier, buy = (label) => (NATIVE ? '' : `<br><button data-plan="pro_ai">${label}</button>`);
+    const a = ACCT.access?.ai, tier = a?.tier, iap = NATIVE && !!ACCT_HOOK.iap?.()?.pro_ai && (tier !== 'upgrade' || iapHere()), buy = (label) => (NATIVE && !iap ? '' : `<br><button data-plan="pro_ai">${label}</button>`);
     let html = '';
     if (!ACCT.user) html = 'Sign in to use Ask Breakline.';
-    else if (NATIVE && (tier === 'upgrade' || tier === 'none')) html = `Ask Breakline isn't part of this account's plan. It answers questions about the water on your chart: where to go, why, and what changes tomorrow. Your charts, picks and saved spots all work without it. If your plan has changed, <a href="#" data-recheck>check again</a>.`;   // v310 (round 22): no price, no buy link
+    else if (NATIVE && !iap && (tier === 'upgrade' || tier === 'none')) html = `Ask Breakline isn't part of this account's plan. It answers questions about the water on your chart: where to go, why, and what changes tomorrow. Your charts, picks and saved spots all work without it. If your plan has changed, <a href="#" data-recheck>check again</a>.`;   // v310 (round 22): no price, no buy link
     else if (tier === 'upgrade') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT}). Upgrade and you only pay the difference for the rest of your year`}.${buy('Upgrade to Pro + AI')}`;
     else if (tier === 'none') html = `Ask Breakline comes with <b>Pro + AI</b>${NATIVE ? '' : ` (${PRICE_AI_TXT})`}.${buy('Get Pro + AI')}`;
     else if (a?.limit && a.used >= a.limit) html = tier === 'trial' ? `That's today's 5 free trial questions${NATIVE ? '. More tomorrow.' : `. Pro + AI (${PRICE_AI_TXT}) gets you 30 a day.`}${buy('Get Pro + AI')}` : "That's 30 questions today. Your allowance resets at midnight Eastern.";

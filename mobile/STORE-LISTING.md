@@ -1,8 +1,11 @@
 # Breakline store listing copy
 
 Paste-ready text for Google Play Console and App Store Connect. Character limits are noted per field and checked.
-No prices or "subscribe" pitches anywhere in store text: the app hides Stripe (Apple 3.1.1 / 3.1.3), so the listing
-stays quiet about how to pay. Keep "not for navigation" in both long descriptions.
+The app sells its two yearly plans through Apple / Google billing (see IN-APP-PURCHASES.md). Never mention the website price or
+paying on the website in store text (Apple 3.1.1 / 3.1.3). Once the products are live, add to the end of the App Store description:
+"Breakline Pro and Pro + AI are yearly subscriptions that renew until cancelled in your App Store settings.
+Terms: https://www.breaklinefishing.com/terms  Privacy: https://www.breaklinefishing.com/privacy"
+ Keep "not for navigation" in both long descriptions.
 Ask Breakline (the AI assistant) is named as a feature "on Pro + AI accounts" with no price or purchase pitch (added 2026-12-02).
 
 ## Google Play
@@ -77,7 +80,8 @@ Same text as the Google Play full description above.
 
 Tracking: **No.** The Google Ads tag and Meta pixel load on the website only, never inside the app (track.js, v159),
 so no App Tracking Transparency prompt and nothing under "Data Used to Track You". Keep it that way or both change.
-Processors (not "sharing"): Supabase (database/sign-in), Vercel (hosting), Stripe (billing, website only), Resend
+Processors (not "sharing"): Supabase (database/sign-in), Vercel (hosting), Stripe (billing, website only), RevenueCat
+(in-app purchase checks, account id only), Resend
 (email), Anthropic (Ask Breakline answers), GitHub Pages and Cloudflare (chart copies and tiles, no personal data),
 Apple Push / Firebase Cloud Messaging (push tokens, v304), Open-Meteo (forecast position rounded to 0.01 degree, no
 account data), RainViewer and Iowa State Mesonet (radar images).
@@ -91,7 +95,7 @@ account data), RainViewer and Iowa State Mesonet (radar images).
 | User Content: Customer Support | the in-app feedback form | App Functionality |
 | Identifiers: User ID | the account id | App Functionality |
 | Identifiers: Device ID | push notification token, only if the user turns notifications on (v304) | App Functionality |
-| Purchases: Purchase History | subscription plan and renewal date | App Functionality |
+| Purchases: Purchase History | subscription plan, renewal date and in-app purchase record (checked by RevenueCat) | App Functionality |
 | Usage Data: Product Interaction | which charts/tools are opened, general chart area (about 6 miles, not device location) | Analytics |
 | Diagnostics: Performance Data, Other Diagnostic Data | chart load times, error messages | Analytics |
 
@@ -103,7 +107,7 @@ account data), RainViewer and Iowa State Mesonet (radar images).
 - Messages / App activity: "Other user-generated content" (spots, notes, feedback, Ask questions). Optional. App functionality, Personalization.
 - App activity: App interactions. Analytics.
 - App info and performance: Diagnostics, Other app performance data. Analytics.
-- Financial info: Purchase history (plan status only, no card data). App functionality.
+- Financial info: Purchase history (plan status and in-app purchase record, no card data). App functionality.
 - Device or other IDs: Yes, push notification token, only if notifications are turned on. Optional. App functionality. (No advertising ID inside the app.)
 
 ## Reviewer notes (both stores)
@@ -113,3 +117,7 @@ the store consoles' "App review / sign-in required" fields. Suggested note:
 "Breakline is a satellite fishing chart. Sign in with the account above; it has full access. Tap the water anywhere
 for readings, Where to fish for ranked spots, and Ask for the AI assistant. Location is used for the boat position,
 Track my day and man-overboard. Breakline is a planning tool and is not for navigation."
+
+That account is free forever, so it shows NO buy buttons. Reviewers also need to see the purchases: add a second ordinary
+account (info+appreview2@..., NOT on free_accounts) and this line: "To see the subscriptions, sign in with the second account
+and open Settings > Account. Restore purchases is in the same place."

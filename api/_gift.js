@@ -7,6 +7,7 @@
 // ends by itself. status 'trialing' is how the rest of the code knows a gift (nothing else here uses Stripe trials).
 // The code is worth what was paid ($100 or $200 off once), so typing it into the normal checkout isn't a loophole either.
 import crypto from 'node:crypto';
+import { liveInStore, storeName } from './_store.js';
 import { env, stripe, sbAdmin, sendEmail, subscriptionRow, saveSubscription, PLANS } from './_lib.js';
 
 const VER = '2026-09-30.endive';                                    // these calls are written for this Stripe version
@@ -93,6 +94,7 @@ export async function redeem(user, raw) {
   const p = (await st('promotion_codes', { code, limit: 1 }, 'GET')).data?.[0];
   if (!p || p.metadata?.gift !== '1') throw new Plain('We don\'t know that code. Check it and try again.');
   const plan = p.metadata.plan === 'pro_ai' ? 'pro_ai' : 'pro', sub = await subscriptionRow(user.id);
+  if (liveInStore(sub)) throw new Plain(`Your plan is billed by ${storeName(sub.store)}, so a gift can't be added to it. Use this code after that plan ends, or give it to someone else. ${HELP}`);
   const live = sub?.stripe_subscription_id && ['active', 'trialing', 'past_due'].includes(sub.status);
   if (p.times_redeemed > 0 || !p.active) {
     if (p.metadata.by === user.id) return { plan, already: true, until: sub?.current_period_end || null };
@@ -131,7 +133,7 @@ export async function redeem(user, raw) {
   // the year is the gift: take the money-off part back off, so it can't also pay for a second year
   await st(`subscriptions/${out.id}`, { discounts: '' }, 'POST').catch((e) => console.error('gift discount left on', out.id, e.message));
   const until = new Date(out.trial_end * 1000).toISOString();
-  await saveSubscription({ user_id: user.id, plan, status: 'trialing', current_period_end: until, stripe_customer_id: typeof out.customer === 'string' ? out.customer : out.customer?.id, stripe_subscription_id: out.id, cancel_at_period_end: true });
+  await saveSubscription({ user_id: user.id, store: 'stripe', plan, status: 'trialing', current_period_end: until, stripe_customer_id: typeof out.customer === 'string' ? out.customer : out.customer?.id, stripe_subscription_id: out.id, cancel_at_period_end: true });
   await mark();
   return { plan, until };
 }

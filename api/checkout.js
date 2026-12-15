@@ -4,6 +4,7 @@
 //   Already on Pro and asking for Pro + AI: switches the existing subscription's price in place and charges the
 //   prorated difference now (no second subscription), then sends them back to the app like a new checkout.
 import { buy, issue, redeem, Plain } from './_gift.js';
+import { liveInStore, storeName } from './_store.js';
 import { ready, json, userFrom, subscriptionRow, stripe, origin, PLANS, STRIPE_LIVE } from './_lib.js';
 
 const LIVE = ['active', 'trialing', 'past_due'];
@@ -41,6 +42,7 @@ export async function POST(request) {
   try {
     const sub = await subscriptionRow(user.id);
     const base = origin(request);
+    if (liveInStore(sub)) return json({ error: `Your plan is billed by ${storeName(sub.store)}. Change it in the Breakline app on your phone.` }, 409);
     if (sub?.stripe_subscription_id && LIVE.includes(sub.status)) {
       if (sub.status === 'trialing') return json({ error: 'Your year is a gift, so there is nothing to pay. To add the AI assistant, email info@breaklinefishing.com.' }, 409);
       if (sub.plan === plan) return json({ error: 'You are already on that plan.' }, 409);
