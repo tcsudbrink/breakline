@@ -12,7 +12,8 @@ import path from 'node:path';
 
 const arg = (k, d) => { const a = process.argv.find((x) => x.startsWith(`--${k}`)); return a ? (a.split('=')[1] ?? true) : d; };
 const MODE = arg('mode', 'full'), ONLY = arg('zones', ''), OUT = path.resolve(arg('out', 'uat-out')), SHOTS = !!arg('shots', false), CAP = MODE === 'picks' || MODE === 'inshore' ? 0 : +arg('cap', 500);   // picks: 25 fish x 52 regions, all from Breakline's own copies
-const SITE = arg('site', 'https://www.breaklinefishing.com'), PHONE = MODE === 'phone', W = PHONE ? 390 : 1280, H = PHONE ? 844 : 800;
+const SITE = arg('site', 'https://www.breaklinefishing.com'), PHONE = MODE === 'phone' || !!arg('phone', false), SIZE = String(arg('size', '')).split('x').map(Number);
+const W = SIZE[0] || (PHONE ? 390 : 1280), H = SIZE[1] || (PHONE ? 844 : 800);   // --size=3440x1271: Tyler's wide monitor
 const ALL = ['sst', 'goes', 'chl', 'ssh', 'cur', 'sss', 'mld', 'o2', 'tdep', 'tbot', 'phyc', 'zsd', 'ftle', 'shear', 'weed', 'wx', 'bottom', 'fish', 'ana'];
 const LAYERS = MODE === 'inshore' ? ['sst'] : MODE === 'picks' ? ['sst', 'fish'] : PHONE ? ['sst', 'chl', 'cur', 'wx', 'fish', 'ana'] : ALL;
 const SLOW = 30000;                                       // the house rule: nothing may take 30 s
@@ -224,6 +225,62 @@ async function falseLand(z) {
 
 // ---------- Run ----------
 await launch(); await open();
+// v343 (Tyler: "make sure none of the issues of latency exist nightly"): --mode=feel [--size=WxH] [--phone] measures what a
+// hand on the chart feels, not just whether it draws: for each saved-copy chart (composites, hourly, daily temp, Where to fish)
+// at zoom 7, 9 and 11, three real drags, the second starting 300 ms after the first lets go (Tyler's "pan, then it lags
+// before I can pan again"). Per drag: the longest frozen moment (long task) from the drag to 1.5 s after it, the longest gap
+// between frames while dragging, and whether the pan reloaded the whole chart (refresh) though the chart already covered it.
+// Also: chart load time, picker open time. Writes <out>/feel-<size>.json and adds problems like the other modes.
+if (MODE === 'feel') {
+  const ZS = (ONLY || 'sefl,crs,ma').split(','), tag = `${W}x${H}${PHONE ? '-phone' : ''}`, res = { size: tag, version: rep.version, runs: [] };
+  const CHARTS = [['sst', 'comp1'], ['sst', 'comp3'], ['sst', 'comp7'], ['goes', null], ['sst', null], ['fish', null]].filter(([p, s]) => !arg('charts') || String(arg('charts')).split(',').includes(s || p));   // --charts=comp1,sst
+  // count whole-chart reloads and record long tasks / frame gaps, inside the app
+  await app(`(window.__rc=0, refresh=((f)=>function(){window.__rc++;return f.apply(this,arguments)})(refresh),
+    window.__lt=[], new PerformanceObserver(l=>l.getEntries().forEach(e=>window.__lt.push([e.startTime,e.duration]))).observe({type:'longtask',buffered:false}),
+    window.__fr=[], (function f(t){window.__fr.push(t);if(window.__fr.length>4000)window.__fr.splice(0,2000);requestAnimationFrame(f)})(performance.now()), 1)`);
+  const drag = async (dx, dy) => {
+    const cx = W / 2, cy = Math.round(H * 0.55);
+    if (PHONE) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy }] }); for (let i = 1; i <= 10; i++) { await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx + dx * i / 10, y: cy + dy * i / 10 }] }); await sleep(16); } await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+    else { await mouse('mousePressed', cx, cy); for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', cx + dx * i / 10, cy + dy * i / 10); await sleep(16); } await mouse('mouseReleased', cx + dx, cy + dy); }
+  };
+  for (const z of ZS) {
+    await js(`(()=>{const s=document.getElementById('zone');s.value='${z}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(6000);
+    for (const [prod, src] of CHARTS) {
+      if (src) await app(`(S.src.sst='${src}',store.set('src2',S.src),invalidateTimeData(),1)`);
+      else if (prod === 'sst') await app(`(S.src.sst='mur',store.set('src2',S.src),invalidateTimeData(),1)`).catch(() => {});
+      const name = src || prod, t0 = Date.now();
+      const lr = await layer(z, prod); if (!lr?.ok) continue;
+      for (const zoom of [7, 9, 11]) {
+        await app(`(map.setZoom(${zoom},{animate:false}),1)`); await sleep(zoom >= 11 ? 7000 : 5000);
+        const out = { zone: z, chart: name, zoom, loadMs: lr.ms, drags: [] };
+        for (const [k, [dx, dy]] of [[-Math.round(W * 0.18), -40], [Math.round(W * 0.18), 40], [-Math.round(W * 0.12), 60]].entries()) {
+          const t = await js('performance.now()'), rc0 = await app('window.__rc');
+          await drag(dx, dy); await sleep(k === 0 ? 300 : 1500);               // drag 2 starts 300 ms after drag 1 lets go
+          if (k === 0) { await drag(-dx, -dy); await sleep(1500); }
+          const m = await app(`(()=>{const t=${t},lt=window.__lt.filter(x=>x[0]>=t),fr=window.__fr.filter(x=>x>=t);let gap=0;for(let i=1;i<fr.length;i++)gap=Math.max(gap,fr[i]-fr[i-1]);
+            return {lt:Math.round(Math.max(0,...lt.map(x=>x[1]))),blocked:Math.round(lt.reduce((a,x)=>a+Math.max(0,x[1]-50),0)),gap:Math.round(gap),reloads:window.__rc-${rc0}}})()`);
+          out.drags.push(m);
+        }
+        const worst = (k) => Math.max(...out.drags.map((d) => d[k])), reloads = out.drags.reduce((a, d) => a + d.reloads, 0);
+        const where = `${name} zoom ${zoom} ${tag}`;
+        if (worst('lt') >= 400) bad(z, `${where}: the chart froze ${worst('lt')} ms after a pan`, JSON.stringify(out.drags));
+        else if (worst('lt') >= 200) bad(z, `${where}: a ${worst('lt')} ms hitch after a pan`, JSON.stringify(out.drags), 'slow');
+        if (worst('gap') >= 400) bad(z, `${where}: the chart stopped moving for ${worst('gap')} ms mid-drag`, JSON.stringify(out.drags));
+        if (reloads >= 2 && !['fish', 'ana'].includes(prod)) bad(z, `${where}: ${reloads} whole-chart reloads in 4 short pans`, 'a short pan should not reload the chart');
+        res.runs.push(out); console.log(z, where, JSON.stringify(out.drags));
+      }
+      await app(`(map.setZoom(7,{animate:false}),1)`); await sleep(1500);
+    }
+    // the picker: open to cards on screen
+    const tp = Date.now(); await js(`document.getElementById('dPick').click()`);
+    let n = 0; for (let i = 0; i < 60 && n < 3; i++) { await sleep(250); n = await js(`[...document.querySelectorAll('#pkGrid .pk canvas')].filter(c=>c.closest('.pk')&&!/loading/.test(c.closest('.pk').querySelector('em').textContent)).length`); }
+    const pk = Date.now() - tp; res.runs.push({ zone: z, picker: pk }); if (pk > 8000) bad(z, `picker took ${(pk / 1000).toFixed(1)} s to show 3 charts ${tag}`, '', pk > 15000 ? 'fix' : 'slow');
+    await js(`document.getElementById('pkClose').click()`);
+  }
+  await app(`(S.src.sst='mur',store.set('src2',S.src),1)`).catch(() => {});
+  fs.writeFileSync(path.join(OUT, `feel-${tag}.json`), JSON.stringify({ ...res, problems: rep.problems }, null, 1));
+  console.log(`feel ${tag}: ${rep.problems.length} problems`); ws.close(); chrome.kill(); process.exit(0);
+}
 // v334: Classic tiles (--reg=fla --hour=ISO): the region framed with the satellite picture under it, then the browser
 // spot view: --mode=spot --lat --lon [--z=14] [--png] : centre on a position, ring it, screenshot (phone size with --phone)
 if (MODE === 'spot') {

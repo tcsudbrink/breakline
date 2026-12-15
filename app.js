@@ -1075,12 +1075,20 @@ function covers(g, res, cells) {
   // prefetched snapshot: good until you zoom in past 8. v341 (Tyler: "1-day composite... delayed movement"): hourly temps
   // and the composites only exist as that saved copy, so there is nothing sharper to fetch: every pan past zoom 8 used
   // to rebuild the whole composite (up to 28 satellite looks) and freeze the chart
-  if (w.pre) return inside && (map.getZoom() <= 8 || !!w.only || !!g.comp || (g === S.data[S.prod] && savedOnlyProd(S.prod)));
+  const only = !!w.only || !!g.comp || (g === S.data[S.prod] && savedOnlyProd(S.prod));
+  if (w.pre && inside) return map.getZoom() <= 8 || only;
+  // v344 (the new nightly feel test, zoom 7 on a 3440-wide screen): a saved-only chart (hourly, composites) when the view is
+  // wider than its whole saved area. A reload picks the area under the middle of the screen again, the same box, so it
+  // can't get more; every pan used to reload it anyway (230-510 ms frozen each time). Good while that box doesn't change.
+  if (w.pre && only && PRE) { const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, z = preZone(b2) || preZoneAt(map.getCenter()), x = z && PRE_BOX[z];
+    if (w.zones) return !!z && w.zones === [z, ...goesExtra(z, b2)].join();      // hourly: stitched from the same boxes
+    return !!x && Math.abs(x.s - w.s) < 1e-6 && Math.abs(x.n - w.n) < 1e-6 && Math.abs(x.w - w.w) < 1e-6 && Math.abs(x.e - w.e) < 1e-6; }
+  if (w.pre) return false;
   // v343 (Tyler: "I pan one time, then I try to pan again... it lags"): the "too coarse" test now uses the window a
   // reload would actually ask for (loaders pad the view by up to 50%). Against the bare screen, a wide monitor zoomed in
   // wanted one step finer than any reload ever returns, so depth (and others) reloaded the whole chart after every pan.
   const asked = windowFor(res, cells, 0.5);
-  return inside && w.stride <= Math.max(1, want.stride * 1.5, asked.stride) && w.stride * 4 >= want.stride;
+  return inside && (w.stride <= Math.max(1, want.stride * 1.5, asked.stride) || !!w.best) && w.stride * 4 >= want.stride;
 }
 
 // ---------- Contours ----------
@@ -3342,7 +3350,7 @@ async function gtGrid(layer, win, target, conv, date) {
   const day = await gtDay(layer, date); if (!day) return null;
   const m = await gtMeta(layer, day);
   let z = Math.max(0, Math.min(m.zmax, Math.ceil(7 - Math.log2(Math.max(target, 1e-4) / m.base) - 1e-9)));
-  let c, S2, xs, ys;
+  const z0 = z, top = z === m.zmax; let c, S2, xs, ys;
   for (;; z--) {
     c = m.base * 2 ** (7 - z); S2 = m.n * c;
     xs = [Math.floor((win.w + 180) / S2), Math.floor((win.e + 180 - 1e-9) / S2)]; ys = [Math.max(0, Math.floor((win.s + 90) / S2)), Math.min(m.zooms[z].ny - 1, Math.floor((win.n + 90 - 1e-9) / S2))];
@@ -3367,7 +3375,11 @@ async function gtGrid(layer, win, target, conv, date) {
       v[j * nx + i] = x === x && conv ? conv(x) : x;
     }
   }
-  return { nx, ny, v, lat0: -90 + (j0 + 0.5) * c, lon0: -180 + (i0 + 0.5) * c, dlat: c, dlon: c, times: [m.time], date: day, win: { ...win, stride: 1 }, own: true, gt: true, via: 'Breakline global' };
+  return { nx, ny, v, lat0: -90 + (j0 + 0.5) * c, lon0: -180 + (i0 + 0.5) * c, dlat: c, dlon: c, times: [m.time], date: day,
+    // v344 (nightly feel test: daily temp reloaded on every pan at zoom 7 on a wide screen): say how fine the grid really is
+    // (it was always "stride 1", so covers() called a 0.08-degree grid wastefully fine and reloaded it), and when a reload
+    // can't do better (the finest tiles there are, or the tile limit already made it coarser) don't ask for finer
+    win: { ...win, stride: Math.max(1, Math.round(c / (target / (win.stride || 1)))), best: top || z < z0 }, own: true, gt: true, via: 'Breakline global' };
 }
 async function gtNewer(prod, date) {
   const layer = GT_OF[prod]?.(); if (!layer || !gtOn() || S.date || !date) return false;
@@ -6735,6 +6747,12 @@ async function preGoesZone(zone, main = true) {
     return { ...last, v, raw: last.v, times: pick.map((k) => k.split('/')[2]), clearPct: Math.round(100 * fresh / v.length), anyPct: Math.round(100 * any / v.length), win: { ...PRE_BOX[zone], pre: true, stride: 1 } };
 }
 function savedOnlyProd(prod) { const f = PRODUCTS[prod]?.family; return prod === 'goes' || !!(f && (curSrc(f).comp || curSrc(f).own)); }
+// the other saved hourly boxes a view touches (up to 3, most overlap first), stitched onto the main one
+function goesExtra(zone, b2) {
+  return Object.entries(PRE?.zones || PRE_BOX).filter(([k, x]) => k !== zone && !NO_HOURLY.has(k) && x.s < b2.n && x.n > b2.s && x.w < b2.e && x.e > b2.w)
+    .map(([k, x]) => [k, (Math.min(x.n, b2.n) - Math.max(x.s, b2.s)) * (Math.min(x.e, b2.e) - Math.max(x.w, b2.w))])
+    .sort((a, c) => c[1] - a[1]).slice(0, 3).map(([k]) => k);
+}
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
   // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
@@ -6753,13 +6771,10 @@ async function preForView(prod, force) {
     // v187: the hourly copies are saved per box, and a view straddling two boxes used only one (off Guatemala the Central
     // America box starts at 91.5 W, so everything west of it was blank although the Chiapas box has it): stitch every box
     // the view touches, the main one first
-    const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() };
-    const extra = Object.entries(PRE?.zones || PRE_BOX).filter(([k, x]) => k !== zone && !NO_HOURLY.has(k) && x.s < b2.n && x.n > b2.s && x.w < b2.e && x.e > b2.w)
-      .map(([k, x]) => [k, (Math.min(x.n, b2.n) - Math.max(x.s, b2.s)) * (Math.min(x.e, b2.e) - Math.max(x.w, b2.w))])
-      .sort((a, c) => c[1] - a[1]).slice(0, 3).map(([k]) => k);
+    const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, extra = goesExtra(zone, b2), zones = [zone, ...extra].join();
     const [main, ...more] = await Promise.all([zone, ...extra].map((z, i) => preGoesZone(z, !i).catch(() => null)));
     const others = more.filter(Boolean);
-    if (!main || !others.length) return main || others[0] || null;
+    if (!main || !others.length) { const g = main || others[0]; return g ? { ...g, win: { ...g.win, zones } } : null; }
     const all = [main, ...others], d = Math.abs(main.dlat), lo1 = (g) => g.lon0 + (g.nx - 1) * g.dlon, la1 = (g) => g.lat0 + (g.ny - 1) * g.dlat;
     const pad = 1, s0 = Math.max(b2.s - pad, Math.min(...all.map((g) => Math.min(g.lat0, la1(g))))), n0 = Math.min(b2.n + pad, Math.max(...all.map((g) => Math.max(g.lat0, la1(g)))));
     const w0 = Math.max(b2.w - pad, Math.min(...all.map((g) => Math.min(g.lon0, lo1(g))))), e0 = Math.min(b2.e + pad, Math.max(...all.map((g) => Math.max(g.lon0, lo1(g)))));
@@ -6770,7 +6785,7 @@ async function preForView(prod, force) {
       v[jj * nx + ii] = x;
       if (raw) { let y = NaN; for (const g of all) { if (g.raw && sample(g, la, lo) === sample(g, la, lo)) { y = nearest(g, la, lo, g.raw); break; } } raw[jj * nx + ii] = y; }
     }
-    return { ...main, raw: raw || undefined, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1 } };
+    return { ...main, raw: raw || undefined, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1, zones } };
   }
   // Breakline's own copy of Copernicus clarity / gap-free color (prefetch.py run_cmems): the backup when Copernicus fails
   const cmK = !S.date && cmSavedKey(prod);
