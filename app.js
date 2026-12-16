@@ -6305,11 +6305,13 @@ async function breathe() {
 const HERE = { src: {}, hourly: false, note: '' };
 const hourlyAt = (c) => { const z = preZoneAt(c), lo = wrapLon(c.lng); return z ? !NO_HOURLY.has(z) : lo <= -30 && lo >= -165; };
 function sourcesHere() {
-  const c = map.getCenter(), z = preZoneAt(c); HERE.note = '';
+  // v351 (a gag grouper question came back empty on a cloudy day): the picks read the temp and color maps, and someone who last looked at
+  // a composite or a single pass had them scored on that one's cloud holes. Where to fish and Analysis always use the cloud-free maps.
+  const c = map.getCenter(), z = preZoneAt(c), fishy = S.prod === 'fish' || S.prod === 'ana'; HERE.note = '';
   for (const [fam, def] of [['sst', 'mur'], ['chl', 'cm_l4']]) {
     const s = SRC[fam][S.src[fam]];
-    if (!z && s && S.src[fam] !== def && (s.comp || s.own || !S.date)) { HERE.src[fam] = S.src[fam]; S.src[fam] = def; if (S.prod === fam) HERE.note = 'That chart is not saved for this water, so this is the cloud-free daily map.'; }
-    else if (z && HERE.src[fam]) { if (S.src[fam] === def) S.src[fam] = HERE.src[fam]; delete HERE.src[fam]; }
+    if (s && S.src[fam] !== def && ((!z && (s.comp || s.own || !S.date)) || (fishy && !s.gap))) { HERE.src[fam] = S.src[fam]; S.src[fam] = def; if (S.prod === fam) HERE.note = 'That chart is not saved for this water, so this is the cloud-free daily map.'; }
+    else if (z && !fishy && HERE.src[fam]) { if (S.src[fam] === def) S.src[fam] = HERE.src[fam]; delete HERE.src[fam]; }
   }
   if (S.prod === 'goes' && !hourlyAt(c)) { HERE.hourly = true; S.prod = 'sst'; HERE.note = 'No hourly satellite temps here, so this is the cloud-free daily map.'; }
   else if (HERE.hourly && z && hourlyAt(c)) { HERE.hourly = false; if (S.prod === 'sst' && !S.weedOnly) S.prod = 'goes'; else return; }
@@ -6953,7 +6955,7 @@ function choosePicked(it) {
   delete HERE.src[it.fam]; HERE.hourly = false;
   $('picker').hidden = true; PK.token++;
   if (it.fam === 'goes') { S.prod = 'goes'; S.hour = it.t; }
-  else { S.prod = it.fam; S.src[it.fam] = it.key; store.set('src2', S.src); S.date = it.key === 'dineof' || it.latest ? null : it.day; }
+  else { S.prod = it.fam; S.src[it.fam] = it.key; store.set('src2', { ...S.src, ...HERE.src }); S.date = it.key === 'dineof' || it.latest ? null : it.day; }
   store.set('prod', S.prod); S.auto = true; setWeedOnly(false);
   markActiveProd();
   document.querySelector('.prod.active')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });   // phone: keep the chosen chart's chip in view
@@ -9345,7 +9347,7 @@ async function playComposite() {
   PLAY = { i: Math.max(0, keys.indexOf(start)), comp: true }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').title = 'Stop the loop';
   const step = async () => {
     if (!PLAY || compFam() !== fam) { playStop(); return; }
-    S.src[fam] = keys[PLAY.i]; store.set('src2', S.src); invalidateTimeData(); await refresh();
+    S.src[fam] = keys[PLAY.i]; store.set('src2', { ...S.src, ...HERE.src }); invalidateTimeData(); await refresh();
     if (!PLAY) return;
     const g = S.data[S.prod];
     status(`${keys[PLAY.i].slice(4)}-day composite${g?.coverPct != null ? `: ${g.coverPct}% of the area covered` : ''}. ${PLAY.i === 0 ? 'Newest water, most cloud gaps.' : PLAY.i === 1 ? 'More of the gaps filled.' : 'Fullest picture, but the oldest water: breaks may have moved.'}`);
@@ -9461,14 +9463,14 @@ function viewsUi() {
 $('viewSave').onclick = () => {
   const name = prompt('Name this view:', `${PRODUCTS[S.prod].name.split(' ·')[0]} · ${map.getZoom() >= 8 ? 'zoomed in' : 'wide'}`); if (!name) return;
   const v = store.get('views', []);
-  v.push({ name: name.slice(0, 60), prod: S.prod, src: { ...S.src }, ov: { ...S.ov }, zlev: S.zlev || 0, c: [map.getCenter().lat, map.getCenter().lng], z: map.getZoom(), species: S.species });
+  v.push({ name: name.slice(0, 60), prod: S.prod, src: { ...S.src, ...HERE.src }, ov: { ...S.ov }, zlev: S.zlev || 0, c: [map.getCenter().lat, map.getCenter().lng], z: map.getZoom(), species: S.species });
   store.set('views', v.slice(-30)); viewsUi();
 };
 $('viewList').onclick = (ev) => {
   const v = store.get('views', []), del = ev.target.dataset.del, i = ev.target.dataset.i;
   if (del != null) { v.splice(+del, 1); store.set('views', v); viewsUi(); return; }
   if (i == null) return; const x = v[+i]; if (!x) return;
-  Object.assign(S.src, x.src); Object.assign(S.ov, x.ov); store.set('ov', S.ov); S.zlev = x.zlev || 0; if (x.species) { S.species = x.species; S.mix = null; }
+  Object.assign(S.src, x.src); HERE.src = {}; Object.assign(S.ov, x.ov); store.set('ov', S.ov); S.zlev = x.zlev || 0; if (x.species) { S.species = x.species; S.mix = null; }
   document.querySelectorAll('#layers [data-ov]').forEach((cb) => { cb.checked = !!S.ov[cb.dataset.ov]; });
   map.setView(x.c, x.z); syncXover(); syncPhoto(); syncRadar(); syncFlow(); syncEnc();
   document.querySelector(`[data-prod="${x.prod}"]`)?.click();
