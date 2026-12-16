@@ -8877,8 +8877,8 @@ async function iapRestore(btn, say) {
   btn.disabled = false;
 }
 const iapTerms = () => `Payment is charged to your ${iapOS() === 'ios' ? 'Apple' : 'Google Play'} account. Plans renew every year until you cancel, at least 24 hours before the renewal date, in your ${iapWhere()} subscription settings.`;
-// the store's own page for cancelling or switching; opens outside the app
-const iapManage = () => window.open(ACCT.access?.store === 'play_store' ? 'https://play.google.com/store/account/subscriptions?package=com.breaklinefishing.app' : 'https://apps.apple.com/account/subscriptions', '_blank');
+// the store's own page for cancelling or switching; opens outside the app (v353: without the sku, Google shows a general list and Breakline can be missing from it)
+const iapManage = () => window.open(ACCT.access?.store === 'play_store' ? `https://play.google.com/store/account/subscriptions?sku=${ACCT.access.plan === 'pro_ai' ? 'breakline_pro_ai_yearly' : 'breakline_pro_yearly'}&package=com.breaklinefishing.app` : 'https://apps.apple.com/account/subscriptions', '_blank');
 ACCT_HOOK.iap = () => (IAP.pk && IAP.uid === ACCT.user?.id ? IAP.pk : null);
 const daysLeft = (t) => Math.max(0, Math.ceil((Date.parse(t) - Date.now()) / 864e5));
 async function payApi(path, body) {
