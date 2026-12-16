@@ -2662,6 +2662,7 @@ function dragThumb(which, ev) {
   ev.preventDefault();
   const track = $('lgTrack').getBoundingClientRect(), p = PRODUCTS[S.prod];
   const move = (e) => {
+    if (!S.range[S.prod] || !S.domain) return;      // v354: no range yet for this layer (still loading): nothing to drag
     const t = clamp((e.clientX - track.left) / track.width, 0, 1), rng = S.range[S.prod].slice();
     let v = vOf(p, t, S.domain); if (!p.log) v = Math.round(v / p.step) * p.step;
     if (which === 0) rng[0] = Math.min(v, rng[1] - (p.log ? rng[1] * 0.1 : p.step)); else rng[1] = Math.max(v, rng[0] + (p.log ? rng[0] * 0.1 : p.step));
