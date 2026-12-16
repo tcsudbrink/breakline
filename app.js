@@ -8858,13 +8858,13 @@ async function iapBuy(btn, say, plan) {
     await P.purchasePackage({ aPackage: IAP.pk[plan], ...(old ? { storeProductChangeInfo: { oldProductIdentifier: old, replacementMode: 'CHARGE_PRORATED_PRICE' } } : {}) });
     for (let i = 0; i < 6; i++) { say('Thank you. Turning your plan on…'); await iapSync().catch(() => {}); if (ACCT.access?.status === 'pro' && ACCT.access.plan === plan) break; await new Promise((r) => setTimeout(r, 2000)); }
     if (ACCT.access?.status === 'pro' && ACCT.access.plan === plan) { say(''); status(plan === 'pro_ai' ? 'You are on Pro + AI. Tap Ask to try the assistant. Thank you!' : 'You are subscribed. Thank you!'); }
-    else say('Your payment went through, and your plan should turn on within a few minutes. If it does not, tap Restore purchases.');
+    else { say('Your payment went through, and your plan should turn on within a few minutes. If it does not, tap Restore purchases.'); oops('Payment', 'paid in the store, but the plan did not turn on'); }
   } catch (e) {
     const c = iapCode(e);
     if (c === '1' || e?.userCancelled) say('');                                // they closed the store's sheet
     else if (c === '20') say('Your purchase is waiting for approval. Your plan turns on as soon as it is approved.');
     else if (c === '6') { say('You already have this subscription. Restoring it…'); await iapRestore(btn, say); }
-    else { console.warn('buy', e); say(c ? `${iapWhere()} could not finish the purchase. You were not charged. Try again in a minute.` : e.message, true); }
+    else { console.warn('buy', e); oops('Payment', `${iapWhere()} ${c} ${e?.message || e}`); say(c ? `${iapWhere()} could not finish the purchase. You were not charged. Try again in a minute.` : e.message, true); }
   }
   btn.disabled = false;
 }
@@ -8893,7 +8893,7 @@ async function payApi(path, body) {
 async function startCheckout(btn, say, plan = 'pro') {
   if (NATIVE) { if (iapPlug()) await iapBuy(btn, say, plan); return; }       // inside the store apps: only ever the store's own billing
   btn.disabled = true; say(ACCT.access?.status === 'pro' ? 'Switching your plan…' : 'Opening the secure payment page…');
-  try { const promo = NATIVE ? '' : store.get('promo', ''); await payApi('/api/checkout', { plan, ...(promo ? { promo } : {}) }); } catch (e) { say(e.message, true); btn.disabled = false; }
+  try { const promo = NATIVE ? '' : store.get('promo', ''); await payApi('/api/checkout', { plan, ...(promo ? { promo } : {}) }); } catch (e) { say(e.message, true); oops('Payment', e.message); btn.disabled = false; }
 }
 ACCT_HOOK.checkout = startCheckout;
 // back from Stripe: the webhook can take a few seconds to land
@@ -8972,6 +8972,8 @@ function gateMode(m) {
   $('gForgot').hidden = m !== 'signin';
   $('gLinks').hidden = m === 'recovery' || m === 'paywall';
 }
+// v355: a failed sign-in or payment goes in the usage log, so the owner hears about it (api/_watch.js). Never an address.
+const oops = (where, m) => USE_HOOK.warn?.(`${where}: ${String(m).replace(/<[^>]*>/g, '').replace(/\S+@\S+/g, '(email)')}`);
 const gErr = (e) => {
   const t = e?.message || String(e);
   if (/invalid login/i.test(t)) return 'Wrong email or password.';
@@ -9021,7 +9023,7 @@ async function gateSubmit(ev) {
       const { error } = await sb.auth.updateUser({ password }); if (error) throw error;
       gMsg(''); showGate(false); status('Password updated.');
     }
-  } catch (e) { gMsg(gErr(e), true); }
+  } catch (e) { gMsg(gErr(e), true); oops('Sign-in', gErr(e)); }
   finally { $('gGo').disabled = false; }
 }
 if (SB_URL && SB_KEY) {

@@ -10,6 +10,7 @@
 // Covers the last 24 hours: accounts and sign-ups, top 5 users by active time, where people are looking on the chart,
 // and anything that needs attention (data freshness, prefetch failures, slow chart loads, errors users saw, bug reports).
 import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
+import { badExperiences, NOT_OURS } from './_watch.js';
 
 const SEND_HOUR_ET = 18, AM_HOUR_ET = 8;
 const REPO = 'tcsudbrink/breakline';
@@ -180,8 +181,6 @@ async function build(now, request, am = false) {
   }).sort((x, y) => y.people - x.people || y.mins - x.mins).slice(0, 8);
   const platRows = count(ss, (s) => s.plat);
 
-  // script errors that aren't ours (cross-origin "Script error." with no detail, Android in-app browser bridges); app.js stops sending them too
-  const NOT_OURS = /^Script error\.|Java object is gone|@navigation_performance_logger/i;
   // ---- performance ----
   const charts = usage.filter((e) => e.kind === 'chart' && e.ms != null);
   const loadMs = charts.map((e) => e.ms);
@@ -384,6 +383,7 @@ async function watch(now, to) {
     await send('Breakline data is back to normal', [`Charts are fresh again: newest hourly water temp ${out.goesAge} h old, saved charts updated ${Math.round(out.manifestAge * 60)} min ago.`]);
     out.emailed = 'recovered';
   }
+  try { out.people = await badExperiences(now, to); } catch (e) { console.error('bad experiences', String(e).slice(0, 300)); out.people = 'failed'; }
   return json(out);
 }
 
