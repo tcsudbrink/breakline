@@ -12,6 +12,7 @@
   "ios": { "contentInset": "never", "limitsNavigationsToAppBoundDomains": false },
   "android": { "allowMixedContent": false },
   "plugins": {
+    "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] },
     "SplashScreen": { "launchShowDuration": 700, "backgroundColor": "#0b1622", "showSpinner": false },
     "StatusBar": { "style": "DARK", "backgroundColor": "#0b1622", "overlaysWebView": false }
   }

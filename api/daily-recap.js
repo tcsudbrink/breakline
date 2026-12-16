@@ -10,6 +10,7 @@
 // Covers the last 24 hours: accounts and sign-ups, top 5 users by active time, where people are looking on the chart,
 // and anything that needs attention (data freshness, prefetch failures, slow chart loads, errors users saw, bug reports).
 import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
+import { fcmCheck } from './_push.js';
 import { badExperiences, NOT_OURS } from './_watch.js';
 
 const SEND_HOUR_ET = 18, AM_HOUR_ET = 8;
@@ -383,6 +384,7 @@ async function watch(now, to) {
     await send('Breakline data is back to normal', [`Charts are fresh again: newest hourly water temp ${out.goesAge} h old, saved charts updated ${Math.round(out.manifestAge * 60)} min ago.`]);
     out.emailed = 'recovered';
   }
+  out.android = await fcmCheck();
   try { out.people = await badExperiences(now, to); } catch (e) { console.error('bad experiences', String(e).slice(0, 300)); out.people = 'failed'; }
   return json(out);
 }

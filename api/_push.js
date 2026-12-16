@@ -92,6 +92,17 @@ function sendApns(token, msg) {
 const ready = { web: () => !!env.VAPID_PRIVATE, fcm: () => !!env.FCM_SERVICE_ACCOUNT, apns: () => !!(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID) };
 
 // msg = { title, body, url, tag }. Never throws: a failed push must not stop the email run. Returns how many went out.
+// v357: can we still send to Android? A dry run to a made-up phone: a working key is told the token is bad (400/404), a broken one 401/403.
+export async function fcmCheck() {
+  if (!env.FCM_SERVICE_ACCOUNT) return 'not set';
+  try {
+    const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, { method: 'POST', headers: { Authorization: `Bearer ${await fcmToken(sa)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ validate_only: true, message: { token: 'not-a-real-phone', notification: { title: 'check' } } }) });
+    return [200, 400, 404].includes(r.status) ? 'ok' : `failed ${r.status}`;
+  } catch (e) { console.error('fcm check', String(e).slice(0, 200)); return 'failed'; }
+}
+
 export async function pushTo(userId, msg) {
   if (!env.SUPABASE_SECRET_KEY || !userId) return 0;
   let devs;
