@@ -14,6 +14,11 @@ const EARLY_ERRS = [];
 addEventListener('error', (e) => { if (!window.BL_READY && e.message && EARLY_ERRS.length < 5) EARLY_ERRS.push(`${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
 // if startup never finished, the logger below never started either: send them straight to the usage log
 setTimeout(() => { if (!window.BL_READY && EARLY_ERRS.length && /^https?:/.test(location.protocol)) { try { navigator.sendBeacon('/api/usage', JSON.stringify({ sid: `early-${Date.now().toString(36)}`, plat: 'web', dev: '?', ev: EARLY_ERRS.map((m) => ({ kind: 'error', t: Date.now(), msg: `startup halted: ${m}` })) })); } catch (e) { /* best effort */ } } }, 8000);
+// v350: browsers from before 2022 (Safari 15, Chrome 98) have no roundRect, and the first label drawn stopped the whole app there
+if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r = 0) {
+  const q = Math.max(0, Math.min(+(Array.isArray(r) ? r[0] : r) || 0, w / 2, h / 2));
+  this.moveTo(x + q, y); this.arcTo(x + w, y, x + w, y + h, q); this.arcTo(x + w, y + h, x, y + h, q); this.arcTo(x, y + h, x, y, q); this.arcTo(x, y, x + w, y, q); this.closePath();
+};
 // v166: HTML escaping, defined first. It used to sit at line ~7000, and the spot list drawn during startup (with a
 // bite window on any spot) hit it before it existed: that error stopped the rest of app.js (sync, chart taps, Ask).
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -11415,6 +11420,13 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       if (max_run_nm) { $('maxRun').value = Math.max(20, Math.min(200, max_run_nm)); $('maxRun').dispatchEvent(new Event('input')); $('maxRun').dispatchEvent(new Event('change')); }
       if (min_depth_fm != null || max_depth_fm != null) { $('depMin').value = min_depth_fm ?? ''; $('depMax').value = max_depth_fm ?? ''; $('depMin').dispatchEvent(new Event('change')); $('depMax').dispatchEvent(new Event('change')); }
       await settle(); await refresh(); await settle();
+      // v350 (Tyler, on a gag grouper question: "it might not be open but tell him where you would go if it were open"): the fish
+      // are there, they just can't be kept, so score them and say it's closed. Not for one shut all year, or one that has left.
+      let closed = null;
+      if (S.fishOff?.shut && !/all year/.test(S.fishOff.shut)) {
+        const o = S.fishOff; scoreAnyway(); await settle();
+        closed = `Keeping ${SPECIES[S.species].label.toLowerCase()} is closed in ${o.shut} as of the last check (${o.asOf}); ${o.opens ? `it opens ${o.opens}` : "the next opening isn't set here, so they should check the state rules"}.${o.note ? ' ' + o.note : ''} These spots are where the app would go if it were open, scored on today's water, so run the picks again when it opens.`;
+      }
       if (S.fishOff) return { species: fishName(), home_port: S.home, out_of_season: S.fishOff.shut ? `Keeping ${SPECIES[S.species].label.toLowerCase()} is closed in ${S.fishOff.shut} as of the last check (${S.fishOff.asOf}); ${S.fishOff.opens ? `it opens ${S.fishOff.opens}` : 'the state can reopen it'}. No picks given.` : `${SPECIES[S.species].label} aren't usually around ${S.home} now. Typical season: ${S.fishOff.when}. No picks given.`, usually_around_now: aroundNow() };
       for (let t = 0; (!S.fishSpots || (meatable() && MEAT.run)) && t < 60; t++) await sleep(250);
       const spots = (S.fishSpots || []).slice(0, 8).map((s, i) => ({
@@ -11424,7 +11436,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       const fish = fishName();
       ASK.turn = ASK.turn.filter((x) => x.set !== fish).concat((S.fishSpots || []).slice(0, 8).map((s, i) => { const o = { lat: s.lat, lon: s.lon, ...hotWhy(s, i) }; return { lat: s.lat, lon: s.lon, n: i + 1, score: s.score, set: fish, fish: s.fish ? SPECIES[s.fish].label : fish, open: () => o }; }));
       if (ASK.turn.length) { PN.setAsk(ASK.turn.slice()); PN.fitAll(innerWidth > 640); }
-      return { species: fish, home_port: S.home, max_run_nm: S.maxRun, basis: $('fishBasis').textContent.trim(),
+      return { species: fish, home_port: S.home, ...(closed ? { closed_season: closed, usually_around_now: aroundNow() } : {}), max_run_nm: S.maxRun, basis: $('fishBasis').textContent.trim(),
         spots: spots.length ? spots : 'Nothing scores well in range. Try a longer run or another species.' };
     },
     async tomorrow({ lat, lon, zoom }) {
