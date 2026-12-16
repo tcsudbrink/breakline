@@ -71,6 +71,21 @@ async function alertOwner(ev, uid) {
     text: rows.map(([k, v]) => `${k}: ${v}`).join('\n') }).catch((e) => console.error('store alert', String(e).slice(0, 200)));
 }
 
+// v356: someone cancelled, on the website or in a store. why = what Stripe / the store gave as the reason, if anything.
+export async function cancelAlert({ uid, plan, where, until, live, why, key }) {
+  if (!env.RESEND_API_KEY || !env.NOTIFY_TO) return;
+  const p = (await sbAdmin(`profiles?id=eq.${uid}&select=first_name,last_name,email,phone,home_port,created_at`).catch(() => null))?.[0];
+  const name = [p?.first_name, p?.last_name].filter(Boolean).join(' ') || p?.email || '(no name)', day = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium' });
+  const on = until && Date.parse(until) > Date.now();
+  const rows = [['Name', name], ['Email', p?.email], ['Phone', p?.phone], ['Home port', p?.home_port], ['Plan', plan === 'pro_ai' ? 'Pro + AI' : 'Pro'], ['Bought', where],
+    ['Access', on ? `keeps it until ${day(until)}` : 'has ended'], ['Reason', why], ['Signed up', p?.created_at ? day(p.created_at) : ''], ['Mode', live ? 'LIVE' : 'TEST (no real money)']].filter(([, v]) => v);
+  await sendEmail({ to: env.NOTIFY_TO.split(',').map((x) => x.trim()).filter(Boolean), from: env.NOTIFY_FROM || 'Breakline <signups@breaklinefishing.com>', key,
+    subject: `${live ? '' : '[TEST] '}Breakline cancellation: ${name}, ${plan === 'pro_ai' ? 'Pro + AI' : 'Pro'}`,
+    html: `<h2 style="font-family:Arial,sans-serif">Subscription cancelled</h2><table style="font-family:Arial,sans-serif;font-size:15px;border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="padding:4px 14px 4px 0;color:#666">${k}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`).join('')}</table>`,
+    text: rows.map(([k, v]) => `${k}: ${v}`).join('\n') }).catch((e) => console.error('cancel alert', String(e).slice(0, 200)));
+}
+const WHY = { UNSUBSCRIBE: 'they cancelled', BILLING_ERROR: 'their payment failed', CUSTOMER_SUPPORT: 'refunded', PRICE_INCREASE: 'did not accept a price change', DEVELOPER_INITIATED: 'cancelled from our side' };
+
 export async function storeHook(request) {
   if (!env.REVENUECAT_SECRET_KEY || !env.REVENUECAT_WEBHOOK_AUTH || !env.SUPABASE_SECRET_KEY) return json({ error: 'not_configured' }, 503);
   if (!same(request.headers.get('authorization'), env.REVENUECAT_WEBHOOK_AUTH)) return json({ error: 'bad authorization' }, 401);
@@ -78,8 +93,12 @@ export async function storeHook(request) {
   if (ev.type === 'TEST') return json({ ok: true, test: true });
   const ids = [...new Set([ev.app_user_id, ev.original_app_user_id, ...(ev.aliases || []), ...(ev.transferred_from || []), ...(ev.transferred_to || [])])].filter((x) => UUID.test(x || '')).slice(0, 10);
   try {
-    for (const id of ids) await syncStore(id);
+    const held = []; for (const id of ids) held.push(await syncStore(id));
     if (ev.type === 'INITIAL_PURCHASE' && ids[0]) await alertOwner(ev, ids[0]);
+    // an upgrade also "cancels" the old plan: only when what they hold now is ending or over
+    const row = held[0];
+    if (ev.type === 'CANCELLATION' && ids[0] && inStore(row) && !(LIVE.includes(row.status) && !row.cancel_at_period_end && row.status !== 'past_due')) await cancelAlert({ uid: ids[0], plan: row.plan, where: `in ${storeName(row.store)}`,
+      until: LIVE.includes(row.status) ? row.current_period_end : null, live: ev.environment === 'PRODUCTION', why: WHY[ev.cancel_reason] || '', key: `store-${ev.id}` });
     return json({ ok: true, n: ids.length });
   } catch (e) { console.error('store hook', ev.type, String(e).slice(0, 300)); return json({ error: 'failed' }, 500); }   // RevenueCat retries
 }

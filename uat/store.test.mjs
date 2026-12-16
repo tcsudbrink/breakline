@@ -9,7 +9,9 @@ globalThis.fetch=async(u,i={})=>{u=String(u);const J=(b,s=200)=>new Response(b==
  if(u.includes('/rest/v1/subscriptions?user_id=eq.'))return J([rows[decodeURIComponent(u.split('eq.')[1].split('&')[0])]].filter(Boolean));
  if(u.includes('/rest/v1/subscriptions?on_conflict')){const b=JSON.parse(i.body);rows[b.user_id]={...(rows[b.user_id]||{}),...b};saves++;return J(null,201);}
  if(u.includes('api.stripe.com')){stripeCalls.push(u);return J(stripeSub||{id:'x'});}
- throw new Error('unexpected '+u)};
+ if(u.includes('/rest/v1/profiles'))return J([{first_name:'Cap',last_name:'T',email:'a@b.c'}]);
+ if(u.includes('api.resend.com')){mail.push(JSON.parse(i.body));return J({id:1});}
+ throw new Error('unexpected '+u)};let mail=[];
 const B=new URL('../api/',import.meta.url).href;
 const A=await import(B+'account.js'),C=await import(B+'checkout.js'),W=await import(B+'stripe-webhook.js');
 const day=864e5,iso=(d)=>new Date(Date.now()+d*day).toISOString();
@@ -34,4 +36,10 @@ rc[U]={breakline_pro_yearly:sub()};await st('customer.subscription.deleted',so('
 await st('customer.subscription.deleted',so('canceled'));assert.equal(rows[U].store,'app_store');ok('late website cancel does not switch off store plan');
 rows={};rc={};await st('customer.subscription.created',so('active'));assert.deepEqual([rows[U].status,rows[U].store],['active','stripe']);ok('website subscription still recorded');
 stripeCalls=[];await A.POST(rq('delete'));assert.equal(stripeCalls.length,1);ok('delete still cancels a website plan');
+process.env.RESEND_API_KEY='r';process.env.NOTIFY_TO='o@x.test';const subj=()=>mail.map((m)=>m.subject);
+rows={};mail=[];rc[U]={breakline_pro_ai_yearly:sub({store:'play_store',unsubscribe_detected_at:iso(-1)})};await hook('CANCELLATION',[U]);assert.deepEqual(subj(),['[TEST] Breakline cancellation: Cap T, Pro + AI']);assert.match(mail[0].text,/in Google Play\nAccess: keeps it until/);ok('store cancellation is emailed');
+mail=[];rc[U]={breakline_pro_yearly:sub({store:'play_store',expires_date:iso(-1)}),breakline_pro_ai_yearly:sub({store:'play_store'})};await hook('CANCELLATION',[U]);assert.equal(mail.length,0);await hook('RENEWAL',[U]);assert.equal(mail.length,0);ok('an upgrade or renewal is not a cancellation');
+rows={};rc={};mail=[];await st('customer.subscription.created',so('active'));await st('customer.subscription.updated',so('active'));assert.equal(mail.length,0);
+await st('customer.subscription.updated',{...so('active'),livemode:true,cancel_at_period_end:true,cancellation_details:{reason:'cancellation_requested',feedback:'too_expensive'}});assert.deepEqual(subj(),['Breakline cancellation: Cap T, Pro']);assert.match(mail[0].text,/they cancelled; too expensive/);
+await st('customer.subscription.updated',{...so('active'),cancel_at_period_end:true});await st('customer.subscription.deleted',so('canceled'));assert.equal(mail.length,1);ok('website cancellation is emailed once');
 console.log(n,'passed');

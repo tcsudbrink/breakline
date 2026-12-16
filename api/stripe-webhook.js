@@ -2,7 +2,7 @@
 // Stripe -> Developers -> Webhooks -> endpoint https://www.breaklinefishing.com/api/stripe-webhook with events:
 //   checkout.session.completed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted
 import { issue } from './_gift.js';
-import { liveInStore, syncStore } from './_store.js';
+import { cancelAlert, inStore, liveInStore, syncStore } from './_store.js';
 import { env, json, stripe, saveSubscription, subscriptionRow, verifyStripe, planOf, sbAdmin, sendEmail } from './_lib.js';
 
 // Email the owner (Vercel NOTIFY_TO, same list as the sign-up alerts) every time someone finishes checkout.
@@ -61,7 +61,14 @@ export async function POST(request) {
     } else if (/^checkout\.session\.(completed|async_payment_succeeded)$/.test(ev.type) && o.mode === 'payment' && o.metadata?.gift === '1') {
       await issue(o.id);                       // makes the code and emails it to the buyer
     } else if (/^customer\.subscription\.(created|updated|deleted)$/.test(ev.type)) {
-      await record(ev.type.endsWith('deleted') ? { ...o, status: 'canceled' } : o);
+      const gone = ev.type.endsWith('deleted'), uid = o.metadata?.user_id, was = uid ? await subscriptionRow(uid) : null;
+      await record(gone ? { ...o, status: 'canceled' } : o);
+      // v356: tell the owner once, when a running plan is first set to end (or ends without that). was = our row before this event
+      if (was && !inStore(was) && was.stripe_subscription_id === o.id && ['active', 'trialing', 'past_due'].includes(was.status) && !was.cancel_at_period_end && (gone || o.cancel_at_period_end || o.cancel_at)) {
+        const d = o.cancellation_details || {};
+        await cancelAlert({ uid, plan: planOf(o), where: 'on the website', until: gone ? null : periodEnd(o), live: !!o.livemode, key: `stripe-${ev.id}`,
+          why: [{ cancellation_requested: 'they cancelled', payment_failed: 'their payment failed', payment_disputed: 'they disputed the charge' }[d.reason], d.feedback && String(d.feedback).replace(/_/g, ' '), d.comment].filter(Boolean).join('; ') });
+      }
     }
     return json({ received: true });
   } catch (e) {
