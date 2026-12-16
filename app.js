@@ -19,6 +19,8 @@ if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.round
   const q = Math.max(0, Math.min(+(Array.isArray(r) ? r[0] : r) || 0, w / 2, h / 2));
   this.moveTo(x + q, y); this.arcTo(x + w, y, x + w, y + h, q); this.arcTo(x + w, y + h, x, y + h, q); this.arcTo(x, y + h, x, y, q); this.arcTo(x, y, x + w, y, q); this.closePath();
 };
+// v357: no AbortSignal.timeout there either (added in Safari 16, Chrome 103): charts drawn from tiles failed to load
+if (window.AbortSignal && !AbortSignal.timeout) AbortSignal.timeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 // v166: HTML escaping, defined first. It used to sit at line ~7000, and the spot list drawn during startup (with a
 // bite window on any spot) hit it before it existed: that error stopped the rest of app.js (sync, chart taps, Ask).
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

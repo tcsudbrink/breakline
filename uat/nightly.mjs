@@ -114,7 +114,7 @@ async function move(zone) {
   if (t) {
     if (PHONE) { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: t[0], y: t[1] }] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); } else { await mouse('mousePressed', ...t); await mouse('mouseReleased', ...t); }
     let rows = []; for (let i = 0; i < 20; i++) { await sleep(500); rows = await js(`[...document.querySelectorAll('.pp table tr')].map(r=>r.dataset.k).filter(Boolean)`); if (i > 2 && rows.includes('Depth') && rows.some((k) => /temp$/.test(k))) break; }   // the rest of the list fills in as the chart lands
-    if (!rows.length) bad(zone, 'tapping the water did not open the readout', `at ${t}`);
+    if (!rows.length) bad(zone, 'tapping the water did not open the readout', `at ${t} | ` + await js(`(()=>{const e=document.elementFromPoint(${t[0]},${t[1]});return (e?e.tagName+'#'+e.id+'.'+(e.className.baseVal??e.className):'nothing')+' | popup: '+(document.querySelector('.leaflet-popup')?.innerText||'none').slice(0,120)})()`).catch(() => ''));
     else for (const k of ['Depth', 'Water temp']) if (!rows.includes(k) && !(k === 'Water temp' && rows.includes('Hourly temp'))) bad(zone, `tap readout has no ${k}`, rows.join(', ') + ' | ' + await js(`document.querySelector('.pp')?.innerText.slice(0,160).replace(/\\s+/g,' ')`) + ' | ' + await app('JSON.stringify([S.prod,!!S.data.sst,map.getZoom(),map.getCenter()])'));
     await app('map.closePopup(), 1');
   }
@@ -305,7 +305,8 @@ if (MODE === 'arrive') {
       while (Date.now() - t0 < 36000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); const now = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse).catch(() => []); c.now = now.join('/'); const at = prod === 'goes' && c.prod === 'sst' ? 'sst' : prod; if (c.prod === at && (GOOD[at] || ((x) => x.pct > 20))(c)) { if (++seen > 1) { ms = Date.now() - t0; break; } } else seen = 0; if (/only see the Americas|Clouds have covered/.test(c.status || '')) { ms = Date.now() - t0; break; } }
       runs.push({ z, prod, src, ms, pct: c?.pct, now: c?.now, status: c?.status }); console.log(z, prod, src, ms === null ? 'NEVER' : `${(ms / 1000).toFixed(1)} s`, `${c?.pct}%`, c?.now, (c?.status || c?.err || '').slice(0, 140));
       await js(`(()=>{const s=document.getElementById('zone');s.value='ma';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(2500);
-      const back = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse); if (back[0] !== prod || back[1] !== src) bad(z, `back home from ${z}, ${prod}/${src} became ${back.join('/')}`);
+      const back = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse); const want = ['fish', 'ana'].includes(prod) ? 'mur' : src;   // v351: picks and Analysis always use the cloud-free map
+      if (back[0] !== prod || back[1] !== want) bad(z, `back home from ${z}, ${prod}/${src} became ${back.join('/')}`);
       if (ms === null) bad(z, `arriving with ${prod}/${src}: no chart after 36 s`, c?.status || ''); else if (ms > 8000) bad(z, `arriving with ${prod}/${src}: ${(ms / 1000).toFixed(0)} s`, '', 'slow');
     } catch (e) { bad(z, `arriving with ${prod}/${src}: test stopped`, e.message); await open().catch(() => {}); }
   }
