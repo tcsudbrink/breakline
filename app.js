@@ -1075,7 +1075,7 @@ function windowFor(res, cells, pad = 0.35) {
 function covers(g, res, cells) {
   if (!g?.win) return false;
   const b = map.getBounds(), w = g.win, want = windowFor(res, cells, 0);
-  if (w.static && map.getZoom() >= 9) return false;     // zoomed in: swap the coarse built-in depth for full resolution
+  if (w.static && map.getZoom() >= 9 && !w.land) return false;     // zoomed in: swap the coarse built-in depth for full resolution
   const inside = (b.getSouth() >= w.s || w.s <= WORLD.s) && (b.getNorth() <= w.n || w.n >= WORLD.n) &&
     (b.getWest() >= w.w || w.w <= WORLD.w) && (b.getEast() <= w.e || w.e >= WORLD.e);
   // not too coarse for this zoom, and not wastefully fine after zooming way out
@@ -3476,7 +3476,8 @@ async function fillDepth(g, win) {
     const a = j - J, b = i - I, x = a >= 0 && a < g.ny && b >= 0 && b < g.nx ? g.v[a * g.nx + b] : sample(c, lat0 + j * d, lon0 + i * e);
     v[j * nx + i] = x === x ? x : 10;     // no depth at any zoom: land
   }
-  return { ...g, nx, ny, v, lat0, lon0, win: { ...win, stride: g.win.stride, static: true } };
+  // v359: a new id: the copy kept the old one, so Where to fish took the filled depth for the unfilled one it had already scored
+  return { ...g, __gid: 0, nx, ny, v, lat0, lon0, win: { ...win, stride: g.win.stride, static: true } };
 }
 async function loadBathy(onSharp) {
   await contourReady();
@@ -3511,7 +3512,9 @@ async function loadBathy(onSharp) {
         });
       if (!quick) g = await sharp();
       else {
-        g = quick;
+        // v359 (overnight test): zoomed in over land there is no sharper depth to find, so the built-in copy stayed, and it never
+        // passed covers() past zoom 9: every pan reloaded the whole chart and asked NOAA again. All land = good for this area
+        g = quick.v.some((x) => x < 0) ? quick : { ...quick, win: { ...quick.win, land: true } };
         const key = `${win.s},${win.n},${win.w},${win.e}`;
         if (bathyBg !== key) {
           bathyBg = key;
@@ -4209,6 +4212,7 @@ function swfNear(la, lo, nm) {
 }
 // v345: stage 1 = only sample the layers onto the grid, 2 = also the edges and walls. Both are kept (FISH_IN), so refresh() can do
 // them one at a time with a pause between, and the scoring after that starts from them: the same numbers, no long freeze
+// v359: 3 = also the current edges, 4 = also the score of every cell (not a probe: that one scores depths differently)
 function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   // clim: score it on a normal day's temps (v262)            // rank(cell, score): pick and order the spots by this instead
   const fdK = S.mix ? S.fishDepth : depFor(spk);   // v311: the depth limit for this fish (a mix uses its own)
   const sst = S.data.sst, sp = tunedSpecies(SPECIES[spk] || SPECIES.yellowfin, spk);   // nudged by your logged catches
@@ -4275,9 +4279,10 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   }
   if (stage === 1) return null;
   const { T, Td, hourly, dep, depV, lchl, cur, nh, nw } = FISH_IN;
-  const Tsub = new Float32Array(n).fill(NaN), Tbot = new Float32Array(n).fill(NaN), lplk = new Float32Array(n).fill(NaN), clr = new Float32Array(n).fill(NaN);
-  const frt = new Float32Array(n).fill(NaN), sal = new Float32Array(n).fill(NaN), oxy = new Float32Array(n).fill(NaN), mix = new Float32Array(n).fill(NaN);
-  if (fxS || fxB || fxP || fxC || fxF || fxL || fxO || fxM) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
+  // v359: kept between the stages (each one used to sample these layers again, ~50 ms a time on a wide screen)
+  const fxKey = [inKey, subE, oxE, ...[fxS, fxB, fxP, fxC, fxF, fxL, fxO, fxM].map(gid)].join('|'), fxOld = FISH_IN.fx?.key === fxKey ? FISH_IN.fx : null;
+  const { Tsub, Tbot, lplk, clr, frt, sal, oxy, mix } = fxOld || (FISH_IN.fx = { key: fxKey, ...Object.fromEntries(['Tsub', 'Tbot', 'lplk', 'clr', 'frt', 'sal', 'oxy', 'mix'].map((x) => [x, new Float32Array(n).fill(NaN)])) });
+  if (!fxOld && (fxS || fxB || fxP || fxC || fxF || fxL || fxO || fxM)) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
     const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
     if (fxS && dep[k] < subE - 5) Tsub[k] = sample(fxS, la, lo);          // only where the water is deeper than that level
     if (fxB && dep[k] < 0) Tbot[k] = sample(fxB, la, lo);
@@ -4408,7 +4413,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   // and the fish that eat it). It joins the fronts term as "a front or a current edge, whichever is stronger", so one edge isn't
   // counted twice. Satellite/model currents (~5 nm) or HF radar where there is one; off the shelf only, like the fronts.
   let shrE = null;
-  if (sp.offs && !sp.rip && sp.w.frt && !S.fc && !S.noShr && (S.data.curb || S.data.hf)) {
+  if (sp.offs && !sp.rip && sp.w.frt && !S.fc && !S.noShr && (S.data.curb || S.data.hf)) if (FISH_IN.shr?.key === inKey) shrE = FISH_IN.shr.v; else {
     const U = new Float32Array(n).fill(NaN), V = new Float32Array(n).fill(NaN), h6 = S.data.hf, cb = S.data.curb, fin = new Uint8Array(n);
     for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
       const k = j * g.nx + i; if (!(dep[k] < -55 * FATHOM)) continue;
@@ -4431,7 +4436,9 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
       const sm = maxFilter(g, sh, r); shrE = new Float32Array(n).fill(NaN);
       for (let k = 0; k < n; k++) if (sm[k] === sm[k] && dep[k] < -55 * FATHOM) shrE[k] = clamp((sm[k] - 0.02) / (top - 0.02), 0, 1);
     }
+    FISH_IN.shr = { key: inKey, v: shrE };   // v359: the same for every fish on this grid
   }
+  if (stage === 3) return null;
   const zLo = onBottom(spk) ? sp.fm / 2 : 0, zHi = onBottom(spk) ? sp.fmMax || (sp.fmBest ? sp.fmBest[1] * 1.3 : Infinity) : Infinity;
   const nbo = struct0.nbo[`${zLo}|${zHi}`] ??= normOf(bot, (k) => { const f = -dep[k] / FATHOM; return f > zLo && f <= zHi; });
   // Hard bottom (bottom fish): charted reefs, wrecks, rocks and lumps. 2+ in a cell = full credit, next door = 0.6.
@@ -4458,7 +4465,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     }
   }
   const mud = sp.mud && SB ? mudGrid(g) : null, bed = sp.bed && SB ? mudGrid(g, sp.bed) : null;
-  const score = new Float32Array(n).fill(NaN);
+  const kept = !stage && !probe && !rank && !clim && FISH_IN.sc?.key === outKey ? FISH_IN.sc.v : null;   // v359: stage 4 scored it already
+  const score = kept || new Float32Array(n).fill(NaN); FISH_IN.sc = null;
   const home = PORTS.find((x) => x[0] === S.home), W = sp.w, wAll = W.brk + W.chl + W.bot + W.eddy + (W.hard || 0) + (W.frt || 0) + (W.sal || 0);
   // v216: one formula for the chart, the picks and the Why here playback. With `rec`, it also writes down each part and the
   // running score after it (rec.steps), so the playback always ends on the number shown.
@@ -4580,7 +4588,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     if (kt === kt) { s *= sp.curOk ? (kt <= sp.curOk ? 1 : Math.max(0.5, 1 - 0.3 * (kt - sp.curOk))) : kt <= 1.2 ? 1 : kt <= 2.5 ? 1 - 0.85 * (kt - 1.2) / 1.3 : Math.max(0.05, 0.15 - 0.2 * (kt - 2.5)); if (swFL && kt > 3.2) s *= Math.max(0.45, 1 - 0.3 * (kt - 3.2)); on2('cur'); }   // v275: the 3.5 kt core of the Stream is a hard day's drop; captains work its edge
     return s;
   };
-  for (let k = 0; k < n; k++) score[k] = cell(k);
+  if (!kept) for (let k = 0; k < n; k++) score[k] = cell(k);
+  if (stage === 4) { FISH_IN.sc = { key: outKey, v: score }; return null; }
   // v176: the run is measured by water from the home inlet (seaDist), not as a straight line across land. Cells the
   // depth chart doesn't cover use the built-in 2-minute depth; no depth at all counts as water.
   let sea = null;
@@ -6373,8 +6382,9 @@ async function refresh() {
         await breathe(); if (my !== loading) return;
         if (S.prod === 'cur' || S.prod === 'shear') { if (S.prod === 'cur') buildCurGrid(); else buildShear(); autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
         if (!(S.prod === 'fish' || S.prod === 'ana')) return;
-        for (const st of [1, 2]) { scoreFish(S.species, true, null, null, st); await breathe(); if (my !== loading) return; }
-        buildFish();
+        const at = map.getBounds();       // v359: one view for all the steps: a pan halfway through made the next step start over (~225 ms)
+        for (const st of [1, 2, 3, 4]) { inBox(at, () => scoreFish(S.species, st < 3, null, null, st)); await breathe(); if (my !== loading) return; }
+        inBox(at, buildFish);
         if (S.prod === 'ana') { if (S.data.ssh) buildRings(S.data.ssh); buildAnalysis(); renderAnalysis(); } else showFishTimes();
         await breathe(); if (my !== loading) return;
         autoRange(true); renderRaster(); drawLegend(); chart.draw(); updateDate();
@@ -6424,7 +6434,7 @@ async function refresh() {
     if (my !== loading) return;
     if (S.prod === 'cur') buildCurGrid();
     if (S.prod === 'shear') buildShear();
-    if (fishy) { for (const st of [1, 2]) { scoreFish(S.species, true, null, null, st); await breathe(); if (my !== loading) return; } buildFish(); }
+    if (fishy) { const at = map.getBounds(); for (const st of [1, 2, 3, 4]) { inBox(at, () => scoreFish(S.species, st < 3, null, null, st)); await breathe(); if (my !== loading) return; } inBox(at, buildFish); }
     if (S.prod === 'ana') buildAnalysis();
     $('fishPanel').hidden = S.prod !== 'fish' || S.fishCollapsed; PN_HOOK.paint?.();
     $('anaPanel').hidden = S.prod !== 'ana' || S.anaCollapsed;
