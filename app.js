@@ -8627,6 +8627,23 @@ function sbInit() {
   return ACCT.sb;
 }
 const sbLoad = () => Promise.resolve(sbInit());
+// v352 (the first Android sign-up: the confirm link opened the website and left the app signed out): the confirm and reset emails
+// link to breaklinefishing.com/confirm?token_hash=...&type=... The Android app claims that address (.well-known/assetlinks.json and
+// the manifest), so the link opens the app; anywhere else it opens the website. Both finish here.
+async function emailLink(href) {
+  let u; try { u = new URL(href); } catch (e) { return; }
+  if (!/(^|\.)breaklinefishing\.com$|^localhost$/.test(u.hostname) || u.pathname !== '/confirm') return;
+  const token_hash = u.searchParams.get('token_hash') || '', reset = u.searchParams.get('type') === 'recovery', tag = token_hash.slice(-12);
+  if (!token_hash || (REAL_NATIVE && store.get('linkT', '') === tag)) return;      // Android hands the app the same link again when it restarts
+  store.set('linkT', tag);
+  if (!sbInit()) return;
+  gateMode('signin'); gMsg('One moment…'); showGate(true);      // no tx() here: this runs before it exists; the screen is translated as it's drawn
+  let error; try { ({ error } = await ACCT.sb.auth.verifyOtp({ token_hash, type: reset ? 'recovery' : 'email' })); } catch (e) { error = e; }
+  if (!error) { gMsg(''); return; }                                    // the sign-in event opens the chart, or the new password screen
+  if (/fetch|network/i.test(error.message || '')) { store.set('linkT', ''); gMsg(gErr(error), true); return; }
+  if (!reset && (await ACCT.sb.auth.getSession()).data.session) { gMsg(''); checkAccess(); return; }
+  gMsg(reset ? 'That reset link was already used or has expired. Tap Forgot password? to get a new one.' : 'That link was already used or has expired. Try signing in with your email and password.', true);
+}
 // Spots on this device belong to whoever last signed in here; a different account starts clean
 function claimDevice(uid) {
   const last = store.get('lastUid', null);
@@ -9061,6 +9078,8 @@ if (SB_URL && SB_KEY) {
   if (had && ACCT.access?.status === 'expired' && paywallOn()) { gateMode('paywall'); showGate(true); }
   if (!sbInit()) { gMsg('Could not load sign-in. Check your connection and reload.', true); showGate(true); }
   else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
+  if (window.BL_LINK) { const l = window.BL_LINK; window.BL_LINK = null; emailLink(l); }
+  if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => emailLink(e?.url || '')); } catch (e) { console.warn('app links', e); }
   paintAcct();
 } else showGate(false);
 

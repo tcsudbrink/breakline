@@ -4,7 +4,7 @@
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v351', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v352', DATA = 'breakline-data-v2';
 // v199: the shell's versioned files follow APP. They were hard-coded at ?v=165, so since v166 the precache never held
 // the app.js/style.css the page asks for; an offline reload only worked if a normal load had happened to cache them
 const V = APP.split('-v').pop();
@@ -65,6 +65,7 @@ async function cmems(req) {
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  if (url.pathname === '/confirm') return;   // v352: a one-time link from an email is never kept on the device
   // hourly snapshots on GitHub Pages: each file name is unique per chart, so cache first
   if (e.request.method === 'GET' && url.hostname.endsWith('github.io') && url.pathname.endsWith('.png')) {
     e.respondWith(caches.open(DATA).then(async (c) => (await c.match(e.request)) || fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; })));

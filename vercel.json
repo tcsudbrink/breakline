@@ -61,6 +61,10 @@
       "destination": "/app.html"
     },
     {
+      "source": "/confirm",
+      "destination": "/app.html"
+    },
+    {
       "source": "/guide",
       "destination": "/guide.html"
     },

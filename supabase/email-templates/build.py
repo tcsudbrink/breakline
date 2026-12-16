@@ -61,12 +61,14 @@ def code_block(label):
           </td></tr>'''
 
 C = '{{ .ConfirmationURL }}'
+# v352: straight to our own address, so the link can open the phone app (app.js emailLink)
+LINK = 'https://www.breaklinefishing.com/confirm?token_hash={{ .TokenHash }}&amp;type='
 TEMPLATES = {
     'confirm-signup': ('Confirm your email for Breakline', page(
         'One tap to start your 5-day free trial.',
         'Confirm your email',
         "Welcome aboard. Tap below to confirm your email and start your <b style=\"color:#ffffff;\">5-day free trial</b>: water temp, color, altimetry, currents and where to fish, offshore and inshore.",
-        ('Confirm my email', C), fallback(C))),
+        ('Confirm my email', LINK + 'email'), fallback(LINK + 'email'))),
     'magic-link': ('Your Breakline sign-in link', page(
         'Tap to sign in to Breakline.',
         'Sign in to Breakline',
@@ -76,7 +78,7 @@ TEMPLATES = {
         'Set a new password for Breakline.',
         'Reset your password',
         "Someone (hopefully you) asked to reset your Breakline password. Tap below to choose a new one. If you didn't ask, ignore this email and your password stays the same.",
-        ('Choose a new password', C), fallback(C))),
+        ('Choose a new password', LINK + 'recovery'), fallback(LINK + 'recovery'))),
     'change-email': ('Confirm your new email for Breakline', page(
         'Confirm the new email address on your Breakline account.',
         'Confirm your new email',

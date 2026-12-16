@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.breaklinefishing.app",
+      "sha256_cert_fingerprints": [
+        "D8:31:3A:2A:FA:10:8A:5C:AA:7C:AF:68:35:8C:7E:2E:DF:53:96:20:02:D8:CB:25:6B:CB:41:AD:3C:FB:EC:B3",
+        "88:2F:49:89:2F:D5:84:C2:0F:85:5C:B5:41:2E:5C:67:8B:B5:40:B3:CC:71:22:DE:56:35:7F:75:AF:E0:DD:9F",
+        "B4:CD:C3:B4:58:66:79:05:1E:B3:94:D8:28:C5:4A:31:AD:88:88:72:2F:0B:27:B8:0B:4F:25:0B:06:3B:2D:76"
+      ]
+    }
+  }
+]
