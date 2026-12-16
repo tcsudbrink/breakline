@@ -1,7 +1,7 @@
 # Global daily tiles (tiles.py -> upload_tiles.mjs -> Cloudflare R2, served by worker/tiles-worker.js on workers.dev).
 # Separate from the 10-minute prefetch, which keeps doing every hourly layer exactly as before. Checks every 3 hours;
 # a layer is only rebuilt when its source has a new day. Fails (GitHub emails the repo owner) when any layer's newest
-# day is more than 2 days old. ftle (Fronts) is worked out here from the published ugos/vgos tiles (6 days, backfilled).
+# day is more than 3 days old. ftle (Fronts) is worked out here from the published ugos/vgos tiles (6 days, backfilled).
 # depth (NOAA ETOPO 2022) never changes: build it once by hand, Run workflow with layers = depth.
 # Needs these repository secrets: CLOUDFLARE_API_TOKEN (Edit Cloudflare Workers template, with Workers R2 Storage: Edit),
 # CLOUDFLARE_ACCOUNT_ID, EARTHDATA_TOKEN, COPERNICUSMARINE_SERVICE_USERNAME, COPERNICUSMARINE_SERVICE_PASSWORD.
@@ -81,5 +81,5 @@ jobs:
       - name: Stale alarm
         if: steps.ok.outputs.go == 'true' && steps.build.outputs.stale == 'true'
         run: |
-          echo "::error::a global tile layer is more than 2 days old (see the Build tiles step)"
+          echo "::error::a global tile layer is more than 3 days old (see the Build tiles step)"
           exit 1

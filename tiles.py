@@ -836,16 +836,17 @@ def main():
     idx["built"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     os.makedirs(a.out, exist_ok=True)
     json.dump(idx, open(os.path.join(a.out, "index.json"), "w"), separators=(",", ":"))
-    # stale alarm: a layer whose newest day is more than 2 days old
+    # stale alarm: a layer whose newest day is more than 3 days old (2 was the sources' normal lag: chlorophyll tripped it
+    # every evening when the UTC date turned over, Dec 15-16)
     stale = []
     for key, lay in idx["layers"].items():
         if key in STATIC:
             continue
         newest = max(lay["days"]) if lay["days"] else None
-        if not newest or (today - dt.date.fromisoformat(newest)).days > 2:
+        if not newest or (today - dt.date.fromisoformat(newest)).days > 3:
             stale.append(f"{key} (newest {newest or 'none'})")
     if stale:
-        print(f"::error::global tiles stale more than 2 days: {', '.join(stale)}", flush=True)
+        print(f"::error::global tiles stale more than 3 days: {', '.join(stale)}", flush=True)
     gh = os.environ.get("GITHUB_OUTPUT")
     if gh:
         open(gh, "a").write(f"built={'true' if built else 'false'}\nstale={'true' if stale else 'false'}\n")
