@@ -13,7 +13,7 @@
 const EARLY_ERRS = [];
 addEventListener('error', (e) => { if (!window.BL_READY && e.message && EARLY_ERRS.length < 5) EARLY_ERRS.push(`${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
 // if startup never finished, the logger below never started either: send them straight to the usage log
-setTimeout(() => { if (!window.BL_READY && EARLY_ERRS.length && /^https?:/.test(location.protocol)) { try { navigator.sendBeacon('/api/usage', JSON.stringify({ sid: `early-${Date.now().toString(36)}`, plat: 'web', dev: '?', ev: EARLY_ERRS.map((m) => ({ kind: 'error', t: Date.now(), msg: `startup halted: ${m}` })) })); } catch (e) { /* best effort */ } } }, 8000);
+setTimeout(() => { if (!window.BL_READY && EARLY_ERRS.length && /^https?:/.test(location.protocol)) { try { navigator.sendBeacon('/api/usage', JSON.stringify({ sid: `early-${Date.now().toString(36)}`, plat: window.Capacitor?.getPlatform?.() || 'web', dev: innerWidth < 700 ? 'phone' : 'desktop', ev: EARLY_ERRS.map((m) => ({ kind: 'error', t: Date.now(), msg: `startup halted: ${m}${window.__missed ? ` (missing ${window.__missed.split('/').pop()})` : ''}` })) })); } catch (e) { /* best effort */ } } }, 8000);
 // v350: browsers from before 2022 (Safari 15, Chrome 98) have no roundRect, and the first label drawn stopped the whole app there
 if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r = 0) {
   const q = Math.max(0, Math.min(+(Array.isArray(r) ? r[0] : r) || 0, w / 2, h / 2));
