@@ -12,6 +12,7 @@
 import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
 import { fcmCheck } from './_push.js';
 import { badExperiences, NOT_OURS } from './_watch.js';
+import { retrySignups } from './_signup.js';
 
 const SEND_HOUR_ET = 18, AM_HOUR_ET = 8;
 const REPO = 'tcsudbrink/breakline';
@@ -386,6 +387,7 @@ async function watch(now, to) {
   }
   out.android = await fcmCheck();
   try { out.people = await badExperiences(now, to); } catch (e) { console.error('bad experiences', String(e).slice(0, 300)); out.people = 'failed'; }
+  try { out.signups = await retrySignups(now); } catch (e) { console.error('signup retry', String(e).slice(0, 300)); out.signups = 'failed'; }
   return json(out);
 }
 
