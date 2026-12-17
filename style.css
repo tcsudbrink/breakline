@@ -954,7 +954,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 .pb-btns button { flex: 1 1 auto; min-height: 34px; padding: 0 6px; border: 1px solid var(--line) !important; border-radius: 9px; font-size: 0.7812rem !important; font-weight: 600 !important; white-space: nowrap; }
 .pb-btns button:hover { border-color: var(--accent) !important; }
 #pickBar.away #pbAll { display: block !important; }
-#pickBar.one #pbPrev, #pickBar.one #pbNext, #pickBar.one #pbAll, #pickBar.none #pbPrev, #pickBar.none #pbNext, #pickBar.none #pbWhy, #pickBar.none #pbGo, #pickBar.none #pbAll { display: none; }
+#pickBar.one #pbPrev, #pickBar.one #pbNext, #pickBar.one #pbAll, #pickBar.none #pbPrev, #pickBar.none #pbNext, #pickBar.none #pbWhy, #pickBar.none #pbGo, #pickBar.none #pbDrift, #pickBar.none #pbAll { display: none; }
 .pn-ring i { display: block; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #35c2ff; box-shadow: 0 0 0 2px rgba(0,0,0,.6), inset 0 0 0 1px rgba(0,0,0,.5); animation: pnPulse 1.4s ease-in-out infinite alternate; }
 @keyframes pnPulse { from { transform: scale(.86); } to { transform: scale(1.08); } }
 .pn-pin b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #fbe36a; border: 2px solid #000; color: #000; font: 800 12px system-ui, sans-serif; }
@@ -1268,3 +1268,14 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 #pkDays { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 10px; scrollbar-width: thin; }
 #pkDays button { flex: 0 0 auto; background: #0e1c2c; border: 1px solid var(--line); color: var(--muted); padding: 5px 11px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 0.8rem; white-space: nowrap; }
 #pkDays button.on { background: var(--accent); color: #04121d; font-weight: 700; border-color: var(--accent); }
+
+/* v362 several fish together; the drift planner */
+.combo[hidden], #pbKey[hidden] { display: none !important; } .combo .hint { margin: 2px 0 6px; } .cb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; } #pbCombo .cb-chips { max-height: 26vh; overflow-y: auto; }
+.combo button.cb-chip, #pickBar .combo button.cb-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 11px; border: 1px solid var(--line); border-radius: 18px; background: none; color: var(--muted); font: 600 0.7812rem system-ui, sans-serif; cursor: pointer; }
+.combo button.cb-chip.on, #pickBar .combo button.cb-chip.on { border-color: var(--c); color: var(--text); background: rgba(255,255,255,.07); } .cb-chip i, .cb-tag i { width: 11px; height: 11px; flex: none; border-radius: 50%; border: 1.5px solid var(--muted); box-sizing: border-box; } .cb-chip.on i, .cb-tag i { background: var(--c); border-color: #000; }
+.cb-tags { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 0.75rem; } .cb-tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--text); } .cb-tag b { font-variant-numeric: tabular-nums; } #pbKey { justify-content: center; padding: 5px 4px 0; } li .cb-tags { margin: 3px 0; }
+.dr-sc { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 0.75rem; font-variant-numeric: tabular-nums; } .dr-sc th { font-weight: 500; opacity: .75; text-align: right; } .dr-sc td { text-align: right; padding: 2px 0 2px 6px; font-weight: 700; } .dr-sc td:first-child { text-align: left; font-weight: 500; padding-left: 0; } .dr-sc i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; margin-right: 5px; vertical-align: -1px; } .dr-sc .g { color: #5dff9e; } .dr-sc .f { color: #fbe36a; } .dr-sc .s { color: #ff9b8a; }
+.dr-form { margin: 8px 0; padding-top: 6px; border-top: 1px solid var(--line); } .dr-form label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; font-size: 0.7812rem; } .dr-form select, .dr-form input { min-height: 34px; max-width: 205px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #13243a; color: var(--text); font-size: 16px; } .dr-form input { width: 64px; } .dr-kt { white-space: nowrap; }
+#pickBar.setup #pbKey { display: none; } body.combo-look #lgBar { filter: grayscale(1) brightness(.6); }
+@media (min-width: 701px) { .dr-form select, .dr-form input { font-size: 0.8125rem; } }
+.pp table.dr-sc { display: table !important; }

@@ -360,6 +360,11 @@ if (MODE === 'classic') {
   ws.close(); chrome.kill(); process.exit(0);
 }
 // v325: the corrected next drift on a made-up track (--case=kite|bottom)
+// v362: --mode=script --file=steps.mjs: run your own steps in the tester's Chrome (default export gets the helpers)
+if (MODE === 'script') {
+  try { await (await import(new URL(`file:///${path.resolve(arg('file', '')).replace(/\\/g, '/')}`))).default({ js, app, send, sleep, mouse, OUT, rep, PHONE, png: async (n) => { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(OUT, `${n}.png`), Buffer.from(r.result.data, 'base64')); } }); } catch (e) { console.log('script failed:', e.message); }
+  console.log('errors', JSON.stringify(rep.errors), 'failed', JSON.stringify(rep.failed).slice(0, 600)); ws.close(); chrome.kill(); process.exit(0);
+}
 if (MODE === 'drifttest') {
   const CASE = arg('case', 'kite'), C = CASE === 'kite' ? { zone: 'crs', home: 'Los Sueños', sp: 'sailP', at: [9.30, -84.75] } : { zone: arg('zone', 'sefl'), home: arg('home', 'Palm Beach Inlet'), sp: arg('sp', 'grouper'), at: arg('at', '26.72,-80.01').split(',').map(Number) };
   await js(`(()=>{const s=document.getElementById('zone');s.value='${C.zone}';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(8000);

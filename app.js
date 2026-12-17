@@ -482,6 +482,8 @@ const KSW = {   // little SVG swatches drawn the way the chart draws them
   brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
   tl: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="6.6"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="4.8"/><path d="M2 9 L32 5" stroke="#ff3030" stroke-width="3"/></svg>',
   pl: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="6.6"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="4.8"/><path d="M2 9 L32 5" stroke="#2bff6a" stroke-width="3"/></svg>',
+  drift: '<svg viewBox="0 0 34 14"><path d="M2 11 H28 M23 7 L28 11 L23 14" stroke="#ffd23f" stroke-width="2.6" fill="none"/><path d="M2 5 H15" stroke="#fff" stroke-width="1.8"/><path d="M19 5 H31" stroke="#7fd4ff" stroke-width="1.8"/></svg>',
+  combo: '<svg viewBox="0 0 34 14"><circle cx="12" cy="7" r="5.6" fill="#ff9f1c" fill-opacity=".3" stroke="#ff9f1c" stroke-width="2"/><circle cx="21" cy="7" r="5.6" fill="#35c2ff" fill-opacity=".3" stroke="#35c2ff" stroke-width="2"/></svg>',
   cline: '<svg viewBox="0 0 34 14"><path d="M1 7 L33 7" stroke="#000" stroke-width="5"/><path d="M1 7 L33 7" stroke="#5dff9e" stroke-width="2.6" stroke-dasharray="9 5"/></svg>',
   kt15: '<svg viewBox="0 0 34 14"><path d="M1 7 L33 7" stroke="#000" stroke-width="5"/><path d="M1 7 L33 7" stroke="#ff6ad5" stroke-width="2.6" stroke-dasharray="4 4"/></svg>',
   fm: '<svg viewBox="0 0 34 14"><path d="M2 8 Q17 3 32 8" stroke="#fff" stroke-width="4.5" fill="none"/><path d="M2 8 Q17 3 32 8" stroke="#000" stroke-width="1.8" fill="none"/></svg>',
@@ -1812,7 +1814,9 @@ function drawChart(ctx, size) {
     ctx.strokeStyle = img ? 'rgba(201,209,217,.55)' : '#c9d1d9'; ctx.lineWidth = 1; strokeRings(ctx, S.geo.land);
   }
 
+  if (S.prod === 'fish') drawCombo(ctx);         // v362: under the arrows and wrecks, so they stay readable
   if ((S.ov.cur || S.prod === 'cur') && (S.data.curb || S.data.hf)) drawCurrents(ctx, size);
+  if (S.ov.drift) drawDriftArrows(ctx, size);
   if (S.ov.wrecks) drawWrecks(ctx, size, z);
   if (S.ov.rigs) drawRigs(ctx, size, z); else RIGLBL = [];
   if (S.prod === 'ana') { drawAnalysis(ctx, size, boxes); flushLabels(ctx); LABELQ = null; }
@@ -2322,7 +2326,7 @@ function spotsNear(lat, lon, nm = 1.5) {
 let RIGS = null, RIGLBL = [];
 // v275: the Florida sword features come with the chart when home is in their box, then the picks are redone if swords are up
 firstDraw.then(() => { const h = homeLL(); return Promise.all([h && inSwf(h[0], h[1]) ? loadSwf() : null, h && inBoxLL(BTF_BOX, h[0], h[1]) ? loadBtf() : null]); }).then(() => {
-  if (S.prod === 'fish' && S.data.sst && ((SWF.hash && S.species === 'swordD') || (BTF.hash && (S.mix === 'bot' || onBottom(S.species))))) { try { buildFish(); } catch (e) { console.warn('relief', e); } }
+  if (S.prod === 'fish' && S.data.sst && ((SWF.hash && S.species === 'swordD') || (BTF.hash && (S.mix === 'bot' || S.mix === 'set' || onBottom(S.species))))) { try { buildFish(); } catch (e) { console.warn('relief', e); } }
 }).catch(() => {});
 const rigsReady = firstDraw.then(() => fetch('data/rigs.json?v=301')).then((r) => r.json()).then((d) => { RIGS = d.rows; if (S.prod === 'fish' && SPECIES[S.species]?.rig && S.data.sst && rigsInRun()) { try { buildFish(); } catch (e) { console.warn('rigs', e); } } chart?.draw(); }).catch(() => {});
 const RIG_DEEP = 300;                                          // meters: the shallowest rig in the yellowfin tagging study stood in 304
@@ -2437,6 +2441,7 @@ function rasterize(g, pixel) {   // pixel(lat, lon, out[4]) -> sets rgba; return
 }
 
 function renderRaster() {
+  try { document.body.classList.toggle('combo-look', comboLook()); } catch (e) { /* still loading */ }
   const p = PRODUCTS[S.prod], g = PG();
   try { clsImgSync(g); } catch (e) { /* still loading */ }
   if (!g) { if (dataLayer) { map.removeLayer(dataLayer); dataLayer = null; } return; }
@@ -2483,7 +2488,7 @@ function renderRaster() {
   else dataLayer = L.imageOverlay(r.url, r.bounds, { pane: 'data', className: 'smooth' }).addTo(map);
   dataLayer.getElement()?.classList.remove('pixel');
   // Weedlines view: the temp chart goes gray and dim so the yellow weed stands out
-  dataLayer.setOpacity(S.weedOnly ? 0.6 : 1); const de = dataLayer.getElement(); if (de) de.style.filter = S.weedOnly ? 'grayscale(1) brightness(.55)' : '';
+  dataLayer.setOpacity(S.weedOnly ? 0.6 : 1); const de = dataLayer.getElement(); if (de) { let set = false; try { set = comboLook(); } catch (e) { /* still loading */ } de.style.filter = S.weedOnly ? 'grayscale(1) brightness(.55)' : set ? 'grayscale(1) brightness(.6)' : ''; }   // v362: several fish: the average in gray, so each fish's color stands out
 }
 
 function renderRelief() {
@@ -3809,6 +3814,9 @@ const SPECIES = {
   // v276 (Tyler): mangrove (gray) snapper. Wrecks, reefs and ledges from the beach out to ~20 fm, best 10-120 ft; cold-shy (slow under
   // the mid-60s, die-offs near 52 F); Carolinas only in summer. FWC and Florida Museum species profiles; SEDAR 75 (gray snapper, 2022).
   mangrove: { label: 'Mangrove snapper', ocean: 'atl', region: 'mang', bottom: true, t: [64, 70, 88, 92], fm: 1, fmBest: [2, 20], fmMax: 40, surfW: 0.2, botW: 0.55, structW: 0.85, bot: [62, 68, 86, 90], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
+  // v362 (Steve, Stuart): mutton snapper. Adults on reef, rubble and wrecks in 80-310 ft, usually 130-230 (FishBase, Florida Museum); Florida
+  // captains fish them on reefs from 50 ft and wrecks in 80-200. Water 68-82 F (FishBase); caught at 66-82 F on the bottom (NOAA).
+  mutton: { label: 'Mutton snapper', ocean: 'atl', region: 'mutt', bottom: true, t: [64, 69, 87, 91], fm: 6, fmBest: [10, 38], fmMax: 55, surfW: 0.15, botW: 0.6, structW: 0.85, bot: [60, 66, 83, 88], w: { brk: 0.05, chl: 0.05, bot: 0.3, eddy: 0, hard: 0.6 } },
   seabass: { label: 'Black sea bass', ocean: 'atl', region: 'bsb', bottom: true, t: [40, 48, 74, 80], fm: 3, fmBest: [5, 55], surfW: 0.15, botW: 0.6, structW: 0.85, bot: [45, 49, 76, 82], winSal: [30.5, 33], w: { brk: 0.05, chl: 0.05, bot: 0.25, eddy: 0, hard: 0.65 } },
   // v233: New England groundfish. Bottom temp and depth carry the score, because a 35-year survey of 24 fish found they matter more than bottom
   // type (Methratta & Link 2006); real bottom samples (bed) and ledges add to it. Windows from NOAA's habitat papers: cod NE-190, haddock
@@ -4071,6 +4079,7 @@ const REGION_OK = { rdr: (la, lo) => USEST(la, lo, 39.0) || (la >= 21 && la < 26
   gagN: (la, lo) => la > 24.3 && la < 36.0 && !(la < 27.4 && lo > -79.6),   // v303 (Tyler: "there are some grouper in Hatteras"): gag up through Oregon Inlet (35.8N); OBX charters list it   // v261 (round 18): red snapper, gag and triggerfish are US Gulf and Southeast fish, not Caribbean Mexico or the Bahamas
   bsb: (la) => la > 32,
   mang: (la, lo) => la > 17 && la < 35.6 && lo < -64 && lo > -98,   // v276: Florida, the Gulf, the Bahamas and Caribbean, the Carolinas in summer
+  mutt: (la, lo) => la > 10 && la < 29 && lo < -59 && lo > -90 && !(la > 22.5 && lo < -84.5),   // v362: Florida south of the Cape, the Keys, the Bahamas and the Caribbean (where they are common); strays elsewhere
   gt: (la) => la < 42, sword: (la, lo) => !(lo < -115 && lo > -150 && la > 42),   // v249: golden tile aren't normally in the Gulf of Maine (NOAA longline survey, 2026); West Coast swords are a California fishery, with no record we could find of a rod fishery off Oregon or Washington
   cod: (la, lo) => la > 39.2 && la < 47.5 && lo < -60, had: (la, lo) => la > 40.3 && la < 47.5 && lo > -71 && lo < -60, pol: (la, lo) => la > 40.3 && la < 47.5 && lo > -72.3 && lo < -60 };   // v233
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
@@ -4164,7 +4173,7 @@ function buildFish() {
   const o = scoreFish(S.species); if (!o) return;
   S.fishOff = offNow();
   putFish(S.fishOff ? { ...o, fishSpots: [], fishGrid: { ...o.fishGrid, v: new Float32Array(o.fishGrid.v.length).fill(NaN) } } : o);
-  if (mixOn()) mixFish(); else { meatFish(); if (S.fishSpots) altFish(); }
+  if (mixOn()) (S.mix === 'set' ? comboFish : mixFish)(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
 }
 // v275 (Tyler: daytime swords off Palm Beach, Stuart, Fort Pierce): captains drop in 1,200-1,800 ft on humps, ridges and
@@ -4723,7 +4732,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
 // ---------- v207: Surface action / Bottom action (the best water for any fish), and a better fish when yours is slow ----------
 // S.mix is 'top' or 'bot' while one of the two "any fish" choices is picked; S.species stays a real fish underneath, so
 // everything else that reads it (Analysis, Outlook, the emails) is untouched.
-const MIX_LBL = { top: 'Surface action (any fish)', bot: 'Bottom action (any fish)' };
+let PLAY = null;                                                // up here because a reload with a mix picked reads it while the app is still starting
+const MIX_LBL = { top: 'Surface action (any fish)', bot: 'Bottom action (any fish)', set: 'Several fish together' };
 const MIX = { tok: 0, key: '', run: '', out: null }, ALT = { tok: 0, key: '', run: '', best: undefined };
 const mixOn = () => S.prod === 'fish' && !!S.mix && !PLAY?.fish;
 const fishName = () => (S.mix && S.prod === 'fish' ? MIX_LBL[S.mix] : SPECIES[S.species]?.label || '');
@@ -4792,6 +4802,7 @@ function setMeat(on) {
   if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } chart.draw();
 }
 function fishPool(grp) {
+  if (grp === 'set') return comboKeys();
   const hp0 = PORTS.find((x) => x[0] === S.home), c = map.getCenter(), ins = !!SPECIES[S.species]?.inshore;
   const la = hp0 ? hp0[1] : c.lat, lo = hp0 ? hp0[2] : c.lng;
   if (grp === 'meat') { const L0 = speciesFor(spOcean, la, lo).map(([k]) => k); return MEATFISH.filter((k) => L0.includes(k) && inSeason(k)); }
@@ -4834,7 +4845,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, JSON.stringify(DEPBY), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
+const poolKey = (grp) => [grp === 'set' ? `set:${comboKeys().join()}` : grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, JSON.stringify(DEPBY), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const box = fishBox, my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -4859,6 +4870,101 @@ function mixFish() {
     putFish(MIX.out); renderSpots(); autoRange(true); renderRaster(); drawLegend(); chart.draw();
   });
 }
+// ---------- v362: several fish together, each in its own color ----------
+// Steve, a kite fisherman out of Stuart: "select multiple species ... put them in different colors so you can see overlap ... to figure
+// out the best all around area". The heat map and the picks are the average of the fish chosen; each fish's good water is outlined
+// in its own color. A fish seldom caught there keeps the same cut it gets in Rank the fish.
+const COMBO_COL = ['#ff9f1c', '#35c2ff', '#ff5ad1', '#9be564', '#c9a6ff', '#ffffff'], COMBO_MAX = COMBO_COL.length;
+const COMBO = { slot: store.get('combo', null) || {}, out: null, sig: '', fin: '', key: '', tok: 0 };
+const comboAll = () => [...fishPool('top'), ...fishPool('bot')];
+function comboKeys() {
+  const all = comboAll(), own = Object.keys(COMBO.slot).filter((k) => all.includes(k)).sort((a, b) => COMBO.slot[a] - COMBO.slot[b]);
+  if (own.length) return own;
+  const want = ['sailA', 'sailP', 'mahi', 'dorado', 'yellowfin', 'blackfin', 'wahoo', 'white', 'striped', 'bigeye', 'bluefin'].filter((k) => all.includes(k) && !rareNow(k));
+  return (want.length > 1 ? want : all).slice(0, 4);
+}
+const comboSlot = (k) => COMBO.slot[k] ?? comboKeys().indexOf(k);
+const comboCol = (k) => COMBO_COL[comboSlot(k)] || '#ffffff';
+function comboToggle(k) {
+  const on = comboKeys(), sl = Object.fromEntries(on.map((x) => [x, comboSlot(x)]));
+  if (k in sl) { if (on.length < 2) { status(tx('Keep at least one fish picked.')); return; } delete sl[k]; }
+  else { if (on.length >= COMBO_MAX) { status(tx('Up to {n} fish at a time. Take one off first.', { n: COMBO_MAX })); return; } sl[k] = COMBO_COL.findIndex((_, i) => !Object.values(sl).includes(i)); }
+  COMBO.slot = sl; store.set('combo', sl); map.closePopup();
+  buildFish(); autoRange(true); renderRaster(); drawLegend(); chart.draw();
+}
+function paintCombo() {
+  const on = S.mix === 'set', keys = on ? comboKeys() : [];
+  for (const id of ['comboRow', 'pbCombo']) {
+    const el = $(id); if (!el) continue; el.hidden = !on; if (!on) { el.dataset.k = ''; continue; }
+    const all = comboAll(), sig = all.join() + '|' + keys.map((k) => k + comboSlot(k)).join() + (window.BL_I18N?.lang || ''); if (el.dataset.k === sig) continue; el.dataset.k = sig;
+    const chip = (k) => { const c = keys.includes(k); return `<button type="button" class="cb-chip${c ? ' on' : ''}" aria-pressed="${c}" data-k="${k}"${c ? ` style="--c:${comboCol(k)}"` : ''}><i></i>${esc(tx(SPECIES[k].label))}</button>`; };
+    el.innerHTML = `<p class="hint">${tx('Pick up to {n} fish. Each one gets its own color, and the spots are the best water for all of them together.', { n: COMBO_MAX })}</p><div class="cb-chips">${all.map(chip).join('')}</div>`;
+    el.querySelectorAll('button').forEach((b) => { b.onclick = () => comboToggle(b.dataset.k); });
+  }
+}
+// scored one fish at a time (a generator, so the caller can let the page breathe between them)
+function* comboSteps(list, box) {
+  const g = list[0].o.fishGrid, n = g.v.length, L0 = list.filter(({ o }) => o.fishGrid.v.length === n), f = L0.map(({ k }) => rareNow(k)?.f || 1), v = new Float32Array(n).fill(NaN);
+  for (let i = 0; i < n; i++) { let s = 0, any = false; L0.forEach(({ o }, x) => { const a = o.fishGrid.v[i]; if (a === a) { s += a * f[x]; any = true; } }); if (any) v[i] = s / L0.length; }
+  const cand = [], home = homeRow();
+  for (const { k } of L0) {       // each fish's own depth, distance and closed-water rules, ranked on the average of all of them
+    const o = inBox(box, () => scoreFish(k, true, (i) => (v[i] > 0 ? v[i] : 0))); yield;
+    for (const s of o?.fishSpots || []) cand.push({ ...s, fish: k, own: s.score });
+  }
+  for (const s of cand) {
+    const c = Math.round((s.lat - g.lat0) / g.dlat) * g.nx + Math.round((s.lon - g.lon0) / g.dlon);
+    s.combo = L0.map(({ k, o }, x) => { const a = o.fishGrid.v[c]; return [k, Math.round((a === a ? a : 0) * f[x])]; });
+    s.score = Math.round(s.combo.reduce((t, x) => t + x[1], 0) / s.combo.length);
+    s.rk = s.score - (home ? Math.min(S.maxRun, rangeBearing([home[1], home[2]], [s.lat, s.lon])[0]) / 20 : 0) + s.own / 1000;
+  }
+  const spots = [];
+  for (const s of cand.sort((a, b) => b.rk - a.rk)) { if (s.score < 10 || spots.some((x) => rangeBearing([x.lat, x.lon], [s.lat, s.lon])[0] < 8)) continue; spots.push({ ...s, zone: [], also: null }); if (spots.length >= 8) break; }
+  const fish = [];
+  for (const [x, { k, o }] of L0.entries()) {
+    const a = new Float32Array(n), sea = o.fishSea?.v; let top = 0;
+    for (let i = 0; i < n; i++) { const q = o.fishGrid.v[i] * f[x]; if (q === q && (!sea || sea[i] <= S.maxRun)) { a[i] = q; if (q > top) top = q; } }   // only water inside your run
+    const lev = top >= 65 ? 65 : top >= 50 ? 50 : 0;
+    fish.push({ k, v: a, top: Math.round(top), lev, rings: lev ? (contourRings(g, a, [lev])[0]?.rings || []).filter(bigRing) : [] }); yield;
+  }
+  return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots, combo: { g, fish, mean: v } };
+}
+const bigRing = (q) => { let a = 0; for (let i = 0, j = q.length - 1; i < q.length; j = i++) a += (q[j][1] - q[i][1]) * (q[j][0] + q[i][0]); return Math.abs(a) / 2 * 3600 * Math.cos((q[0]?.[0] || 0) * Math.PI / 180) > 6; };   // 6 square nm: smaller specks only clutter the chart
+function comboNow(list, box) { if (!list.length) return null; const it = comboSteps(list, box); let x = it.next(); while (!x.done) x = it.next(); return x.value; }
+function comboFish() {
+  paintCombo();
+  const key = poolKey('set');
+  if (COMBO.key === key && COMBO.out) { putFish(COMBO.out); return; }
+  const sig = [comboKeys().join(), S.home, S.maxRun, S.date, !!S.usOnly, String(S.fishDepth)].join('|');
+  if (COMBO.out && COMBO.sig === sig) putFish(COMBO.out);        // same fish, only a pan or newer water: the last answer stays up until the new one is ready
+  else {
+    COMBO.out = null; COMBO.sig = sig; S.fishSpots = null;       // the bar says "Scoring the water…"
+    if (S.data.fish) S.data.fish = { ...S.data.fish, v: new Float32Array(S.data.fish.v.length).fill(NaN) };   // not some other fish's colors meanwhile
+  }
+  if (MIX.run === key || COMBO.fin === key) return;
+  sweep(MIX, 'set', 100, async (list) => {
+    const my = ++COMBO.tok, box = fishBox, live = () => my === COMBO.tok && mixOn() && S.mix === 'set' && COMBO.sig === sig; COMBO.fin = key;   // not the key itself: the depth temps loaded for this very sweep change it
+    try {
+      await contourReady(); let o = null;
+      if (list.length) { const it = comboSteps(list, box); let x = it.next(); while (!x.done) { await new Promise((z) => setTimeout(z, 0)); if (!live()) return; x = it.next(); } o = x.value; }
+      if (!live()) return;
+      COMBO.out = o || { ...scoreFish(S.species), fishSpots: [], combo: { fish: [] } }; COMBO.key = key;
+      putFish(COMBO.out); renderSpots(); autoRange(true); renderRaster(); drawLegend(); chart.draw();
+    } catch (e) { console.warn('several fish', e); } finally { if (COMBO.fin === key) COMBO.fin = ''; }
+  });
+}
+const comboLook = () => S.prod === 'fish' && S.mix === 'set' && !PLAY?.fish;
+const comboOn = () => (mixOn() && S.mix === 'set' && COMBO.out?.combo?.fish.length ? COMBO.out.combo : null);
+function drawCombo(ctx) {                                        // each fish's good water: a light fill and an outline in its color
+  const C = comboOn(); if (!C) return; ctx.save(); ctx.lineJoin = 'round';
+  for (const F of C.fish) if (F.rings.length) { ctx.globalAlpha = 0.24; ctx.fillStyle = comboCol(F.k); fillRings(ctx, F.rings); }
+  ctx.globalAlpha = 1;
+  for (const F of C.fish) if (F.rings.length) {
+    ctx.setLineDash([]); ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 4.4; strokeRings(ctx, F.rings);
+    ctx.setLineDash(F.lev < 65 ? [7, 5] : []); ctx.strokeStyle = comboCol(F.k); ctx.lineWidth = 2.4; strokeRings(ctx, F.rings);
+  }
+  ctx.restore();
+}
+const comboTags = (L0) => L0.map(([k, x]) => `<span class="cb-tag" style="--c:${comboCol(k)}"><i></i>${esc(tx(SPECIES[k].label))}${x == null ? '' : ` <b>${x}</b>`}</span>`).join('');
 // ---------- v258: every fish in season, ranked by its best water in your run, with the reason ----------
 // Asked for by a kite fisherman out of Stuart: "if sailfish is poor but mahi is good, rank them and why, so I set up right at
 // sunrise". Each fish gets the score of its own #1 spot, the same number you see when you tap it.
@@ -5288,20 +5394,20 @@ function nearLine() {
 }
 const watersTxt = (la, lo) => { const w = watersOf(la, lo); return w ? tx(window.BLOutlook.WATERS[w]) : ''; };
 function renderSpots() {
-  paintRank(); rankFish();
+  paintCombo(); paintRank(); rankFish();
   PN_HOOK.hold?.();   // v205: while someone is stepping through the spots, a pan must not renumber them
   const el = $('spotList'); if (!el) return;
   const how = $('fishHow');
-  if (how) { how.dataset.def ||= how.textContent; how.textContent = S.species === 'swordD' ? 'Daytime swords: scored only on bottom temp, the wall (steep bottom) and depth, best 250 to 400 fm and nothing under 200 fm. Surface temp does not count. Stream current is fine: the Florida drop is fished in it. Fort Pierce to the Keys: humps, ridges and drop-offs with 100+ ft of relief in 1,200 to 1,800 ft score highest, and the pick sits just down-current of the feature. A starting point, not a promise.' : S.mix === 'top' ? 'The best water in range for any fish you troll or cast to, with the fish that fits each spot. Every one is scored on its own temps, breaks, color, depth and current. Check seasons and limits before you go.' : S.mix === 'bot' ? 'The best bottom in range for any reef, wreck or deep-drop fish, with the fish that fits each spot. Scored on bottom temp, hard bottom, depth and current. Check seasons and limits before you go.' : how.dataset.def; }
+  if (how) { how.dataset.def ||= how.textContent; how.textContent = S.species === 'swordD' ? 'Daytime swords: scored only on bottom temp, the wall (steep bottom) and depth, best 250 to 400 fm and nothing under 200 fm. Surface temp does not count. Stream current is fine: the Florida drop is fished in it. Fort Pierce to the Keys: humps, ridges and drop-offs with 100+ ft of relief in 1,200 to 1,800 ft score highest, and the pick sits just down-current of the feature. A starting point, not a promise.' : S.mix === 'top' ? 'The best water in range for any fish you troll or cast to, with the fish that fits each spot. Every one is scored on its own temps, breaks, color, depth and current. Check seasons and limits before you go.' : S.mix === 'set' ? 'The number is the average score of the fish you picked, so #1 is the best all-around water. Each color is where that fish scores 65 or better (dashed: 50 or better, when nowhere in your run reaches 65). Where colors overlap, the water suits more than one. A fish with no outline has no water over 50 in your run.' : S.mix === 'bot' ? 'The best bottom in range for any reef, wreck or deep-drop fish, with the fish that fits each spot. Scored on bottom temp, hard bottom, depth and current. Check seasons and limits before you go.' : how.dataset.def; }
   const home = PORTS.find((x) => x[0] === S.home);
   // v240: 25 out of 100 is not a tip. When even the best spot is weak, say so first (50 is the same line the planner uses)
-  const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => s.score)) < 50;
+  const weak = S.fishSpots?.length && !SPECIES[S.species]?.inshore && Math.max(...S.fishSpots.map((s) => (s.combo ? Math.max(...s.combo.map((x) => x[1])) : s.score))) < 50;
   { const n = $('weakNote'); n.hidden = !weak; if (weak) n.textContent = tx('Nothing scores well for this fish in your range right now. These are the best of a weak day, so treat them as long shots.'); }
   const shutAny = !S.mix && S.anyway === anyKey() && S.fishSpots?.length ? shutNow(S.species) : null;   // v261: scored anyway, the closure still shows
   const rare = !S.mix && S.fishSpots?.length ? rareNow(S.species) : null;   // v266: the water scores, but the fish seldom shows up here
   el.innerHTML = (shutAny ? `<li class="off"><small><b>${tx('Season closed.')}</b> ${esc(offTxt(shutAny))} ${tx('Catch and release only.')}</small></li>` : '') + (rare ? `<li class="off rare"><small><b>${tx(rare.head)}</b> ${esc(tx(rare.note))} ${tx('Scores below rate the water only.')}</small></li>` : '') + ((S.fishSpots || []).map((s, i) => {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
-    return `<li data-i="${i}"><b>${i + 1}. ${s.fish ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100</b>${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${posTxt(s.lat, s.lon)}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
+    return `<li data-i="${i}"><b>${i + 1}. ${s.fish && !s.combo ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100${s.combo ? ` ${tx('all around')}` : ''}</b>${s.combo ? `<small class="cb-tags">${comboTags(s.combo)}</small>` : ''}${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${posTxt(s.lat, s.lon)}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || `<li><small>${(S.fishDepth?.[0] || S.fishDepth?.[1]) ? tx('Nothing scores well inside your depth limits. Check Min and Max depth, or try another species or a longer run.') : tx('Nothing scores well in range. Try another species or a longer run.')}</small></li>`);
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
@@ -6407,7 +6513,7 @@ async function refresh() {
     };
     const needSsh = (S.ov.rings && ['ssh', 'sst', 'goes', 'ftle', 'cur', 'sss'].includes(S.prod)) || fishy;
     if (needSsh && S.prod !== 'ssh' && !covers(S.data.ssh, 0.25, 999)) add('eddy rings', fast('ssh', loadGrid('ssh'), savedCopy('ssh')));
-    const needCur = S.ov.cur || S.prod === 'cur' || S.prod === 'shear' || fishy;
+    const needCur = S.ov.cur || S.ov.drift || S.prod === 'cur' || S.prod === 'shear' || fishy;
     if (fishy && !S.date && !covers(S.data.goes, PRODUCTS.goes.res, PRODUCTS.goes.cells)) jobs.push(loadGrid('goes').then((g) => { S.data.goes = g; }).catch((e) => console.warn('hourly SST for fish', e)));
     if (needCur && (!covers(S.data.curb, 0.25, 999) || (S.data.curb.model || 'sat') !== (S.date ? 'sat' : S.curSrc))) add('currents', fast('curb', loadCurrents(1), () => (S.curSrc !== 'sat' ? preModelCurrents(S.curSrc) : preCurrents())));
     // HF radar: after a failure, leave it alone for 5 min instead of waiting on the dead server again on every pan
@@ -6415,6 +6521,7 @@ async function refresh() {
     // v157: the 1 km detail is still asked of NOAA live; its failures cool down on their own, never the saved 6 km map
     // v162 (UAT R8: two E1 asks on one layer switch): one 1 km ask at a time; a load that starts while it's out waits for it
     // v165: the 1 km NOAA detail (ucsdHfrE1) is gone; the saved 6 km map covers every zoom
+    if (S.ov.drift && !S.date && S.prod !== 'wx') loadWx().then(() => { if (S.ov.drift) chart.draw(); }).catch((e) => console.warn('wind for the drift arrows', e));
     if (S.prod === 'wx') add('weather', loadWx().then(() => buildWx()));
     if (fishy) {
       soft(loadRunDepth());
@@ -7025,7 +7132,7 @@ function fillSpecies() {
   }
   {
     const og = document.createElement('optgroup'); og.label = 'Best overall';
-    for (const k of ['top', 'bot']) if (list.some(([x, v]) => !v.inshore && onBottom(x) === (k === 'bot'))) { const o = document.createElement('option'); o.value = `mix:${k}`; o.textContent = MIX_LBL[k]; og.appendChild(o); }
+    for (const k of ['set', 'top', 'bot']) if (k === 'set' ? list.filter(([, v]) => !v.inshore).length > 1 : list.some(([x, v]) => !v.inshore && onBottom(x) === (k === 'bot'))) { const o = document.createElement('option'); o.value = `mix:${k}`; o.textContent = MIX_LBL[k]; og.appendChild(o); }
     if (og.children.length) spSel.prepend(og);
   }
   const keep = store.get(`species_${ocean}`, ocean === 'pac' ? 'dorado' : S.species);
@@ -7259,7 +7366,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = !!S.ov[cb.dataset.ov];
   cb.onchange = () => {
     S.ov[cb.dataset.ov] = cb.checked; if (!S.weedOnly) store.set('ov', S.ov);
-    if (['cur', 'rings', 'weed'].includes(cb.dataset.ov) && cb.checked) refresh();
+    if (['cur', 'rings', 'weed', 'drift'].includes(cb.dataset.ov) && cb.checked) refresh();
     if (['tl', 'pl'].includes(cb.dataset.ov)) { if (cb.checked) lineLoad(); drawLegend(); if (!$('keyPanel').hidden) openKey(); }
     if (cb.dataset.ov === 'relief') renderRelief();
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
@@ -7781,6 +7888,8 @@ function keyHtml() {
   if (S.ov.iso && sst) row('iso', 'Isotherm: a line of equal temperature, every 1°F (labeled every 5°F).');
   if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> and high sea, solid. +10 cm = the water stands 10 cm above normal. Fish its edges.'); row('cold', '<b>Cold eddy</b> and low sea, dashed. -10 cm = 10 cm below normal.'); }
   if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
+  if (S.ov.drift) row('drift', '<b>Drift arrows.</b> White = the current, blue = the wind, yellow = where a drifting boat goes. The numbers are knots.');
+  if (S.prod === 'fish' && S.mix === 'set') row('combo', '<b>Colored outlines.</b> Each color is good water for one of the fish you picked. Overlap = good for more than one.');
   if (S.ov.depth) row('depth', DEPTH_UNIT === 'ft' ? 'Depth line, in feet.' : DEPTH_UNIT === 'm' ? 'Depth line, in meters.' : DEPTH_UNIT === 'fm' ? 'Depth line, in fathoms (1 fm = 6 ft).' : 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore. Change it in Settings.');
   if (S.ov.drop) row('drop', 'Drop-off: steep bottom (zoom in to see).');
   if (S.prod === 'fish') row('pick', '<b>Where to fish pick.</b> 1 = best water for your species inside your run.');
@@ -8104,7 +8213,10 @@ function openReading(latlng, title, pick, spot) {
 // Drift: the boat moves with the surface current plus a little of the wind. Start up-current so the drift carries you across
 // the spot about a third of the way in, and pick up where the water stops scoring (or after an hour with no score to go by).
 // Troll: follow the temp break through the spot a few miles each way, starting at the up-current end.
-const DRIFT = { layer: L.layerGroup().addTo(map), LEEWAY: 0.05, STEP: 5 };   // 5% of the wind: about 1 kt of drift in 20 kt, no drift sock
+const DRIFT = { layer: L.layerGroup().addTo(map), LEEWAY: clamp(+store.get('driftKt20', 1) || 1, 0.1, 3) / 20, STEP: 5, at: 0, len: 0 };   // 5% of the wind: about 1 kt of drift in 20 kt, no drift sock
+// v362: the drift and troll lines sit over the charts' own lines and the several-fish fills, not under them
+map.createPane('dlines').style.zIndex = 460; DRIFT.svg = L.svg({ pane: 'dlines' });
+DRIFT.layer.addLayer = function (l) { if (l instanceof L.Path) { l.options.pane = 'dlines'; l.options.renderer = DRIFT.svg; } return L.LayerGroup.prototype.addLayer.call(this, l); };
 function llMove(la, lo, nmE, nmN) { return [la + nmN / 60, lo + nmE / 60 / Math.cos(la * Math.PI / 180)]; }
 function clearDrift(quiet) { DRIFT.layer.clearLayers(); if (!quiet && /drift|troll/i.test($('status').textContent)) status(''); }
 const driftWinds = (lat, lon) => Promise.race([nwPoint(lat, lon), new Promise((_, r) => setTimeout(() => r(new Error('slow')), 5000))]).catch(() => null);   // never wait long on wind
@@ -8192,6 +8304,7 @@ async function planDrift(lat, lon, o = {}) {
   const vel = (la, lo, ms) => { const m = vel0(la, lo, ms); if (!m) return o.obs ? [o.obs[0], o.obs[1]] : null; return o.resid ? [m[0] + o.resid[0], m[1] + o.resid[1]] : m; };
   const dry = (la, lo) => { const z = sample(S.data.bathy, la, lo); return z === z && z > -2; };
   const step = (p, sgn, ms) => { const w = vel(p[0], p[1], ms); if (!w) return null; const h = DRIFT.STEP / 60 * sgn; const q = llMove(p[0], p[1], w[0] * h, w[1] * h); return dry(q[0], q[1]) ? null : q; };
+  // v362: o.fixed = a length you set, kept whole even where the score drops
   const tAt = t0 + UP * 60e3, v0 = vel(lat, lon, tAt), kt = Math.hypot(...v0), wind = driftWindAt(W, tAt), tide = tideVec(TD, tAt);
   // walk back up-current for the start
   let st = [lat, lon]; for (let m = 0; m < UP; m += DRIFT.STEP) { const q = step(st, -1, tAt - m * 60e3); if (!q) break; st = q; }
@@ -8200,13 +8313,14 @@ async function planDrift(lat, lon, o = {}) {
   for (let m = DRIFT.STEP; m <= MAX; m += DRIFT.STEP) {
     const q = step(p, 1, t0 + (m - DRIFT.STEP / 2) * 60e3); if (!q) { why = 'edge'; break; }
     pts.push(q); p = q;
-    if (m >= UP + 10) {
+    if (m >= UP + 10 && !o.fixed) {
       if (s0 === s0) { const s = sample(fish, q[0], q[1]); if (!(s === s) || s < Math.max(40, s0 - 15)) { why = 'water'; break; } }
       else if (m >= Math.min(60, MAX)) break;
     }
   }
   const mins = (pts.length - 1) * DRIFT.STEP;
-  return { kind: 'drift', pts, mins, kt, dir: (Math.atan2(v0[0], v0[1]) * 180 / Math.PI + 360) % 360, cur: Math.hypot(c0[0], c0[1]) * 1.94384, curTo: (Math.atan2(c0[0], c0[1]) * 180 / Math.PI + 360) % 360, wind, tide: tide ? { kt: Math.hypot(...tide), to: (Math.atan2(tide[0], tide[1]) * 180 / Math.PI + 360) % 360 } : null, tideIn: !!TD, why, scored: s0 === s0 };
+  if (o.fixed && why === 'time') why = 'set';
+  return { kind: 'drift', t0, pts, mins, kt, dir: (Math.atan2(v0[0], v0[1]) * 180 / Math.PI + 360) % 360, cur: Math.hypot(c0[0], c0[1]) * 1.94384, curTo: (Math.atan2(c0[0], c0[1]) * 180 / Math.PI + 360) % 360, wind, tide: tide ? { kt: Math.hypot(...tide), to: (Math.atan2(tide[0], tide[1]) * 180 / Math.PI + 360) % 360 } : null, tideIn: !!TD, why, scored: s0 === s0 };
 }
 function planTroll(lat, lon) {
   const g = lineGrid('tl') || S.fishT || S.data.sst; if (!g) return { err: tx('No water temp here to find the break on.') };
@@ -8257,23 +8371,54 @@ function driftHtml(r) {
   const a = r.pts[0], b = r.pts[r.pts.length - 1];
   if (r.kind === 'troll') return `<p>${tx('Follow the {t} break for about {n} nm. Start at the green dot, the up-current end, and troll to the red one.', { t: `${Math.round(r.t0)}°F`, n: r.nm.toFixed(1) })}</p>`
     + `<p class="drf-ll">${tx('Start')}: ${posTxt(a[0], a[1])}<br>${tx('End')}: ${posTxt(b[0], b[1])}</p>`;
-  const why = r.why === 'water' ? tx('Pick up there: past it the water scores lower.') : r.why === 'edge' ? tx('Pick up there: the drift runs into shallow water or out of current readings.') : tx(r.scored ? 'Pick up there: it is still good water, but after 2 hours run back up and start again.' : 'Pick up after about an hour, then run back up to the start.');
+  const why = r.why === 'water' ? tx('Pick up there: past it the water scores lower.') : r.why === 'edge' ? tx('Pick up there: the drift runs into shallow water or out of current readings.') : r.why === 'set' ? tx('Pick up there: that is the time you set.') : tx(r.scored ? 'Pick up there: it is still good water, but after 2 hours run back up and start again.' : 'Pick up after about an hour, then run back up to the start.');
   return `<p>${tx('You drift about {k} kt toward {d} ({b}°T).', { k: r.kt.toFixed(1), d: dir8(r.dir), b: Math.round(r.dir) })} ${r.kt < 0.3 ? tx('That is very little drift, so bump the motor or let the kites pull you across the spot.') : ''}</p>`
     + `<p>${tx('Start at the green dot, up-current, so the drift carries you over this spot. The drift takes about {m} min.', { m: r.mins })} ${why}</p>`
     + `<p class="drf-ll">${tx('Start')}: ${posTxt(a[0], a[1])}<br>${tx('Pick up')}: ${posTxt(b[0], b[1])}</p>`
-    + `<small>${tx('Current {c} kt toward {cd}', { c: r.cur.toFixed(1), cd: dir8(r.curTo) })}${r.wind ? ` · ${tx('wind {w} kt from {wd}', { w: Math.round(r.wind.kt), wd: dir8(r.wind.from) })}` : ` · ${tx('no wind forecast, current only')}`}${r.tide ? ` · ${r.tide.kt < 0.15 ? tx('little tide') : tx('tide {t} kt toward {td}', { t: r.tide.kt.toFixed(1), td: dir8(r.tide.to) })}` : r.tideIn ? '' : ` · ${tx('no tide reading')}`}. ${tx('Assumes a boat that drifts about 1 kt in 20 kt of wind. A drift sock slows it.')}</small>`;
+    + `<small>${tx('Current {c} kt toward {cd}', { c: r.cur.toFixed(1), cd: dir8(r.curTo) })}${r.wind ? ` · ${tx('wind {w} kt from {wd}', { w: Math.round(r.wind.kt), wd: dir8(r.wind.from) })}` : ` · ${tx('no wind forecast, current only')}`}${r.tide ? ` · ${r.tide.kt < 0.15 ? tx('little tide') : tx('tide {t} kt toward {td}', { t: r.tide.kt.toFixed(1), td: dir8(r.tide.to) })}` : r.tideIn ? '' : ` · ${tx('no tide reading')}`}. ${tx('Assumes a boat that drifts about {k} kt in 20 kt of wind.', { k: (DRIFT.LEEWAY * 20).toFixed(1) })}</small>`;
+}
+// v362: how each fish you picked scores along the drift, and the stretch where the most of them line up
+function driftFish() {
+  if (S.prod !== 'fish' || !S.data.fish) return [];
+  const C = comboOn(); if (C) return C.fish.map((F) => ({ name: SPECIES[F.k].label, col: comboCol(F.k), g: { ...C.g, v: F.v } }));
+  return SPECIES[S.species]?.inshore && !S.mix ? [] : [{ name: fishName(), col: '#ffd23f', g: S.data.fish }];
+}
+function driftScores(r) {
+  const F = driftFish(), n = r.pts.length - 1; if (!F.length || n < 3) return '';
+  const at = [...new Set([0, 0.25, 0.5, 0.75, 1].map((x) => Math.round(x * n)))], val = (f, i) => sample(f.g, r.pts[i][0], r.pts[i][1]);
+  if (!F.some((f) => at.some((i) => val(f, i) > 0))) return '';
+  const cell = (x) => { const v = x === x ? Math.round(x) : 0; return `<td class="${rankWord(v)[1]}">${v}</td>`; };
+  let html = `<table class="dr-sc"><tr><th></th>${at.map((i) => `<th>${i ? `${i * DRIFT.STEP}m` : tx('Start')}</th>`).join('')}</tr>${F.map((f) => `<tr><td><i style="background:${f.col}"></i>${esc(tx(f.name))}</td>${at.map((i) => cell(val(f, i))).join('')}</tr>`).join('')}</table>`;
+  if (F.length > 1) {
+    const c = r.pts.map((_, i) => F.filter((f) => val(f, i) >= 65).length), m = Math.max(...c);
+    if (m > 1) {
+      let a = 0, b = -1; for (let i = 0; i <= n; i++) { if (c[i] !== m) continue; let j = i; while (j < n && c[j + 1] === m) j++; if (j - i > b - a) { a = i; b = j; } i = j; }
+      html += `<p>${a === 0 && b === n ? tx('{n} of your fish score 65 or better the whole way.', { n: m }) : a === b ? tx('The most overlap is about {a} min in: {n} of your fish at 65 or better.', { n: m, a: a * DRIFT.STEP }) : tx('The most overlap is from {a} to {b} min: {n} of your fish at 65 or better.', { n: m, a: a * DRIFT.STEP, b: b * DRIFT.STEP })}</p>`;
+    } else html += `<p>${tx('No stretch of this drift has two of your fish at 65 or better.')}</p>`;
+  }
+  return html;
+}
+function driftForm() {
+  const base = Date.now() + S.fc * 3600e3, h0 = Math.ceil(base / 3600e3) * 3600e3, day = (t) => (new Date(t).toDateString() === new Date(base).toDateString() ? '' : `${new Date(t).toLocaleDateString({ es: 'es', pt: 'pt-BR' }[window.BL_I18N?.lang] || 'en-US', { weekday: 'short' })} `);
+  if (DRIFT.at && DRIFT.at < base) DRIFT.at = 0;
+  let when = `<option value="0">${tx('Now')}</option>`; for (let i = 0; i < 36; i++) { const t = h0 + i * 3600e3; when += `<option value="${t}"${t === DRIFT.at ? ' selected' : ''}>${day(t)}${clock(t)}</option>`; }
+  const len = [[0, tx('Until the score drops')], ...[60, 120, 180, 240].map((m) => [m, hm(m / 60)])].map(([m, l]) => `<option value="${m}"${m === DRIFT.len ? ' selected' : ''}>${l}</option>`).join('');
+  return `<div class="dr-form"><label><span>${tx('Start the drift')}</span><select class="drAt">${when}</select></label><label><span>${tx('Drift for')}</span><select class="drLen">${len}</select></label>`
+    + `<label><span>${tx('Your drift in 20 kt of wind')}</span><span class="dr-kt"><input class="drKt" type="number" inputmode="decimal" min="0.1" max="3" step="0.1" value="${(DRIFT.LEEWAY * 20).toFixed(1)}"> kt</span></label>`
+    + `<small>${tx('We start at 1 kt. A drift sock slows it and kites can add to it, so set it to what you see on the water.')}</small></div>`;
 }
 function mountDrift(el, lat, lng, pop, showOut) {
   const out = el.querySelector('.ppDrOut'), btn = el.querySelector('.ppDrift');
   const go = async (kind) => {
     out.innerHTML = `<h5 class="pp-h">${tx(kind === 'drift' ? 'Drift line' : 'Troll line')}</h5><p>${tx('Working it out…')}</p>`; btn?.remove();
-    const r = kind === 'drift' ? await planDrift(lat, lng) : planTroll(lat, lng);
+    const r = kind === 'drift' ? await planDrift(lat, lng, { t: DRIFT.at || undefined, ...(DRIFT.len ? { max: DRIFT.len, fixed: true } : {}) }) : planTroll(lat, lng);
     if (!out.isConnected) return;
     const other = kind === 'drift' ? 'troll' : 'drift';
-    out.innerHTML = `<h5 class="pp-h">${tx(kind === 'drift' ? 'Drift line' : 'Troll line')}</h5>${r.err ? `<p>${esc(r.err)}</p>` : driftHtml(r)}<div class="pp-btns">${r.err ? '' : `<button type="button" class="drSave">${tx('Save start and end as spots')}</button>`}<button type="button" class="drOther">${tx(other === 'drift' ? 'Drift line instead' : 'Troll line instead')}</button></div>`;
+    out.innerHTML = `<h5 class="pp-h">${tx(kind === 'drift' ? 'Drift line' : 'Troll line')}</h5>${r.err ? `<p>${esc(r.err)}</p>` : driftHtml(r) + (kind === 'drift' ? driftScores(r) : '')}${kind === 'drift' ? driftForm() : ''}${kind === 'drift' && DRIFT.at > Date.now() + 6 * 3600e3 ? `<small>${tx('The wind and tide are for the time you picked. The current is the one on the chart now, so check again closer to the time.')}</small>` : ''}<div class="pp-btns">${r.err ? '' : `<button type="button" class="drSee">${tx('Show it on the chart')}</button><button type="button" class="drSave">${tx('Save start and end as spots')}</button>`}<button type="button" class="drOther">${tx(other === 'drift' ? 'Drift line instead' : 'Troll line instead')}</button></div>`;
     if (!r.err) {
       if (kind === 'drift') DRIFT.target = [lat, lng, Date.now()];
       drawDrift(r);
+      out.querySelector('.drSee').onclick = () => { map.closePopup(pop); const b = freeBox(), sz = map.getSize(); map.fitBounds(L.latLngBounds(r.pts).pad(0.25), { paddingTopLeft: [b.l, b.t], paddingBottomRight: [sz.x - b.r, sz.y - b.b], maxZoom: 13, animate: false }); };
       out.querySelector('.drSave').onclick = (e) => {
         const nm = (el.querySelector('.ppName')?.value || '').trim() || tx(kind === 'drift' ? 'Drift' : 'Troll'), now = new Date().toISOString();
         [[r.pts[0], tx('start')], [r.pts[r.pts.length - 1], tx(kind === 'drift' ? 'pick up' : 'end')]].forEach(([p, w]) => S.wpts.push({ id: newId(), u: Date.now(), name: `${nm} ${w}`.slice(0, 80), lat: +p[0].toFixed(5), lon: +p[1].toFixed(5), t: now }));
@@ -8281,9 +8426,51 @@ function mountDrift(el, lat, lng, pop, showOut) {
       };
     }
     out.querySelector('.drOther').onclick = () => go(other);
+    if (kind === 'drift') {
+      out.querySelector('.drAt').onchange = (e) => { DRIFT.at = +e.target.value; go('drift'); };
+      out.querySelector('.drLen').onchange = (e) => { DRIFT.len = +e.target.value; go('drift'); };
+      out.querySelector('.drKt').onchange = (e) => { const k = clamp(+e.target.value || 1, 0.1, 3); DRIFT.LEEWAY = k / 20; store.set('driftKt20', k); chart.draw(); go('drift'); };
+    }
     requestAnimationFrame(() => showOut(out));
   };
   if (btn) btn.onclick = (e) => { e.stopPropagation(); go('drift'); };
+}
+// v362: "Plan a drift" from the list or the spot bar: opens the spot you're on and works its drift out
+function driftHere() {
+  if (!S.fishSpots?.length) { status(tx('No spot to drift yet. Tap the water where you want to fish, then "Drift or troll line from here".')); return; }
+  if (innerWidth <= 1024) setFishCollapsed(true);
+  PN.select(PN.i, { details: true }); setTimeout(() => [...document.querySelectorAll('.leaflet-popup .ppDrift')].pop()?.click(), 60);
+}
+// ---------- v362: drift arrows (Steve: "see / add wind direction & speed ... surface current speed in an area, blend the two") ----------
+// White = the current, blue = the wind, yellow = where a drifting boat goes: the current plus the share of the wind your boat takes.
+function drawDriftArrows(ctx, size) {
+  const G = WX.grid, sp = size.x < 700 ? 96 : 124; if (!G || S.date) return;
+  const h = clamp(Math.round((Date.now() + S.fc * 3600e3 - Date.parse(G.t0)) / 3600e3), 0, G.n - 1);
+  const wind = (la, lo) => {                                     // knots east and north, where it blows to
+    const x = (lo - G.lon0) / G.dlon, y = (la - G.lat0) / G.dlat, i = clamp(Math.floor(x), 0, G.cols - 2), j = clamp(Math.floor(y), 0, G.rows - 2), fx = clamp(x - i, 0, 1), fy = clamp(y - j, 0, 1); let u = 0, v = 0;
+    for (const [a, b, w] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) {
+      if (!w) continue; const q = G.W[(j + b) * G.cols + i + a]?.hourly, s = q?.wind_speed_10m[h], d = q?.wind_direction_10m[h]; if (s == null || d == null) return null;
+      const r = (d + 180) * Math.PI / 180; u += w * s * Math.sin(r); v += w * s * Math.cos(r);
+    }
+    return [u, v];
+  };
+  const arrow = (x, y, u, v, len, col, lw, txt) => {
+    const a = Math.atan2(-v, u), x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len;
+    for (const [c, w] of [['rgba(0,0,0,.75)', lw + 2.2], [col, lw]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.lineTo(x2 - Math.cos(a - 0.45) * 7, y2 - Math.sin(a - 0.45) * 7); ctx.moveTo(x2, y2); ctx.lineTo(x2 - Math.cos(a + 0.45) * 7, y2 - Math.sin(a + 0.45) * 7); ctx.stroke(); }
+    return [txt, x2 + Math.cos(a) * 13, y2 + Math.sin(a) * 10, col];
+  };
+  ctx.save(); ctx.lineCap = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '700 11px system-ui, sans-serif';
+  const said = [], b = map.getBounds(), o = project(Math.ceil(b.getNorth()), Math.floor(b.getWest())), m = (a) => ((a % sp) + sp) % sp;   // anchored to the chart, so they don't swim on a pan
+  for (let y = m(o[1]); y < size.y; y += sp) for (let x = m(o[0]); x < size.x; x += sp) {
+    const ll = map.containerPointToLatLng([x, y]), z = depthAt(ll.lat, ll.lng); if (z >= 0) continue;
+    const c = curAt(ll.lat, ll.lng), w = wind(ll.lat, ll.lng); if (!c || !w) continue;
+    const cu = c[0] * 1.94384, cv = c[1] * 1.94384, ck = Math.hypot(cu, cv), wk = Math.hypot(...w), du = cu + DRIFT.LEEWAY * w[0], dv = cv + DRIFT.LEEWAY * w[1], dk = Math.hypot(du, dv), px = (k) => Math.min(sp * 0.42, 8 + k * 14);
+    if (wk > 1) said.push(arrow(x, y, w[0], w[1], Math.min(sp * 0.36, 8 + wk * 1.3), '#7fd4ff', 1.5, String(Math.round(wk))));
+    if (ck > 0.05) said.push(arrow(x, y, cu, cv, px(ck), '#ffffff', 1.5, ck.toFixed(1)));
+    if (dk > 0.05) said.push(arrow(x, y, du, dv, px(dk), '#ffd23f', 3, dk.toFixed(1)));
+  }
+  const used = []; for (const [t, x, y, col] of said.reverse()) { if (used.some((q) => Math.abs(q[0] - x) < 20 && Math.abs(q[1] - y) < 12)) continue; used.push([x, y]); haloText(ctx, t, x, y, col, 'rgba(0,0,0,.85)'); }
+  ctx.restore();
 }
 // ---------- Route: tap points to plan a run (legs, bearings, time, fuel), drag them to adjust, save it, then Go ----------
 const BOAT = { kts: 25, gph: 0, ...store.get('boat', {}) };
@@ -9152,7 +9339,7 @@ const xLayers = { mpa: null, wind: null };
 var shutLayer = null, shutKey = '', shutReady = true;      // var: the chart can draw before this line has run
 function syncShut() {
   if (!shutReady) return;
-  const B = window.BLOutlook, want = !!S.ov?.mpa || (S.prod === 'fish' && (S.mix ? S.mix === 'bot' : !!B?.GROUNDFISH?.has(S.species))), list = want && B?.shutAreas ? B.shutAreas(S.date || undefined) : [], key = list.map((a) => a[0]).join('|');
+  const B = window.BLOutlook, want = !!S.ov?.mpa || (S.prod === 'fish' && (S.mix ? S.mix === 'bot' || (S.mix === 'set' && comboKeys().some((k) => B?.GROUNDFISH?.has(k))) : !!B?.GROUNDFISH?.has(S.species))), list = want && B?.shutAreas ? B.shutAreas(S.date || undefined) : [], key = list.map((a) => a[0]).join('|');
   if (key === shutKey) return; shutKey = key;
   if (shutLayer) { map.removeLayer(shutLayer); shutLayer = null; } if (!list.length) return;
   const said = [];
@@ -9387,7 +9574,6 @@ const Ctl3D = L.Control.extend({
 new Ctl3D().addTo(map);
 
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
-let PLAY = null;
 function playStop() {
   if (!PLAY) return; const wasFish = PLAY.fish; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn();
   if (wasFish && S.prod === 'fish') { buildFish(); renderRaster(); chart.draw(); updateDate(); status(''); }
@@ -9743,9 +9929,10 @@ function hotWhy(s, i) {
   if (dist === dist) say('{n} nm @ {b}°T from {p}, about {h} h at {k} kt.', { n: dist.toFixed(0), b: Math.round(brg), p: esc(S.home), h: (dist / RUN_KT).toFixed(1), k: RUN_KT });
   if (!tips.length) tip(spc?.bottom ? 'Drop baits on the bottom over the hardest structure on the sounder; move if nothing bites in 15 minutes.' : spc?.inshore ? 'The tides and best times for this spot are in the Where to fish list.' : 'Troll a wide pattern through the area and look for bait, birds and weed.');
   if (s.fish || spc?.bottom) tip('Check the season and limits for {f} first.');
+  if (s.combo) pts.unshift(`<span class="cb-tags">${comboTags(s.combo)}</span>${tx('The score is the average of these. The notes below are for {f}.', { f: nm })}`);
   return {
-    title: `Hot spot ${i + 1} for ${spc ? spc.label.toLowerCase() : 'fish'}`,
-    play: s.d?.steps?.length ? () => WHYP.start(s, spk, i) : null,
+    title: s.combo ? `Hot spot ${i + 1} for several fish` : `Hot spot ${i + 1} for ${spc ? spc.label.toLowerCase() : 'fish'}`,
+    play: s.d?.steps?.length ? () => WHYP.start(s.combo ? { ...s, score: s.own } : s, spk, i) : null,
     html: `${s.d?.steps?.length ? `<button type="button" class="ppPlay">▶ ${tx('Play why')}</button>` : ''}<b>${tx('Why go here:')}</b> ${tx('#{i} of {n}, scores <b>{s}/100</b>.', { i: i + 1, n, s: s.score })}<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>${tx('What to do:')}</b> ${tips.join(' ')}`,
     name: `${spc ? spc.label : 'Hot spot'} ${i + 1} · ${dayTxt()}`,
     note: `Where to fish #${i + 1} for ${spc ? spc.label.toLowerCase() : 'fish'}, ${s.score}/100 on ${dayTxt()}: ${s.why.join(', ')}`,
@@ -9983,7 +10170,7 @@ const FISH_SHAPE = {
 const FISH_OF = { yellowfin: 'tuna', bigeye: 'tuna', bluefin: 'tuna', blackfin: 'tuna', falsealb: 'tuna', bonito: 'tuna', bluefinP: 'tuna', albacore: 'tuna', sbt: 'tuna',
   white: 'marlin', blue: 'marlin', striped: 'marlin', blueP: 'marlin', black: 'marlin', spear: 'marlin', sailA: 'sail', sailP: 'sail', swordD: 'sword', swordN: 'sword',
   mahi: 'mahi', dorado: 'mahi', wahoo: 'slim', kingmack: 'slim', spanish: 'slim', cobia: 'jack', amberjack: 'jack', yellowtail: 'jack', mako: 'shark',
-  snapper: 'bottom', gag: 'bottom', redgrouper: 'bottom', trigger: 'bottom', mangrove: 'bottom', seabass: 'bottom', cod: 'bottom', haddock: 'bottom', pollock: 'bottom',
+  snapper: 'bottom', gag: 'bottom', redgrouper: 'bottom', trigger: 'bottom', mangrove: 'bottom', mutton: 'bottom', seabass: 'bottom', cod: 'bottom', haddock: 'bottom', pollock: 'bottom',
   blueline: 'bottom', golden: 'bottom', flounder: 'flat', striper: 'fish', reddrum: 'fish', trout: 'slim', snook: 'slim', tarpon: 'jack' };
 const EYE = { tuna: 23.6, marlin: 23.4, sail: 23.4, sword: 22.8, mahi: 24.6, slim: 27, jack: 25, shark: 27, bottom: 23.8, flat: 24.6, fish: 24.6 };
 // one color per family so they tell apart at chart size: tuna gold, billfish blue, mahi green, mackerel/jacks silver, bottom fish red
@@ -11550,7 +11737,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   const IDEAS = ["Where's the nearest temp break to my inlet?", 'Any lesser-known bottom spots near my inlet? Small ledges and wrecks the crowds skip.', 'How do the seas look tomorrow morning?', "I'm out here and the water doesn't look right. Which way?",
     'You saw my last drift. How should I set up my next one?', 'How much longer should I drift? Is there more structure ahead of me?'];
   const chip = (txt, act, v, on) => `<button type="button" class="ask-chip${on ? ' on' : ''}" data-act="${act}" data-v="${sx(v ?? '')}">${sx(txt)}</button>`;
-  const fishList = () => [...$('species').options].map((o) => [o.value, o.textContent]);
+  const fishList = () => [...$('species').options].filter((o) => o.value !== 'mix:set').map((o) => [o.value, o.textContent]);
   function fishChips(all) {
     const L0 = fishList().filter(([k]) => k.startsWith('mix:') || (all ? !seasonOff(k) : inSeason(k))), rank = (k) => (k === $('species').value ? -2 : k.startsWith('mix:') ? -1 : POP.includes(k) ? POP.indexOf(k) : 99);
     const show = all ? L0 : L0.slice().sort((a, b) => rank(a[0]) - rank(b[0])).slice(0, 8);
@@ -11591,7 +11778,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   // what anglers type for a fish, by species key (first one scored in their area wins)
   const ALIAS = { yellowfin: 'yft|atun aleta amarilla|aleta amarilla|atum amarelo|albacora laje', bluefin: 'bft|atun rojo|atun azul|atum azul|giants', bigeye: 'bet|patudo', mahi: 'dolphin|dorado|dourado|mahi mahi', dorado: 'dolphin|mahi|dourado|mahi mahi',
-    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', mangrove: 'mangrove|mangroves|mango|mangos|gray snapper|grey snapper|pargo prieto|caranha', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
+    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', mutton: 'mutton|muttons|pargo criollo|sama|cioba', mangrove: 'mangrove|mangroves|mango|mangos|gray snapper|grey snapper|pargo prieto|caranha', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
   // something typed while the chat is asking: an answer if it reads like one, otherwise it's their own question
   function guided(q) {
     const g = ASK.guide; if (!g) return false;
@@ -12139,7 +12326,7 @@ async function playFish() {
     for (const o of OFF) {
       if (!PLAY?.fish || S.prod !== 'fish' || !same()) break;
       if (o) { S.fc = o; S.data.curfc = frames[Math.min(2, Math.round(o / 6))]; S.data.sst = computeDrift(sst0, frames, o); S.data.goes = goes0 ? computeDrift(goes0, frames, o) : goes0; }
-      inBox(box, () => { buildFish(); if (S.mix) { const m = mergeFish([...scoreEach(fishPool(S.mix))]); if (m) putFish(m); }
+      inBox(box, () => { buildFish(); if (S.mix) { const m = S.mix === 'set' ? comboNow([...scoreEach(fishPool('set'))], box) : mergeFish([...scoreEach(fishPool(S.mix))]); if (m) putFish(m); }
       else if (S.meat && meatable()) { MEAT.key = ''; MEAT.list = meatPeaks([...scoreEach(fishPool('meat'))].map(({ k, o }) => ({ k, v: o.fishGrid.v, g: o.fishGrid }))); meatApply(); } });   // v254: scored on this hour's water too
       states.push({ o, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, info: S.fishInfo });
       S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0;
@@ -12181,7 +12368,7 @@ function freeBox() {
 const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerGroup().addTo(map), ring: null };
 {
   const bar = $('pickBar');
-  const fishItems = () => (S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: i + 1, score: s.score, fish: s.fish ? SPECIES[s.fish].label : '', near: s.near?.[0], why: s.why?.[2] || s.why?.[0] || '', open: () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }) }));
+  const fishItems = () => (S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: i + 1, score: s.score, fish: s.fish && !s.combo ? SPECIES[s.fish].label : '', combo: s.combo, near: s.near?.[0], why: s.why?.[2] || s.why?.[0] || '', open: () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }) }));
   const items = () => PN.ask || (S.prod === 'fish' ? fishItems() : []);
   const homeOf = () => { const p = PORTS.find((x) => x[0] === S.home); return p && [p[0], p[1], chartLon(p[2])]; };
   const near = (list, lat, lon, nm = 1.5) => { let best = -1, bd = nm; list.forEach((p, i) => { const d = rangeBearing([lat, lon], [p.lat, p.lon])[0]; if (d <= bd) { bd = d; best = i; } }); return best; };
@@ -12223,7 +12410,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     if (ME.follow) { ME.follow = false; paintLocate(); }
     map.setView(map.unproject(map.project([p.lat, p.lon], z).subtract(off), z), z, { animate: false });
   }
-  const key = () => [S.mix, S.meat, !!S.usOnly, S.skip.join(), S.anyway, S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc].join('|');
+  const key = () => [S.mix, S.mix === 'set' ? comboKeys().join() : '', S.meat, !!S.usOnly, S.skip.join(), S.anyway, S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc].join('|');
   // called before every re-score is shown. Same fish, port and run: keep the list being stepped through. Otherwise start over.
   function hold() {
     if (key() !== PN.key) { PN.key = key(); PN.kept = null; if (!PN.busy) { clearAsk(); PN.at = null; PN.i = 0; PN.fit = true; PN.off = false; } return; }
@@ -12274,6 +12461,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
       $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
       $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : '', p.near && S.meat ? `+ ${tx(p.near[0]).toLowerCase()}` : ''].filter(Boolean).join(' · ');
     }
+    { const e = $('pbKey'), C = fishy && S.mix === 'set'; e.hidden = !C; if (C) e.innerHTML = comboTags(p?.combo || comboKeys().map((k) => [k, null])); }
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('List & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
@@ -12306,6 +12494,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     $('pbPrev').onclick = () => select(PN.i - 1); $('pbNext').onclick = () => select(PN.i + 1);
     $('pbInfo').onclick = $('pbWhy').onclick = () => select(PN.i, { details: true });
     $('pbAll').onclick = () => { map.closePopup(); if (bar.classList.contains('off')) { scoreAnyway(); return; } if (items().length) { fitAll(innerWidth > 640); return; } const h = homeOf(); if (h) { PN.kept = null; PN.fit = true; map.setView([h[1], h[2]], 8, { animate: false }); } };
+    $('pbDrift').onclick = driftHere; $('fishDrift').onclick = driftHere;
     $('pbGo').onclick = () => { const p = items()[PN.i]; if (p) startNav([{ lat: p.lat, lon: p.lon, name: p.label || `#${p.n}` }], p.label || `${p.fish || SPECIES[S.species]?.label || 'Spot'} #${p.n}`); };
     $('pbList').onclick = () => { map.closePopup(); if (PN.ask) PN_HOOK.chat?.(); else setFishCollapsed(!S.fishCollapsed); };
     $('pbX').onclick = () => { map.closePopup(); if (PN.ask) { clearAsk(); PN.off = S.prod === 'fish'; } else PN.off = true; paint(); };

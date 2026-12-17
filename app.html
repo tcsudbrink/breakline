@@ -30,7 +30,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=361">
+<link rel="stylesheet" href="style.css?v=362">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -153,6 +153,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <label><input type="checkbox" data-ov="iso"> Isotherms (every 1°F)</label>
   <label><input type="checkbox" data-ov="rings"> Altimetry rings (eddies)</label>
   <label><input type="checkbox" data-ov="cur"> Currents</label>
+  <label><input type="checkbox" data-ov="drift"> Drift arrows: current, wind, and the two together (how a drifting boat moves)</label>
   <label><input type="checkbox" data-ov="relief"> Bottom relief shading</label>
   <label><input type="checkbox" data-ov="depth"> Depth lines (fathoms offshore, feet inshore)</label>
   <label><input type="checkbox" data-ov="enc"> NOAA nautical chart, zoomed in (channels, buoys, soundings in feet)</label>
@@ -314,6 +315,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="pb-set">
     <div class="pb-sethd"><b>What are you after?</b><button id="pbSetX" type="button" class="x" aria-label="Close" title="Close">&times;</button></div>
     <label><span>Fishing for</span><select id="pbFish"></select></label>
+    <div id="pbCombo" class="combo" hidden></div>
     <label class="meat" id="pbMeatRow" hidden><input type="checkbox"><span>Near mahi, tuna or wahoo too</span></label>
     <div class="pb-from"><span>Leaving from</span><button type="button" class="port-btn" title="Change home port"></button></div>
     <button id="pbShow" type="button">Show me spots</button>
@@ -325,8 +327,9 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <button id="pbNext" type="button" aria-label="Next spot" title="Next spot">&#8250;</button>
     <button id="pbX" type="button" class="x" aria-label="Close" title="Close">&times;</button>
   </div>
+  <div id="pbKey" class="cb-tags" hidden></div>
   <button id="pbAlt" type="button" hidden></button>
-  <div class="pb-btns"><button id="pbWhy" type="button">Why here</button><button id="pbGo" type="button" title="Steer here with your GPS">Go to</button><button id="pbAll" type="button">Show all</button><button id="pbList" type="button">List &amp; filters</button></div>
+  <div class="pb-btns"><button id="pbWhy" type="button">Why here</button><button id="pbGo" type="button" title="Steer here with your GPS">Go to</button><button id="pbDrift" type="button" title="Plan a drift over this spot">Drift</button><button id="pbAll" type="button">Show all</button><button id="pbList" type="button">List &amp; filters</button></div>
 </section>
 
 <!-- Where to fish -->
@@ -335,6 +338,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Fishing for</span><select id="species"></select></div>
   <button id="rankBtn" type="button" aria-expanded="false" aria-controls="rankBox">Rank the fish</button>
   <div id="rankBox" hidden></div>
+  <div id="comboRow" class="combo" hidden></div>
   <button id="fishSkip" type="button">Leave out fish I don't want</button>
   <label class="row2 meat" id="usRow" hidden><input type="checkbox"><span>Stay in US water</span></label>
   <label class="row2 meat" id="meatRow" hidden><input type="checkbox"><span>Near mahi, tuna or wahoo too</span></label>
@@ -346,7 +350,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, fronts, salinity edges, eddy edges and steep bottom. Murky water and strong current take points off, oxygen counts where it runs low, and a shallow mixed layer adds points. For mahi, floating weed the satellite saw this week adds points too, and so does the reef edge for sailfish from Sebastian to Key West. Tap a spot, then Play why, to watch how it adds up or save it as a video. A starting point, not a promise.</p>
   <p id="fishBasis" class="hint"></p>
   <p class="dp-tip" id="weakNote" hidden></p>
-  <div class="row"><button type="button" class="ghost day-open">Plan my day</button></div>
+  <div class="row"><button type="button" class="ghost" id="fishDrift">Plan a drift</button><button type="button" class="ghost day-open">Plan my day</button></div>
   <button id="fishAlt" type="button" hidden></button>
   <ol id="spotList"></ol>
   <h3 id="fishTimesHdr">Best times</h3>
@@ -538,12 +542,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=361"></script>
-<script src="loran.js?v=361"></script>
+<script src="i18n.js?v=362"></script>
+<script src="loran.js?v=362"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=361"></script>
+<script src="outlook.js?v=362"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=361"></script>
+<script src="app.js?v=362"></script>
 </body>
 </html>
