@@ -6196,6 +6196,74 @@ function tempSegs() {
   }
   return HL.out;
 }
+function seesBottom(la, lo) {
+  const B = S.data.bathy; if (!B) return false;
+  const c = la < 28.6 && la > 10 && lo > -80.3 && lo < -59, z = c ? -40 : -20, o = c ? 0.09 : 0.045;
+  return [[0, 0], [o, 0], [-o, 0], [0, o], [0, -o], [o / 2, o / 2], [-o / 2, -o / 2], [o / 2, -o / 2], [-o / 2, o / 2]].some(([a, b]) => sample(B, la + a, lo + b) > z);
+}
+// v366 (Tyler: "is there anywhere else you could get the plankton lines from?"): Copernicus also has a 300 m map (Sentinel-3), but only
+// where it's clear. Tested Dec 17 2026 in 8 places over 14 days: a fifth of the water is usable on a normal day, and it only beat the
+// 4 km lines off San Diego (half the water usable, about twice the edges, most also seen by NOAA-20). So: Southern California only,
+// the same day as the 4 km map, drawn over it once it lands. Nothing waits on it, and where it can't see, the 4 km lines stay.
+const FINE = { box: { s: 30, n: 35, w: -122, e: -116 }, c: 0.02, got: null, busy: '', miss: new Map(), mix: {},
+  spec: { layer: 'OCEANCOLOUR_GLO_BGC_L3_NRT_009_101/cmems_obs-oc_glo_bgc-plankton_nrt_l3-olci-300m_P1D_202611/CHL', min: 0.02, max: 20, log: true, res: 0.0083 } };
+function fineWant() {
+  const g = S.data.chl, day = String(g?.date || g?.times?.[0] || '').slice(0, 10), B = FINE.box, b = map.getBounds();
+  if (!day || S.src.chl !== 'cm_l4' || day < addDays(isoDate(new Date()), -30) || b.getNorth() - b.getSouth() > 6 || b.getEast() - b.getWest() > 9) return null;
+  const v = { s: Math.max(B.s, b.getSouth()), n: Math.min(B.n, b.getNorth()), w: Math.max(B.w, b.getWest()), e: Math.min(B.e, b.getEast()) };
+  return v.n - v.s > 0.1 && v.e - v.w > 0.1 ? { day, v } : null;
+}
+const fineHolds = (f, q) => f && f.day === q.day && f.w.s <= q.v.s + 1e-6 && f.w.n >= q.v.n - 1e-6 && f.w.w <= q.v.w + 1e-6 && f.w.e >= q.v.e - 1e-6;
+let fineT = null;
+// the plankton lines to draw: today's, with the sharper ones in their place where that map saw clear water
+function plankSegs() {
+  const base = lineSegs('pl'), q = fineWant(); if (!q) return base;
+  const f = FINE.got; if (!fineHolds(f, q)) { clearTimeout(fineT); fineT = setTimeout(() => fineLoad().catch((e) => console.warn('300 m plankton', e)), 500); }
+  if (!f || f.day !== q.day || !f.segs.length) return base;
+  const M = FINE.mix; if (M.base !== base || M.f !== f) { const m = wellClear(f.g); Object.assign(M, { base, f, out: [...base.filter((s) => nearest(f.g, (s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, m) !== 1), ...f.segs] }); }
+  return M.out;
+}
+async function fineLoad() {
+  const q = fineWant(); if (!q || !lineOn('pl') || fineHolds(FINE.got, q)) return;
+  const B = FINE.box, p = 0.15, dn = (x) => Math.floor(x * 2 + 1e-6) / 2, up = (x) => Math.ceil(x * 2 - 1e-6) / 2;
+  const w = { s: Math.max(B.s, dn(q.v.s - p)), n: Math.min(B.n, up(q.v.n + p)), w: Math.max(B.w, dn(q.v.w - p)), e: Math.min(B.e, up(q.v.e + p)) }, id = [q.day, w.s, w.n, w.w, w.e].join();
+  if (FINE.busy === id || Date.now() - (FINE.miss.get(id) || 0) < 20 * 60e3) return;
+  FINE.busy = id;
+  try {
+    const r = await loadCmems(FINE.spec, w, q.day, Math.round((w.e - w.w) / 0.0056)); await breathe();
+    const g = fineGrid(r, w, q.day); await breathe();
+    if (FINE.busy !== id) return;                                  // the view has moved on
+    FINE.got = { day: q.day, w, g, segs: fineSegs(g) }; chart.draw();
+  } catch (e) { FINE.miss.set(id, Date.now()); throw e; } finally { if (FINE.busy === id) FINE.busy = ''; }
+}
+// about 1.2 nm squares: the middle value of the 300 m points in each, when at least 60% of them were seen (drops the specks)
+function fineGrid(r, w, day) {
+  const c = FINE.c, nx = Math.round((w.e - w.w) / c), ny = Math.round((w.n - w.s) / c), L = Array.from({ length: nx * ny }, () => []), t = new Uint16Array(nx * ny), v = new Float32Array(nx * ny).fill(NaN);
+  for (let j = 0; j < r.ny; j++) {
+    const J = Math.floor((r.lat0 + j * r.dlat - w.s) / c); if (J < 0 || J >= ny) continue;
+    for (let i = 0; i < r.nx; i++) { const I = Math.floor((r.lon0 + i * r.dlon - w.w) / c); if (I < 0 || I >= nx) continue; const x = r.v[j * r.nx + i], k = J * nx + I; t[k]++; if (x > 0) L[k].push(x); }
+  }
+  for (let k = 0; k < v.length; k++) if (L[k].length && L[k].length >= 0.6 * t[k]) { L[k].sort((a, b) => a - b); v[k] = L[k][L[k].length >> 1]; }
+  return { nx, ny, v, lat0: w.s + c / 2, lon0: w.w + c / 2, dlat: c, dlon: c, date: day };
+}
+// the same 25% steps as the 4 km lines, kept off cloud and shore, pieces under 8 nm dropped
+function fineSegs(g) {
+  const m = wellClear(g), out = []; if (!m.includes(1)) return out;
+  let sm = { ...g, v: Float32Array.from(g.v, (x) => (x > 0 ? Math.log10(x) : NaN)) }; for (let i = 0; i < 3; i++) sm = lineSmooth(sm);
+  const gr = gradient(sm), cls = (x) => (x >= LINE_PL * 3 ? 3 : x >= LINE_PL * 1.8 ? 2 : x >= LINE_PL ? 1 : 0);
+  let lo = Infinity, hi = -Infinity; for (const x of sm.v) if (x === x) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  const lv = []; for (let t = Math.ceil(lo / 0.1) * 0.1; t <= hi && lv.length < 60; t += 0.1) lv.push(+t.toFixed(2));
+  for (const c of contourRings(sm, meanFill(sm.v), lv)) for (const r of c.rings) {
+    let run = [], nm = 0; const flush = () => { if (nm >= 8) for (const s of run) out.push(s); run = []; nm = 0; };
+    for (let i = 1; i < r.length; i++) {
+      const p = r[i - 1], q = r[i], la = (p[0] + q[0]) / 2, ln = (p[1] + q[1]) / 2, k = p[2] || q[2] || nearest(g, la, ln, m) !== 1 || seesBottom(la, ln) ? 0 : cls(sample(gr, la, ln));
+      if (!k) { flush(); continue; }
+      run.push({ a: p, b: q, k }); nm += Math.hypot((p[0] - q[0]) * 60, (p[1] - q[1]) * 60 * Math.cos(la * Math.PI / 180));
+    }
+    flush();
+  }
+  return out;
+}
 function lineSegs(k, g = lineGrid(k)) {
   const C = LINES[k]; if (!g) return [];
   if (k !== 'pl') g = lineCut(g);
@@ -6206,8 +6274,7 @@ function lineSegs(k, g = lineGrid(k)) {
     if (k === 'pl') {
       // shallower than ~20 m (or one pixel off it) the satellite sees the bottom (the Bahamas banks read as green water): no plankton lines there
       // v300: in the clear water of the Bahamas and the Caribbean it sees bottom down to ~40 m (UAT: green lines inside Little Bahama Bank in 5-20 fm)
-      const B = S.data.bathy, clear = (la, lo) => la < 28.6 && la > 10 && lo > -80.3 && lo < -59, sh = (k2) => { if (!B) return false; const la = g.lat0 + Math.floor(k2 / g.nx) * g.dlat, lo = g.lon0 + (k2 % g.nx) * g.dlon, c = clear(la, lo), z = c ? -40 : -20, o = c ? 0.09 : 0.045;
-        return [[0, 0], [o, 0], [-o, 0], [0, o], [0, -o], [o / 2, o / 2], [-o / 2, -o / 2], [o / 2, -o / 2], [-o / 2, o / 2]].some(([a, b]) => sample(B, la + a, lo + b) > z); };
+      const sh = (k2) => seesBottom(g.lat0 + Math.floor(k2 / g.nx) * g.dlat, g.lon0 + (k2 % g.nx) * g.dlon);
       v = Float32Array.from(g.v, (x, k2) => (x > 0 && !sh(k2) ? Math.log10(x) : NaN));
     }
     const f = { ...g, v }, sm = lineSmooth(f);
@@ -6242,7 +6309,7 @@ function lineSmooth(g) {
 function drawLines(ctx) {
   for (const k of ['pl', 'tl']) {
     if (!lineOn(k)) continue;
-    const segs = k === 'tl' ? tempSegs() : lineSegs(k);
+    const segs = k === 'tl' ? tempSegs() : plankSegs();
     for (const [col, extra] of [['rgba(0,0,0,.75)', 2.6], ['rgba(255,255,255,.9)', 1.2], [LINE_COL[k], 0]]) for (const w of [1, 2, 3]) {   // white edging: red still shows on red water
       ctx.strokeStyle = col; ctx.lineWidth = [0, 2, 3.3, 5][w] + extra; ctx.lineCap = 'round'; ctx.beginPath();
       for (const s of segs) if (s.k === w) { const a = project(s.a[0], s.a[1]), b = project(s.b[0], s.b[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
