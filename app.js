@@ -1749,7 +1749,7 @@ function drawChart(ctx, size) {
   // v209 (Tyler: "the readings aren't clear here"): Analysis draws six kinds of line. Save the picks' and the break tags'
   // places first so no number lands under one, and thin out the lines that matter least.
   // v244: Where to fish too: ground names were written under the numbered pins (a ChatGPT reviewer spotted "Jeffreys Ledge" half hidden)
-  if (S.prod === 'fish') for (const s of PN_HOOK.dayOn?.() || PN_HOOK.askOn?.() ? [] : S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); const q = [x - 12, y - 12, x + 12, y + 12]; q.pin = true; boxes.push(q); }
+  if (S.prod === 'fish') for (const s of PN_HOOK.askOn?.() ? [] : S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); const q = [x - 12, y - 12, x + 12, y + 12]; q.pin = true; boxes.push(q); }
   if (ana) {
     for (const s of S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); boxes.push([x - 13, y - 13, x + 13, y + 13]); }
     LABELQ = []; ctx.font = '800 11px system-ui, sans-serif';
@@ -5142,11 +5142,14 @@ const PN_HOOK = {};
 if (S.prod === 'fish') S.fishCollapsed = innerWidth <= 1024;   // reopened on Where to fish
 if (S.prod === 'ana') S.anaCollapsed = innerWidth <= 1024;     // v206: the write-up covered half a phone's chart on every reload; tap Analysis to read it
 function drawHotspots(ctx) {
-  if (PN_HOOK.dayOn?.() || (PN_HOOK.askOn?.() && S.prod === 'fish')) return;   // a day plan's own stops are up, or the assistant's own numbered spots are up: one set of numbers at a time
+  if (PN_HOOK.askOn?.() && S.prod === 'fish') return;   // the assistant's own numbered spots are up: one set of numbers at a time
+  // v367 (Steve: "it should show all the spots numbers on the map... That way I can click on them and plan the drifts"): a day
+  // plan used to hide them. They stay now, without their shaded zones, so any spot can still be tapped for its drift.
+  const day = !!PN_HOOK.dayOn?.();
   ctx.save(); ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   // v280: each pick's zone first, so the numbers sit on top
   ctx.save(); ctx.fillStyle = 'rgba(251, 227, 106, 0.18)';
-  for (const s of S.fishSpots || []) {
+  for (const s of day ? [] : S.fishSpots || []) {
     if (!s.zone?.length) continue; ctx.beginPath();
     for (const r of s.zone) r.forEach(([la, lo], n) => { const [x, y] = project(la, lo); if (n) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     ctx.closePath(); ctx.fill('evenodd');
@@ -12530,9 +12533,9 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   // wreck, and give them a hand cursor. A tap goes on to the chart's own handler, so marking a route still works.
   PN.hits = L.layerGroup().addTo(map);
   function hits() {
-    const list = !PN.ask && !PN_HOOK.dayOn?.() && (S.prod === 'fish' || S.prod === 'ana') ? S.fishSpots || [] : [], k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join();
+    const list = !PN.ask && (S.prod === 'fish' || S.prod === 'ana') ? S.fishSpots || [] : [], day = !!PN_HOOK.dayOn?.(), k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join() + day;
     if (k === PN.hitKey) return; PN.hitKey = k; PN.hits.clearLayers();
-    list.forEach((s, i) => L.marker([s.lat, s.lon], { bubblingMouseEvents: true, keyboard: false, zIndexOffset: 900 - i, title: `#${i + 1} · ${s.score}/100`, icon: L.divIcon({ className: 'pn-hit', html: '', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(PN.hits));
+    list.forEach((s, i) => L.marker([s.lat, s.lon], { bubblingMouseEvents: true, keyboard: false, zIndexOffset: (day ? 0 : 900) - i, title: `#${i + 1} · ${s.score}/100`, icon: L.divIcon({ className: 'pn-hit', html: '', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(PN.hits));   // under a day plan's own stops
   }
   function drawPins() {
     PN.pins.clearLayers();
