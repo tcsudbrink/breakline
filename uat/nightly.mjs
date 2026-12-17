@@ -237,7 +237,11 @@ if (MODE === 'feel') {
   const ZS = (ONLY || 'sefl,crs,ma').split(','), tag = `${W}x${H}${PHONE ? '-phone' : ''}`, res = { size: tag, version: rep.version, runs: [] };
   const CHARTS = [['sst', 'comp1'], ['sst', 'comp3'], ['sst', 'comp7'], ['goes', null], ['sst', null], ['fish', null]].filter(([p, s]) => !arg('charts') || String(arg('charts')).split(',').includes(s || p));   // --charts=comp1,sst
   // count whole-chart reloads and record long tasks / frame gaps, inside the app
-  await app(`(window.__rc=0, refresh=((f)=>function(){window.__rc++;return f.apply(this,arguments)})(refresh),
+  // 2026-12-17: __rs counts only the reloads that came back with the same saved area. At zoom 7 on a wide monitor one drag is
+  // about 7 degrees, so the middle of the screen crosses into another saved box and the reload brings water that wasn't there.
+  // A reload overtaken by the next one is judged by that next one. __rl lists every swap, for the JSON.
+  await app(`(window.__rc=0, window.__rs=0, window.__rl=[], window.__wk=()=>{const g=S.data[S.prod],w=g&&g.win;return w?(w.zones||[w.s,w.n,w.w,w.e].join()):'none'},
+    refresh=((f)=>function(){const n=++window.__rc,a=window.__wk(),r=f.apply(this,arguments);Promise.resolve(r).catch(()=>{}).then(()=>{if(n!==window.__rc)return;const b=window.__wk();window.__rl.push(a+' > '+b);if(a===b)window.__rs++});return r})(refresh),
     window.__lt=[], new PerformanceObserver(l=>l.getEntries().forEach(e=>window.__lt.push([e.startTime,e.duration]))).observe({type:'longtask',buffered:false}),
     window.__fr=[], (function f(t){window.__fr.push(t);if(window.__fr.length>4000)window.__fr.splice(0,2000);requestAnimationFrame(f)})(performance.now()), 1)`);
   const drag = async (dx, dy) => {
@@ -258,19 +262,19 @@ if (MODE === 'feel') {
         await app(`(map.setZoom(${zoom},{animate:false}),1)`); await sleep(zoom >= 11 ? 7000 : 5000);
         const out = { zone: z, chart: name, zoom, loadMs: lr.ms, drags: [] };
         for (const [k, [dx, dy]] of [[-Math.round(W * 0.18), -40], [Math.round(W * 0.18), 40], [-Math.round(W * 0.12), 60]].entries()) {
-          const t = await js('performance.now()'), rc0 = await app('window.__rc');
+          const t = await js('performance.now()'), rc0 = await app('window.__rc'), rs0 = await app('window.__rs'), rl0 = await app('window.__rl.length');
           await drag(dx, dy); await sleep(k === 0 ? 300 : 1500);               // drag 2 starts 300 ms after drag 1 lets go
           if (k === 0) { await drag(-dx, -dy); await sleep(1500); }
           const m = await app(`(()=>{const t=${t},lt=window.__lt.filter(x=>x[0]>=t),fr=window.__fr.filter(x=>x>=t);let gap=0;for(let i=1;i<fr.length;i++)gap=Math.max(gap,fr[i]-fr[i-1]);
-            return {lt:Math.round(Math.max(0,...lt.map(x=>x[1]))),blocked:Math.round(lt.reduce((a,x)=>a+Math.max(0,x[1]-50),0)),gap:Math.round(gap),reloads:window.__rc-${rc0}}})()`);
+            return {lt:Math.round(Math.max(0,...lt.map(x=>x[1]))),blocked:Math.round(lt.reduce((a,x)=>a+Math.max(0,x[1]-50),0)),gap:Math.round(gap),reloads:window.__rc-${rc0},same:window.__rs-${rs0},swaps:window.__rl.slice(${rl0})}})()`);
           out.drags.push(m);
         }
-        const worst = (k) => Math.max(...out.drags.map((d) => d[k])), reloads = out.drags.reduce((a, d) => a + d.reloads, 0);
+        const worst = (k) => Math.max(...out.drags.map((d) => d[k])), same = out.drags.reduce((a, d) => a + d.same, 0);
         const where = `${name} zoom ${zoom} ${tag}`;
         if (worst('lt') >= 400) bad(z, `${where}: the chart froze ${worst('lt')} ms after a pan`, JSON.stringify(out.drags));
         else if (worst('lt') >= 200) bad(z, `${where}: a ${worst('lt')} ms hitch after a pan`, JSON.stringify(out.drags), 'slow');
         if (worst('gap') >= 400) bad(z, `${where}: the chart stopped moving for ${worst('gap')} ms mid-drag`, JSON.stringify(out.drags));
-        if (reloads >= 2 && !['fish', 'ana'].includes(prod)) bad(z, `${where}: ${reloads} whole-chart reloads in 4 short pans`, 'a short pan should not reload the chart');
+        if (same >= 2 && !['fish', 'ana'].includes(prod)) bad(z, `${where}: ${same} needless whole-chart reloads in 4 pans`, 'the reload came back with the same saved area');
         res.runs.push(out); console.log(z, where, JSON.stringify(out.drags));
       }
       await app(`(map.setZoom(7,{animate:false}),1)`); await sleep(1500);
@@ -283,11 +287,11 @@ if (MODE === 'feel') {
   }
   await app(`(S.src.sst='mur',store.set('src2',S.src),1)`).catch(() => {});
   // the overnight issue (report.mjs) reads <mode>.json / .md: one table per screen size, worst of the three drags
-  const rows = res.runs.filter((r) => r.drags).map((r) => { const w = (k) => Math.max(...r.drags.map((d) => d[k])); return `| ${r.zone} | ${r.chart} | ${r.zoom} | ${w('lt')} | ${w('gap')} | ${r.drags.reduce((a, d) => a + d.reloads, 0)} | ${(r.loadMs / 1000).toFixed(1)} |`; });
+  const rows = res.runs.filter((r) => r.drags).map((r) => { const w = (k) => Math.max(...r.drags.map((d) => d[k])); return `| ${r.zone} | ${r.chart} | ${r.zoom} | ${w('lt')} | ${w('gap')} | ${r.drags.reduce((a, d) => a + d.reloads, 0)} | ${r.drags.reduce((a, d) => a + d.same, 0)} | ${(r.loadMs / 1000).toFixed(1)} |`; });
   const pk = res.runs.filter((r) => r.picker).map((r) => `${r.zone} ${(r.picker / 1000).toFixed(1)} s`).join(', ');
   const fixN = rep.problems.filter((p) => p.level === 'fix').length;
-  const md = [`### Feel (${tag}, v${rep.version}): ${fixN ? `${fixN} to look at` : 'smooth'}`, 'Worst of 3 drags per chart and zoom. Frozen = longest stretch the page could not respond (over 400 ms is a fault, over 200 a hitch). Reloads = whole-chart reloads in 4 pans (Where to fish re-scores on every pan by design).', '',
-    '| Region | Chart | Zoom | Frozen ms | Stalled frame ms | Reloads | Chart load s |', '|---|---|---|---|---|---|---|', ...rows, '', pk ? `Picker to 3 charts: ${pk}` : '',
+  const md = [`### Feel (${tag}, v${rep.version}): ${fixN ? `${fixN} to look at` : 'smooth'}`, 'Worst of 3 drags per chart and zoom. Frozen = longest stretch the page could not respond (over 400 ms is a fault, over 200 a hitch). Reloads = whole-chart reloads in 4 pans; needless = the ones that came back with the same saved area (Where to fish re-scores on every pan by design).', '',
+    '| Region | Chart | Zoom | Frozen ms | Stalled frame ms | Reloads | Needless | Chart load s |', '|---|---|---|---|---|---|---|---|', ...rows, '', pk ? `Picker to 3 charts: ${pk}` : '',
     ...rep.problems.map((p) => `- [${p.level}] ${p.zone}: ${p.what}`)].join('\n');
   fs.writeFileSync(path.join(OUT, `feel-${tag}.json`), JSON.stringify({ ...res, mode: 'feel', finished: true, problems: rep.problems }, null, 1));
   fs.writeFileSync(path.join(OUT, `feel-${tag}.md`), md + '\n');

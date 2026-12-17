@@ -1088,7 +1088,7 @@ function covers(g, res, cells) {
   // v344 (the new nightly feel test, zoom 7 on a 3440-wide screen): a saved-only chart (hourly, composites) when the view is
   // wider than its whole saved area. A reload picks the area under the middle of the screen again, the same box, so it
   // can't get more; every pan used to reload it anyway (230-510 ms frozen each time). Good while that box doesn't change.
-  if (w.pre && only && PRE) { const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, z = preZone(b2) || preZoneAt(map.getCenter()), x = z && PRE_BOX[z];
+  if (w.pre && only && PRE) { const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, z = w.zones ? preZone(b2) || preZoneAt(map.getCenter()) : preZoneView(b2), x = z && PRE_BOX[z];
     if (w.zones) return !!z && w.zones === [z, ...goesExtra(z, b2)].join();      // hourly: stitched from the same boxes
     return !!x && Math.abs(x.s - w.s) < 1e-6 && Math.abs(x.n - w.n) < 1e-6 && Math.abs(x.w - w.w) < 1e-6 && Math.abs(x.e - w.e) < 1e-6; }
   if (w.pre) return false;
@@ -6691,6 +6691,20 @@ function preZoneAt(ll) {
   boxes.sort((a, c) => (a[1].n - a[1].s) * (a[1].e - a[1].w) - (c[1].n - c[1].s) * (c[1].e - c[1].w));
   return boxes[0]?.[0] || null;
 }
+// v360: the saved box for a composite or single pass when none holds the whole view (zoomed out, wide screen): the one that
+// covers the most of the screen, of those holding its center. It was the
+// smallest box under the center, so a pan off Costa Rica swapped the Costa Rica box (45% of a wide screen) for Colombia's (6%)
+// and most of the color went away, and each swap reloaded the chart. Hourly stitches its boxes, so it keeps preZoneAt.
+function preZoneView(v) {
+  const in1 = preZone(v); if (in1) return in1;
+  const c = { lat: (v.s + v.n) / 2, lng: (v.w + v.e) / 2 }; let best = null, top = 0;
+  for (const [k, b] of Object.entries(PRE?.zones || PRE_BOX)) {
+    if (c.lat < b.s || c.lat > b.n || c.lng < b.w || c.lng > b.e) continue;      // never leave the middle of the screen blank
+    const a = Math.max(0, Math.min(b.n, v.n) - Math.max(b.s, v.s)) * Math.max(0, Math.min(b.e, v.e) - Math.max(b.w, v.w));
+    if (a > top) { top = a; best = k; }
+  }
+  return best;
+}
 // newest prefetched day for a source in a zone
 function preLatest(zone, fam, key) {
   const pre = `${zone}/${fam}/${key}/`, days = Object.keys(PRE?.items || {}).filter((k) => k.startsWith(pre) && !PRE.items[k].none).sort();
@@ -6827,7 +6841,7 @@ async function preForView(prod, force) {
   const savedOnly = savedOnlyProd(prod);
   if (!force && !savedOnly && map.getZoom() > 8) return null;
   await preReady; if (!PRE) return null;
-  const b = map.getBounds(), zone = force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
+  const b = map.getBounds(), zone = savedOnly && prod !== 'goes' ? preZoneView({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) : force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
   const p = PRODUCTS[prod];
   if (p.zlev && S.zlev) return null;              // saved copies are surface only
   if (PRE_LATEST[prod]) {
