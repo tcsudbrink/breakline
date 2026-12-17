@@ -12031,7 +12031,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   async function post() {
     const { data } = await ACCT.sb.auth.getSession();
-    const r = await fetch('/api/ask', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: ASK.msgs }) });
+    const r = await fetch('/api/ask', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: ASK.msgs, notes: localStorage.getItem('bl-ask-notes') === '1' }) });   // v370: captains' notes, off until tested
     const j = await r.json().catch(() => ({}));
     return { ...j, ok: r.ok, status: r.status };
   }

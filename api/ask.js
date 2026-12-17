@@ -6,6 +6,7 @@
 // Env: ANTHROPIC_API_KEY (Vercel), SUPABASE_SECRET_KEY.
 import Anthropic from '@anthropic-ai/sdk';
 import { env, json, userFrom, sbAdmin } from './_lib.js';
+import { pick as captainNotes } from './_captains.js';
 
 const MODEL = 'claude-sonnet-5-5';          // Tyler's choice for cost (2026-12-02); don't change without asking him
 const MAX_QUESTIONS = 15;                   // per conversation; the app starts a fresh chat after that
@@ -136,6 +137,16 @@ async function logRound(uid, messages, out) {
       stop: out.stop || null, ms: out.ms, tokens: out.tokens || null, model: out.model || null, err: out.err || null }) });
   } catch (e) { console.error('ai_log', String(e).slice(0, 200)); }
 }
+// v370: captains' notes. With notes on, each question gets the few notes that fit its place, fish and month as one more text block
+// after it. The same question always gets the same notes, so the cached prompt stays the same between rounds.
+const NOTE_HEAD = "[Captains' notes for this question: what captains on fishing podcasts, seminars and weekly offshore reports have said about this area, fish and time of year. It is their experience, not measured data, and the chart's own readings come first. Use a note only if it helps answer the question, and say it as captains' experience (for example 'captains who fish there say...'). If notes disagree, say so. Never quote them word for word, name a captain or show, or present them as the chart's data.]";
+const withNotes = (messages) => messages.map((m) => {
+  if (!isQuestion(m)) return m;
+  const [q, ctx] = split(txt(m)), n = captainNotes(q, ctx);
+  if (!n.length) return m;
+  const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+  return { ...m, content: [...content, { type: 'text', text: `${NOTE_HEAD}\n${n.map((t) => `- ${t}`).join('\n')}` }] };
+});
 const rpc = (fn, uid) => sbAdmin(`rpc/${fn}`, { method: 'POST', body: JSON.stringify({ uid }) });
 
 export async function POST(request) {
@@ -144,8 +155,8 @@ export async function POST(request) {
   if (!user) return json({ error: 'Sign in first.' }, 401);
   const raw = await request.text();
   if (raw.length > MAX_BYTES) return json({ error: 'This chat is too long. Start a new one.', code: 'too_long' }, 413);
-  let messages;
-  try { ({ messages } = JSON.parse(raw)); } catch { return json({ error: 'bad request' }, 400); }
+  let messages, notes;
+  try { ({ messages, notes } = JSON.parse(raw)); } catch { return json({ error: 'bad request' }, 400); }
   if (!Array.isArray(messages) || !messages.length || messages[0].role !== 'user') return json({ error: 'bad request' }, 400);
   const questions = messages.filter(isQuestion).length;
   if (questions > MAX_QUESTIONS) return json({ error: 'This chat is full. Start a new one.', code: 'too_long' }, 413);
@@ -178,7 +189,7 @@ export async function POST(request) {
       cache_control: { type: 'ephemeral' },     // the system prompt, tools and earlier turns are cached between rounds
       system: SYSTEM,
       tools: TOOLS,
-      messages,
+      messages: notes === true ? withNotes(messages) : messages,
     });
     const tokens = { in: r.usage?.input_tokens, cached: r.usage?.cache_read_input_tokens, out: r.usage?.output_tokens };
     console.log('ask', user.id, r.stop_reason, JSON.stringify(tokens));
