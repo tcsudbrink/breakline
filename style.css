@@ -1279,3 +1279,4 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 #pickBar.setup #pbKey { display: none; } body.combo-look #lgBar { filter: grayscale(1) brightness(.6); }
 @media (min-width: 701px) { .dr-form select, .dr-form input { font-size: 0.8125rem; } }
 .pp table.dr-sc { display: table !important; }
+#pickBar button.cb-more { min-height: 32px; min-width: 0; width: auto; flex: none; padding: 3px 12px; border: 1px solid #35c2ff; border-radius: 16px; background: none; color: #8fdcff; font: 600 0.75rem system-ui, sans-serif; cursor: pointer; } #pbKey { align-items: center; }

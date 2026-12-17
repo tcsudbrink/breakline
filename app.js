@@ -639,7 +639,7 @@ const S = {
   classic: store.get('classic', false) === true,   // v326: hourly temp the old way (one hour, clouds black, sharp pixels)
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, rigs: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
-  species: store.get('species', 'yellowfin'), mix: store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90),
+  species: store.get('species', 'yellowfin'), mix: store.get('mix', null) === 'one' ? null : store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90),
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
@@ -4881,6 +4881,7 @@ function comboKeys() {
   const all = comboAll(), own = Object.keys(COMBO.slot).filter((k) => all.includes(k)).sort((a, b) => COMBO.slot[a] - COMBO.slot[b]);
   if (own.length) return own;
   const want = ['sailA', 'sailP', 'mahi', 'dorado', 'yellowfin', 'blackfin', 'wahoo', 'white', 'striped', 'bigeye', 'bluefin'].filter((k) => all.includes(k) && !rareNow(k));
+  const mine = store.get('species', null); if (mine === S.species && all.includes(mine) && !onBottom(mine) && !rareNow(mine)) want.sort((a, b) => (b === mine) - (a === mine)).includes(mine) || want.unshift(mine);   // their own usual fish is always one of them
   return (want.length > 1 ? want : all).slice(0, 4);
 }
 const comboSlot = (k) => COMBO.slot[k] ?? comboKeys().indexOf(k);
@@ -7145,10 +7146,13 @@ function fillSpecies() {
 // an inshore fish underneath would turn off Max run and Depth while "any fish" is picked
 function offshoreBase() { if (!SPECIES[S.species]?.inshore) return; const o = [...spSel.options].find((x) => SPECIES[x.value] && !SPECIES[x.value].inshore); if (o) S.species = o.value; }
 function syncAnaSpecies() { const a = document.getElementById('anaSpecies'); if (!a) return; a.innerHTML = spSel.innerHTML; a.querySelectorAll('option[value^="mix:"]').forEach((o) => (o.parentElement.tagName === 'OPTGROUP' ? o.parentElement : o).remove()); a.value = S.species; }
+// v363 (Tyler: "maybe default to that option when you open where to fish"): opens on Several fish together until someone picks
+// a single fish. A saved bottom, inshore or deep-drop fish stays: averaging it with sailfish and mahi would move its spots.
+{ const k = store.get('species', 'yellowfin'), v = SPECIES[k]; if (!store.get('mix', null) && v && !v.inshore && !v.drop && k !== 'swordN' && !onBottom(k)) { S.mix = 'set'; } }
 fillSpecies();
 map.on('moveend', () => { if (fillSpecies() && (S.prod === 'fish' || S.prod === 'ana')) { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } autoRange(true); renderRaster(); drawLegend(); chart.draw(); } });
 spSel.onchange = () => {
-  S.mix = spSel.value.startsWith('mix:') ? spSel.value.slice(4) : null; store.set('mix', S.mix);
+  S.mix = spSel.value.startsWith('mix:') ? spSel.value.slice(4) : null; store.set('mix', S.mix || 'one');   // 'one' = they picked a single fish, so it opens on that fish next time
   if (S.mix) offshoreBase(); else { S.species = spSel.value; store.set('species', S.species); store.set(`species_${spOcean}`, S.species); }
   syncAnaSpecies(); queueHiDem();
   depBoxes();   // v311: each fish has its own depth limit
@@ -12461,7 +12465,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
       $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
       $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : '', p.near && S.meat ? `+ ${tx(p.near[0]).toLowerCase()}` : ''].filter(Boolean).join(' · ');
     }
-    { const e = $('pbKey'), C = fishy && S.mix === 'set'; e.hidden = !C; if (C) e.innerHTML = comboTags(p?.combo || comboKeys().map((k) => [k, null])); }
+    { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species); e.hidden = !C && !one;
+      if (C || one) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>`; e.querySelector('button').onclick = moreFish; } }
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('List & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
@@ -12502,6 +12507,12 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   // v206: Where to fish opens by asking what you're after and where you're leaving from (the list panel shows both on a
   // computer). Once per visit; List & filters changes them later. The picks load behind it, so nothing waits on the answer.
   let asked = false;
+  // v363: from the spot bar straight to the fish buttons; from a single fish, that one stays on and they add to it
+  function moreFish() {
+    map.closePopup();
+    if (S.mix !== 'set') { if (!(S.species in COMBO.slot)) { COMBO.slot = { [S.species]: 0 }; store.set('combo', COMBO.slot); } $('species').value = 'mix:set'; $('species').onchange(); }
+    if (innerWidth <= 1024) { setFishCollapsed(true); PN_HOOK.setup(true); } else { setFishCollapsed(false); $('comboRow').scrollIntoView({ block: 'nearest' }); }
+  }
   const setupOff = () => bar.classList.remove('setup');
   const ports = () => document.querySelectorAll('.port-btn').forEach((b) => { b.textContent = S.home; });
   const fishSel = () => { $('pbFish').innerHTML = $('species').innerHTML; $('pbFish').value = $('species').value; };
