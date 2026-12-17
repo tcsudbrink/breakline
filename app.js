@@ -351,7 +351,7 @@ const LAYER_GUIDE = {
     watch: 'A pass is a snapshot of the very top skin of the water, and it can be a day or more old. Breaks move several miles a day in the Gulf Stream.',
   },
   goes: {
-    what: 'Surface temperature from the GOES-19 weather satellite, which sees the whole region every hour. It shows exactly what the satellite saw that hour: black is cloud, and nothing under a cloud is filled in or guessed. Step through the hours to see a break move through the day.',
+    what: 'Surface temperature from the GOES-19 weather satellite, which sees the whole region every hour. Bright colors are exactly what the satellite saw that hour. Where cloud hid the water, the dimmer colors are the daily Temp map. Tap Classic to see the clouds instead. Step through the hours to see a break move through the day.',
     good: ['The same breaks as Water temp, but fresher: use it to check where a break is this morning, not where it was yesterday.',
       'Step through the hours to see which way a break or eddy edge is drifting, then set up ahead of it.'],
     watch: 'It is coarser (about 2 km) than the polar passes, and it cannot see through clouds. Breakline keeps its own saved copy, built straight from NOAA\'s satellite files.',
@@ -477,6 +477,7 @@ const LAYER_GUIDE = {
 
 // Map key swatches
 const KSW = {   // little SVG swatches drawn the way the chart draws them
+  dayT: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#117367"/><rect x="12" y="1" width="11" height="12" fill="#457920"/><rect x="23" y="1" width="10" height="12" fill="#857c1a"/></svg>',
   hatch: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="32" height="12" fill="#7ddc3a"/><path d="M1 11 L11 1 M9 13 L21 1 M19 13 L31 1 M29 13 L33 9" stroke="rgba(20,45,15,.6)" stroke-width="1.3"/></svg>',
   bands: '<svg viewBox="0 0 34 14"><rect x="1" y="1" width="11" height="12" fill="#1fd1b0"/><rect x="12" y="1" width="11" height="12" fill="#7ddc3a"/><rect x="23" y="1" width="10" height="12" fill="#f2e030"/><path d="M12 1 V13 M23 1 V13" stroke="rgba(0,0,0,.5)"/></svg>',
   brk: '<svg viewBox="0 0 34 14"><path d="M2 9 L32 5" stroke="#000" stroke-width="5.5"/><path d="M2 9 L32 5" stroke="#fff" stroke-width="2.6"/></svg>',
@@ -658,6 +659,28 @@ let ANA_SM = null, ANA_RASTER = null, ANA_ISO = null, HATCH = null;   // Analysi
 // hour itself, so clouds are clouds (black) instead of being filled from the last 24 hours. The fill stays underneath for the fish.
 const CLASSIC = new WeakMap();
 const classicOn = () => S.classic && (S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0);   // v327: daily Temp too
+// v364 (Tyler, a rainy day: "run off hourly and then if there's no picture, it runs off the Temp tab ... have a callout"): under
+// this hour's cloud the Hourly chart shows the daily cloud-free map, dimmed so it can't pass for the satellite's own look, and the
+// red lines carry on from it. Classic keeps its clouds. Only a daily map within 3 days of the hour on screen is used.
+function underHour(g) {
+  const d = S.data.sst, t = g.times?.[g.times.length - 1]; if (!d?.v || !d.date || !t || !SRC.sst[d.src || 'mur']?.gap) return null;
+  return Math.abs(Date.parse(t) - Date.parse(`${d.date}T12:00:00Z`)) < 84 * 3600e3 ? d : null;
+}
+// on screen: how much of the water this hour's cloud hides, and how much of that the daily map fills
+function hourSeen(g) {
+  const b = map.getBounds(); let w = 0, c = 0, d = 0;
+  for (let i = 1; i < 30; i++) for (let j = 1; j < 30; j++) {
+    const la = b.getSouth() + (b.getNorth() - b.getSouth()) * i / 30, lo = b.getWest() + (b.getEast() - b.getWest()) * j / 30;
+    if (!(depthAt(la, lo) < -3)) continue; w++; if (sample(g, la, lo) === sample(g, la, lo)) c++; else if (g.day && sample(g.day, la, lo) === sample(g.day, la, lo)) d++;
+  }
+  return w ? { hid: 100 * (1 - c / w), filled: 100 * d / w } : null;
+}
+function hourNote() {
+  const g = PG(); if (S.prod !== 'goes' || S.fc > 0 || !g?.day || (g.classic && !lineOn('tl'))) return false;
+  const n = hourSeen(g); if (!n || n.filled < 3) return false;
+  const t = tx(g.classic ? 'Clouds hide {p}% of this water this hour. Red lines under them are from the daily Temp map ({d}).' : 'Clouds hide {p}% of this water this hour. The dimmer part is the daily Temp map ({d}).', { p: Math.min(99, Math.round(n.hid)), d: nice(g.day.date) });
+  hourNote.said = t; status(t); return true;
+}
 const PG = () => {
   if (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift) return S.data.drift;
   const g = S.data[S.prod];
@@ -667,6 +690,7 @@ const PG = () => {
   if (g && (hourOnly || (classicOn() && S.prod === 'sst'))) {
     const k = classicOn() ? 'c' : 'h'; let m = CLASSIC.get(g); if (!m) CLASSIC.set(g, (m = {}));
     if (!m[k]) m[k] = g.raw ? { ...g, v: g.raw, fill: g.v, times: g.times.slice(-1), classic: classicOn() } : { ...g, classic: true };
+    if (g.raw) m[k].day = underHour(g);
     return m[k];
   }
   return g;
@@ -2476,12 +2500,13 @@ function renderRaster() {
   } else {
     const lt = LUTS[S.prod], rng = S.range[S.prod];
     if (!rng) { if (dataLayer) { map.removeLayer(dataLayer); dataLayer = null; } return; }
-    const cloud = S.prod === 'goes' && g.fill, B2 = S.data.bathy;
+    const cloud = S.prod === 'goes' && g.fill, B2 = S.data.bathy, day = S.prod === 'goes' && g.day;
     r = rasterize(g, (lat, lon, o) => {
-      const v = sample(g, lat, lon);
+      let v = sample(g, lat, lon), k = 1;
+      if (v !== v && day) { v = sample(day, lat, lon); k = 0.55; }
       if (v !== v) { if (cloud && (nearest(g, lat, lon, g.fill) === nearest(g, lat, lon, g.fill) || (B2 && nearest(B2, lat, lon) < 0))) { o[0] = 8; o[1] = 8; o[2] = 10; o[3] = 255; } return; }
       const i = Math.round(clamp(tEq(p, v, rng), 0, 1) * 255) * 3;
-      o[0] = lt[i]; o[1] = lt[i + 1]; o[2] = lt[i + 2]; o[3] = 255;
+      o[0] = lt[i] * k; o[1] = lt[i + 1] * k; o[2] = lt[i + 2] * k; o[3] = 255;
     });
   }
   if (dataLayer) { dataLayer.setUrl(r.url); dataLayer.setBounds(L.latLngBounds(r.bounds)); }
@@ -2540,6 +2565,7 @@ map.on('moveend', queueSonar);
 // v240: the region can be partly clear while the water on screen is all cloud: that drew an empty chart and said "rest filled
 // from the last 24 h". Say it's clouds, and one tap goes to the cloud-free daily map.
 function cloudNote() {
+  if (S.prod === 'goes' && PG()?.day && !PG().classic) return false;      // v364: the daily map is showing under the cloud
   const g = S.data.goes; if (S.prod !== 'goes' || !g?.v || S.fc > 0) return false;
   const b = map.getBounds(); let w = 0, v = 0;
   for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
@@ -2552,7 +2578,7 @@ function cloudNote() {
   status(CLOUD_MSG, true, () => document.querySelector('.prod[data-prod="sst"]')?.click()); return cloudNote.on = true;
 }
 const CLOUD_MSG = 'Clouds have covered this water for the last 24 hours, so no hourly temps. Tap here for the cloud-free daily map.';
-{ let t = null; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { const was = cloudNote.on; cloudNote.on = cloudNote(); if (was && !cloudNote.on && $('status').textContent === CLOUD_MSG) status(''); }, 600); }); }
+{ let t = null; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { const was = cloudNote.on; cloudNote.on = cloudNote(); if (was && !cloudNote.on && $('status').textContent === CLOUD_MSG) status(''); if ($('status').textContent && $('status').textContent === hourNote.said) hourNote(); }, 600); }); }
 function viewValues(g, pad) {
   const b = pad ? map.getBounds().pad(pad) : map.getBounds(), out = [];
   for (let j = 0; j < g.ny; j++) {
@@ -2589,7 +2615,13 @@ function autoRange(force) {
     }
     S.clsReg = null;
   }
-  let vals = viewValues(g); for (const pad of [3, 15, 60]) { if (vals.length >= 10) break; vals = viewValues(g, pad); }
+  let vals = viewValues(g);
+  if (S.prod === 'goes' && g.day && !g.classic) {      // v364: colors for both parts of the picture, by how much water each covers
+    const b = map.getBounds(), out = [];
+    for (let i = 0; i < 70; i++) for (let j = 0; j < 70; j++) { const la = b.getSouth() + (b.getNorth() - b.getSouth()) * i / 69, lo = b.getWest() + (b.getEast() - b.getWest()) * j / 69; let v = sample(g, la, lo); if (v !== v) v = sample(g.day, la, lo); if (v === v) out.push(v); }
+    if (out.length >= 60) vals = out.sort((a, b2) => a - b2);
+  }
+  for (const pad of [3, 15, 60]) { if (vals.length >= 10) break; vals = viewValues(g, pad); }
   if (vals.length < 10) { delete S.range[S.prod]; S.domain = null; return; }
   let dlo = vals[0], dhi = vals[vals.length - 1];
   let lo = vals[Math.floor(vals.length * 0.02)], hi = vals[Math.floor(vals.length * 0.98)];
@@ -2642,7 +2674,7 @@ function drawLegend() {
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
   // v281 (Tyler: "put the weedline icons in the bottom of the slider like you do some other of our legend items")
   const WL = (S.weedOnly || (S.ov.weed && PRODUCTS[S.prod]?.sst)) && weedHere() ? [['weed0', WD(0)], ['weed1', WD(1)], ['weed2', WD(2)], ['weed7', 'Earlier this week'], ['weedL', 'Likely weedline']] : [];
-  const LK = [...WL, ...(TL ? [['tl', 'Temp break']] : []), ...(PL ? [['pl', 'Plankton edge']] : [])]; lk.hidden = S.prod !== 'ana' && !LK.length;
+  const LK = [...WL, ...(TL ? [['tl', 'Temp break']] : []), ...(PL ? [['pl', 'Plankton edge']] : []), ...(S.prod === 'goes' && g?.day && !g.classic ? [['dayT', `${tx('Cloudy: daily Temp')} ${nice(g.day.date).replace(/^\w+, /, '')}`]] : [])]; lk.hidden = S.prod !== 'ana' && !LK.length;
   if (!lk.hidden) lk.innerHTML = [...LK, ...(S.prod !== 'ana' ? [] : [...(TL ? [] : [['brk', 'Temp break']]), ['cline', 'Color edge'], ['kt15', '1.5 kt current'], ['fm', 'Depth'], ['warm', 'Sea height'], ['hatch', 'Green water']])].map(([k, t]) => `<span class="k-${k}"><i>${KSW[k]}</i>${tx(t)}</span>`).join('');
   $('legend').classList.toggle('fixed', !!p.noLegendRange);
   // v153 (round 4: after Fronts -> Temp the legend kept the Fronts numbers): the domain and the tick labels belonged to
@@ -6119,14 +6151,33 @@ function edgeLines(gr, thr, lv = [2]) {                          // lv: how many
 // line means the same thing: the water changes fast across it, and a thicker line is a stronger change. Plankton is compared as
 // a ratio (log10), because 0.1 to 0.2 is as real an edge as 1 to 2.
 const LINE_COL = { tl: '#ff2a2a', pl: '#2bff6a' }, LINE_PL = 0.015;    // log10 of mg/m3 per nm: about 5% a mile
-const LINES = { tl: {}, pl: {} };
+const LINES = { tl: {}, pl: {}, td: {} };      // td: the daily map's temp lines, drawn under the hour's clouds
 const lineOn = (k) => !!S.ov[k] && !S.weedOnly && !(k === 'pl' && S.fc > 0);   // today's plankton doesn't belong on forecast water
 function lineGrid(k) {
   if (k === 'pl') return S.data.chl;
   return (S.prod === 'fish' || S.prod === 'ana') && S.fishT ? S.fishT : PRODUCTS[S.prod].sst ? PG() : S.data.sst;   // on Where to fish: the temps the picks are scored on
 }
-function lineSegs(k) {
-  const g = lineGrid(k), C = LINES[k]; if (!g) return [];
+// v364: Hourly with cloud in it: the hour's own lines where it saw clear water, the daily map's lines under the cloud. The last few
+// pixels beside a cloud read cold (they drew a red tangle around every gap), so the daily map has those too.
+const CLEARED = new WeakMap(), HL = {};
+function wellClear(g) {
+  let m = CLEARED.get(g.v); if (m) return m;
+  const { nx, ny, v } = g, R = 3, a = new Uint8Array(nx * ny); m = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) { let run = 0; for (let i = 0; i < nx; i++) { const k = j * nx + i; run = v[k] === v[k] ? run + 1 : 0; if (run > 2 * R) a[k - R] = 1; } }
+  for (let i = 0; i < nx; i++) { let run = 0; for (let j = 0; j < ny; j++) { const k = j * nx + i; run = a[k] ? run + 1 : 0; if (run > 2 * R) m[k - R * nx] = 1; } }
+  CLEARED.set(g.v, m); return m;
+}
+function tempSegs() {
+  const g = lineGrid('tl'), h = lineSegs('tl'); if (S.prod !== 'goes' || !g?.day) return h;
+  const d = lineSegs('td', g.day);
+  if (HL.h !== h || HL.d !== d || HL.v !== g.v) {
+    const m = wellClear(g), ok = (s) => nearest(g, (s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, m) === 1;
+    Object.assign(HL, { h, d, v: g.v, out: [...h.filter(ok), ...d.filter((s) => !ok(s))] });
+  }
+  return HL.out;
+}
+function lineSegs(k, g = lineGrid(k)) {
+  const C = LINES[k]; if (!g) return [];
   // v297: keyed on the values, not the grid object: switching fish wraps the same temps in a new object, and re-contouring
   // them froze a wide screen for 6-9 s on every fish change
   if (C.v !== g.v || C.nx !== g.nx || C.lat0 !== g.lat0 || C.lon0 !== g.lon0 || C.b !== S.data.bathy) {
@@ -6170,7 +6221,7 @@ function lineSmooth(g) {
 function drawLines(ctx) {
   for (const k of ['pl', 'tl']) {
     if (!lineOn(k)) continue;
-    const segs = lineSegs(k);
+    const segs = k === 'tl' ? tempSegs() : lineSegs(k);
     for (const [col, extra] of [['rgba(0,0,0,.75)', 2.6], ['rgba(255,255,255,.9)', 1.2], [LINE_COL[k], 0]]) for (const w of [1, 2, 3]) {   // white edging: red still shows on red water
       ctx.strokeStyle = col; ctx.lineWidth = [0, 2, 3.3, 5][w] + extra; ctx.lineCap = 'round'; ctx.beginPath();
       for (const s of segs) if (s.k === w) { const a = project(s.a[0], s.a[1]), b = project(s.b[0], s.b[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
@@ -6183,7 +6234,7 @@ function drawLines(ctx) {
 function lineLoad(my = loading) {
   for (const [k, prod, nm] of [['tl', 'sst', 'temp break lines'], ['pl', 'chl', 'plankton edge lines']]) {
     const p = PRODUCTS[prod]; if (!S.ov[k] || S.weedOnly || S.prod === prod || (k === 'tl' && PRODUCTS[S.prod].sst) || S.prod === 'fish' || S.prod === 'ana' || covers(S.data[prod], p.res, p.cells)) continue;
-    const t = setTimeout(() => { if (my === loading) status(tx(`Loading ${nm}…`)); }, 900), done = () => { clearTimeout(t); if ($('status').textContent === tx(`Loading ${nm}…`)) status(''); };
+    const t = setTimeout(() => { if (my === loading) status(tx(`Loading ${nm}…`)); }, 900), done = () => { clearTimeout(t); if ($('status').textContent === tx(`Loading ${nm}…`) && !hourNote()) status(''); };
     firstDraw.then(() => loadGrid(prod)).then((g) => { done(); if (my !== loading) return; S.data[prod] = g; chart.draw(); drawLegend(); },
       (e) => { done(); console.warn(nm, e); if (my === loading) status(tx(`The ${nm} didn't load. Tap here to try again.`), true, () => lineLoad()); });
   }
@@ -6426,8 +6477,9 @@ const hourlyAt = (c) => { const z = preZoneAt(c), lo = wrapLon(c.lng); return z 
 function sourcesHere() {
   // v351 (a gag grouper question came back empty on a cloudy day): the picks read the temp and color maps, and someone who last looked at
   // a composite or a single pass had them scored on that one's cloud holes. Where to fish and Analysis always use the cloud-free maps.
-  const c = map.getCenter(), z = preZoneAt(c), fishy = S.prod === 'fish' || S.prod === 'ana'; HERE.note = '';
+  const c = map.getCenter(), z = preZoneAt(c), fishy0 = S.prod === 'fish' || S.prod === 'ana'; HERE.note = '';
   for (const [fam, def] of [['sst', 'mur'], ['chl', 'cm_l4']]) {
+    const fishy = fishy0 || (S.prod === 'goes' && fam === 'sst');      // v364: the map under Hourly's clouds is the cloud-free one too
     const s = SRC[fam][S.src[fam]];
     if (s && S.src[fam] !== def && ((!z && (s.comp || s.own || !S.date)) || (fishy && !s.gap))) { HERE.src[fam] = S.src[fam]; S.src[fam] = def; if (S.prod === fam) HERE.note = 'That chart is not saved for this water, so this is the cloud-free daily map.'; }
     else if (z && !fishy && HERE.src[fam]) { if (S.src[fam] === def) S.src[fam] = HERE.src[fam]; delete HERE.src[fam]; }
@@ -6530,6 +6582,11 @@ async function refresh() {
       for (const [k, lev] of fxNeeded()) soft(loadFx(k, lev).then((g) => { S.data[`fx_${k}`] = g; }).catch((e) => console.warn(`${k} for the picks`, e)));
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
+    } else if (S.prod === 'goes') {      // v364: the daily map for under the clouds; it never holds the hour's own picture
+      if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) firstDraw.then(() => loadGrid('sst')).then((g) => {
+        if (my !== loading || S.prod !== 'goes') { if (!S.data.sst) S.data.sst = g; return; }
+        S.data.sst = g; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); if (!/^Loading/.test($('status').textContent)) hourNote();
+      }).catch((e) => console.warn('daily temps under the clouds', e));
     } else if (S.prod !== 'sst' && !S.data.sst) firstDraw.then(() => loadGrid('sst')).then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
     if (S.ov.weed) weedSideLoad(my);
     lineLoad(my);
@@ -6571,6 +6628,7 @@ async function refresh() {
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
     else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
+    else if (p.hourly && hourNote()) { /* v364: says which part is the daily map */ }
     else if (p.hourly && gg && gg.anyPct < 3) status('Clouds: GOES has had almost no clear view here in the last 24 hours. Use daily Temp.', true);
     else if (cloudNote()) { /* said it */ }
     else if (p.hourly && gg) { let im = false; try { im = clsImgOn(); } catch (e) { /* */ } status(tx(im ? '{p}% clear this hour · the rest is the satellite picture of the cloud' : '{p}% clear this hour · black is cloud', { p: gg.clearPct })); }
@@ -7866,10 +7924,10 @@ function readings(lat, lon) {
 
 map.on('mousemove', (e) => {
   const { lat, lng } = e.latlng, p = PRODUCTS[S.prod], g = PG();
-  const val = S.prod === 'bottom' ? NaN : sample(g, lat, lng), z = depthAt(lat, lng), home = PORTS.find((x) => x[0] === S.home);
+  const v0 = S.prod === 'bottom' ? NaN : sample(g, lat, lng), dayV = v0 !== v0 && S.prod === 'goes' && g?.day ? sample(g.day, lat, lng) : NaN, val = v0 === v0 ? v0 : dayV, z = depthAt(lat, lng), home = PORTS.find((x) => x[0] === S.home);
   const pos = S.grid === 'td' && inLoran(lat, lng) ? fmtTd(lat, lng) : fmtLL(lat, lng);
   const parts = [`<span class="v">${pos}</span>`];
-  if (val === val) parts.push(`<span class="v">${p.fmt(val)}</span>`);
+  if (val === val) parts.push(`<span class="v">${p.fmt(val)}</span>${dayV === dayV ? ` ${tx('daily Temp')}` : ''}`);
   if (z === z && z < 0) parts.push(depthTxt(z));
   if (S.grid === 'both' && inLoran(lat, lng)) parts.push(`TD ${fmtTd(lat, lng)}`);
   if (home) { const [d, b] = rangeBearing([home[1], home[2]], [lat, lng]); parts.push(`${d.toFixed(1)} nm @ ${Math.round(b)}°T`); }
@@ -8327,7 +8385,7 @@ async function planDrift(lat, lon, o = {}) {
   return { kind: 'drift', t0, pts, mins, kt, dir: (Math.atan2(v0[0], v0[1]) * 180 / Math.PI + 360) % 360, cur: Math.hypot(c0[0], c0[1]) * 1.94384, curTo: (Math.atan2(c0[0], c0[1]) * 180 / Math.PI + 360) % 360, wind, tide: tide ? { kt: Math.hypot(...tide), to: (Math.atan2(tide[0], tide[1]) * 180 / Math.PI + 360) % 360 } : null, tideIn: !!TD, why, scored: s0 === s0 };
 }
 function planTroll(lat, lon) {
-  const g = lineGrid('tl') || S.fishT || S.data.sst; if (!g) return { err: tx('No water temp here to find the break on.') };
+  const g0t = lineGrid('tl') || S.fishT || S.data.sst, g = g0t?.day && sample(g0t, lat, lon) !== sample(g0t, lat, lon) ? g0t.day : g0t; if (!g) return { err: tx('No water temp here to find the break on.') };
   const d = 0.03, T = (la, lo) => sample(g, la, lo);
   const grad = (la, lo) => { const nmy = d * 60, nmx = d * 60 * Math.cos(la * Math.PI / 180); const gx = (T(la, lo + d) - T(la, lo - d)) / (2 * nmx), gy = (T(la + d, lo) - T(la - d, lo)) / (2 * nmy); return gx === gx && gy === gy ? [gx, gy] : null; };
   const g0 = grad(lat, lon); if (!g0 || Math.hypot(...g0) < 0.08) return { err: tx('No clear temp break right here, so there is no line to follow. Troll a wide pattern instead, or tap closer to a break.') };
