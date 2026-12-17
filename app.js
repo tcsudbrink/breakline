@@ -3802,7 +3802,7 @@ function buildCurGrid() {
 // v218 (Tyler: "deep dive into scientific research ... double check the scores"): windows checked against tagging, catch and
 // survey studies; sources and what is still thin are in docs/fish-score-science.md. Change a number there and here together.
 const SPECIES = {
-  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [65, 71, 84, 89], tp: [72, 76, 86, 90], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.1 } },   // v228: tunas' eddy edges count half as much: studies find the warm or cold side matters, and it differs by region
+  yellowfin: { label: 'Yellowfin tuna', ocean: 'both', t: [65, 71, 84, 89], tp: [72, 76, 86, 90], tN: [64, 68, 78, 86], fmBestN: [40, 600], fm: 40, w: { brk: 0.35, chl: 0.2, bot: 0.25, eddy: 0.1 } },   // v228: tunas' eddy edges count half as much: studies find the warm or cold side matters, and it differs by region
   bigeye: { label: 'Bigeye tuna', ocean: 'both', t: [60, 66, 79, 84], fm: 100, w: { brk: 0.3, chl: 0.1, bot: 0.4, eddy: 0.1 } },
   bluefin: { label: 'Bluefin tuna', ocean: ['atl', 'eatl'], t: [50, 57, 72, 80], fm: 15, w: { brk: 0.35, chl: 0.3, bot: 0.2, eddy: 0.08 } },
   mahi: { label: 'Mahi', ocean: ['atl', 'eatl', 'haw', 'aus', 'ind'], t: [66, 73, 84, 90], fm: 20, w: { brk: 0.45, chl: 0.2, bot: 0.1, eddy: 0.25 } },
@@ -3882,7 +3882,16 @@ for (const v of Object.values(SPECIES)) if (v.inshore) { v.fm = 0; v.w = { brk: 
 // Los Suenos in December, at 85-87°F everywhere, Where to fish found no yellowfin water at all. t follows the home port.
 for (const v of Object.values(SPECIES)) if (v.tp) {
   const base = v.t;
-  Object.defineProperty(v, 't', { enumerable: true, get() { const hp = PORTS.find((x) => x[0] === S.home); return hp && oceanAt(hp[1], hp[2]) === 'pac' ? v.tp : base; } });
+  Object.defineProperty(v, 't', { enumerable: true, configurable: true, get() { const hp = PORTS.find((x) => x[0] === S.home); return hp && oceanAt(hp[1], hp[2]) === 'pac' ? v.tp : base; } });
+}
+// v369 (captains' podcasts and the weekly Northeast offshore reports, about 10 episodes agreeing): north of Virginia, yellowfin are best
+// in 68-74 F and go deep and lazy in the upper 70s; about 9 in 10 are caught inside 100 fm, mostly 50-90, and fish showing over
+// 1,000+ fm rarely bite. tN / fmBestN apply when the home port is in the Atlantic north of 37.5 N.
+const northAtl = () => { const hp = PORTS.find((x) => x[0] === S.home); return !!hp && hp[1] > 37.5 && oceanAt(hp[1], hp[2]) === 'atl'; };
+for (const v of Object.values(SPECIES)) if (v.tN) {
+  const d = Object.getOwnPropertyDescriptor(v, 't'), was = d.get || (() => d.value);
+  Object.defineProperty(v, 't', { enumerable: true, configurable: true, get() { return northAtl() ? v.tN : was(); } });
+  if (v.fmBestN) Object.defineProperty(v, 'fmBest', { enumerable: false, configurable: true, get() { return northAtl() ? v.fmBestN : undefined; } });
 }
 // Below the surface (Copernicus ocean model + clarity): sub = [depth level (ZLEV), temp window there] for fish that
 // feed down in the water column; bot = bottom-temp window for fish that live on the bottom; clr = visibility (ft) they
