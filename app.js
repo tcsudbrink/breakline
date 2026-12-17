@@ -6167,8 +6167,28 @@ function wellClear(g) {
   for (let i = 0; i < nx; i++) { let run = 0; for (let j = 0; j < ny; j++) { const k = j * nx + i; run = a[k] ? run + 1 : 0; if (run > 2 * R) m[k - R * nx] = 1; } }
   CLEARED.set(g.v, m); return m;
 }
+// v365 (Tyler: "it took a really long time for those lines to show up"): Hourly is one picture of the whole coast, 2.2 million points,
+// and the red lines were worked out for all of it: 1-2 s on a fast computer, ~12 s on a phone, with the chart frozen. Only the
+// water on screen and a margin around it now, thinned when the view is very wide; kept until the view leaves it or zooms well in.
+const CUTS = new WeakMap(), NO_SEGS = [];
+function lineCut(g) {
+  const MAX = 150000; if (!g?.v || g.nx * g.ny <= MAX || !(g.dlat > 0) || !(g.dlon > 0)) return g;
+  const b = map.getBounds(), s = b.getSouth(), n = b.getNorth(); let w = b.getWest(), e = b.getEast();
+  const gw = g.lon0, ge = g.lon0 + (g.nx - 1) * g.dlon; if (e < gw) { w += 360; e += 360; } else if (w > ge) { w -= 360; e -= 360; }
+  const c0 = CUTS.get(g.v), at = (x, lo, hi) => Math.min(hi, Math.max(lo, x)), S0 = at(s, g.lat0, g.lat0 + (g.ny - 1) * g.dlat), N0 = at(n, g.lat0, g.lat0 + (g.ny - 1) * g.dlat), W0 = at(w, gw, ge), E0 = at(e, gw, ge);
+  if (c0 && S0 >= c0.s - 1e-6 && N0 <= c0.n + 1e-6 && W0 >= c0.w - 1e-6 && E0 <= c0.e + 1e-6 && (c0.step === 1 || (n - s) > 0.6 * c0.span)) return c0.g;
+  const ph = 0.35 * (n - s), pw = 0.35 * (e - w), J = (x) => at(Math.round((x - g.lat0) / g.dlat), 0, g.ny - 1), I = (x) => at(Math.round((x - g.lon0) / g.dlon), 0, g.nx - 1);
+  const j0 = J(s - ph), j1 = J(n + ph), i0 = I(w - pw), i1 = I(e + pw), step = Math.max(1, Math.ceil(Math.sqrt((j1 - j0 + 1) * (i1 - i0 + 1) / MAX)));
+  const nx = Math.floor((i1 - i0) / step) + 1, ny = Math.floor((j1 - j0) / step) + 1; if (nx < 4 || ny < 4) return { ...g, nx: 4, ny: 4, v: NO_CUT, mask: undefined };
+  const v = new Float32Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = g.v[(j0 + j * step) * g.nx + i0 + i * step];
+  const out = { ...g, nx, ny, v, lat0: g.lat0 + j0 * g.dlat, lon0: g.lon0 + i0 * g.dlon, dlat: g.dlat * step, dlon: g.dlon * step, mask: undefined, raw: undefined, fill: undefined };
+  CUTS.set(g.v, { g: out, s: g.lat0 + j0 * g.dlat, n: out.lat0 + (ny - 1) * out.dlat, w: out.lon0, e: out.lon0 + (nx - 1) * out.dlon, step, span: n - s });
+  return out;
+}
+const NO_CUT = new Float32Array(16).fill(NaN);
 function tempSegs() {
-  const g = lineGrid('tl'), h = lineSegs('tl'); if (S.prod !== 'goes' || !g?.day) return h;
+  const g = lineGrid('tl'); if (S.prod !== 'goes' || !g?.day) return lineSegs('tl');
+  const c = lineCut(g), any = c.v.length && wellClear(c).includes(1), h = any ? lineSegs('tl') : NO_SEGS;      // all cloud here: nothing to work out
   const d = lineSegs('td', g.day);
   if (HL.h !== h || HL.d !== d || HL.v !== g.v) {
     const m = wellClear(g), ok = (s) => nearest(g, (s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, m) === 1;
@@ -6178,6 +6198,7 @@ function tempSegs() {
 }
 function lineSegs(k, g = lineGrid(k)) {
   const C = LINES[k]; if (!g) return [];
+  if (k !== 'pl') g = lineCut(g);
   // v297: keyed on the values, not the grid object: switching fish wraps the same temps in a new object, and re-contouring
   // them froze a wide screen for 6-9 s on every fish change
   if (C.v !== g.v || C.nx !== g.nx || C.lat0 !== g.lat0 || C.lon0 !== g.lon0 || C.b !== S.data.bathy) {
@@ -6235,7 +6256,7 @@ function lineLoad(my = loading) {
   for (const [k, prod, nm] of [['tl', 'sst', 'temp break lines'], ['pl', 'chl', 'plankton edge lines']]) {
     const p = PRODUCTS[prod]; if (!S.ov[k] || S.weedOnly || S.prod === prod || (k === 'tl' && PRODUCTS[S.prod].sst) || S.prod === 'fish' || S.prod === 'ana' || covers(S.data[prod], p.res, p.cells)) continue;
     const t = setTimeout(() => { if (my === loading) status(tx(`Loading ${nm}…`)); }, 900), done = () => { clearTimeout(t); if ($('status').textContent === tx(`Loading ${nm}…`) && !hourNote()) status(''); };
-    firstDraw.then(() => loadGrid(prod)).then((g) => { done(); if (my !== loading) return; S.data[prod] = g; chart.draw(); drawLegend(); },
+    loadGrid(prod).then((g) => { done(); if (my !== loading) return; S.data[prod] = g; chart.draw(); drawLegend(); },
       (e) => { done(); console.warn(nm, e); if (my === loading) status(tx(`The ${nm} didn't load. Tap here to try again.`), true, () => lineLoad()); });
   }
 }
@@ -6583,9 +6604,9 @@ async function refresh() {
       if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) add('water temp', fast('sst', loadGrid('sst'), savedCopy('sst')));
       if (!covers(S.data.chl, PRODUCTS.chl.res, PRODUCTS.chl.cells) || S.data.chl?.src !== S.src.chl) jobs.push(fast('chl', loadGrid('chl'), savedCopy('chl')).catch(() => {}));
     } else if (S.prod === 'goes') {      // v364: the daily map for under the clouds; it never holds the hour's own picture
-      if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) firstDraw.then(() => loadGrid('sst')).then((g) => {
+      if (!covers(S.data.sst, PRODUCTS.sst.res, PRODUCTS.sst.cells) || S.data.sst?.src !== S.src.sst) loadGrid('sst').then((g) => {
         if (my !== loading || S.prod !== 'goes') { if (!S.data.sst) S.data.sst = g; return; }
-        S.data.sst = g; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); if (!/^Loading/.test($('status').textContent)) hourNote();
+        S.data.sst = g; if (!S.data.goes) return; autoRange(); renderRaster(); renderRelief(); drawLegend(); chart.draw(); if (!/^Loading/.test($('status').textContent)) hourNote();
       }).catch((e) => console.warn('daily temps under the clouds', e));
     } else if (S.prod !== 'sst' && !S.data.sst) firstDraw.then(() => loadGrid('sst')).then((g) => { if (!S.data.sst) S.data.sst = g; if (my === loading) chart.draw(); }).catch(() => {});   // side data: never hold this layer's draw for it
     if (S.ov.weed) weedSideLoad(my);
