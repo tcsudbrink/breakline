@@ -1749,7 +1749,7 @@ function drawChart(ctx, size) {
   // v209 (Tyler: "the readings aren't clear here"): Analysis draws six kinds of line. Save the picks' and the break tags'
   // places first so no number lands under one, and thin out the lines that matter least.
   // v244: Where to fish too: ground names were written under the numbered pins (a ChatGPT reviewer spotted "Jeffreys Ledge" half hidden)
-  if (S.prod === 'fish') for (const s of PN_HOOK.askOn?.() ? [] : S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); const q = [x - 12, y - 12, x + 12, y + 12]; q.pin = true; boxes.push(q); }
+  if (S.prod === 'fish') for (const s of PN_HOOK.askOn?.() ? [] : [...(S.fishSpots || []), ...ownSpots().map((x) => x.s)]) { const [x, y] = project(s.lat, s.lon); const q = [x - 12, y - 12, x + 12, y + 12]; q.pin = true; boxes.push(q); }
   if (ana) {
     for (const s of S.fishSpots || []) { const [x, y] = project(s.lat, s.lon); boxes.push([x - 13, y - 13, x + 13, y + 13]); }
     LABELQ = []; ctx.font = '800 11px system-ui, sans-serif';
@@ -4957,10 +4957,15 @@ function* comboSteps(list, box) {
     const a = new Float32Array(n), sea = o.fishSea?.v; let top = 0;
     for (let i = 0; i < n; i++) { const q = o.fishGrid.v[i] * f[x]; if (q === q && (!sea || sea[i] <= S.maxRun)) { a[i] = q; if (q > top) top = q; } }   // only water inside your run
     const lev = top >= 65 ? 65 : top >= 50 ? 50 : 0;
-    fish.push({ k, v: a, top: Math.round(top), lev, rings: lev ? (contourRings(g, a, [lev])[0]?.rings || []).filter(bigRing) : [] }); yield;
+    // v368 (Steve: see each fish's own numbers on the same screen): its own top 3, scored on its own water
+    const own = (o.fishSpots || []).slice(0, OWN_N).map((q) => ({ ...q, fish: k, zone: [], also: null }));
+    fish.push({ k, v: a, top: Math.round(top), lev, own, rings: lev ? (contourRings(g, a, [lev])[0]?.rings || []).filter(bigRing) : [] }); yield;
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots, combo: { g, fish, mean: v } };
 }
+const OWN_N = 3;
+// every fish's own spots, with its own number, for drawing and tapping
+const ownSpots = () => (comboOn()?.fish || []).flatMap((F) => (F.own || []).map((s, i) => ({ s, i, k: F.k })));
 const bigRing = (q) => { let a = 0; for (let i = 0, j = q.length - 1; i < q.length; j = i++) a += (q[j][1] - q[i][1]) * (q[j][0] + q[i][0]); return Math.abs(a) / 2 * 3600 * Math.cos((q[0]?.[0] || 0) * Math.PI / 180) > 6; };   // 6 square nm: smaller specks only clutter the chart
 function comboNow(list, box) { if (!list.length) return null; const it = comboSteps(list, box); let x = it.next(); while (!x.done) x = it.next(); return x.value; }
 function comboFish() {
@@ -5155,6 +5160,14 @@ function drawHotspots(ctx) {
     ctx.closePath(); ctx.fill('evenodd');
     ctx.setLineDash([]); ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)'; ctx.stroke();
     ctx.setLineDash([7, 5]); ctx.lineWidth = 2.2; ctx.strokeStyle = '#fbe36a'; ctx.stroke();
+  }
+  ctx.restore();
+  // v368: each fish's own top spots, small, in its color, under the yellow all-around ones
+  ctx.save(); ctx.font = '800 11px system-ui, sans-serif'; if (map.getZoom() < 7.5) ctx.globalAlpha = 0.75;
+  for (const { s, i, k } of ownSpots()) {
+    const [x, y] = project(s.lat, s.lon);
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = comboCol(k); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
+    ctx.fillStyle = '#000'; ctx.fillText(String(i + 1), x, y + 0.5);
   }
   ctx.restore();
   (S.fishSpots || []).forEach((s, i) => {
@@ -5445,6 +5458,15 @@ function renderSpots() {
     const [d, b] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [0, 0];
     return `<li data-i="${i}"><b>${i + 1}. ${s.fish && !s.combo ? `${SPECIES[s.fish].label} · ` : ''}${s.score}/100${s.combo ? ` ${tx('all around')}` : ''}</b>${s.combo ? `<small class="cb-tags">${comboTags(s.combo)}</small>` : ''}${s.near?.length ? `<small class="near">${tx('Close by:')} ${s.near.map(([l, x]) => `${tx(l)} ${x}`).join(' · ')}</small>` : ''}${!i && home && !S.mix && !meatable() && S.fishSpots.some((x) => x.score > s.score) ? `<small class="near">${tx('First because it scores about as well on a shorter run.')}</small>` : ''}${watersTxt(s.lat, s.lon) ? `<small class="near">${watersTxt(s.lat, s.lon)}</small>` : ''}<small>${s.why.join(' · ')}<br>${posTxt(s.lat, s.lon)}<br>${d.toFixed(0)} nm @ ${Math.round(b)}°T from ${S.home}</small>${SPECIES[S.species]?.inshore ? '<small class="tides">Loading tides…</small>' : ''}</li>`;
   }).join('') || (!S.fishSpots ? '<li><small>Scoring the water…</small></li>' : '') || (S.fishOff ? `<li class="off"><small>${esc(offTxt())}</small><button type="button" id="fishAny">${tx('Score it anyway')}</button></li>` : '') || `<li><small>${(S.fishDepth?.[0] || S.fishDepth?.[1]) ? tx('Nothing scores well inside your depth limits. Check Min and Max depth, or try another species or a longer run.') : tx('Nothing scores well in range. Try another species or a longer run.')}</small></li>`);
+  { const own = comboOn()?.fish?.filter((F) => F.own?.length) || [];
+    if (own.length && S.fishSpots?.length) {
+      el.insertAdjacentHTML('beforeend', `<li class="own-head"><small>${tx('Each fish on its own (the small colored numbers):')}</small></li>` + own.map((F) => `<li class="own"><span class="cb-tag" style="--c:${comboCol(F.k)}"><i></i>${esc(tx(SPECIES[F.k].label))}</span>${F.own.map((s, i) => `<button type="button" data-k="${F.k}" data-j="${i}" style="--c:${comboCol(F.k)}">${i + 1} · <b>${s.score}</b></button>`).join('')}</li>`).join(''));
+      el.querySelectorAll('li.own button').forEach((b) => { b.onclick = () => {
+        const s = comboOn()?.fish.find((F) => F.k === b.dataset.k)?.own[+b.dataset.j]; if (!s) return;
+        if (innerWidth <= 1024) setFishCollapsed(true);
+        map.setView([s.lat, s.lon], Math.max(map.getZoom(), 9)); openPick({ lat: s.lat, lon: s.lon, own: true, ...hotWhy(s, +b.dataset.j, OWN_N) });
+      }; });
+    } }
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
   { const e = $('usRow'), c = e.querySelector('input'); e.hidden = !nearLine(); c.checked = !!S.usOnly; c.onchange = () => { S.usOnly = c.checked; store.set('usOnly', S.usOnly); map.closePopup(); MIX.key = ALT.key = MEAT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); chart.draw(); }; }
@@ -8042,7 +8064,7 @@ function keyHtml() {
   if (S.ov.rings || S.prod === 'ana') { row('warm', '<b>Warm eddy</b> and high sea, solid. +10 cm = the water stands 10 cm above normal. Fish its edges.'); row('cold', '<b>Cold eddy</b> and low sea, dashed. -10 cm = 10 cm below normal.'); }
   if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
   if (S.ov.drift) row('drift', '<b>Drift arrows.</b> White = the current, blue = the wind, yellow = where a drifting boat goes. The numbers are knots.');
-  if (S.prod === 'fish' && S.mix === 'set') row('combo', '<b>Colored outlines.</b> Each color is good water for one of the fish you picked. Overlap = good for more than one.');
+  if (S.prod === 'fish' && S.mix === 'set') row('combo', '<b>Colored outlines.</b> Each color is good water for one of the fish you picked. Overlap = good for more than one. The small numbers in each color are that fish\'s own top 3 spots.');
   if (S.ov.depth) row('depth', DEPTH_UNIT === 'ft' ? 'Depth line, in feet.' : DEPTH_UNIT === 'm' ? 'Depth line, in meters.' : DEPTH_UNIT === 'fm' ? 'Depth line, in fathoms (1 fm = 6 ft).' : 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore. Change it in Settings.');
   if (S.ov.drop) row('drop', 'Drop-off: steep bottom (zoom in to see).');
   if (S.prod === 'fish') row('pick', '<b>Where to fish pick.</b> 1 = best water for your species inside your run.');
@@ -10028,8 +10050,8 @@ const dayTxt = () => new Date().toLocaleDateString('en-US', { month: 'short', da
 const weedSaid = (w, lang = 'en-US') => (w.day ? new Date(`${w.day}T12:00:00Z`).toLocaleDateString(lang, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'earlier this week');
 // v222 (round 14): the whole card goes through tx(), so it reads in Spanish and Portuguese too
 const dir8 = (deg) => { const p = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8], l = window.BL_I18N?.lang; return l === 'es' || l === 'pt' ? p.replace('W', 'O').replace(/^E$/, l === 'pt' ? 'L' : 'E') : p; };
-function hotWhy(s, i) {
-  const spk = s.fish || S.species, spc = SPECIES[spk], nm = spc ? tx(spc.label).toLowerCase() : tx('fish'), n = (S.fishSpots || []).length;
+function hotWhy(s, i, of) {
+  const spk = s.fish || S.species, spc = SPECIES[spk], nm = spc ? tx(spc.label).toLowerCase() : tx('fish'), n = of || (S.fishSpots || []).length;
   const home = PORTS.find((x) => x[0] === S.home), [dist, brg] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [NaN, NaN];
   const pts = [], tips = [], say = (t, v) => pts.push(tx(t, { f: nm, ...v })), tip = (t, v) => tips.push(tx(t, { f: nm, ...v }));
   if (s.d) {
@@ -10117,9 +10139,10 @@ function pickAt(pt) {
   const look = (lat, lon, mk, bias) => { const [x, y] = project(lat, lon), d = Math.hypot(x - pt.x, y - pt.y) - bias; if (d <= R && (!best || d < best.d)) best = { d, mk }; };
   (S.fwHits?.areas?.slice(0, 15) || []).forEach((a, i) => look(a.lat, a.lon, () => ({ lat: a.lat, lon: a.lon, ...fwWhy(a, i) }), 0.5));
   if ((S.prod === 'fish' && !PN_HOOK.askOn?.()) || S.prod === 'ana') (S.fishSpots || []).forEach((s, i) => look(s.lat, s.lon, () => ({ lat: s.lat, lon: s.lon, ...hotWhy(s, i) }), 0));
+  if (S.prod === 'fish' && !PN_HOOK.askOn?.()) for (const { s, i } of ownSpots()) look(s.lat, s.lon, () => ({ lat: s.lat, lon: s.lon, own: true, ...hotWhy(s, i, OWN_N) }), -3);
   return best ? best.mk() : null;
 }
-function openPick(p) { if (PN_HOOK.at?.(p.lat, p.lon)) p.fit = true; openReading(L.latLng(p.lat, p.lon), p.title, p); }
+function openPick(p) { if (!p.own && PN_HOOK.at?.(p.lat, p.lon)) p.fit = true; openReading(L.latLng(p.lat, p.lon), p.title, p); }
 
 function guideHtml(k) {
   const p = PRODUCTS[k] || { name: k === 'weed' ? 'Weedlines' : k }, g = LAYER_GUIDE[k]; if (!g) return '';
@@ -12533,7 +12556,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   // wreck, and give them a hand cursor. A tap goes on to the chart's own handler, so marking a route still works.
   PN.hits = L.layerGroup().addTo(map);
   function hits() {
-    const list = !PN.ask && (S.prod === 'fish' || S.prod === 'ana') ? S.fishSpots || [] : [], day = !!PN_HOOK.dayOn?.(), k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join() + day;
+    const list = !PN.ask && (S.prod === 'fish' || S.prod === 'ana') ? [...(S.fishSpots || []), ...(S.prod === 'fish' ? ownSpots().map((x) => x.s) : [])] : [], day = !!PN_HOOK.dayOn?.(), k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join() + day;
     if (k === PN.hitKey) return; PN.hitKey = k; PN.hits.clearLayers();
     list.forEach((s, i) => L.marker([s.lat, s.lon], { bubblingMouseEvents: true, keyboard: false, zIndexOffset: (day ? 0 : 900) - i, title: `#${i + 1} · ${s.score}/100`, icon: L.divIcon({ className: 'pn-hit', html: '', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(PN.hits));   // under a day plan's own stops
   }
