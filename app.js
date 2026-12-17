@@ -6479,16 +6479,22 @@ async function refresh() {
 // Stack them by measurement instead: Jump to under the date bar, the status line under Jump to.
 function stackTop() {
   const db = $('datebar'), tl = $('topLeft'), st = $('status'); if (!db || !tl || !st) return;
-  if (window.innerWidth > 900) { tl.style.top = ''; st.style.top = ''; document.documentElement.style.removeProperty('--stackB'); return; }
-  const dbB = db.getBoundingClientRect().bottom;
+  if (window.innerWidth > 1100) { tl.style.top = ''; st.style.top = ''; document.documentElement.style.removeProperty('--stackB'); return; }
+  // v361: measured on the page, not the screen: an iPhone slides the page up for the keyboard (typing in Jump to or Home port), the
+  // bar read as higher than it is, and Jump to and the home chip stayed under it once the keyboard closed
+  const bot = (e) => e.offsetTop + e.offsetHeight, dbB = bot(db);
   tl.style.top = `${Math.round(Math.max(52, dbB + 6))}px`;
-  const tlB = tl.offsetHeight ? tl.getBoundingClientRect().bottom : dbB;
+  const tlB = tl.offsetHeight ? bot(tl) : dbB;
   st.style.top = `${Math.round(Math.max(54, tlB + 6))}px`;
   // v157: an open panel (Spots, Layers...) starts under the whole stack on a tablet, status line included
   document.documentElement.style.setProperty('--stackB', `${Math.round(Math.max(54, tlB + 6) + 34)}px`);
 }
 if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => stackTop()); ['datebar', 'topLeft'].forEach((id) => $(id) && ro.observe($(id))); }
-window.addEventListener('resize', stackTop);
+// a phone can report its old width while it turns, so look again once it has settled, and when the app comes back to the front
+const stackSoon = () => { stackTop(); setTimeout(stackTop, 350); };
+['resize', 'orientationchange', 'pageshow'].forEach((e) => window.addEventListener(e, stackSoon));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stackSoon(); });
+window.visualViewport?.addEventListener('resize', stackSoon);
 function updateDate() {
   $('dLabel').classList.remove('stale');
   if (S.ov?.radar && typeof syncRadar === 'function') setTimeout(syncRadar, 0);   // forecast radar follows the date
