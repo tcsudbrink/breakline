@@ -12032,7 +12032,8 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   async function post() {
     const { data } = await ACCT.sb.auth.getSession();
     // v371: captains' notes are decided once per chat: switching them mid-chat changes earlier turns and the API refuses the chat
-    if (ASK.msgs.length <= 1) ASK.notes = localStorage.getItem('bl-ask-notes') === '1';
+    // v372: on for everyone after the with/without test (Dec 17); localStorage bl-ask-notes = 'off' turns them off on one device
+    if (ASK.msgs.length <= 1) ASK.notes = localStorage.getItem('bl-ask-notes') !== 'off';
     const r = await fetch('/api/ask', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: ASK.msgs, notes: ASK.notes }) });
     const j = await r.json().catch(() => ({}));
     return { ...j, ok: r.ok, status: r.status };
