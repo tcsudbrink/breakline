@@ -742,6 +742,7 @@ const status = (msg, err, retry) => {
   if (ST.hold > Date.now() && !(err && msg) && msg !== ST.holdMsg) return;      // v230: the home port note isn't wiped by a chart finishing
   clearTimeout(ST.t);
   el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
+  el.classList.toggle('busy', !err && /…$/.test(msg || ''));   // v376: a working message gets a spinner
   el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); delete ST.quiet[msg]; retry(); } : null;
   if (msg && /Use daily Temp\.$/.test(msg)) { el.classList.add('retry'); el.onclick = () => document.querySelector('.prod[data-prod="sst"]')?.click(); }   // v251: it says where to go, so a tap goes there
   const fade = (ms, m) => { ST.t = setTimeout(() => { if (el.textContent === m) { ST.quiet[m] = Date.now() + 90e3; el.hidden = true; el.textContent = ''; el.onclick = null; el.classList.remove('retry', 'err'); } }, ms); };
@@ -9359,9 +9360,10 @@ async function syncAll(first) {
   try {
     await syncSettings(first); await syncSpots(); await tripSync(); await checkAccess().catch(() => {});
     $('acctSync').textContent = `Synced ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    if (!ACCT.again) ACCT.onSynced?.(true);
   } catch (e) {
     $('acctSync').textContent = !netOff() ? 'Sync failed: will retry' : 'Offline: will sync when you reconnect';
-    console.warn('sync', e);
+    console.warn('sync', e); ACCT.onSynced?.(false);
   } finally {
     ACCT.busy = false;
     if (ACCT.again) { ACCT.again = false; setTimeout(() => syncAll(), 1500); }
@@ -9907,11 +9909,21 @@ function gpxNote(w) {
   const m = desc.match(/^TD -?[\d.]+ \/ -?[\d.]+(?:, ([\d.]+)F)?(?:, ([\d.]+) fm)?$/);
   return m ? { note: cmt === desc ? '' : cmt, sst: m[1] ? +m[1] : null, fm: m[2] ? +m[2] : null } : { note: desc || cmt };
 }
+// v376 (Steve imported a big file and nothing seemed to happen): say what it's doing the whole way, with a spinner on the
+// message and on the button, and when signed in, wait for the upload and say when they're saved to the account.
+const gpxPaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+function gpxBusy(t) { const b = $('wGpxIn').parentElement; b.classList.toggle('busy', !!t); b.firstChild.textContent = t || 'Import GPX'; }
 $('wGpxIn').onchange = async () => {
   const f = $('wGpxIn').files[0]; if (!f) return;
+  gpxBusy('Importing…'); status(`Reading ${f.name}…`); await gpxPaint();
+  try { await gpxImport(f); } catch (e) { console.warn('gpx', e); status(`Couldn't read ${f.name}. Is it a GPX file?`, true); }
+  gpxBusy(''); $('wGpxIn').value = '';
+};
+async function gpxImport(f) {
   const doc = new DOMParser().parseFromString(await f.text(), 'application/xml');
   const pts = [...doc.querySelectorAll('wpt')].map((w) => ({ lat: +w.getAttribute('lat'), lon: +w.getAttribute('lon'), name: (w.querySelector('name')?.textContent || '').trim(), ...gpxNote(w), sym: (w.querySelector('sym')?.textContent || '').trim() }))
     .filter((p) => p.lat === p.lat && p.lon === p.lon && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180);
+  if (pts.length > 50) { status(`Adding ${pts.length.toLocaleString()} spots…`); await gpxPaint(); }
   const have = new Set(S.wpts.map((w) => `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`));
   let n = 0;
   for (const p of pts) {
@@ -9919,10 +9931,15 @@ $('wGpxIn').onchange = async () => {
     const id = newId(), ik = p.sym && Object.keys(SPOT_ICON).find((k) => SPOT_ICON[k][1] === p.sym); if (ik) spotIcons[id] = ik;
     S.wpts.push({ id, u: Date.now(), name: (p.name || `Spot ${S.wpts.length + 1}`).slice(0, 80), lat: p.lat, lon: p.lon, sst: p.sst ?? null, fm: p.fm ?? null, note: p.note ? p.note.slice(0, 500) : undefined }); n++;
   }
-  $('wGpxIn').value = '';
-  if (n) { store.set('spotIcons', spotIcons); saveWpts(); status(`Imported ${n} spot${n === 1 ? '' : 's'} from ${f.name}${pts.length > n ? ` (${pts.length - n} already here)` : ''}.`); }
-  else status(pts.length ? 'Those spots are already in your list.' : 'No waypoints found in that file.', true);
-};
+  if (!n) { status(pts.length ? 'Those spots are already in your list.' : 'No waypoints found in that file.', true); return; }
+  const done = `Imported ${n.toLocaleString()} spot${n === 1 ? '' : 's'} from ${f.name}${pts.length > n ? ` (${(pts.length - n).toLocaleString()} already here)` : ''}`;
+  store.set('spotIcons', spotIcons); saveWpts(); await gpxPaint();
+  if (!ACCT.user) { status(`${done}.`); return; }
+  status(`${done}. Saving them to your account…`); gpxBusy('Saving…');
+  const ok = await new Promise((r) => { ACCT.onSynced = r; setTimeout(() => r(null), 90e3); }); ACCT.onSynced = null;
+  status(ok ? `${done}. Saved to your account.` : ok === false ? `${done}. They're on this device; saving to your account will retry.` : `${done}. Still saving to your account in the background.`);
+  if (ok) setTimeout(() => { if ($('status').textContent.endsWith('Saved to your account.')) status(''); }, 6000);
+}
 
 // ---- saved views: layer + source + overlays + depth + where you were looking, one tap to bring back ----
 function viewsUi() {
