@@ -6599,15 +6599,41 @@ async function bestTimesHtml(lat, lon, dayOff = 0) {
   if (set) bar += `<i class="night" style="left:${pct(set.t)}%;right:0"></i>`;
   for (const w of s.windows) bar += `<i class="${w.kind}${w.score === best ? ' best' : ''}" style="left:${pct(w.a)}%;width:${pct(w.b) - pct(w.a)}%"></i>`;
   for (const x of s.tides) if (x.t >= t0 && x.t < t0 + 864e5) bar += `<b class="tide" style="left:${pct(x.t)}%">${x.k === 'high' ? '▲' : '▼'}</b>`;
+  // v381 (Tyler: "The best times aren't abundantly clear ... If there's overlap of dawn or dusk can you make that clear of when
+  // would be the optimal time"): score every 15 minutes of the day and name the best stretch. Dawn and dusk count most (the
+  // hour around first and last light), then a solunar major or minor, then moving water (not the 45 min around a turn); the
+  // dark counts against. Our weights, a rule of thumb captains use: low light plus moving water plus a solunar period.
+  const turnsD = s.tides.slice().sort((a, b) => a.t - b.t), slot = 15 * 60e3, sc = [];
+  for (let t = t0; t < t0 + 864e5; t += slot) {
+    const m = t + slot / 2, why = [];
+    let v = 0;
+    if (rise && m > rise.t - 45 * 60e3 && m < rise.t + 90 * 60e3) { v += 2; why.push('sunrise'); }
+    else if (set && m > set.t - 90 * 60e3 && m < set.t + 45 * 60e3) { v += 2; why.push('sunset'); }
+    else if ((rise && m < rise.t) || (set && m > set.t)) v -= 1;
+    const w = s.windows.find((x) => m >= x.a && m <= x.b); if (w) { v += w.kind === 'major' ? 2 : 1; why.push(`${w.kind} solunar period`); }
+    if (turnsD.length) {
+      const prev = turnsD.filter((x) => x.t <= m).pop(), next = turnsD.find((x) => x.t > m);
+      if (prev && next && m - prev.t >= 45 * 60e3 && next.t - m >= 30 * 60e3) { v += 1; why.push(prev.k === 'low' ? 'incoming tide' : 'outgoing tide'); }
+    }
+    sc.push({ a: t, b: t + slot, v, why: why.join(' + ') });
+  }
+  const blocksOf = (L) => { const top = Math.max(...L.map((x) => x.v)), out = []; for (const x of L) { const P = out[out.length - 1]; if (x.v === top && x.v > 0) { if (P && P.b === x.a && P.why === x.why) P.b = x.b; else out.push({ ...x }); } } return out; };
+  const blocks = blocksOf(sc), liveNow = dayOff === 0 ? Date.now() : 0, gone = blocks.every((x) => x.b <= liveNow);
+  const left = gone ? blocksOf(sc.filter((x) => x.b > liveNow && x.a >= liveNow - slot)) : blocks.filter((x) => x.b > liveNow);
+  for (const x of gone ? [...blocks, ...left] : blocks) bar += `<i class="prime" style="left:${pct(x.a)}%;width:${pct(x.b) - pct(x.a)}%"></i>`;
+  const tm = (x) => `<b>${x.a <= liveNow && x.b > liveNow ? 'now' : hm(x.a)}–${hm(x.b)}</b> <span>(${x.why})</span>`;
+  const prime = !blocks.length ? '' : gone ? `<div class="bt-best"><b>Best time today was</b> ${blocks.slice(0, 2).map(tm).join(' · ')}.${left.length ? `<br><b>Best left today:</b> ${left.slice(0, 2).map(tm).join(' · ')}` : ''}</div>`
+    : `<div class="bt-best"><b>Best time to fish:</b> ${left.slice(0, 2).map(tm).join(' · ')}</div>`;
   if (dayOff === 0 && Date.now() > t0 && Date.now() < t0 + 864e5) bar += `<u style="left:${pct(Date.now())}%"></u>`;
   const label = { overhead: 'moon overhead', underfoot: 'moon underfoot', moonrise: 'moonrise', moonset: 'moonset' };
   const list = s.windows.map((w) => `<li class="${w.score === best ? 'best' : ''}">${w.score === best ? '★ ' : ''}<b>${w.kind === 'major' ? 'Major' : 'Minor'}</b> ${hm(w.a)}–${hm(w.b)} <small>${label[w.why]}${w.tags.length ? ` + ${w.tags.join(', ')}` : ''}</small></li>`).join('');
   const tides = s.tides.filter((x) => x.t >= t0 && x.t < t0 + 864e5).map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${hm(x.t)}`).join(' · ');
   const dayName = dayOff === 0 ? 'Today' : dayOff === 1 ? 'Tomorrow' : new Date(t0 + T.off + 6e7).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
   return `<div class="bt"><div class="bt-h"><span>${dayName}</span><span>${s.phase} ${Math.round(s.ill.fraction * 100)}% · ${'★'.repeat(s.stars)}${'☆'.repeat(4 - s.stars)}</span></div>
-    <div class="bt-bar">${bar}</div><div class="bt-axis"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+    ${prime}<div class="bt-bar">${bar}</div><div class="bt-axis"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+    <div class="bt-key"><span><i class="k-prime"></i>best time</span><span><i class="k-major"></i>major (moon over/under)</span><span><i class="k-minor"></i>minor (moonrise/set)</span><span><i class="k-night"></i>dark</span><span>▲▼ high/low tide</span></div>
     <ol class="bt-list">${list || '<li>No solunar periods today</li>'}</ol>
-    <div class="hint">${rise ? `Sunrise ${hm(rise.t)}` : ''}${set ? ` · Sunset ${hm(set.t)}` : ''}${tides ? `<br>Tides: ${tides}` : ''}<br>Times are ${T.off === -new Date().getTimezoneOffset() * 60e3 ? `${new Date(t0).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop()}, your time zone` : `local to this spot (UTC${T.off < 0 ? '-' : '+'}${Math.abs(T.off / 3600e3)})`}.${tides ? '' : ' No tide station close by.'}<br>★ = best window (lines up with dawn/dusk or a tide change). Stars: new/full moon days rate highest.</div></div>`;
+    <div class="hint">${rise ? `Sunrise ${hm(rise.t)}` : ''}${set ? ` · Sunset ${hm(set.t)}` : ''}${tides ? `<br>Tides: ${tides}` : ''}<br>Times are ${T.off === -new Date().getTimezoneOffset() * 60e3 ? `${new Date(t0).toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop()}, your time zone` : `local to this spot (UTC${T.off < 0 ? '-' : '+'}${Math.abs(T.off / 3600e3)})`}.${tides ? '' : ' No tide station close by.'}<br>The best time is where first or last light, a solunar period and moving water overlap. ★ = the solunar period that lines up with dawn, dusk or a tide change. Stars: new and full moon days rate highest.</div></div>`;
 }
 // A best-times card with a tab for each of the next 7 days, rendered into an element
 function mountBestTimes(el, lat, lon) {
