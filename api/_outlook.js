@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import { env, sbAdmin, sendEmail } from './_lib.js';
 import { pushTo } from './_push.js';
+import { moonCounts, moonFor } from './_moon.js';
 import '../outlook.js';
 import { fishWater, spLabel } from './_fishwater.js';
 import { wrappedFor, wrappedHtml } from './_wrapped.js';
@@ -197,7 +198,8 @@ async function withFishing(u, ol, port, tz, res) {
     const wk = `${port[0]}|${sp}|${Math.round(run / 10)}|${lo}|${hi}`;
     if (!WATER.has(wk)) WATER.set(wk, fishWater({ port: port[0], sp, run, lo, hi }).catch((e) => { res.errors.push(`water ${port[0]}: ${String(e).slice(0, 80)}`); return null; }));
     const w = await WATER.get(wk), water = w && !w.none ? w : null;
-    const fish = O.fishScores(ol.days, { sp, lat: port[1], water, pres: ol.pres, turns: ol.turns, tz, lon: port[2], P, inshore: water?.inshore, run: water?.run || run, tideName: ol.tide, spLabel: water?.label || O.spName(sp) });
+    const moonC = moonFor(await moonCounts().catch(() => []), sp, port[1], port[2]);
+    const fish = O.fishScores(ol.days, { sp, lat: port[1], moonC, water, pres: ol.pres, turns: ol.turns, tz, lon: port[2], P, inshore: water?.inshore, run: water?.run || run, tideName: ol.tide, spLabel: water?.label || O.spName(sp) });
     const wl = O.waterLine(water, water?.run || run, tz, port[2]);
     return { ...ol, waterLine: wl && alt.note ? alt.note([await spLabel(own), water?.label || O.spName(sp)]) + wl : wl, days: ol.days.map((d, i) => ({ ...d, fish: fish[i] })) };
   } catch (e) { res.errors.push(`fishing ${u.id.slice(0, 8)}: ${String(e).slice(0, 80)}`); return ol; }

@@ -6386,6 +6386,24 @@ function buildRings(g) {
 
 // ---------- Best times to fish: solunar majors/minors + sun + tides (solunar.js; tides from NOAA CO-OPS stations) ----------
 const TIDE_CACHE = new Map();
+// v377 (Ask said it had no moon or tide table: the app has both, the forecast tool just never passed them on): the moon
+// phase, how lit, days to the next new and full moon, today's and tomorrow's solunar periods (and what lines up with them)
+// and the next tide turns, in local time at the spot.
+async function moonTides(lat, lon) {
+  const T = await tidesFor(lat, lon), nl = new Date(Date.now() + T.off), now = Date.now();
+  const t0 = Date.UTC(nl.getUTCFullYear(), nl.getUTCMonth(), nl.getUTCDate()) - T.off;
+  const hm = (t) => { const d = new Date(t + T.off); let h = d.getUTCHours(); const m = String(d.getUTCMinutes()).padStart(2, '0'), ap = h >= 12 ? 'PM' : 'AM'; return `${d.getUTCDay() === nl.getUTCDay() ? 'today' : 'tomorrow'} ${h % 12 || 12}:${m} ${ap}`; };
+  const days = [Solunar.summary(t0, lat, lon, T.turns), Solunar.summary(t0 + 864e5, lat, lon, T.turns)], ill = Solunar.illumination(now);
+  const SYN = 29.530588853, age = ill.phase * SYN, toFull = ((14.765 - age) % SYN + SYN) % SYN, toNew = (SYN - age) % SYN;
+  const EV = { moonrise: 'moonrise', moonset: 'moonset', overhead: 'moon overhead', underfoot: 'moon underfoot', sunrise: 'sunrise', sunset: 'sunset' };
+  return {
+    moon: { phase: Solunar.phaseName(ill.phase), lit_pct: Math.round(ill.fraction * 100), days_to_full: +toFull.toFixed(1), days_to_new: +toNew.toFixed(1),
+      events: days.flatMap((x) => x.events).filter((e) => EV[e.k] && e.t > now - 3 * 3600e3).slice(0, 12).map((e) => `${EV[e.k]} ${hm(e.t)}`),
+      solunar_periods: days.flatMap((x) => x.windows).filter((w) => w.b > now).slice(0, 6).map((w) => `${w.kind} ${hm(w.a)} to ${hm(w.b).replace(/^\w+ /, '')} (${EV[w.why]}${w.tags.length ? `, lines up with ${w.tags.join(' and ')}` : ''})`) },
+    tides: T.turns.length ? T.turns.filter((x) => x.t > now - 3600e3).slice(0, 6).map((x) => `${x.k} ${hm(x.t)}${x.h != null ? ` (${x.h.toFixed(1)} ft)` : ''}`) : 'No NOAA tide station near this spot: offshore, the moon times stand in for the tide.',
+    moon_note: 'Times are local at this spot. Solunar majors are the moon overhead or underfoot, minors moonrise and moonset; the best line up with sunrise, sunset or a tide change. Captains treat the moon as a tiebreaker: the water comes first.',
+  };
+}
 async function tidesFor(lat, lon) {
   const key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
   if (TIDE_CACHE.has(key)) return TIDE_CACHE.get(key);
@@ -11941,7 +11959,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       return txt && !/loading…|loading\.\.\.|^(working|moving)/i.test(txt) ? { tomorrow: txt.slice(0, 4000) } : { error: "Tomorrow's view is still loading. Answer from today's charts and the forecast, and say tomorrow's breaks may have moved a little." };
     },
     async forecast({ lat, lon }) {
-      try { return { position: fmtLL(lat, lon), forecast: plain(await spotForecast(lat, lon)).slice(0, 4000), ...(await windVsCur(lat, lon)) }; }
+      try { return { position: fmtLL(lat, lon), forecast: plain(await spotForecast(lat, lon)).slice(0, 4000), ...(await windVsCur(lat, lon)), ...(await moonTides(lat, lon).catch(() => ({}))) }; }
       catch (e) { return { error: `Forecast unavailable right now (${e.message}).` }; }
     },
     async show_on_map({ lat, lon, label }) {
@@ -12199,6 +12217,14 @@ function portCur(p) {
   }
   return best;
 }
+// v377: catch rates by moon phase for each fish and area, from Breakline catch reports and logged catches (api/moon.js).
+// Kept a day; never holds up the outlook (an old copy or nothing at all just means the captains' starting point).
+function moonList() {
+  const c = store.get('moonC', null);
+  if (c && Date.now() - c.t < 864e5) return Promise.resolve(c.list);
+  return Promise.race([fetch('/api/moon').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j?.list) { store.set('moonC', { t: Date.now(), list: j.list }); return j.list; } return c?.list || []; }).catch(() => c?.list || []),
+    new Promise((r) => setTimeout(() => r(c?.list || []), 2500))]);
+}
 function olLoad(force) {
   const p = portRow(S.home); if (!p || !window.BLOutlook) return Promise.resolve(null);
   const alt = BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2], null, S.skip), P = alt.note ? null : olPattern();   // v208: their fish is out of season: read the water for one that isn't
@@ -12210,7 +12236,8 @@ function olLoad(force) {
     .then(async (d) => {
       if (!d) return d;
       const w = await water; d.water = w;
-      const fish = BLOutlook.fishScores(d.days, { sp: alt.key, lat: p[1], cur: portCur(p), water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun, tideName: d.tide, spLabel: w?.label });
+      const moonC = (await moonList()).find((x) => x.sp === alt.key && p[1] >= x.box[0] && p[1] <= x.box[1] && p[2] >= x.box[2] && p[2] <= x.box[3]) || null;
+      const fish = BLOutlook.fishScores(d.days, { sp: alt.key, lat: p[1], moonC, cur: portCur(p), water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun, tideName: d.tide, spLabel: w?.label });
       d.waterLine = BLOutlook.waterLine(w, w?.run || S.maxRun, olTz(), p[2]);
       if (alt.note && d.waterLine) d.waterLine = alt.note([SPECIES[S.species].label, SPECIES[alt.key].label]) + d.waterLine;
       d.days = d.days.map((x, i) => ({ ...x, fish: fish[i] }));

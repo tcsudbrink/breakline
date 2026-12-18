@@ -2,7 +2,7 @@
 // offshore reports (Dec 2026). They are captains' experience, not measured data. No quotes, names or sources by design.
 // r = region. pick() returns the few notes that fit a question: its place (named in the question, else the map center), its fish
 // and its month. Deterministic, so the same question always gets the same notes (keeps the prompt cache stable).
-const BOX = { ne: [38.5, 45.5, -75, -64], ma: [32, 39.5, -78.5, -70], sef: [23.3, 28.6, -82.7, -76], gom: [18, 31, -98, -82.3], car: [10, 23, -75, -59],
+export const BOX = { ne: [38.5, 45.5, -75, -64], ma: [32, 39.5, -78.5, -70], sef: [23.3, 28.6, -82.7, -76], gom: [18, 31, -98, -82.3], car: [10, 23, -75, -59],
   cam: [0, 17, -92, -77], mex: [15, 32.5, -118, -104], socal: [30.5, 35, -121, -116.5], haw: [18, 23, -161, -154], bra: [-32, 2, -52, -30],
   peru: [-45, -2, -82, -69], wafr: [10, 42, -36, -8], aus: [-47, -9, 110, 180], med: [30, 46, -6, 37], ak: [52, 72, -180, -129] };
 const PLACE = { ne: /northeast|new england|cape cod|long island|montauk|block island|vineyard|nantucket|hudson|canyons? off (new york|jersey)|new jersey|manasquan|barnegat|shinnecock|gulf of maine|stellwagen|maine|rhode island/i,
@@ -32,22 +32,59 @@ export function pick(question, ctx) {
   const mm = /(January|February|March|April|May|June|July|August|September|October|November|December)/.exec(q) || /(January|February|March|April|May|June|July|August|September|October|November|December)/.exec(c);
   const mi = mm ? MON.indexOf(mm[1].slice(0, 3).toLowerCase()) : -1;
   const fishRe = fish.map((f) => FISH.find(([g]) => g === f)[1]);
-  const scored = [];
+  const scored = [], moon = /\bmoon|lunar|solunar/i.test(q);
   NOTES.forEach((n, i) => {
     if (n.r !== r && n.r !== 'gen') return;
     const fh = fishRe.length ? fishRe.some((re) => re.test(n.t)) : false;
-    if (fishRe.length && !fh) return;
+    if (fishRe.length && !fh && !(moon && /moon/i.test(n.t))) return;
     let s = (fh ? 3 : 0) + (n.r === r ? 1 : 0);
     if (mi >= 0) {   // named months decide it (this month or the one either side); otherwise the season words
       const ms = MON.map((m, j) => j).filter((j) => monRe[j].test(n.t)), near = (j) => Math.abs(((j - mi + 18) % 12) - 6) <= 1;
       if (ms.length) s += ms.some(near) ? 3 : -4; else if (SEAS[mi].test(n.t)) s += 1.5; else if (SEAS.some((re) => re.test(n.t))) s -= 4;
     }
-    if (n.r === 'gen' && !fh) return;
+    if (moon && /moon/i.test(n.t)) s += 4; else if (moon && n.r === 'gen') return;   // v377: a moon question gets the moon notes first
+    if (n.r === 'gen' && !fh && !(moon && /moon/i.test(n.t))) return;
     if (s > 0) scored.push([s, i]);
   });
   return scored.sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 10).map(([, i]) => NOTES[i].t);
 }
 export const NOTES = [
+{
+"r": "gen",
+"t": "Moon, across many captains: no firm rule, and the water (temperature, color, bait, current) matters more than the moon; good captains log moon and tide on their good days and use the moon as a tiebreaker"
+},
+{
+"r": "gen",
+"t": "Tuna around the full moon (bluefin, yellowfin, bigeye): they often feed through the bright night and bite finicky by day, and the strong full-moon tides can shut the bite off; daytime surface action tends to come back toward the new moon"
+},
+{
+"r": "gen",
+"t": "Night tuna trolling or chunking (bigeye, bluefin, yellowfin) works best on bright, clear moon nights; on full-moon nights inshore, chunking can catch the fish that won't bite by day"
+},
+{
+"r": "gen",
+"t": "Night swordfish bites often come around moonset or with the moon overhead or underfoot (the solunar majors)"
+},
+{
+"r": "car",
+"t": "Caribbean blue marlin (Dominican Republic, Bahamas, Puerto Rico, St. Lucia, Curacao): fleets plan around the full moon, about 4 days either side, from October through the winter; some recent seasons favored the back half of the moon"
+},
+{
+"r": "sef",
+"t": "South Florida wahoo: the full moon matters July through September (about a week either side) and much less in winter"
+},
+{
+"r": "sef",
+"t": "South Florida bottom fish and the moon: mutton snapper spawn on the May to July full moons; cubera snapper bite on night wrecks around the August full moon; queen snapper deep drops are best on the September full moon"
+},
+{
+"r": "ma",
+"t": "Mid-Atlantic white marlin often show on the July and September moons; a mid-June moon lined up with an eddy can be excellent"
+},
+{
+"r": "cam",
+"t": "Costa Rica and Panama: Breakline keeps the captains' daily sailfish reports and learns which moon phases ran best there as the reports add up; no firm moon rule yet"
+},
 {
 "r": "ne",
 "t": "Late June satellite look at warm eddies approaching from the east (plus others already sitting at Welker and farther south) pointed to a northern-canyon year; the eddy farthest east held the best marlin and bigeye fishing"

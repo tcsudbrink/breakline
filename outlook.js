@@ -383,6 +383,27 @@
     if (dNew < 2.5) return 'near new moon'; if (dFull < 2.5) return 'near full moon';
     return moonName(age);
   };
+  // v377: the moon, per fish. 8 phases (0 new, 2 first quarter, 4 full, 6 last quarter). The starting point is what several
+  // captains agree on (the captains' notes, Dec 2026); catch reports and logged catches move it as they come in (moonScores).
+  const moonBucket = (age) => Math.floor(((age + 29.530588853 / 16) % 29.530588853) / (29.530588853 / 8)) % 8;
+  const MOON_PH = ['new moon', 'waxing crescent', 'first quarter', 'waxing gibbous', 'full moon', 'waning gibbous', 'last quarter', 'waning crescent'];
+  function moonPrior(sp, lat, lon, month) {
+    const k = String(sp || ''), car = lat != null && lat >= 10 && lat <= 27 && lon >= -80 && lon <= -59;
+    if (/^(bluefin|yellowfin|bigeye|albacore)/.test(k)) return { s: [80, 70, 58, 50, 40, 48, 58, 72], low: 'tuna often feed through the bright nights and bite slow by day', high: 'daytime tuna bites tend to pick up toward the new moon' };
+    if (/^blue/.test(k) && car) return { s: [60, 56, 56, 72, 88, 80, 56, 56], high: 'island blue marlin fleets fish the days around the full moon' };
+    if (/^(blue|white|black|striped)/.test(k)) return { s: [62, 58, 56, 66, 74, 68, 56, 58], high: 'marlin often turn on around the moon' };
+    if (/^wahoo/.test(k) && month >= 7 && month <= 9) return { s: [55, 55, 58, 70, 84, 72, 58, 55], high: 'summer wahoo bite best around the full moon' };
+    if (/mutton|cubera|queen|snapper/.test(k) && month >= 5 && month <= 9) return { s: [55, 55, 58, 70, 85, 70, 55, 55], high: 'snapper gather to spawn around the summer full moons' };
+    return { s: [78, 62, 48, 62, 78, 62, 48, 62] };
+  }
+  // C = { days: [8], fish: [8] } from Breakline catch reports and logged catches (all users, counts only) for this fish and area.
+  // Each phase moves off the starting point by how much better or worse the catch rate ran on it, trusted more as days add up.
+  function moonScores(sp, lat, lon, month, C) {
+    const pr = moonPrior(sp, lat, lon, month), D = C?.days?.reduce((a, b) => a + b, 0) || 0, F = C?.fish?.reduce((a, b) => a + b, 0) || 0;
+    if (D < 8 || !F) return { ...pr, n: 0 };
+    const rate = F / D, s = pr.s.map((v, b) => { const d = C.days[b] || 0; if (!d) return v; const lift = (C.fish[b] / d) / rate; return Math.round(clamp(v + (d / (d + 12)) * clamp(45 * (lift - 1), -30, 30), 20, 95)); });
+    return { ...pr, s, n: D, data: s.some((v, b) => Math.abs(v - pr.s[b]) >= 4) };
+  }
   const moonName = (age) => (age < 1.85 || age >= 27.7 ? 'new moon' : age < 5.5 ? 'waxing crescent' : age < 9.2 ? 'first quarter' : age < 12.9 ? 'waxing gibbous' : age < 16.6 ? 'full moon' : age < 20.3 ? 'waning gibbous' : age < 24 ? 'last quarter' : 'waning crescent');
   const SPN = { yellowfin: 'Yellowfin tuna', bluefin: 'Bluefin tuna', bigeye: 'Bigeye tuna', blackfin: 'Blackfin tuna', albacore: 'Albacore', mahi: 'Mahi', wahoo: 'Wahoo', blue_marlin: 'Blue marlin', white_marlin: 'White marlin', sailfish: 'Sailfish', swordfish: 'Swordfish', kingfish: 'King mackerel', cobia: 'Cobia', flounder: 'Flounder', striper: 'Striped bass', red_drum: 'Red drum', trout: 'Speckled trout', snook: 'Snook', tarpon: 'Tarpon' };
   const spName = (k) => SPN[k] || String(k || 'Fish').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -516,7 +537,7 @@
     return [55, `wind across ${st}`];
   }
   function fishScores(days, ctx = {}) {
-    const { water, pres, turns, tz, lon, P, inshore, run, tideName, spLabel } = ctx;
+    const { water, pres, turns, tz, lon, P, inshore, run, tideName, spLabel, sp, lat, moonC } = ctx;
     const stn = tideName ? ` (${String(tideName).split(',')[0]})` : '';
     const wp = waterPts(water, run), mine = water?.mine;
     const W = inshore ? { w: 0.30, p: 0.20, m: 0.15, pm: 0.15, t: 0.20 } : { w: 0.45, p: 0.20, m: 0.15, pm: 0.15, t: 0.05, wc: 0.25 };
@@ -536,8 +557,16 @@
         why.push(dp <= -6 ? 'barometer dropping fast ahead of a front (fish often feed before it)' : dp <= -1.5 ? 'falling barometer' : dp < 1.5 ? 'steady barometer' : dp < 5 ? 'rising barometer' : 'sharp rise behind a front, often a slow bite');
       }
       const age = moonAge(Date.parse(d.ymd + 'T17:00:00Z')), nf = age < 2.5 || age > 27 || Math.abs(age - 14.77) < 2.5, q = Math.abs(age - 7.4) < 2.5 || Math.abs(age - 22.1) < 2.5;
-      const mv = P?.moon === 'nf' ? (nf ? 92 : q ? 35 : 60) : P?.moon === 'q' ? (q ? 90 : nf ? 40 : 60) : (nf ? 78 : q ? 48 : 60);
-      parts.push(['m', mv]); if (nf || q || P?.moon) why.push(`${moonTxt(age)}${P?.moon && ((P.moon === 'nf' && nf) || (P.moon === 'q' && q)) ? ', your best moon' : ''}`);
+      if (P?.moon) {      // your own catches have a moon pattern: that wins
+        const mv = P.moon === 'nf' ? (nf ? 92 : q ? 35 : 60) : (q ? 90 : nf ? 40 : 60);
+        parts.push(['m', mv]); why.push(`${moonTxt(age)}${(P.moon === 'nf' && nf) || (P.moon === 'q' && q) ? ', your best moon' : ''}`);
+      } else {
+        const b = moonBucket(age), M = moonScores(sp, lat, lon, +d.ymd.slice(5, 7), moonC), mv = M.s[b], pv = moonPrior(sp, lat, lon, +d.ymd.slice(5, 7)).s[b], seen = (moonC?.days?.[b] || 0) >= 3;
+        parts.push(['m', mv]);
+        const tag = seen && mv - pv >= 4 ? ', bites ran better on this moon in Breakline catch reports' : seen && pv - mv >= 4 ? ', bites ran slower on this moon in Breakline catch reports'
+          : mv >= 72 && M.high ? `: ${M.high}` : mv <= 45 && M.low ? `: ${M.low}` : '';
+        if (nf || q || tag) why.push(`${moonTxt(age)}${tag}`);
+      }
       if (!avgRange) why.push('tide: no NOAA station nearby');
       if (avgRange) {                       // the day's average tide swing vs the week's
         const dayT = turns.filter((x) => localParts(x.t, tz, lon).ymd === d.ymd);
@@ -749,6 +778,6 @@
     offSeason, mostlyClosed, closedNow, rareHere, standIn, GROUNDFISH, shutAreas, areaAt, inPoly, canada, waters, WATERS, NOCOD,
     DEFAULT_LIMITS, card, angDiff, localParts, hmTxt, dayTxt, labelOf, fishLabelOf, seasTxt, windTxt, rainTxt, crossTxt, fishScores,
     wxIndex, wxCell, fetchWx, fetchTides, tideAt, inletHours, crossingTimes, dayScores, outlookFor, fetchAlerts, applyAlerts, warnTxt,
-    patterns, patternMatch, moonAge, moonName, moonTxt, waterLine, spName, rangeBearing, baroTxt, baroCard,
+    patterns, patternMatch, moonAge, moonName, moonTxt, moonBucket, moonPrior, moonScores, MOON_PH, waterLine, spName, rangeBearing, baroTxt, baroCard,
   };
 })();
