@@ -11847,6 +11847,9 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         note: 'Satellite water: hourly where clear, else the daily blend. The boat gauge is the truth on the spot; use this for which way to look.' };
     },
     async find_spots({ species, near_meat, home_port, max_run_nm, min_depth_fm, max_depth_fm }) {
+      // v374 (latency rule): the whole data wait is held to about 30 s. A slow source (Copernicus, NOAA) used to hold
+      // refresh() with no limit; now the answer goes out on what has loaded, and the chart keeps filling in behind it.
+      const t0 = Date.now(), left = (ms) => Math.max(2e3, ms - (Date.now() - t0));
       if (home_port) {
         const want = home_port.toLowerCase(), port = PORTS.find((p) => p[0].toLowerCase() === want) || PORTS.find((p) => p[0].toLowerCase().includes(want));
         if (!port) return { error: `No port called "${home_port}". Ask which inlet they mean, or use their home port.` };
@@ -11868,7 +11871,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       if (meat !== S.meat || S.anyway) { S.meat = meat; S.anyway = null; buildFish(); }      // "Score it anyway" is for the chart: the assistant always goes by the season
       if (max_run_nm) { $('maxRun').value = Math.max(20, Math.min(200, max_run_nm)); $('maxRun').dispatchEvent(new Event('input')); $('maxRun').dispatchEvent(new Event('change')); }
       if (min_depth_fm != null || max_depth_fm != null) { $('depMin').value = min_depth_fm ?? ''; $('depMax').value = max_depth_fm ?? ''; $('depMin').dispatchEvent(new Event('change')); $('depMax').dispatchEvent(new Event('change')); }
-      await settle(); await refresh(); await settle();
+      await settle(left(12e3)); await Promise.race([refresh(), sleep(left(22e3))]); await settle(left(26e3));
       // v350 (Tyler, on a gag grouper question: "it might not be open but tell him where you would go if it were open"): the fish
       // are there, they just can't be kept, so score them and say it's closed. Not for one shut all year, or one that has left.
       let closed = null;
@@ -11877,7 +11880,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         closed = `Keeping ${SPECIES[S.species].label.toLowerCase()} is closed in ${o.shut} as of the last check (${o.asOf}); ${o.opens ? `it opens ${o.opens}` : "the next opening isn't set here, so they should check the state rules"}.${o.note ? ' ' + o.note : ''} These spots are where the app would go if it were open, scored on today's water, so run the picks again when it opens.`;
       }
       if (S.fishOff) return { species: fishName(), home_port: S.home, out_of_season: S.fishOff.shut ? `Keeping ${SPECIES[S.species].label.toLowerCase()} is closed in ${S.fishOff.shut} as of the last check (${S.fishOff.asOf}); ${S.fishOff.opens ? `it opens ${S.fishOff.opens}` : 'the state can reopen it'}. No picks given.` : `${SPECIES[S.species].label} aren't usually around ${S.home} now. Typical season: ${S.fishOff.when}. No picks given.`, usually_around_now: aroundNow() };
-      for (let t = 0; (!S.fishSpots || (meatable() && MEAT.run)) && t < 60; t++) await sleep(250);
+      while ((!S.fishSpots || (meatable() && MEAT.run)) && Date.now() - t0 < 30e3) await sleep(250);
       const spots = (S.fishSpots || []).slice(0, 8).map((s, i) => ({
         n: i + 1, ...(s.fish ? { fish: SPECIES[s.fish].label } : {}), score: s.score, ...(s.near ? { meat_fish_within_5nm: s.near.map(([l, x]) => `${l} ${x}/100`).join(', ') || 'none scoring 50 or better' } : {}), position: fmtLL(s.lat, s.lon), loran: inLoran(s.lat, s.lon) ? fmtTd(s.lat, s.lon) : null,
         from_home: where(s.lat, s.lon), why: plain(hotWhy(s, i).html).replace(/^(▶\s*)?[^#]{0,60}#/, '#').slice(0, 700),
@@ -11911,6 +11914,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       return { shown: true, position: fmtLL(lat, lon), from_home: where(lat, lon), ...(ASK.said < 200 ? { note: 'The person has only seen a line or two from you. Write the full answer now: each spot you recommend with its depth, position, distance and heading, the structure near it, why it, and how to fish it.' } : {}) };
     },
   };
+
 
   // ---------- chat UI ----------
   const add = (cls, html) => { log.querySelector('.ask-hello')?.remove(); const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.append(d); log.scrollTop = log.scrollHeight; return d; };
