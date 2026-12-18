@@ -98,7 +98,7 @@ const TOOLS = [
     description: "Breakline's Tomorrow view for an area: where today's temp breaks should be by tomorrow morning after the forecast currents move them, plus the app's written read of where it would go. Use for any question about tomorrow or the next couple of days.",
     input_schema: S({ lat: LAT, lon: LON, zoom: { type: 'integer', description: '7-10 works best' } }) },
   { name: 'forecast', strict: true,
-    description: 'Wind, gusts and seas forecast for about the next two days at a position, every 3 hours. It does not reach further ahead: say so if they ask about later days.',
+    description: 'Wind, gusts and seas forecast for about the next two days at a position, every 3 hours, plus the current there and whether each forecast hour has the wind against, with or across it (wind against current makes steeper seas, and off Southeast Florida and the Keys it is what makes sailfish tail). It does not reach further ahead: say so if they ask about later days.',
     input_schema: S({ lat: LAT, lon: LON }) },
   { name: 'where_am_i', strict: true,
     description: "The user's boat position from their phone's GPS (only works when they've turned on My location), with speed and heading, everything the chart knows at that spot (water temp, color, depth, current, wind and seas now, nearby structure) and the selected species' temperature range.",

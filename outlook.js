@@ -497,11 +497,29 @@
     const at = Number.isFinite(t) ? ` (charts as of ${localParts(t, tz, lon).wd} ${hmTxt(t, tz, lon)})` : '';
     return `Water, from today's charts${at}: ${wp.txt}. It moves, so it counts less each day out.`;
   }
+  // v373 wind against the current (Tyler, Dec 17 2026: "You have wind, direction, and current direction"). Five captains'
+  // sources agree for Southeast Florida and Keys sailfish: a hard wind blowing straight into the Stream makes the sails
+  // tail down-sea and feed; wind running with the current (flat water) or a west wind across a hard current shuts it down.
+  // [south, north, west, east, the way the Stream usually sets (degrees toward)]; a live reading from the chart wins.
+  const STREAM = [[24.3, 25.4, -82.2, -80.2, 65], [25.4, 28.6, -80.6, -79.0, 5]];
+  function windCur(d, ctx) {
+    const { sp, lat, lon, cur, inshore } = ctx;
+    if (sp !== 'sailA' || inshore || lat == null || !d.wind || d.wdir == null) return null;
+    const box = STREAM.find(([s, n, w, e]) => lat >= s && lat < n && lon >= w && lon <= e); if (!box) return null;
+    const live = cur && cur.kt >= 0.8 && cur.to === cur.to, to = live ? cur.to : box[4], kt = live ? cur.kt : null;
+    const w = (d.wind[0] + d.wind[1]) / 2, a = angDiff(d.wdir, to), west = angDiff(d.wdir, 270) <= 40;
+    const st = kt ? `the ${kt.toFixed(1)} kt Stream` : 'the Stream';
+    if (w < 8) return [45, `light wind, so the sails won't tail on ${st}`];
+    if (a <= 40) return w >= 12 ? [92, `${card(d.wdir)} wind ${Math.round(d.wind[0])}-${Math.round(d.wind[1])} kt against ${st}: sails tail and feed down-sea`] : [72, `${card(d.wdir)} wind against ${st}, a little light for tailing fish`];
+    if (a >= 130) return [38, `wind running with ${st}: flat water, sails seldom tail`];
+    if (west && (kt == null || kt >= 1.5)) return [35, `west wind across ${st}: often shuts the bite down`];
+    return [55, `wind across ${st}`];
+  }
   function fishScores(days, ctx = {}) {
     const { water, pres, turns, tz, lon, P, inshore, run, tideName, spLabel } = ctx;
     const stn = tideName ? ` (${String(tideName).split(',')[0]})` : '';
     const wp = waterPts(water, run), mine = water?.mine;
-    const W = inshore ? { w: 0.30, p: 0.20, m: 0.15, pm: 0.15, t: 0.20 } : { w: 0.45, p: 0.20, m: 0.15, pm: 0.15, t: 0.05 };
+    const W = inshore ? { w: 0.30, p: 0.20, m: 0.15, pm: 0.15, t: 0.20 } : { w: 0.45, p: 0.20, m: 0.15, pm: 0.15, t: 0.05, wc: 0.25 };
     const ranges = []; for (let i = 0; i < (turns || []).length - 1; i++) if (turns[i].k !== turns[i + 1].k) ranges.push(Math.abs(turns[i].ft - turns[i + 1].ft));
     const avgRange = ranges.length ? ranges.reduce((a, b) => a + b, 0) / ranges.length : null;
     return days.map((d, i) => {
@@ -527,6 +545,7 @@
         if (rs.length) { const r = rs.reduce((x, y) => x + y, 0) / rs.length / avgRange; parts.push(['t', clamp(55 + (r - 1) * 80, 25, 90)]); why.push((r >= 1.15 ? 'big tides, strong current' : r <= 0.8 ? 'weak tides, slow current' : 'average tides') + stn); }
         else why.push(`tide: no full swing that day${stn}`);
       }
+      const wc = windCur(d, ctx); if (wc) { parts.push(['wc', wc[0]]); why.push(wc[1]); }
       if (mine) {
         const v = mine.nm2 >= 5 ? clamp(70 + mine.nm2 / 50, 0, 95) : 30;
         parts.push(['pm', fade(v)]); why.push(mine.nm2 >= 5 ? `${Math.round(mine.nm2)} sq nm of water that matches where you catch them` : 'none of the water you usually catch them in is close');

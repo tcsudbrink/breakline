@@ -6488,6 +6488,27 @@ function drawWx(ctx) {
   ctx.restore();
 }
 // Point forecast for "Forecast here": next 48 h every 3 h, colored for fishability
+// v373 (Tyler: "You have wind, direction, and current direction"): for Ask's forecast, the current here and the forecast
+// hours when the wind blows into it (wind from the way the current sets). Captains: wind against current stands the sea
+// up short and steep; off Southeast Florida and the Keys a hard wind against the Stream is what makes sailfish tail.
+async function windVsCur(lat, lon) {
+  const c = curAt(lat, lon); if (!c) return {};
+  const kt = Math.hypot(c[0], c[1]) * 1.94384, to = (Math.atan2(c[0], c[1]) * 180 / Math.PI + 360) % 360;
+  if (kt < 0.5) return { current_now: `${kt.toFixed(1)} kt, too weak for wind against current to matter` };
+  const out = { current_now: `${kt.toFixed(1)} kt setting toward ${card(to)} (${Math.round(to)}°)` };
+  try {
+    const { w } = nwShape(await nwPoint(lat, lon), 'local'), t = w.hourly.time, now = Date.now(), hrs = [];
+    for (let i = 0; i < t.length && hrs.length < 16; i += 3) {
+      const tt = new Date(t[i] + (t[i].length === 16 ? ':00' : '')); if (tt < now - 3 * 3600e3) continue;
+      const ws = w.hourly.wind_speed_10m[i], wd = w.hourly.wind_direction_10m[i]; if (ws == null || wd == null) continue;
+      const a = Math.abs(((wd - to) % 360 + 540) % 360 - 180), rel = a <= 40 ? 'against' : a >= 130 ? 'with' : 'across';
+      hrs.push(`${tt.toLocaleDateString('en-US', { weekday: 'short' })} ${tt.toLocaleTimeString('en-US', { hour: 'numeric' })}: ${card(wd)} ${Math.round(ws)} kt, ${rel}`);
+    }
+    out.wind_vs_current = hrs;
+  } catch (e) {}
+  out.wind_vs_current_note = 'Against = the wind blows from the way the current sets: shorter, steeper seas than the wave height alone suggests. With = the sea lies down. Off Southeast Florida and the Keys, a hard wind against the Stream is when sailfish tail and feed down-sea; a west wind across a hard current or a wind running with it usually shuts that down.';
+  return out;
+}
 async function spotForecast(lat, lon) {
   const { w, m } = nwShape(await nwPoint(lat, lon), 'local');
   const t = w.hourly.time, now = Date.now(), dirTxt = (d) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((d % 360) + 360) % 360 / 45) % 8];
@@ -11876,7 +11897,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       return txt && !/loading…|loading\.\.\.|^(working|moving)/i.test(txt) ? { tomorrow: txt.slice(0, 4000) } : { error: "Tomorrow's view is still loading. Answer from today's charts and the forecast, and say tomorrow's breaks may have moved a little." };
     },
     async forecast({ lat, lon }) {
-      try { return { position: fmtLL(lat, lon), forecast: plain(await spotForecast(lat, lon)).slice(0, 4000) }; }
+      try { return { position: fmtLL(lat, lon), forecast: plain(await spotForecast(lat, lon)).slice(0, 4000), ...(await windVsCur(lat, lon)) }; }
       catch (e) { return { error: `Forecast unavailable right now (${e.message}).` }; }
     },
     async show_on_map({ lat, lon, label }) {
@@ -12121,6 +12142,18 @@ function olWater(p, P) {
   if (P?.T) { q.set('lo', P.T[0].toFixed(1)); q.set('hi', P.T[2].toFixed(1)); }
   return fetch(`/api/trial-followup?${q}`).then((r) => (r.ok ? r.json() : null)).then((w) => (w && !w.none ? w : null)).catch(() => null);
 }
+// v373: the strongest current within 25 nm of the port on the chart that's loaded (the Stream's speed and the way it sets),
+// for the wind-against-current part of the fishing score. null when no currents are loaded there.
+function portCur(p) {
+  if (!S.data.curb && !S.data.hf) return null;
+  let best = null;
+  for (let r = 4; r <= 25; r += 3) for (let b = 0; b < 360; b += 20) {
+    const la = p[1] + r / 60 * Math.cos(b * Math.PI / 180), lo = p[2] + r / 60 * Math.sin(b * Math.PI / 180) / Math.cos(p[1] * Math.PI / 180);
+    const c = curAt(la, lo); if (!c) continue; const kt = Math.hypot(c[0], c[1]) * 1.94384;
+    if (!best || kt > best.kt) best = { kt, to: (Math.atan2(c[0], c[1]) * 180 / Math.PI + 360) % 360 };
+  }
+  return best;
+}
 function olLoad(force) {
   const p = portRow(S.home); if (!p || !window.BLOutlook) return Promise.resolve(null);
   const alt = BLOutlook.standIn(S.species || 'yellowfin', p[1], p[2], null, S.skip), P = alt.note ? null : olPattern();   // v208: their fish is out of season: read the water for one that isn't
@@ -12132,7 +12165,7 @@ function olLoad(force) {
     .then(async (d) => {
       if (!d) return d;
       const w = await water; d.water = w;
-      const fish = BLOutlook.fishScores(d.days, { water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun, tideName: d.tide, spLabel: w?.label });
+      const fish = BLOutlook.fishScores(d.days, { sp: alt.key, lat: p[1], cur: portCur(p), water: w, pres: d.pres, turns: d.turns, tz: olTz(), lon: p[2], P, inshore: w?.inshore, run: w?.run || S.maxRun, tideName: d.tide, spLabel: w?.label });
       d.waterLine = BLOutlook.waterLine(w, w?.run || S.maxRun, olTz(), p[2]);
       if (alt.note && d.waterLine) d.waterLine = alt.note([SPECIES[S.species].label, SPECIES[alt.key].label]) + d.waterLine;
       d.days = d.days.map((x, i) => ({ ...x, fish: fish[i] }));
@@ -12203,7 +12236,7 @@ function renderOutlook() {
   const al = d.alerts, pt = portRow(S.home), b0 = (d.sea ?? 90) * Math.PI / 180, zla = pt ? pt[1] + 20 / 60 * Math.cos(b0) : 0, zlo = pt ? pt[2] + 20 / 60 * Math.sin(b0) / Math.cos(pt[1] * Math.PI / 180) : 0;
   const noaa = al ? (al.list.length ? `<div class="ol-alerts" role="alert">${al.list.map((w) => `<p class="${w.rank === 2 ? 'hi' : ''}">${esc(BLOutlook.warnTxt(w, tz, d.lon))}</p>`).join('')}</div>` : '')
     + `<p class="hint">${al.ok ? (al.list.length ? '' : tx('No NOAA marine warnings or advisories within about 45 nm right now. "Small craft should exercise caution" is only in the zone forecast, so read it before you go.') + ' ') : "Couldn't check all of NOAA's marine warnings just now. Read the zone forecast before you go. "}<a href="https://forecast.weather.gov/MapClick.php?lat=${zla.toFixed(3)}&lon=${zlo.toFixed(3)}" target="_blank" rel="noopener">NOAA zone forecast</a></p>` : '';
-  $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${olPattern() ? ', your pattern' : ''}.</p>`
+  $('olDays').innerHTML = noaa + (d.days.length ? `<p class="hint"><b>${d.at ? `Seas and wind are for about ${d.at} nm out` : 'Seas and wind are for just outside the inlet'}, 6 AM to 3 PM.</b> Farther out can be rougher.</p><p class="hint ol-key"><i class="ol-sc ol-k"></i> <b>Weather score</b> (round): seas, wind, rain, the inlet. <i class="ol-fs ol-k"></i> <b>Fishing score</b> (square) for ${spN}: the water on today's charts, barometer, moon, tide${d.days.some((x) => x.fish?.why?.some((w) => /the [\d.]* ?kt Stream|the Stream/.test(w))) ? ', wind against the current' : ''}${olPattern() ? ', your pattern' : ''}.</p>`
     + (d.waterLine ? `<p class="hint ol-water">${esc(d.waterLine)}</p>` : '')
     // v306 (round 21: the v283 barometer line never showed): now vs 7 AM tomorrow, in inches and mb, with the trend
     + (() => { const ty = new Date(Date.now() + ((d.lon ?? -75) / 15) * 3600e3).toISOString().slice(0, 10), tm = d.days.find((x) => x.ymd > ty)?.ymd, t = BLOutlook.baroTxt?.(d.pres, tm, d.lon); return t ? `<p class="hint ol-baro"><b>${tx('Barometer')}:</b> ${esc(t)}</p>` : ''; })()
