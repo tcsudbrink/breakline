@@ -7544,7 +7544,7 @@ const PANEL_BTN = { layers: 'btnLayers', wpts: 'btnWpts', settings: 'btnSettings
 document.querySelectorAll('.pinx [data-close]').forEach((b) => b.addEventListener('click', () => {
   const id = b.dataset.close; $(id).hidden = true; $(PANEL_BTN[id]).classList.remove('open');
 }));
-$('btnWpts').onclick = () => togglePanel('wpts', $('btnWpts'));
+$('btnWpts').onclick = () => { togglePanel('wpts', $('btnWpts')); if (S.wpts.length > WLIST && !$('wpts').hidden) drawWptList(); };
 $('btnSettings').onclick = () => { $('fbEmailIn').hidden = !!ACCT.user; try { notifyUi('st'); } catch {} togglePanel('settings', $('btnSettings')); };
 // Feedback (Settings): feature ideas and bug reports go to api/feedback.js, which saves them and emails info@
 $('fbSendBtn').onclick = async () => {
@@ -8955,18 +8955,39 @@ function declutterWpts() {
 }
 map.on('zoomend moveend', () => requestAnimationFrame(declutterWpts));
 var WDEL_ARM = { id: null, until: 0 };   // var, not let: drawWpts can run before this line (the v165 esc trap)
-function drawWpts() {
+// v375: a user imported a plotter's whole GPX (thousands of spots) and the app stopped loading: every spot got its own
+// labelled marker and list row (5,000 took 79 s to draw, 8 s a pan, and a reload never finished). Now, past WMAX spots,
+// only the ones in view are drawn, as plain dots until few enough are in view for labels, and the list shows the nearest.
+var WMAX = 150, WLIST = 200, wDot = L.canvas({ padding: 0.2 });   // var: drawWpts can run before this line
+function wTap(w, ll) { return (e) => { L.DomEvent.stopPropagation(e); if (TRIP.pinning || MEAS.on) map.fire('click', { latlng: ll, containerPoint: map.latLngToContainerPoint(ll), originalEvent: {} }); else openSpot(w); }; }
+function drawWptMap() {
   setTimeout(() => requestAnimationFrame(declutterWpts), 0);
   wLayer.clearLayers();
-  const list = $('wList'); list.innerHTML = '';
-  $('wCount').textContent = S.wpts.length ? `(${S.wpts.length})` : '';
-  S.wpts.forEach((w, i) => {
-    const ik = iconOf(w), mk = L.marker([w.lat, w.lon], { title: w.name, zIndexOffset: 600, icon: L.divIcon({ className: 'wpt-hit', html: spotSvg(ik), iconSize: [32, 32], iconAnchor: [16, 16] }) })
+  let show = S.wpts, dots = false;
+  if (S.wpts.length > WMAX) { const b = map.getBounds().pad(0.25); show = S.wpts.filter((w) => b.contains([w.lat, w.lon])); dots = show.length > WMAX; }
+  for (const w of dots ? show.slice(0, 6000) : show) {
+    const ll = L.latLng(w.lat, w.lon);
+    if (dots) { L.circleMarker(ll, { renderer: wDot, radius: 4, weight: 1.5, color: '#fff', fillColor: '#f5b400', fillOpacity: 1 }).bindTooltip(esc(w.name), { direction: 'right' }).on('click', wTap(w, ll)).addTo(wLayer); continue; }
+    const ik = iconOf(w), mk = L.marker(ll, { title: w.name, zIndexOffset: 600, icon: L.divIcon({ className: 'wpt-hit', html: spotSvg(ik), iconSize: [32, 32], iconAnchor: [16, 16] }) })
       .bindTooltip(esc(w.name), { permanent: true, interactive: true, direction: 'right', offset: [ik === 'pin' ? 4 : 7, 0], className: 'wpt-label' }).addTo(wLayer);
     // planning a route or placing a catch: the tap is a point, same as a tap on the water
-    const tap = (e) => { L.DomEvent.stopPropagation(e); if (TRIP.pinning || MEAS.on) map.fire('click', { latlng: mk.getLatLng(), containerPoint: map.latLngToContainerPoint(mk.getLatLng()), originalEvent: {} }); else openSpot(w); };
-    mk.on('click', tap); mk.getTooltip().on('click', tap);
-    const li = document.createElement('li');
+    const tap = wTap(w, ll); mk.on('click', tap); mk.getTooltip().on('click', tap);
+  }
+}
+var wMoveT = 0;
+map.on('moveend', () => { if (S.wpts.length <= WMAX) return; clearTimeout(wMoveT); wMoveT = setTimeout(() => { drawWptMap(); if (!$('wpts').hidden) drawWptList(); }, 150); });
+function drawWpts() { drawWptMap(); drawWptList(); }
+function drawWptList() {
+  const list = $('wList'); list.innerHTML = '';
+  $('wCount').textContent = S.wpts.length ? `(${S.wpts.length})` : '';
+  let rows = S.wpts;
+  if (rows.length > WLIST) {
+    const c = map.getCenter(), k = Math.cos(c.lat * Math.PI / 180);
+    rows = rows.map((w) => [(w.lat - c.lat) ** 2 + ((w.lon - c.lng) * k) ** 2, w]).sort((a, b) => a[0] - b[0]).slice(0, WLIST).map((x) => x[1]);
+    const li = document.createElement('li'); li.innerHTML = `<small>Showing the ${WLIST} nearest the middle of the chart, of ${S.wpts.length.toLocaleString()} spots. Move the chart to see others.</small>`; list.appendChild(li);
+  }
+  rows.forEach((w) => {
+    const ik = iconOf(w), li = document.createElement('li');
     li.innerHTML = `<b>${spotSvg(ik)}${w.name.replace(/</g, '&lt;')}</b><small>${posTxt(w.lat, w.lon)}${w.sst ? ` · ${w.sst}°F` : ''}${w.fm ? ` · ${fmTxt(w.fm)}` : ''}${w.note ? `<br><i>${w.note.replace(/</g, '&lt;')}</i>` : ''}</small><button class="wGo" title="Steer here with your GPS">Go</button><button class="wDel" title="Delete">&times;</button><button class="wRen" title="Rename">Rename</button>`;
     li.querySelector('b').onclick = () => { if (innerWidth <= 1024) { $('wpts').hidden = true; $('btnWpts').classList.remove('open'); } openSpot(w, true); };
     // v157: rename in place. Enter or tapping away saves, Esc cancels; the edit time syncs to your other devices.
@@ -9104,8 +9125,11 @@ function paintAcct() {
 // Spots: last change wins per spot; deletes travel as deleted_at so they reach other devices
 async function syncSpots() {
   const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid) return;
-  const { data: rows, error } = await sb.from('spots').select('id,name,lat,lon,td,sst,fm,note,created_at,updated_at,deleted_at');
-  if (error) throw error;
+  const rows = [];   // v375: the server hands back 1,000 rows at a time; a big GPX import is more than that
+  for (let a = 0; ; a += 1000) {
+    const { data, error } = await sb.from('spots').select('id,name,lat,lon,td,sst,fm,note,created_at,updated_at,deleted_at').order('id').range(a, a + 999);
+    if (error) throw error; rows.push(...data); if (data.length < 1000) break;
+  }
   const remote = new Map(rows.map((r) => [r.id, r])), gone = store.get('wptsGone', {}), local = new Map(S.wpts.map((w) => [w.id, w]));
   const up = [], out = [];
   for (const w of S.wpts) {
@@ -9124,7 +9148,7 @@ async function syncSpots() {
     const r = remote.get(id);
     if (r && !r.deleted_at && t >= Date.parse(r.updated_at) && !up.some((x) => x.id === id)) up.push({ ...r, deleted_at: new Date(t).toISOString(), updated_at: new Date(t).toISOString() });
   }
-  if (up.length) { const { error: e2 } = await sb.from('spots').upsert(up.map((x) => ({ ...x, user_id: uid }))); if (e2) throw e2; }
+  for (let a = 0; a < up.length; a += 500) { const { error: e2 } = await sb.from('spots').upsert(up.slice(a, a + 500).map((x) => ({ ...x, user_id: uid }))); if (e2) throw e2; }
   store.set('wptsGone', {});
   out.sort((a, b) => (Date.parse(a.t) || a.u || 0) - (Date.parse(b.t) || b.u || 0));
   S.wpts = out; saveWpts(true);
