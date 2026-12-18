@@ -1747,7 +1747,9 @@ function tempNear(la, lo) {
 function inshoreSpots(sp) {
   const cand = inshoreCandidates(sp), res = [], spK = Object.keys(SPECIES).find((x) => SPECIES[x] === sp);
   const ctr = map.getCenter(), surf = sp.surf ? surfNow(ctr.lat, ctr.lng) : null;
+  const inReg = sp.region ? REGION_OK[sp.region] : null;
   for (const c of cand) {
+    if (inReg && !inReg(c.lat, c.lon)) continue;                  // v380: a pompano pick was on Grand Bahama; each spot has to be where the fish is fished
     const t = tempNear(c.lat, c.lon), tb = sp.bot && S.data.fx_bot ? sample(S.data.fx_bot, c.lat, c.lon) : NaN;
     const tf = (t === t ? tempFit(t, sp.t) : 0.5) * (tb === tb ? 0.6 + 0.4 * tempFit(tb, sp.bot) : 1);
     const z = depthAt(c.lat, c.lon), ft = z < 0 ? -z * 3.28084 : NaN;
