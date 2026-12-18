@@ -289,3 +289,17 @@ Rigs in 300 m (about 1,000 ft) or more add points. Like weed, they close part of
 How much they add is our judgment, not a published number. From four Gulf ports on December 11 it moved yellowfin picks by about 5 points and
 blue marlin by 0 to 2. The shelf platforms are drawn but add nothing. No Gulf season is kept for blue marlin: captains say April or May through
 fall ([Marlin magazine](https://www.marlinmag.com/story/travel/marlin-fishing-in-venice-louisiana/)), so winter picks show the right water, not proof that fish are there.
+
+## Pompano in the surf, and bait (v379, December 18)
+
+Asked for by a Stuart captain. Pompano rank the ocean beaches on screen (plus piers, bars, jetties and inlets) on four things: water temperature
+(best 66-80 F, gone south below about 60), the surf from the wave model at the nearest sea point (1-3.5 ft fishes best; flat counts a little
+less, 5+ ft much less), water clarity from the satellite (clean green water, 4-20 ft you can see down, is best; muddy water counts much less) and the
+current along the beach (some current helps; over 1.2 kt counts against). These are anglers' and agency rules of thumb (FWC, NC Sea Grant, Florida
+fishing press), not a published model, and the weights (waves 0.4, clarity 0.35, current 0.25) are our call. The surf is one forecast for the view,
+made a bit smaller on a less open beach, so on most days it ranks beaches mainly on temperature, clarity and current. The satellite clarity pixel is
+about 2.5 miles wide and usually reads the water just off the beach, not the surf itself.
+
+Bait (goggle eyes, threadfin, greenies, pilchards, blue runners, bonita) ranks the reefs, wrecks, rigs, inlets, piers, bars and beaches on screen
+on how much each bait uses that kind of spot, the depth band captains catch it in, and the water temperature. It shows where bait should hold, not
+that it is there today.

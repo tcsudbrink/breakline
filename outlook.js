@@ -632,6 +632,8 @@
     ['flounder', 36.5, 41.2, -77.5, -69.0, [5, 10]],   // fluke inshore May-October, on the outer shelf in winter
     ['flounder', 41.2, 44.5, -71.2, -65.0, [6, 10]],
     ['striper', 41.2, 47.5, -71.2, -60.0, [5, 11]],    // New England: spring arrival, fall run gone by late November
+    ['pompano', 36.5, 38.6, -77.5, -74.5, [6, 10]],    // v379: Virginia Beach and the Eastern Shore surf, summer into fall
+    ['pompano', 33.8, 36.5, -79.0, -74.5, [4, 11]],    // the Outer Banks and NC beaches, spring to late fall; Florida all year (peak winter-spring)
   ];
   function offSeason(k, la, lo, ymd) {
     const box = INSEASON.find(([f, s, n, w, e]) => f === k && la >= s && la < n && lo >= w && lo < e);
