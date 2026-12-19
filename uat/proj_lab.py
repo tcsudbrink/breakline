@@ -213,7 +213,7 @@ def advect(f, u_px, v_px):
     src = np.nan_to_num(f, nan=-999).astype(np.float32)
     out = cv2.remap(src, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=-999)
     nanm = cv2.remap(np.isnan(f).astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=1)
-    out[(nanm > 0.01) | (out < -900)] = np.nan
+    out[(nanm > 1e-6) | (out < -900)] = np.nan       # any share of a cloud/land cell taints it (0.01 let -999 leak in on tiny moves)
     return out
 
 
@@ -416,38 +416,84 @@ def run_temp(st, bid, g, hours, base_every, rows, max_bases):
                             rows.append({"var": "temp", "box": bid, "base": b, "lead": L, "m": name, "step": g.step, **s})
 
 
+CHL_GROUPS = {"olci": (("s3a", "s3b"), 15.5), "viirs": (("n20", "n21"), 18.5)}   # sensors and the rough UTC pass hour off the US East Coast
+
+
+def pic(pred, truth, bv):
+    """The picture itself: how well projected colour (log10 chl) matches what came, where both are clear."""
+    a, b = pred[bv], truth[bv]
+    if a.size < 200:
+        return {}
+    c = float(np.corrcoef(a - a.mean(), b - b.mean())[0, 1]) if a.std() > 0 and b.std() > 0 else 0.0
+    # anomalies (minus each picture's own smooth field) say whether the small features, not just the big gradient, line up
+    return {"pc": c, "pm": float(np.mean(np.abs(a - b)))}
+
+
+def chl_group(st, bid, day, grp, g):
+    sats, _ = CHL_GROUPS[grp]
+    vs = []
+    for k, (p, e) in st.lab.items():
+        if k.split("/")[1:3] in (["chl", s_] for s_ in sats) and (e.get("time") or "")[:10] == day and k.startswith(f"{bid}/chl/"):
+            vs.append(PL_sample(st, p, e, g))
+    if not vs:
+        return None
+    with np.errstate(all="ignore"):
+        v = np.nanmean(np.stack(vs), 0)
+    return v if np.isfinite(v).mean() > 0.05 else None
+
+
+def PL_sample(st, p, e, g):
+    key = ("cs", p, g.step)
+    if key not in st.cache:
+        st.cache[key] = g.sample(decode(png(p), "chl"), e)
+    return st.cache[key]
+
+
 def run_chl(st, bid, g, rows):
+    """Colour projections scored against the next colour pass: OLCI morning -> VIIRS afternoon the same day (~3 h),
+    and each sensor group day to day (24 h). Methods: hold, currents at k, the motion the hourly temps saw, and half/half."""
     days = sorted({(e.get("time") or "")[:10] for k, (p, e) in st.lab.items() if k.startswith(f"{bid}/chl/")})
-    for d0, d1 in zip(days, days[1:]):
-        if (P(d1 + "T00:00:00Z") - P(d0 + "T00:00:00Z")).days != 1:
+    pairs = []
+    for d in days:
+        pairs.append((d, "olci", d, "viirs"))
+        nd = (P(d + "T00:00:00Z") + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+        if nd in days:
+            pairs += [(d, "viirs", nd, "viirs"), (d, "olci", nd, "olci")]
+    cosl = math.cos(math.radians((g.s + g.n) / 2))
+    for d0, g0, d1, g1 in pairs:
+        base, truth = chl_group(st, bid, d0, g0, g), chl_group(st, bid, d1, g1, g)
+        if base is None or truth is None:
             continue
-        base, truth = st.chl_day(bid, d0, g), st.chl_day(bid, d1, g)
-        if base is None or truth is None or np.isfinite(base).mean() < 0.1 or np.isfinite(truth).mean() < 0.1:
-            continue
-        t0 = P(d0 + "T12:00:00Z")
+        t0 = P(d0 + "T00:00:00Z") + dt.timedelta(hours=CHL_GROUPS[g0][1]); t1 = P(d1 + "T00:00:00Z") + dt.timedelta(hours=CHL_GROUPS[g1][1])
+        L = (t1 - t0).total_seconds() / 3600; Lr = 3 if L < 12 else 24
         preds = {"persist": base}
         cur = st.currents(bid, t0, g)
+        u_px = v_px = None
         if cur is not None:
-            sc = 24 * 3600 / 1852 / 60
-            u_px = cur[0] * sc / (g.step * math.cos(math.radians((g.s + g.n) / 2))); v_px = cur[1] * sc / g.step
+            sc = L * 3600 / 1852 / 60
+            u_px = cur[0] * sc / (g.step * cosl); v_px = cur[1] * sc / g.step
             for k in KS:
                 preds[f"cur{k}"] = advect(base, k * u_px, k * v_px)
-        # the motion the hourly temps saw that day, applied to the colour
-        a6 = stack_fill([st.temp(bid, iso(t0 - dt.timedelta(hours=i)), g) for i in range(3)])
-        b6 = stack_fill([st.temp(bid, iso(t0 - dt.timedelta(hours=6 + i)), g) for i in range(3)])
+        th = t0.replace(minute=0)
+        a6 = stack_fill([st.temp(bid, iso(th - dt.timedelta(hours=i)), g) for i in range(3)])
+        b6 = stack_fill([st.temp(bid, iso(th - dt.timedelta(hours=6 + i)), g) for i in range(3)])
         if a6 is not None and b6 is not None and np.isfinite(a6).mean() > .15 and np.isfinite(b6).mean() > .15:
             fl = flow_px(b6, a6, 5, 32)
             if fl is not None:
                 for a in AS:
-                    preds[f"flow{a}"] = advect(base, a * fl[0] * 4, a * fl[1] * 4)
+                    preds[f"flow{a}"] = advect(base, a * fl[0] * L / 6, a * fl[1] * L / 6)
+                if u_px is not None:
+                    preds["mix0.25"] = advect(base, 0.5 * (0.25 * u_px + fl[0] * L / 6), 0.5 * (0.25 * v_px + fl[1] * L / 6))
         valid = np.isfinite(truth)
-        for name, p in preds.items():
-            bv = valid & np.isfinite(p)
-            if bv.mean() < 0.05:
+        for name, p_ in preds.items():
+            bv = valid & np.isfinite(p_)
+            if bv.mean() < 0.03:
                 continue
-            s = score(p, truth, g, bv)
-            if s:
-                rows.append({"var": "chl", "box": bid, "base": d0, "lead": 24, "m": name, "step": g.step, "paired": cur is not None, **s})
+            s_ = score(p_, truth, g, bv) or {}
+            q = pic(p_, truth, bv)
+            if s_ or q:
+                rows.append({"var": "chl", "box": bid, "base": f"{d0}{g0[0]}{g1[0]}", "lead": Lr, "m": name, "step": g.step, "paired": cur is not None,
+                             "n": s_.get("n", 0), **{k: s_.get(k, float("nan")) for k in ("med", "mean", "w025", "w05", "w1", "w2")}, **q})
 
 
 def summarize(rows):
@@ -457,6 +503,9 @@ def summarize(rows):
         agg[(r["var"], r["box"], r["lead"], r["m"])].append(r)
     out = {}
     for (v, b, L, m), rs in agg.items():
+        rs = [r for r in rs if r["n"] > 0]
+        if not rs:
+            continue
         w = np.array([r["n"] for r in rs], float)
         out[(v, b, L, m)] = {"bases": len(rs), "med": float(np.average([r["med"] for r in rs], weights=w)),
                              "w025": float(np.average([r["w025"] for r in rs], weights=w)), "w05": float(np.average([r["w05"] for r in rs], weights=w)),
@@ -480,8 +529,11 @@ def fold_state(path, rows):
         key = f'{r["var"]}|{r["box"]}|{mon}|{r["lead"]}|{r["m"]}'
         cur = stt["rec"].get(key, {"n": 0})
         n = cur["n"]; a = max(0.005, 1 / (n + 1))     # slow: ~200 hourly bases (~8 days). Chasing the last day or two made it worse (lab, Dec 2026)
-        for f in ("med", "w025", "w05", "w1", "w2"):
-            cur[f] = r[f] if n == 0 else (1 - a) * cur[f] + a * r[f]
+        for f in ("med", "w025", "w05", "w1", "w2", "pc", "pm"):
+            x = r.get(f)
+            if x is None or x != x:
+                continue
+            cur[f] = x if f not in cur else (1 - a) * cur[f] + a * x
         cur["n"] = n + 1
         stt["rec"][key] = cur
     for dk, ls in newdone.items():
@@ -492,7 +544,7 @@ def fold_state(path, rows):
     best = {}
     for key, rec in stt["rec"].items():
         v, b, mon, L, m = key.split("|")
-        if rec["n"] < 3:
+        if rec["n"] < 3 or "w1" not in rec:
             continue
         k2 = f"{v}|{b}|{mon}|{L}"
         if k2 not in best or rec["w1"] > best[k2][1] + 0.005:
@@ -515,14 +567,18 @@ def fold_state(path, rows):
                     for scope in ("mon", "any"):
                         if scope == "mon" and mm != mon:
                             continue
+                        val = (rec.get("pc", 0) + rec.get("w1", 0)) / 2 if var == "chl" else rec.get("w1")
+                        if val is None:
+                            continue
                         q = agg.setdefault((scope, m), [0.0, 0])
-                        q[0] += rec["w1"] * rec["n"]; q[1] += rec["n"]
+                        q[0] += val * rec["n"]; q[1] += rec["n"]
                 for scope in ("mon", "any"):
                     c = {m: q[0] / q[1] for (sc, m), q in agg.items() if sc == scope and q[1] >= 10}
                     if len(c) >= 2:
                         top = max(c.values())
                         k = min(kof(m) for m, w in c.items() if w >= top - 0.01)     # within a point of the best: the gentler one
-                        pick.setdefault(var, {}).setdefault(b, {})[str(L)] = {"k": k, "w1": round(top, 3), "scope": scope}
+                        nn = min(q[1] for (sc, m), q in agg.items() if sc == scope and q[1] >= 10)
+                        pick.setdefault(var, {}).setdefault(b, {})[str(L)] = {"k": k, "w1": round(top, 3), "scope": scope, "n": nn}
                         break
     stt["app"] = pick
     stt["boxes"] = {b: v[:4] for b, v in BOXES.items()}
