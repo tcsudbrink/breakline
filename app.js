@@ -1511,10 +1511,10 @@ const INSHORE_WHY = {
   reef: 'reef or oyster bottom holds bait',
   drop: 'drop-off: fish sit at the base and ambush bait washing off the edge',
   beach: 'ocean beach: the trough and bar along the surf line',
-  flat: 'sand flat inside the inlet: fish the edge where it drops into the channel',
+  flat: 'sand flat by the channel: fish the edge where it drops into deeper water',
   wreck: 'wreck or rig: hard structure that holds bait',
 };
-const INSHORE_LBL = { inlet: 'Inlet', jetty: 'Jetty', pier: 'Pier', bridge: 'Bridge', rock: 'Rocks', shoal: 'Shoal', reef: 'Reef', drop: 'Drop-off', beach: 'Beach', flat: 'Flat inside the inlet', wreck: 'Wreck' };
+const INSHORE_LBL = { inlet: 'Inlet', jetty: 'Jetty', pier: 'Pier', bridge: 'Bridge', rock: 'Rocks', shoal: 'Shoal', reef: 'Reef', drop: 'Drop-off', beach: 'Beach', flat: 'Flat by the channel', wreck: 'Wreck' };
 // v322 (Tyler: "why do you have tarpon where you do. It needs to explain that better. Same is true for trout, flounder, red
 // drum"): each inshore fish says why it uses this kind of spot, what put the spot where it ranks, and how to fish it
 const INSHORE_FISH = {
@@ -1669,7 +1669,7 @@ function inshoreWhy(s, spk, i, say, tip) {
   if (sp.surf) {   // v379 (Steve): the surf, the clarity and the current along the beach
     const h = s.wh;
     if (h === h) say(h < 1.5 ? '<b>{n} ft</b> of surf (wave forecast): on the flat side. They still feed, but a little more wave action digs up more food. Fish early and late with lighter leaders.' : h <= 3.5 ? '<b>{n} ft</b> of surf (wave forecast): about right. The waves stir up sand fleas and coquinas and the pompano come in to feed.' : '<b>{n} ft</b> of surf (wave forecast): rough. It is hard to hold bottom and the water muddies. Look for a beach in the lee, or wait for it to lie down.', { n: h.toFixed(1) });
-    else if (s.inside) say(s.inNm <= 4 ? 'Inside the inlet, so there is no surf to score: it goes on the water clarity, the current and how close it is to the mouth ({n} nm). Pompano ride the incoming tide in and feed on the flats and channel edges near the mouth.' : 'Inside water, far from an inlet, so it scores lower. Pompano feed inside mostly near the inlet mouth, on the incoming tide.', { n: (s.inNm || 0).toFixed(1) });
+    else if (s.inside) say(s.inNm <= 8 ? 'Inside the inlet, so there is no surf to score: it goes on the water clarity, the current and how close it is to the mouth ({n} nm). Pompano ride the incoming tide in and feed on the flats and channel edges near the mouth.' : 'Inside water, far from an inlet, so it scores lower. Pompano feed inside mostly near the inlet mouth, on the incoming tide.', { n: (s.inNm || 0).toFixed(1) });
     else say(s.surfNA === 2 ? 'No wave history for a past day, so the surf is not part of this score.' : s.surfNA ? 'The wave forecast is still loading; the score will update when it arrives.' : 'No wave forecast here, so the surf is not part of this score.');
     if (s.clr === s.clr) say(s.clr < 4 ? 'You can see about <b>{n} ft</b> down (satellite): murky. Pompano find food by sight and feel, and dirty water slows them; look for the cleaner stretch.' : s.clr > 20 ? 'You can see about <b>{n} ft</b> down (satellite): very clear. Pompano get spooky; fish lighter leader, early and late, and a little deeper.' : 'You can see about <b>{n} ft</b> down (satellite): clean green water, what pompano like.', { n: Math.round(s.clr) });
     if (s.kt === s.kt) say(s.kt > 1.2 ? '<b>{n} kt</b> of current along the beach: strong. Use a heavier pyramid sinker to hold the trough.' : s.kt < 0.15 ? '<b>{n} kt</b> of current: barely moving. Some side current carries the scent and food along the trough.' : '<b>{n} kt</b> of current along the beach: enough to carry food down the trough without dragging your bait.', { n: s.kt.toFixed(1) });
@@ -1744,9 +1744,48 @@ function inletFlats(b) {
     found.sort((x, y) => x.nm - y.nm);
     const keep = [];
     for (const c of found) { if (keep.some((k) => rangeBearing([k.la, k.lo], [c.la, c.lo])[0] < 0.4)) continue; keep.push(c); if (keep.length >= 3) break; }
-    for (const c of keep) out.push({ lat: c.la, lon: c.lo, kind: 'flat', name: `${name.replace(/\s*\(.*\)$/, '')}, ${c.nm < 1 ? 'just inside' : `${c.nm.toFixed(1)} nm inside`}`, inletNm: c.nm });
+    for (const c of keep) out.push({ lat: c.la, lon: c.lo, kind: 'flat', inletNm: c.nm, name: `${name.replace(/\s*\(.*\)$/, '')}, ${c.nm < 1 ? 'just inside' : `${c.nm.toFixed(1)} nm inside`}` });
+  }
+  // v385 (Tyler: "Like in the sound / intercostal"): zoomed in, the same flat edges anywhere in the inside water on screen, along the
+  // Intracoastal and the sounds. Inside = no 30 ft water within 2 nm before land (the ocean side has it).
+  if (map.getZoom() >= 10) {
+    const ft = (la, lo) => { const z = depthAt(la, lo); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; };
+    const S0 = b.getSouth(), N0 = b.getNorth(), W0 = b.getWest(), E0 = b.getEast(), st = Math.max(0.002, Math.sqrt((N0 - S0) * (E0 - W0) / 6000)), cl = Math.cos((S0 + N0) / 2 * Math.PI / 180);
+    const inside = (la, lo) => ![0, 1, 2, 3, 4, 5, 6, 7].some((a) => { for (let r = 0.25; r <= 2; r += 0.25) { const g = ft(la + r / 60 * Math.cos(a * Math.PI / 4), lo + r / 60 / cl * Math.sin(a * Math.PI / 4)); if (!(g > 0)) return false; if (g >= 30) return true; } return false; });
+    const inl = PORTS.filter((p) => /inlet|pass\b|cut\b/i.test(p[0]));
+    const found = [];
+    for (let la = S0; la <= N0; la += st) for (let lo = W0; lo <= E0; lo += st) {
+      const f = ft(la, lo); if (!(f >= 1 && f <= 6)) continue;
+      let deep = false; for (let a = 0; a < 8 && !deep; a++) for (const r of [0.12, 0.25]) { if (ft(la + r / 60 * Math.cos(a * Math.PI / 4), lo + r / 60 / cl * Math.sin(a * Math.PI / 4)) >= 9) { deep = true; break; } }
+      if (!deep || out.some((o) => rangeBearing([o.lat, o.lon], [la, lo])[0] < 0.8) || !inside(la, lo)) continue;
+      let nm = Infinity, near = null; for (const p of inl) { const d = rangeBearing([p[1], p[2]], [la, lo])[0]; if (d < nm) { nm = d; near = p[0]; } }
+      found.push({ la, lo, nm, near });
+    }
+    found.sort((x, y) => x.nm - y.nm);
+    const keep = [];
+    for (const c of found) { if (keep.some((k) => rangeBearing([k.la, k.lo], [c.la, c.lo])[0] < 0.8)) continue; keep.push(c); if (keep.length >= 12) break; }
+    for (const c of keep) out.push({ lat: c.la, lon: c.lo, kind: 'flat', inletNm: c.nm, name: c.near && c.nm < 25 ? `${c.nm < 2.5 ? 'Inside' : 'Sound / ICW'}, ${c.nm.toFixed(1)} nm from ${c.near.replace(/\s*\(.*\)$/, '')}` : 'Sound / ICW flat' });
   }
   return out;
+}
+// v385 (Tyler: "some of the inshore picks need to be more granular on the location where you should fish since there's land
+// around"): a named cove, point or shoal, or an inlet's harbor point, can sit on land or on the wrong depth. Move it to the closest
+// water in the fish's depths within ~0.4 nm, favoring an edge where the depth changes. Piers, bridges and jetties stay put (fished
+// from the structure); a spot with no fishable water near it is dropped.
+function snapWater(c, sp) {
+  if (['pier', 'bridge', 'jetty', 'beach', 'wreck'].includes(c.kind)) return c;
+  const ft = (la, lo) => { const z = depthAt(la, lo); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; }, f0 = ft(c.lat, c.lon), [a, b] = sp.ft, hi = Math.max(b * 1.5, a + 4);
+  const okD = (f) => f >= Math.max(1, a * 0.7) && f <= hi;
+  if (okD(f0) && c.kind !== 'inlet' && c.kind !== 'shoal') return c;              // already in good water (shoals: find their edge)
+  const cl = Math.cos(c.lat * Math.PI / 180), st = 0.0015, R = 0.4 / 60; let best = null, bv = -Infinity;
+  for (let la = c.lat - R; la <= c.lat + R; la += st) for (let lo = c.lon - R / cl; lo <= c.lon + R / cl; lo += st) {
+    const d = rangeBearing([c.lat, c.lon], [la, lo])[0]; if (d > 0.4) continue;
+    const f = ft(la, lo); if (!okD(f)) continue;
+    let rel = 0; for (let k = 0; k < 8; k++) { const g = ft(la + 0.1 / 60 * Math.cos(k * Math.PI / 4), lo + 0.1 / 60 / cl * Math.sin(k * Math.PI / 4)); if (g === g) rel = Math.max(rel, Math.abs(g - f)); }
+    const v = -d + Math.min(0.25, rel / 20) + (f >= a && f <= b ? 0.1 : 0); if (v > bv) { bv = v; best = { la, lo, d, f }; }
+  }
+  if (!best) return f0 > 0 ? c : null;                          // land, and no water in its depths close by: not a spot
+  return best.d < 0.03 ? c : { ...c, lat: best.la, lon: best.lo, moved: best.d, from: [c.lat, c.lon] };
 }
 function nearVal(g, la, lo) {                                     // a grid's value here, or the closest one within about 6 nm
   if (!g) return NaN; let t = sample(g, la, lo); if (t === t) return t;
@@ -1778,11 +1817,24 @@ function tempNear(la, lo) {
   for (const r of [0.02, 0.04, 0.07, 0.1]) for (let a = 0; a < 8; a++) { t = sample(g, la + r * Math.sin(a * Math.PI / 4), lo + r * Math.cos(a * Math.PI / 4)); if (t === t) return t; }
   return NaN;
 }
+// v385 (Tyler: "if you can say if it's rocky, grassy, sand bottom"): the bottom at an inshore spot. Rocks, reefs and jetties are
+// rocky by what they are; elsewhere the nearest USGS / NOAA chart bottom sample within ~3 nm at about the same depth.
+// No seagrass map yet, so grass is never claimed.
+function bottomAt(c) {
+  if (['jetty', 'rock'].includes(c.kind)) return { w: 'rock', txt: 'Rocky: the jetty or rock itself, with sand around it.' };
+  if (c.kind === 'reef') return { w: 'reef', txt: 'Hard bottom: reef, rock or shell.' };
+  if (c.kind === 'wreck') return { w: 'wreck', txt: 'A wreck or rig on the bottom.' };
+  const b = seabedAt(c.lat, c.lon); if (!b || b.none) return null;
+  const k = SEABED[b.k], hard = b.hard ? ` ${tx('Some {h} {d}.', { h: SEABED[b.hard.k], d: seabedOff(b.hard.d) })}` : '';
+  return { w: k, txt: `${tx('{k} bottom', { k: k[0].toUpperCase() + k.slice(1) })} (${tx('sampled')} ${seabedOff(b.d)}, ${SBSRC[b.src]}).${hard}` };
+}
 function inshoreSpots(sp) {
+  if (!SB && !inshoreSpots.sb) { inshoreSpots.sb = 1; loadSeabed().then(() => { if (S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {}); }
   const cand = inshoreCandidates(sp), res = [], spK = Object.keys(SPECIES).find((x) => SPECIES[x] === sp);
   const ctr = map.getCenter(), surf = sp.surf ? surfNow(ctr.lat, ctr.lng) : null;
   const inReg = sp.region ? REGION_OK[sp.region] : null;
-  for (const c of cand) {
+  for (const c0 of cand) {
+    const c = snapWater(c0, sp); if (!c) continue;
     if (inReg && !inReg(c.lat, c.lon)) continue;                  // v380: a pompano pick was on Grand Bahama; each spot has to be where the fish is fished
     const t = tempNear(c.lat, c.lon), tb = sp.bot && S.data.fx_bot ? sample(S.data.fx_bot, c.lat, c.lon) : NaN;
     const tf = (t === t ? tempFit(t, sp.t) : 0.5) * (tb === tb ? 0.6 + 0.4 * tempFit(tb, sp.bot) : 1);
@@ -1811,24 +1863,46 @@ function inshoreSpots(sp) {
       // v384: inside an inlet there is no surf to score; clean water coming in and some current are what count, and the flats
       // near the mouth (where the incoming tide brings the ocean water and the fish) beat the far end of the lagoon
       if (inside) inNm = c.inletNm ?? Math.min(Infinity, ...PORTS.filter((p) => /inlet|pass\b|cut\b/i.test(p[0])).map((p) => rangeBearing([p[1], p[2]], [c.lat, c.lon])[0]));
-      sf = inside ? (0.35 + 0.65 * (0.55 * clearFit(clr) + 0.45 * curFit(kt))) * (inNm <= 1.5 ? 1 : inNm <= 4 ? 1 - 0.25 * (inNm - 1.5) / 2.5 : 0.7)
+      sf = inside ? (0.35 + 0.65 * (0.55 * clearFit(clr) + 0.45 * curFit(kt))) * (inNm <= 1.5 ? 1 : inNm <= 8 ? 1 - 0.2 * (inNm - 1.5) / 6.5 : 0.75)
         : 0.35 + 0.65 * (0.4 * waveFit(wh) + 0.35 * clearFit(clr) + 0.25 * curFit(kt));
     }
     const sc = Math.round(100 * tf * like * (0.4 + 0.6 * df) * sf);
     if (sc < 15) continue;
-    const why = [];
+    const why = [], bt = bottomAt(c);
     why.push(`${c.name ? `${c.name} · ` : ''}${INSHORE_LBL[c.kind]}`);
+    if (c.moved) why.push(`fish ${c.moved < 0.15 ? 'right off' : `${c.moved.toFixed(1)} nm ${dir8(rangeBearing(c.from, [c.lat, c.lon])[1])} of`} the charted spot, in the water`);
+    if (bt) why.push(`${bt.w} bottom`);
+    // v385: the same score as steps, for Why here (each one moves the running total)
+    const stp = [], txt = {}, A0 = 100 * like, A1 = A0 * (0.4 + 0.6 * df), A2 = A1 * tf;
+    stp.push(['kind', A0], ['depth', A1]); if (bt) stp.push(['sbt', A1]); stp.push(['temp', A2]);
+    if (surf) {
+      const cf = clearFit(clr), uf = curFit(kt);
+      if (inside) { const m = inNm <= 1.5 ? 1 : inNm <= 8 ? 1 - 0.2 * (inNm - 1.5) / 6.5 : 0.75, a = A2 - A2 * 0.65 * 0.55 * (1 - cf), b2 = a - A2 * 0.65 * 0.45 * (1 - uf); stp.push(['clr', a], ['cur', b2], ['mouth', b2 * m]); }
+      else { const a = A2 - A2 * 0.65 * 0.4 * (1 - waveFit(wh)), b2 = a - A2 * 0.65 * 0.35 * (1 - cf); stp.push(['surf', a], ['clr', b2], ['cur', b2 - A2 * 0.65 * 0.25 * (1 - uf)]); }
+    }
+    const nmF = tx(sp.label).replace(/ \(.*\)$/, '').toLowerCase(), [fa, fb] = sp.ft;
+    txt.kind = `${c.name ? `${c.name}: ` : ''}${tx(INSHORE_LBL[c.kind]).toLowerCase()}. ${tx((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''))}.${c.moved ? ` ${tx('The pin is moved {n} nm off the charted spot, onto the water you fish.', { n: c.moved.toFixed(1) })}` : ''}`;
+    txt.depth = c.kind === 'beach' ? tx('Fished from the sand, into the trough.') : ft === ft ? tx(df >= 1 ? '{n} ft: right in the {a}-{b} ft {f} use.' : '{n} ft: outside the {a}-{b} ft {f} use, so points come off.', { n: Math.round(ft), a: fa, b: fb, f: nmF }) : tx('No charted depth right here.');
+    if (bt) txt.sbt = bt.txt;
+    txt.temp = t === t ? tx(tf >= 1 ? '{t}°F: right in the range {f} like ({a}-{b}°F).' : '{t}°F: outside the range {f} like best ({a}-{b}°F), so points come off.', { t: t.toFixed(1), f: nmF, a: sp.t[1], b: sp.t[2] }) : tx('No water temp here.');
+    if (surf) {
+      txt.surf = wh === wh ? tx(wh < 1.5 ? '{n} ft of surf: flat, so fewer sand fleas get dug up.' : wh <= 3.5 ? '{n} ft of surf: about right, it digs up sand fleas and coquinas.' : '{n} ft of surf: rough and hard to fish, so points come off.', { n: wh.toFixed(1) }) : tx('No wave forecast here.');
+      txt.clr = clr === clr ? tx(clr < 4 ? 'You can see about {n} ft down: murky, so points come off.' : clr > 20 ? 'You can see about {n} ft down: very clear, which can make them shy.' : 'You can see about {n} ft down: clean green water, what they like.', { n: Math.round(clr) }) : tx('No clarity reading here.');
+      txt.cur = kt === kt ? tx(kt > 1.2 ? '{k} kt of current: strong, so points come off.' : '{k} kt of current: enough to move food along.', { k: kt.toFixed(1) }) : tx('No current reading here.');
+      if (inside) txt.mouth = inNm <= 1.5 ? tx('Near the inlet mouth, where the incoming tide brings in clean ocean water and the fish.') : tx('{n} nm from the inlet, so a few points come off: the best of it is nearer the mouth. Fish a moving tide.', { n: inNm.toFixed(1) });
+    }
+    const dIns = { ins: true, steps: stp, txt };
     if (c.kind === 'drop') { if (c.bot - c.top < 3) continue; why.push(`${Math.round(c.top)} → ${Math.round(c.bot)} ft`); } else if (ft === ft && c.kind !== 'beach') why.push(`${Math.round(ft)} ft`);
     if (surf) {
       if (wh === wh) why.push(`${wh.toFixed(1)} ft surf${wh < 1.5 ? ' (flat)' : wh > 3.5 ? ' (rough)' : ''}`);
-      if (inside) why.push(inNm <= 4 ? `inside the inlet, ${inNm < 0.95 ? 'near the mouth' : `${inNm.toFixed(1)} nm from the mouth`}: best on the incoming tide` : 'inside water, far from the inlet');
+      if (inside) why.push(inNm <= 2.5 ? `inside the inlet, ${inNm < 0.95 ? 'near the mouth' : `${inNm.toFixed(1)} nm from the mouth`}: best on the incoming tide` : inNm <= 25 ? `in the sound / ICW, ${inNm.toFixed(1)} nm from the inlet: work the channel edges on a moving tide` : 'inside water, far from an inlet');
       if (clr === clr) why.push(`clarity ${Math.round(clr)} ft${clr < 4 ? ' (murky)' : clr > 20 ? ' (very clear)' : ' (clean)'}`);
       if (kt === kt) why.push(`${kt.toFixed(1)} kt current${kt > 1.2 ? ' (strong)' : ''}`);
     }
     if (t === t) why.push(`${t.toFixed(1)}°F${tf >= 1 ? '' : tf > 0 ? ` (${sp.t[1]}-${sp.t[2]}° is best)` : ' (outside their range)'}`);
     if (tb === tb) why.push(`${tb.toFixed(0)}°F on the bottom nearby (model)`);
     why.push((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''));   // v322: this fish's reason, not the spot's
-    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' || c.kind === 'beach' ? (c.kind === 'drop' ? c.top : NaN) : ft, top: c.top, bot: c.bot, t, tb, tf, df, like, wh, clr, kt, inside, inNm, surfNA: surf && !surf.ok ? 1 : surf?.past ? 2 : 0 });
+    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' || c.kind === 'beach' ? (c.kind === 'drop' ? c.top : NaN) : ft, top: c.top, bot: c.bot, t, tb, tf, df, like, wh, clr, kt, inside, inNm, d: dIns, surfNA: surf && !surf.ok ? 1 : surf?.past ? 2 : 0 });
   }
   res.sort((a, b) => b.score - a.score);
   const out = [], per = {};
@@ -13232,13 +13306,14 @@ const WHYP = { on: false };
     <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
     <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
   $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
-  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rip: 'Rip over the reef', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score' };
-  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', rip: 'shear', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', end: 'fish' };
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rip: 'Rip over the reef', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score', kind: 'Kind of spot', sbt: 'Bottom type', surf: 'Surf', mouth: 'Distance from the inlet' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', rip: 'shear', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', kind: 'bottom', sbt: 'bottom', surf: 'bottom', mouth: 'bottom', end: 'fish' };
   const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy', weed: 'weed' };
   const dF = (t) => `${t.toFixed(1)}°F`;
   const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
   // what each layer reads at the spot, in one or two short sentences
   function line(key, d, nm) {
+    if (d.ins) return d.txt[key] || '';                         // v385: inshore picks carry their own sentences
     const v = { f: nm };
     if (key === 'temp') return tx(d.tf >= 1 ? '{t}, right in the range {f} like ({a}-{b}°F).' : '{t}, outside the range {f} like best ({a}-{b}°F).', { ...v, t: dF(d.T), a: d.ok[0], b: d.ok[1] });
     if ((key === 'sub' && !d.sub) || (key === 'bot' && !d.bot) || (key === 'clr' && d.vis !== d.vis)) return tx('No reading here, so it goes by the closest water that has one.');
@@ -13272,6 +13347,7 @@ const WHYP = { on: false };
   }
   // layers that had no say: either they don't matter for this fish, or they weren't loaded here
   function leftOut(d, nm, spk) {
+    if (d.ins) return '';
     const has = new Set(d.steps.map((x) => x[0])), no = [], miss = [];
     const put = (k, counts) => { if (!has.has(k)) (counts ? miss : no).push(tx(NAME[k]).toLowerCase()); };
     put('frt', !!d.w.frt); if (!has.has('wsal')) put('sal', !!d.w.sal); put('ox', !!d.oxAs); put('mld', !!SPECIES[spk]?.mld); const noWeed = SPECIES[spk]?.weed && !has.has('weed'); if (noWeed && !d.weedIn) put('weed', true);   // v222: cloud, or not loaded
@@ -13279,7 +13355,7 @@ const WHYP = { on: false };
   }
   function gridFor(key) {
     const D = S.data, d = WHYP.s.d;
-    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, rig: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish }[key] || null;
+    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, rig: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish, kind: D.bathy, sbt: D.bathy, surf: D.bathy, mouth: D.bathy }[key] || null;
   }
   // only the part on screen (plus a margin), so a frame draws quickly on a phone
   function crop(g, box) {
@@ -13339,7 +13415,7 @@ const WHYP = { on: false };
     if (ME.follow) { ME.follow = false; paintLocate(); }
     WHYP.mark = L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pn-ring', html: '<i></i>', iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(map);
     // close enough to see the edges, with the spot in the clear part of the chart above the card
-    const z = clamp(map.getZoom(), 8, 10), m = map.getContainer().getBoundingClientRect(), q = card.getBoundingClientRect(), sz = map.getSize(), off = L.point(0, ((q.top - m.top) + 90) / 2 - sz.y / 2);
+    const z = d.ins ? clamp(map.getZoom(), 12, 14) : clamp(map.getZoom(), 8, 10), m = map.getContainer().getBoundingClientRect(), q = card.getBoundingClientRect(), sz = map.getSize(), off = L.point(0, ((q.top - m.top) + 90) / 2 - sz.y / 2);
     map.setView(map.unproject(map.project([s.lat, s.lon], z).subtract(off), z), z, { animate: false });
     show(0);
   };
