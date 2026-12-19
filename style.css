@@ -1249,6 +1249,11 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
   .bt-tabs button { min-height: 44px; font-size: 0.8125rem; padding: 6px 8px; }
   .dp-yn { width: auto; min-width: 140px; }
   .pp button, .pp-btns button { min-height: 44px; }
+  /* v392 (Tyler, phone screenshot): the 44 px rule stretched the little "i" into a tall oval that wrapped under its label and
+     made each reading row three lines tall. Keep it a circle beside the label; an invisible ring widens the tap area. */
+  .pp td:first-child { white-space: nowrap; }
+  .pp .ppi { min-height: 0; width: 20px; height: 20px; font-size: 12px; line-height: 18px; position: relative; vertical-align: 0; }
+  .pp .ppi::after { content: ''; position: absolute; inset: -12px; }
   .panel h3 .x, .ask-head .x, .layer-info .li-x, .pb-main #pbX { min-width: 44px; min-height: 44px; }
 }
 /* credits clear WCAG AA (was 4.37:1) */
