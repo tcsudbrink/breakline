@@ -1492,9 +1492,35 @@ function mudGrid(g, fit = MUDFIT) {
   }
   return sum.map((v, k) => (wt[k] ? v / wt[k] : NaN));
 }
+// v386 (Tyler: "say if it's rocky, grassy, sand bottom"): Florida seagrass from FWC's statewide map (Seagrass Statewide, FWRI,
+// 86k beds, patchy or continuous), packed into a 0.002° grid by row runs (data/seagrass.bin, ~260 KB). Florida only.
+let SG = null, sgWait = null;
+const SG_BOX = [24.3, -87.7, 31.1, -79.8], inSG = (la, lo) => la > SG_BOX[0] && la < SG_BOX[2] && lo > SG_BOX[1] && lo < SG_BOX[3];
+const loadSeagrass = () => sgWait ||= fetch('data/seagrass.bin?v=386').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status)))).then((b) => {
+  const [la0, lo0, st, nx, ny] = new Float32Array(b, 0, 5); SG = { la0, lo0, st, nx, ny, idx: new Uint32Array(b, 20, ny + 1), runs: new Uint16Array(b, 20 + 4 * (ny + 1)) };
+});
+function sgCell(j, i) {
+  const { idx, runs } = SG; if (j < 0 || j >= SG.ny) return 0;
+  for (let k = idx[j]; k < idx[j + 1]; k++) { const s = runs[k * 3]; if (i < s) return 0; if (i < s + runs[k * 3 + 1]) return runs[k * 3 + 2]; }
+  return 0;
+}
+// the closest mapped seagrass within r nm: { v: 1 patchy | 2 continuous, d nm }, or null
+function grassAt(la, lo, r = 0.3) {
+  if (!SG || !inSG(la, lo)) return null;
+  const j0 = Math.floor((la - SG.la0) / SG.st), i0 = Math.floor((lo - SG.lo0) / SG.st), cy = SG.st * 60, cx = cy * Math.cos(la * Math.PI / 180), n = Math.ceil(r / cx);
+  let best = null;
+  for (let y = -n; y <= n; y++) for (let x = -n; x <= n; x++) { const d = Math.hypot(y * cy, x * cx); if (d > r || (best && d >= best.d)) continue; const v = sgCell(j0 + y, i0 + x); if (v) best = { v, d }; }
+  return best;
+}
+const grassTxt = (g) => tx(g.v === 2 ? 'thick seagrass' : 'patchy seagrass');
 const seabedOff = (d) => (d < 0.6 ? tx('right here') : tx('{d} nm away', { d: d.toFixed(1) }));
 function seabedRow(lat, lon) {
-  const b = seabedAt(lat, lon); if (!b) return null;
+  const b = seabedAt(lat, lon), gr = grassAt(lat, lon, 0.2); if (!b && !gr) return null;
+  if (gr && (!b || b.none)) return ['Bottom type', `${grassTxt(gr)[0].toUpperCase()}${grassTxt(gr).slice(1)} <small>${gr.d < 0.1 ? tx('right here') : tx('{d} nm away', { d: gr.d.toFixed(1) })} (FWC)</small>`, INFO.seabed(b || {})];
+  if (gr) { const r = seabedRow.base(b, lat, lon); r[1] = `${grassTxt(gr)[0].toUpperCase()}${grassTxt(gr).slice(1)} <small>${gr.d < 0.1 ? tx('right here') : tx('{d} nm away', { d: gr.d.toFixed(1) })} (FWC)</small><br>${r[1]}`; return r; }
+  return seabedRow.base(b, lat, lon);
+}
+seabedRow.base = function (b, lat, lon) {
   if (b.none) return ['Bottom type', `<small>${tx('no sample within 3 nm')}</small>`, INFO.seabed(b)];
   const t = tx(SEABED[b.k]);
   return ['Bottom type', `${t[0].toUpperCase()}${t.slice(1)} <small>${tx('sampled')} ${seabedOff(b.d)} (${tx(SBSRC[b.src])})</small>${b.hard ? `<br><small>${tx(SEABED[b.hard.k])} ${seabedOff(b.hard.d)}</small>` : ''}`, INFO.seabed(b), tx('Depth') === 'Depth' ? { 2: 'mud', 3: 'sand' }[b.k] || t : ''];   // the phone's Depth tile only has room for one short word
@@ -1824,11 +1850,17 @@ function bottomAt(c) {
   if (['jetty', 'rock'].includes(c.kind)) return { w: 'rock', txt: 'Rocky: the jetty or rock itself, with sand around it.' };
   if (c.kind === 'reef') return { w: 'reef', txt: 'Hard bottom: reef, rock or shell.' };
   if (c.kind === 'wreck') return { w: 'wreck', txt: 'A wreck or rig on the bottom.' };
-  const b = seabedAt(c.lat, c.lon); if (!b || b.none) return null;
+  const b = seabedAt(c.lat, c.lon), gr = grassAt(c.lat, c.lon, 0.3);
+  if (gr) {
+    const sed = b && !b.none && b.k <= 4 ? ` ${tx('Under it: {k}.', { k: SEABED[b.k] })}` : '';
+    return { w: 'grass', txt: `${tx(gr.d < 0.1 ? 'Grassy: {g} right here (FWC seagrass map).' : 'Grassy: {g} {d} nm away (FWC seagrass map). Fish the sand holes and the edge of the grass.', { g: grassTxt(gr), d: gr.d.toFixed(1) })}${sed}` };
+  }
+  if (!b || b.none) return null;
   const k = SEABED[b.k], hard = b.hard ? ` ${tx('Some {h} {d}.', { h: SEABED[b.hard.k], d: seabedOff(b.hard.d) })}` : '';
   return { w: k, txt: `${tx('{k} bottom', { k: k[0].toUpperCase() + k.slice(1) })} (${tx('sampled')} ${seabedOff(b.d)}, ${SBSRC[b.src]}).${hard}` };
 }
 function inshoreSpots(sp) {
+  if (!SG && !inshoreSpots.sg && inSG(map.getCenter().lat, map.getCenter().lng)) { inshoreSpots.sg = 1; loadSeagrass().then(() => { if (S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {}); }
   if (!SB && !inshoreSpots.sb) { inshoreSpots.sb = 1; loadSeabed().then(() => { if (S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {}); }
   const cand = inshoreCandidates(sp), res = [], spK = Object.keys(SPECIES).find((x) => SPECIES[x] === sp);
   const ctr = map.getCenter(), surf = sp.surf ? surfNow(ctr.lat, ctr.lng) : null;
@@ -1871,7 +1903,7 @@ function inshoreSpots(sp) {
     const why = [], bt = bottomAt(c);
     why.push(`${c.name ? `${c.name} · ` : ''}${INSHORE_LBL[c.kind]}`);
     if (c.moved) why.push(`fish ${c.moved < 0.15 ? 'right off' : `${c.moved.toFixed(1)} nm ${dir8(rangeBearing(c.from, [c.lat, c.lon])[1])} of`} the charted spot, in the water`);
-    if (bt) why.push(`${bt.w} bottom`);
+    if (bt) why.push(bt.w === 'grass' ? 'grass bottom' : `${bt.w} bottom`);
     // v385: the same score as steps, for Why here (each one moves the running total)
     const stp = [], txt = {}, A0 = 100 * like, A1 = A0 * (0.4 + 0.6 * df), A2 = A1 * tf;
     stp.push(['kind', A0], ['depth', A1]); if (bt) stp.push(['sbt', A1]); stp.push(['temp', A2]);
@@ -8666,8 +8698,9 @@ function openReading(latlng, title, pick, spot) {
   if (shut) el.querySelector('table').insertAdjacentHTML('beforebegin', `<p class="pp-shut">${tx('<b>Closed to bottom fishing here.</b> {n}, {a} to {b}. No cod, haddock, pollock or other groundfish. Check {r}.', { n: esc(tx(shut[0])), a: shutDay(shut[1]), b: shutDay(shut[2]), r: shut[3] })}</p>`);
   const dTile = () => tile('Depth', val('Depth'), rows.find((x) => x[0] === 'Bottom type')?.[3] || '');
   tile('Temp', val('Water temp') || val('Hourly temp')); dTile();
-  if (!SB) loadSeabed().then(() => {                        // first tap: the bottom samples land a moment later
-    const b = !rows.some((x) => x[0] === 'Bottom type') && seabedRow(lat, lng); if (!b || !el.isConnected) return;
+  if (!SB || (!SG && inSG(lat, lng))) Promise.all([loadSeabed(), inSG(lat, lng) ? loadSeagrass().catch(() => {}) : 0]).then(() => {   // first tap: the bottom samples land a moment later
+    const old = rows.findIndex((x) => x[0] === 'Bottom type'); if (old >= 0) { if (!grassAt(lat, lng, 0.2)) return; rows.splice(old, 1); el.querySelectorAll('table tr[data-k="Bottom type"]').forEach((r) => r.remove()); }
+    const b = seabedRow(lat, lng); if (!b || !el.isConnected) return;
     rows.push(b); const dr = [...el.querySelectorAll('table tr')].find((r) => r.dataset.k === 'Depth'); if (dr) dr.after(...rowEls(b)); else el.querySelector('table').append(...rowEls(b));
     dTile(); growPop(pop);
   });
