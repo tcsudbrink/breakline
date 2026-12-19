@@ -47,6 +47,7 @@ async function run(request) {
   const now = new Date(), et = etParts(now), day = `${et.year}-${et.month}-${et.day}`;
   const sp = new URL(request.url).searchParams;
   if (sp.get('watch') === '1') return sp.get('kick') === '1' ? kick(now) : watch(now, to);
+  if (sp.get('breaks') === '1') return breaks(now, to, sp.get('test') === '1');
   const test = sp.get('test') === '1', am = test ? sp.get('am') === '1' : +et.hour >= AM_HOUR_ET && +et.hour < SEND_HOUR_ET;
   if (test) {
     const last = (await sbAdmin('report_log?day=eq.test&select=sent_at'))?.[0];
@@ -400,4 +401,32 @@ async function kick(now) {
   await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: 'kick', sent_at: now.toISOString() }) });
   const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
   return json({ ok: r.status === 204, status: r.status, body: r.status === 204 ? '' : (await r.text()).slice(0, 200) });
+}
+
+// v391 (Tyler: "detail the projected breaks via an email to me every morning and night"): .github/workflows/breaks.yml
+// builds the report (uat/break_report.py) about 5 AM and 5 PM Eastern, pushes it to the archive branch as
+// breaks/latest.json, then calls ?breaks=1. This sends that file once per edition (report_log 'breaks-<id>'), and only
+// if it is fresh, so a stray call can't resend an old one. ?breaks=1&test=1 sends the latest again (once per 15 minutes).
+async function breaks(now, to, test) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/breaks/latest.json?ref=archive`, { headers: { Accept: 'application/vnd.github.raw', 'User-Agent': 'breakline-recap' }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) return json({ error: `breaks file ${r.status}` }, 502);
+  const b = await r.json();
+  if (!b?.id || !b.html) return json({ error: 'bad breaks file' }, 502);
+  if (!test && now - new Date(b.at) > 3 * 36e5) return json({ skipped: 'breaks file is old', at: b.at });
+  const key = test ? 'breaks-test' : `breaks-${b.id}`;
+  if (test) {
+    const last = (await sbAdmin(`report_log?day=eq.${key}&select=sent_at`))?.[0];
+    if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ skipped: 'test sent in the last 15 minutes' });
+    await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: key, sent_at: now.toISOString() }) });
+  } else {
+    const claimed = await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ day: key }) });
+    if (!claimed?.length) return json({ skipped: `already sent ${b.id}` });
+  }
+  try {
+    await sendEmail({ to, from: 'Breakline Breaks <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + b.subject, html: b.html, text: b.text });
+  } catch (e) {
+    if (!test) await sbAdmin(`report_log?day=eq.${key}`, { method: 'DELETE' }).catch(() => {});
+    return json({ error: String(e).slice(0, 300) }, 500);
+  }
+  return json({ ok: true, id: b.id, subject: b.subject });
 }

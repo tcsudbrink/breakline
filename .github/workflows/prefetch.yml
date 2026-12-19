@@ -135,6 +135,9 @@ jobs:
           if [ "$w" -ge 55 ]; then go weather.yml '{"ref":"main"}'; fi
           t=$(mins tiles.yml); echo "global tiles last started $t min ago"      # its own 3-hour schedule ran 2 or 3 times a day and missed the Dec 7 color chart
           if [ "$t" -ge 150 ]; then go tiles.yml '{"ref":"main"}'; fi
+          # v391: the projected-breaks email, about 5 AM and 7 PM Eastern (breaks.yml)
+          eh=$(TZ=America/New_York date +%H); b=$(mins breaks.yml); echo "breaks email last started $b min ago (ET hour $eh)"
+          if { [ "$eh" = 05 ] || [ "$eh" = 19 ]; } && { [ "$b" -ge 300 ] || [ "$b" = -1 ]; }; then go breaks.yml '{"ref":"main"}'; fi
           p=$(mins sstproj.yml); echo "sst projection tuning last started $p min ago"    # v389: every ~6 h
           if [ "$p" -ge 350 ] || [ "$p" = -1 ]; then go sstproj.yml '{"ref":"main"}'; fi
           h=$(date -u +%H)

@@ -1,0 +1,45 @@
+# v391: the projected-breaks email (Tyler: "detail the projected breaks via an email to me every morning and night").
+# prefetch.yml starts this about 5 AM and 7 PM Eastern. It saves the newest full-detail passes for the study boxes
+# (lab_archive.py), writes the report (uat/break_report.py: hardest temp and colour breaks for OBX, Ocean City, east
+# Florida and Costa Rica, where they are projected to go, maps), pushes it to the archive branch (breaks/), and asks
+# api/daily-recap.js?breaks=1 to email it (once per edition).
+name: breaks
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: breaks
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Check out the archive branch
+        run: git clone --depth 1 --branch archive "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" arch
+      - name: Build the report
+        run: |
+          pip install -q numpy scipy pillow opencv-python-headless
+          python main/lab_archive.py arch
+          python main/uat/break_report.py --arch arch
+      - name: Push it
+        working-directory: arch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add breaks lab
+          git commit -q -m "Projected breaks $(date -u +%FT%H)" || exit 0
+          for i in 1 2 3 4; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 7; done
+      - name: Email it
+        run: |
+          sleep 5
+          curl -s -m 90 -X POST "https://www.breaklinefishing.com/api/daily-recap?breaks=1"; echo

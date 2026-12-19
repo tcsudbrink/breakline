@@ -67,6 +67,8 @@ def decode(a, enc):
         lo, hi = math.log10(lo), math.log10(hi)
     v = lo + (a.astype(np.float32) - 1) / 254 * (hi - lo)
     v[a <= 1] = np.nan
+    if enc == "sst":
+        v[a >= 255] = np.nan      # pinned at the 34 C ceiling: bad retrievals (seen off Costa Rica on hot afternoons), not water
     return v          # sst in C; chl stays log10
 
 
