@@ -4531,7 +4531,12 @@ var FWIN = { i: 0, states: null, key: '', t: 0, busy: false, box: null };   // v
 let FISH_BOX = null, fishBox = null;                               // FISH_BOX: the pinned view, or null for the chart as it is; fishBox: the view of the picks shown
 function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } finally { FISH_BOX = o; } }
 function buildFish() {
-  if (FWIN.i && !FWIN.busy) { const w = FWIN.i; FWIN.i = 0; FWIN.states = null; if (!PLAY?.fish) setTimeout(() => fishWinGo(w), 0); }   // v389: new temps or a pan while on a projected window: work the windows out again and stay on it
+  // v389: new temps or a pan while on a projected window: work the windows out again and stay on it. v390: but not for the
+  // chart's own move right after a window is shown (the pick bar brings spot 1 into view), which looped: show, move, rebuild
+  if (FWIN.i && !FWIN.busy) {
+    if (Date.now() < FWIN.hold && FWIN.box && map.getBounds().intersects(FWIN.box)) { const w = FWIN.i; setTimeout(() => { if (FWIN.i === w && FWIN.states) fishWinShow(w, true); }, 0); }
+    else { const w = FWIN.i; FWIN.i = 0; FWIN.states = null; if (!PLAY?.fish) setTimeout(() => fishWinGo(w), 0); }
+  }
   fishBox = FISH_BOX || map.getBounds();
   const o = scoreFish(S.species); if (!o) return;
   S.fishOff = offNow();
@@ -13103,18 +13108,28 @@ setTimeout(fitRail, 0); setTimeout(fitRail, 1500);
 // picks are re-scored on it. ▶ plays them; › and ‹ step through them; Now goes back.
 const SSTP = { st: null, wait: null,
   BOX: { obx: [33.5, 37.5, -77, -72.5], ne: [38.5, 41.5, -74.5, -68], sefl: [24.8, 29, -80.6, -77.2], gulf: [26, 30, -90, -84], cr: [8, 11.5, -87, -84], cabo: [21.5, 24.5, -112, -108.5], haw: [18.5, 22.5, -160.5, -154.5], pr: [17.5, 19.2, -68, -64.5] } };
-const loadSstp = () => SSTP.wait ||= fetch(`${ARCH_BASE.replace(/goes\/$/, '')}sstproj/state.json?t=${Math.floor(Date.now() / 36e5)}`).then((r) => (r.ok ? r.json() : null)).then((j) => (SSTP.st = j)).catch(() => null);
+const sstpGet = (f) => fetch(`${ARCH_BASE.replace(/goes\/$/, '')}sstproj/${f}?t=${Math.floor(Date.now() / 36e5)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+// v390: lab.json = the break-line lab (uat/proj_lab.py): which current strength put the HARDEST temp and colour breaks
+// closest to where they really showed up, per study box (OBX, Ocean City, east Florida, Costa Rica) and hours ahead
+const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json')]).then(([a, b]) => { SSTP.st = a; SSTP.lab = b; });
+const labPick = (v, L, la, lo) => {
+  const A = SSTP.lab?.app?.[v]; if (!A) return null;
+  const id = Object.entries(SSTP.lab.boxes || {}).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0];
+  const T = (id && A[id]) || null; if (!T) return null;
+  const Ls = Object.keys(T).map(Number).sort((x, y) => Math.abs(x - L) - Math.abs(y - L))[0];
+  return Ls != null ? { k: T[Ls].k, from: `lab ${id}` } : null;
+};
 // the current strength and temp change to use at a lead (hours from the temps' own time), here, arriving at UTC hour h
 function sstpFor(L, la, lo, h) {
-  const Ls = clamp(Math.round(L / 3) * 3, 3, 24), def = { k: L <= 6 ? 0.4 : L <= 12 ? 0.25 : L <= 18 ? 0.1 : 0, bias: 0, from: 'default' };
-  const st = SSTP.st; if (!st?.areas) return def;
+  const Ls = clamp(Math.round(L / 3) * 3, 3, 24), lp = labPick('temp', L, la, lo), def = { k: L <= 6 ? 0.4 : L <= 12 ? 0.25 : L <= 18 ? 0.1 : 0, bias: 0, from: 'default' };
+  const st = SSTP.st; if (!st?.areas) return lp ? { ...def, ...lp } : def;
   const id = Object.entries(SSTP.BOX).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0], A = id && st.areas[id];
   const pool = A?.leads?.[Ls] ? [A] : Object.values(st.areas), sum = {};
   for (const P of pool) for (const [k, c] of Object.entries(P.leads?.[Ls] || {})) { const q = (sum[k] ||= { e: 0, n: 0 }); q.e += c.ec * c.n; q.n += c.n; }
   const e = Object.entries(sum).filter(([, q]) => q.n >= 2).map(([k, q]) => [+k, q.e / q.n]); if (!e.length) return def;
   const top = Math.max(...e.map((x) => x[1])), k = e.filter((x) => x[1] >= top - 0.005).map((x) => x[0]).sort((x, y) => x - y)[0];
   const b = A?.bias?.[`${Ls}@${Math.floor(h / 3) * 3}`];
-  return { k, bias: b && b.n >= 2 ? clamp(b.v, -1.5, 1.5) : 0, from: A?.leads?.[Ls] ? id : 'pooled' };
+  return { k: lp ? lp.k : k, bias: b && b.n >= 2 ? clamp(b.v, -1.5, 1.5) : 0, from: lp ? lp.from : A?.leads?.[Ls] ? id : 'pooled' };
 }
 // just the part of a grid inside bounds b (rows kept in the grid's own order), so a drift keeps its full detail
 function cropGrid(g, b) {
@@ -13126,14 +13141,16 @@ function cropGrid(g, b) {
   return { ...g, nx, ny, lat0: g.lat0 + j0 * g.dlat, lon0: g.lon0 + i0 * g.dlon, v, parts: undefined };
 }
 const fwHr = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(':00', '').replace(' ', '').toLowerCase();
+// v390: colour projection strength by hours ahead (lab: day-ahead colour lines landed closest at 0.1-0.4 of the currents)
+const chlK = (L, la, lo) => labPick('chl', L, la, lo)?.k ?? SSTP.lab?.app?.chl?.all?.['24']?.k ?? 0.25;
 async function fishWindows() {
   const key = PN_HOOK.key(), box = fishBox;
   if (FWIN.states && FWIN.key === key && FWIN.box?.equals?.(box) && Date.now() - FWIN.t < 20 * 60e3) return FWIN.states;
-  const sst0 = S.data.sst, goes0 = S.data.goes; if (!sst0 || S.date) throw new Error('now');
+  const sst0 = S.data.sst, goes0 = S.data.goes, chl0 = S.data.chl; if (!sst0 || S.date) throw new Error('now');
   const win = windowFor(0.083, 300), now = Date.now(), fb = Date.parse(fcTime(0)), tg = Date.parse(goes0?.times?.slice(-1)[0] || '') || now;
   const [frames] = await Promise.all([Promise.all([0, 6, 12, 18, 24, 30].map((h) => fcFrame(h, win))), loadSstp()]);
   const c = box.getCenter(), states = [], curfc0 = S.data.curfc, start = Math.floor(now / 36e5) * 36e5, pb = box.pad(0.25);
-  const sstC = cropGrid(sst0, pb), goesC = goes0 && cropGrid(goes0, pb), cells = (g) => Math.min(g.nx, 360);
+  const sstC = cropGrid(sst0, pb), goesC = goes0 && cropGrid(goes0, pb), chlC = chl0?.v && chl0.nx && cropGrid(chl0, pb), cells = (g) => Math.min(g.nx, 360);
   FWIN.busy = true;
   try {
     for (let w = 0; w < 8; w++) {
@@ -13144,22 +13161,25 @@ async function fishWindows() {
         S.fc = Math.round(Ls); S.data.curfc = frames[clamp(Math.round(Ls / 6), 0, frames.length - 1)];
         S.data.sst = computeDrift(sstC, frames, Ls, ps.k, (now - fb) / 36e5, cells(sstC));
         if (goes0) { const g = computeDrift(goesC, frames, Lg, pg.k, (tg - fb) / 36e5, cells(goesC)); if (pg.bias) g.v = g.v.map((x) => x + pg.bias); S.data.goes = { ...g, times: [new Date(mid).toISOString()] }; }
+        // v390: the colour (chlorophyll) edges ride the same water: lab hindcasts of day-to-day colour passes put the
+        // break lines closest with the currents at about a quarter strength (uat/proj_lab.py)
+        if (chlC) { const kc = chlK(Ls, c.lat, c.lng); S.data.chl = { ...computeDrift(chlC, frames, Ls, kc, (now - fb) / 36e5, cells(chlC)), date: chl0.date, times: chl0.times }; info.kc = kc; }
         Object.assign(info, { k: pg.k, bias: pg.bias, from: pg.from });
       }
       inBox(box, () => { buildFish(); if (S.mix) { const m = S.mix === 'set' ? comboNow([...scoreEach(fishPool('set'))], box) : mergeFish([...scoreEach(fishPool(S.mix))]); if (m) putFish(m); }
         else if (S.meat && meatable()) { MEAT.key = ''; MEAT.list = meatPeaks([...scoreEach(fishPool('meat'))].map(({ k, o }) => ({ k, v: o.fishGrid.v, g: o.fishGrid }))); meatApply(); } });
       states.push({ a, b, info, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, Info: S.fishInfo });
-      S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0;
+      S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.chl = chl0; S.data.curfc = curfc0;
       status(tx('Working out where to fish for the next 24 hours… {n} of {m}', { n: w + 1, m: 8 }));
       await new Promise((r) => setTimeout(r, 0));
     }
-  } finally { S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0; FWIN.busy = false; }
+  } finally { S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.chl = chl0; S.data.curfc = curfc0; FWIN.busy = false; }
   Object.assign(FWIN, { states, key, box, t: Date.now() });
   return states;
 }
-function fishWinShow(i) {
+function fishWinShow(i, again) {
   const L = FWIN.states; if (!L?.[i]) return;
-  FWIN.i = i; const st = L[i];
+  FWIN.i = i; const st = L[i]; if (!again) FWIN.hold = Date.now() + 2500;
   S.data.fish = st.fish; S.fishSpots = st.spots; S.fishT = st.T; S.fishCur = st.cur; S.fishX = st.X; S.fishInfo = st.Info;
   renderSpots(); renderRaster(); chart.draw(); updateDate(); drawLegend(); PN_HOOK.paint?.();
   const top = st.spots?.[0];
