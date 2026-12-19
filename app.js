@@ -1511,9 +1511,10 @@ const INSHORE_WHY = {
   reef: 'reef or oyster bottom holds bait',
   drop: 'drop-off: fish sit at the base and ambush bait washing off the edge',
   beach: 'ocean beach: the trough and bar along the surf line',
+  flat: 'sand flat inside the inlet: fish the edge where it drops into the channel',
   wreck: 'wreck or rig: hard structure that holds bait',
 };
-const INSHORE_LBL = { inlet: 'Inlet', jetty: 'Jetty', pier: 'Pier', bridge: 'Bridge', rock: 'Rocks', shoal: 'Shoal', reef: 'Reef', drop: 'Drop-off', beach: 'Beach', wreck: 'Wreck' };
+const INSHORE_LBL = { inlet: 'Inlet', jetty: 'Jetty', pier: 'Pier', bridge: 'Bridge', rock: 'Rocks', shoal: 'Shoal', reef: 'Reef', drop: 'Drop-off', beach: 'Beach', flat: 'Flat inside the inlet', wreck: 'Wreck' };
 // v322 (Tyler: "why do you have tarpon where you do. It needs to explain that better. Same is true for trout, flounder, red
 // drum"): each inshore fish says why it uses this kind of spot, what put the spot where it ranks, and how to fish it
 const INSHORE_FISH = {
@@ -1598,9 +1599,15 @@ const INSHORE_FISH = {
       shoal: 'Pompano work the edges of sandbars and the cuts through them, where the surf washes food off the bar.',
       pier: 'Ocean piers reach out over the troughs and bars, and pompano feed along them in the surf.',
       jetty: 'Pompano feed in the sandy wash beside the jetty, where the surf breaks on the rocks.',
-      inlet: 'Pompano feed along the beaches either side of the inlet and on the bars at its mouth.' },
+      inlet: 'Pompano feed along the beaches either side of the inlet and on the bars at its mouth.',
+      flat: 'Pompano come in through the inlet on the incoming tide and feed up on the sand flats just inside, along the edge where the flat drops into the channel.',
+      bridge: 'Pompano school around the bridges and causeways inside the inlet, under the shadow lines and along the channel edges.',
+      drop: 'Inside the inlet, pompano cruise the channel edges where the sand drops into deeper water.' },
     how: { beach: 'Fish a double-dropper pompano rig with sand fleas, clams or Fishbites, cast into the trough just past the first breaker, on the incoming tide. Look for sand fleas in the wash: where they are thick, pompano are close.',
-      pier: 'Drop a pompano jig or a sand flea rig in the trough along the pier, and move until you find the school.', def: 'A pompano jig or a sand flea on a double-dropper rig, worked in the trough on the incoming tide.' },
+      pier: 'Drop a pompano jig or a sand flea rig in the trough along the pier, and move until you find the school.',
+      flat: 'Drift or anchor on the edge of the flat on the incoming tide, while clean ocean water floods in, and bounce a small pompano jig (tipped with shrimp or a Fishbites strip) along the bottom where the sand drops into the channel. Move until you hit the school: where one is, more are.',
+      bridge: 'Jig a small pompano jig on the bottom along the bridge and the channel edge on a moving tide, and work the shadow lines.',
+      drop: 'Bounce a pompano jig down the channel edge on the incoming tide.', def: 'A pompano jig or a sand flea on a double-dropper rig, worked in the trough on the incoming tide.' },
   },
   goggle: {
     about: 'Goggle eyes (bigeye scad) are the top kite and live bait off Southeast Florida. They come up off the reef at night and are caught on sabiki rigs over the reef edges, mostly from late fall to spring.',
@@ -1662,7 +1669,7 @@ function inshoreWhy(s, spk, i, say, tip) {
   if (sp.surf) {   // v379 (Steve): the surf, the clarity and the current along the beach
     const h = s.wh;
     if (h === h) say(h < 1.5 ? '<b>{n} ft</b> of surf (wave forecast): on the flat side. They still feed, but a little more wave action digs up more food. Fish early and late with lighter leaders.' : h <= 3.5 ? '<b>{n} ft</b> of surf (wave forecast): about right. The waves stir up sand fleas and coquinas and the pompano come in to feed.' : '<b>{n} ft</b> of surf (wave forecast): rough. It is hard to hold bottom and the water muddies. Look for a beach in the lee, or wait for it to lie down.', { n: h.toFixed(1) });
-    else if (s.inside) say('Inside water, out of the surf, so it scores lower. Pompano do come in through the inlets, mostly near the mouth on the incoming tide.');
+    else if (s.inside) say(s.inNm <= 4 ? 'Inside the inlet, so there is no surf to score: it goes on the water clarity, the current and how close it is to the mouth ({n} nm). Pompano ride the incoming tide in and feed on the flats and channel edges near the mouth.' : 'Inside water, far from an inlet, so it scores lower. Pompano feed inside mostly near the inlet mouth, on the incoming tide.', { n: (s.inNm || 0).toFixed(1) });
     else say(s.surfNA === 2 ? 'No wave history for a past day, so the surf is not part of this score.' : s.surfNA ? 'The wave forecast is still loading; the score will update when it arrives.' : 'No wave forecast here, so the surf is not part of this score.');
     if (s.clr === s.clr) say(s.clr < 4 ? 'You can see about <b>{n} ft</b> down (satellite): murky. Pompano find food by sight and feel, and dirty water slows them; look for the cleaner stretch.' : s.clr > 20 ? 'You can see about <b>{n} ft</b> down (satellite): very clear. Pompano get spooky; fish lighter leader, early and late, and a little deeper.' : 'You can see about <b>{n} ft</b> down (satellite): clean green water, what pompano like.', { n: Math.round(s.clr) });
     if (s.kt === s.kt) say(s.kt > 1.2 ? '<b>{n} kt</b> of current along the beach: strong. Use a heavier pyramid sinker to hold the trough.' : s.kt < 0.15 ? '<b>{n} kt</b> of current: barely moving. Some side current carries the scent and food along the trough.' : '<b>{n} kt</b> of current along the beach: enough to carry food down the trough without dragging your bait.', { n: s.kt.toFixed(1) });
@@ -1712,6 +1719,33 @@ function inshoreCandidates(sp) {
   // v379: wrecks and rigs for the bait that holds on them (goggle eyes, blue runners, bonita), and beaches for the surf
   if (sp?.like?.wreck) { let n = 0; for (const w of [...(WRECKS || []), ...(RIGS || [])]) { if (n >= 400) break; if (inV(w[0], w[1])) { out.push({ lat: w[0], lon: w[1], kind: 'wreck', name: typeof w[2] === 'string' && w[2].length > 2 ? w[2] : null }); n++; } } }
   if ((sp?.like?.beach || 0) >= 0.5) out.push(...beachCandidates(b));
+  if (sp?.like?.flat) out.push(...inletFlats(b));
+  return out;
+}
+// v384 (Tyler: "the pompano can be inside the inlet as well"): pompano ride the incoming tide in and feed on the sand flats just
+// inside the mouth, along the edge where the flat drops into the channel (Sport Fishing: Sebastian Inlet guides jig the channel
+// toward the bars; Treasure Coast reports: inside St. Lucie Inlet, Sailfish Point flats, Jensen and Fort Pierce causeways).
+// From the depth chart: 1-6 ft of water within ~0.25 nm of 9+ ft channel, on the inland side of an inlet, up to 2.5 nm in.
+let INLET_SEA = null;
+function inletFlats(b) {
+  if (!INLET_SEA) { INLET_SEA = {}; fetch('data/inlets.json?v=306').then((r) => r.json()).then((d) => { INLET_SEA = d; if (S.prod === 'fish' && SPECIES[S.species]?.like?.flat && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {}); return []; }
+  const out = [], inV = (la, lo) => la > b.getSouth() && la < b.getNorth() && lo > b.getWest() && lo < b.getEast();
+  for (const [name, la0, lo0] of PORTS) {
+    const sea = INLET_SEA[name]?.sea; if (sea == null || !/inlet|pass\b|cut\b/i.test(name) || !inV(la0, lo0)) continue;
+    const cl = Math.cos(la0 * Math.PI / 180), st = 0.002, R = 2.5 / 60, ft = (la, lo) => { const z = depthAt(la, lo); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; };
+    const found = [];
+    for (let la = la0 - R; la <= la0 + R; la += st) for (let lo = lo0 - R / cl; lo <= lo0 + R / cl; lo += st) {
+      const [nm, brg] = rangeBearing([la0, lo0], [la, lo]); if (nm < 0.25 || nm > 2.5) continue;
+      if (Math.abs(((brg - sea - 180 + 540) % 360) - 180) > 60) continue;              // the inland side of the mouth (wider reached the ocean beach where the chart misses a thin barrier island)
+      const f = ft(la, lo); if (!(f >= 1 && f <= 6)) continue;
+      let deep = false; for (let a = 0; a < 8 && !deep; a++) for (const r of [0.12, 0.25]) { const g = ft(la + r / 60 * Math.cos(a * Math.PI / 4), lo + r / 60 / cl * Math.sin(a * Math.PI / 4)); if (g >= 9) { deep = true; break; } }
+      if (deep) found.push({ la, lo, nm, f });
+    }
+    found.sort((x, y) => x.nm - y.nm);
+    const keep = [];
+    for (const c of found) { if (keep.some((k) => rangeBearing([k.la, k.lo], [c.la, c.lo])[0] < 0.4)) continue; keep.push(c); if (keep.length >= 3) break; }
+    for (const c of keep) out.push({ lat: c.la, lon: c.lo, kind: 'flat', name: `${name.replace(/\s*\(.*\)$/, '')}, ${c.nm < 1 ? 'just inside' : `${c.nm.toFixed(1)} nm inside`}`, inletNm: c.nm });
+  }
   return out;
 }
 function nearVal(g, la, lo) {                                     // a grid's value here, or the closest one within about 6 nm
@@ -1765,15 +1799,20 @@ function inshoreSpots(sp) {
     // v379: pompano also on the surf, the water clarity and the current along the beach
     let wh = NaN, clr = NaN, kt = NaN, sf = 1;
     let inside = false;
+    let inNm = NaN;                     // v384: how far inside the nearest inlet mouth
     if (surf && c.kind !== 'beach') {   // a pier, jetty, bar or inlet out of the surf (a lagoon shoal) gets no surf and counts less
       const ky = 1 / 60, kx = ky / Math.cos(c.lat * Math.PI / 180);
-      inside = ![0, 1, 2, 3, 4, 5, 6, 7].some((a) => { for (let r = 0.25; r <= 2; r += 0.25) { const z = depthAt(c.lat + r * ky * Math.cos(a * Math.PI / 4), c.lon + r * kx * Math.sin(a * Math.PI / 4)); if (!(z < 0)) return false; if (z < -9) return true; } return false; });
+      inside = c.kind === 'flat' || ![0, 1, 2, 3, 4, 5, 6, 7].some((a) => { for (let r = 0.25; r <= 2; r += 0.25) { const z = depthAt(c.lat + r * ky * Math.cos(a * Math.PI / 4), c.lon + r * kx * Math.sin(a * Math.PI / 4)); if (!(z < 0)) return false; if (z < -9) return true; } return false; });
     }
     if (surf) {
       wh = surf.wh === surf.wh && !inside ? surf.wh * (c.kind === 'beach' ? 0.55 + 0.45 * c.expo : 0.8) : NaN;
       clr = nearVal(S.data.fx_clr, c.lat, c.lon);
       const cu = curAt(c.lat, c.lon); kt = cu ? Math.hypot(cu[0], cu[1]) * 1.94384 : NaN;
-      sf = (0.35 + 0.65 * (0.4 * waveFit(wh) + 0.35 * clearFit(clr) + 0.25 * curFit(kt))) * (inside ? 0.7 : 1);
+      // v384: inside an inlet there is no surf to score; clean water coming in and some current are what count, and the flats
+      // near the mouth (where the incoming tide brings the ocean water and the fish) beat the far end of the lagoon
+      if (inside) inNm = c.inletNm ?? Math.min(Infinity, ...PORTS.filter((p) => /inlet|pass\b|cut\b/i.test(p[0])).map((p) => rangeBearing([p[1], p[2]], [c.lat, c.lon])[0]));
+      sf = inside ? (0.35 + 0.65 * (0.55 * clearFit(clr) + 0.45 * curFit(kt))) * (inNm <= 1.5 ? 1 : inNm <= 4 ? 1 - 0.25 * (inNm - 1.5) / 2.5 : 0.7)
+        : 0.35 + 0.65 * (0.4 * waveFit(wh) + 0.35 * clearFit(clr) + 0.25 * curFit(kt));
     }
     const sc = Math.round(100 * tf * like * (0.4 + 0.6 * df) * sf);
     if (sc < 15) continue;
@@ -1782,20 +1821,20 @@ function inshoreSpots(sp) {
     if (c.kind === 'drop') { if (c.bot - c.top < 3) continue; why.push(`${Math.round(c.top)} → ${Math.round(c.bot)} ft`); } else if (ft === ft && c.kind !== 'beach') why.push(`${Math.round(ft)} ft`);
     if (surf) {
       if (wh === wh) why.push(`${wh.toFixed(1)} ft surf${wh < 1.5 ? ' (flat)' : wh > 3.5 ? ' (rough)' : ''}`);
-      if (inside) why.push('inside water, out of the surf');
+      if (inside) why.push(inNm <= 4 ? `inside the inlet, ${inNm < 0.95 ? 'near the mouth' : `${inNm.toFixed(1)} nm from the mouth`}: best on the incoming tide` : 'inside water, far from the inlet');
       if (clr === clr) why.push(`clarity ${Math.round(clr)} ft${clr < 4 ? ' (murky)' : clr > 20 ? ' (very clear)' : ' (clean)'}`);
       if (kt === kt) why.push(`${kt.toFixed(1)} kt current${kt > 1.2 ? ' (strong)' : ''}`);
     }
     if (t === t) why.push(`${t.toFixed(1)}°F${tf >= 1 ? '' : tf > 0 ? ` (${sp.t[1]}-${sp.t[2]}° is best)` : ' (outside their range)'}`);
     if (tb === tb) why.push(`${tb.toFixed(0)}°F on the bottom nearby (model)`);
     why.push((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''));   // v322: this fish's reason, not the spot's
-    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' || c.kind === 'beach' ? (c.kind === 'drop' ? c.top : NaN) : ft, top: c.top, bot: c.bot, t, tb, tf, df, like, wh, clr, kt, inside, surfNA: surf && !surf.ok ? 1 : surf?.past ? 2 : 0 });
+    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' || c.kind === 'beach' ? (c.kind === 'drop' ? c.top : NaN) : ft, top: c.top, bot: c.bot, t, tb, tf, df, like, wh, clr, kt, inside, inNm, surfNA: surf && !surf.ok ? 1 : surf?.past ? 2 : 0 });
   }
   res.sort((a, b) => b.score - a.score);
   const out = [], per = {};
   for (const r of res) {
     if (out.some((o) => rangeBearing([o.lat, o.lon], [r.lat, r.lon])[0] < (r.kind === 'beach' && o.kind === 'beach' ? 1.5 : 0.35) || (r.name && o.name === r.name))) continue;
-    if ((per[r.kind] = (per[r.kind] || 0) + 1) > (sp.surf && r.kind === 'beach' ? 6 : 3)) continue;     // keep the list varied (pompano: mostly beaches)
+    if ((per[r.kind] = (per[r.kind] || 0) + 1) > (sp.surf && r.kind === 'beach' ? 5 : 3)) continue;     // keep the list varied (pompano: mostly beaches, v384: room for the inlet)
     out.push(r); if (out.length >= 8) break;
   }
   return out;
@@ -4013,7 +4052,7 @@ const SPECIES = {
   // that"): a surf fish. It ranks the beaches on screen (plus piers, bars and jetties) on the water temp, the surf height, how
   // clear the water is and how hard the current runs along the beach. Windows are anglers' and agency rules of thumb (FWC, Florida
   // Sportsman, NC Sea Grant): active about 66-80 F, gone south below about 60; 1-3 ft of surf and clean green water fish best.
-  pompano: { label: 'Pompano (surf)', ocean: 'atl', inshore: true, surf: true, region: 'pmp', t: [60, 66, 80, 88], ft: [1, 12], like: { beach: 1, shoal: 0.75, pier: 0.75, jetty: 0.65, inlet: 0.6, rock: 0.35, bridge: 0.3, drop: 0.3, reef: 0.3 } },
+  pompano: { label: 'Pompano (surf)', ocean: 'atl', inshore: true, surf: true, region: 'pmp', t: [60, 66, 80, 88], ft: [1, 12], like: { beach: 1, flat: 0.85, shoal: 0.75, pier: 0.75, jetty: 0.65, inlet: 0.6, bridge: 0.6, drop: 0.5, rock: 0.35, reef: 0.3 } },   // v384 (Tyler): inside the inlet too: the flats by the channel, bridges, channel edges (Sport Fishing, Florida Sportsman, Treasure Coast reports)
   // v379 (Steve: "a bait feature on where all the different offshore bait types should be most likely to be found ... Goggle Eye,
   // Threadfin, Greenies, Pilchards, Blue Runners, Bonita"): bait is ranked like an inshore fish, over the structure on screen
   // (reefs, wrecks, rigs, inlets, piers, bars and beaches), on the water temp, the depth and how much each bait uses that kind of spot.
