@@ -3876,9 +3876,9 @@ const hfRemember = () => { try { localStorage.setItem('breakline.hfid', JSON.str
 // or for the 1 km detail when zoomed in. NOAA's HF maps themselves run several hours behind.
 async function preHF() {
   await preReady; if (!PRE?.items) return null;
-  const c = map.getCenter(), box = PRE.zones || PRE_BOX;
-  const zone = Object.keys(box).filter((z) => PRE.items[`${z}/hf/u/latest`]?.file && c.lat >= box[z].s && c.lat <= box[z].n && c.lng >= box[z].w && c.lng <= box[z].e)
+  const box = PRE.zones || PRE_BOX, at = (c) => Object.keys(box).filter((z) => PRE.items[`${z}/hf/u/latest`]?.file && c.lat >= box[z].s && c.lat <= box[z].n && c.lng >= box[z].w && c.lng <= box[z].e)
     .sort((a, d) => (box[a].n - box[a].s) * (box[a].e - box[a].w) - (box[d].n - box[d].s) * (box[d].e - box[d].w))[0];
+  const fc = fishRunBox()?.c, zone = (fc && at(fc)) || at(map.getCenter());
   if (!zone) return null;
   const eu = PRE.items[`${zone}/hf/u/latest`], ev = PRE.items[`${zone}/hf/v/latest`]; if (!ev?.file) return null;
   const ok = (x) => (Math.abs(x) < 2.4 ? x : NaN), [gu, gv] = await Promise.all([preGrid(eu, ok), preGrid(ev, ok)]);
@@ -4354,6 +4354,7 @@ function maxFilter(g, vals, r) {
 // when only the species changes; finished picks are kept per species too, so switching back is instant.
 let GID = 0;
 const gid = (o) => (o ? (o.__gid || (o.__gid = ++GID)) : 0);
+const gidV = (o) => gid(o?.v || o);   // v383: a layer reloaded on a pan comes back as a new object around the same saved values
 const FISH_IN = { key: '' }, FISH_OUT = new Map();
 // v378: the whole-water score and the run distances, kept per fish and view. Several fish together scored every fish twice per pan
 // (once for its own water, again only to re-rank its spots on the average): the second pass now reuses the first.
@@ -4445,17 +4446,27 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     const ix = (lo) => (lo - g.lon0) / g.dlon, jy = (la) => (la - g.lat0) / g.dlat;
     const i0 = Math.max(0, Math.floor(Math.min(ix(bw), ix(be)))), i1 = Math.min(g.nx - 1, Math.ceil(Math.max(ix(bw), ix(be))));
     const j0 = Math.max(0, Math.floor(Math.min(jy(bs), jy(bn)))), j1 = Math.min(g.ny - 1, Math.ceil(Math.max(jy(bs), jy(bn))));
-    if (i1 - i0 >= 4 && j1 - j0 >= 4) g = { ...g, nx: i1 - i0 + 1, ny: j1 - j0 + 1, lat0: g.lat0 + j0 * g.dlat, lon0: g.lon0 + i0 * g.dlon };
+    // v383: the trim snaps outward to 32 cells, and when it would keep over 70% of the chart the whole chart is scored. The
+    // view only decides how much is scored (the picks come from the run), so a pan inside the same water reuses the score
+    // instead of redoing ~200k cells on a wide screen (it froze 300-700 ms after every pan).
+    const SN = 32, a0 = Math.max(0, Math.floor(i0 / SN) * SN), a1 = Math.min(g.nx - 1, Math.ceil((i1 + 1) / SN) * SN - 1);
+    const b0 = Math.max(0, Math.floor(j0 / SN) * SN), b1 = Math.min(g.ny - 1, Math.ceil((j1 + 1) / SN) * SN - 1);
+    const keep = (a1 - a0 + 1) * (b1 - b0 + 1) > 0.7 * g.nx * g.ny;
+    if (!keep && i1 - i0 >= 4 && j1 - j0 >= 4) g = { ...g, nx: a1 - a0 + 1, ny: b1 - b0 + 1, lat0: g.lat0 + b0 * g.dlat, lon0: g.lon0 + a0 * g.dlon };
   }
   const n = g.nx * g.ny;
   const fxS = sp.sub ? subAt(sp.sub[0]) : null, fxB = sp.bot ? S.data.fx_bot : null;
   const fxP = S.data.fx_plk, fxC = S.data.fx_clr, subE = sp.sub ? ZLEV[sp.sub[0]].e : 0;
   const wSalOn = winterSal(sp);   // v378: once, not twice per cell (it read the clock each time: ~110 ms a pan)
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || wSalOn ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
-  const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gid(S.data.goes), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf), gid(S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gid(fxS), gid(fxB), gid(fxP), gid(fxC), gid(fxF), gid(fxL), gid(fxO), gid(fxM), gid(fxW), gid(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  // v383: the hourly temps come from the saved boxes behind the picture (the picture is re-stitched around the view on a pan)
+  const gp = S.data.goes ? (S.data.goes.parts || [S.data.goes]).slice().sort((a, b) => gid(a.v) - gid(b.v)) : [], goesAt = (la, lo) => { for (const q of gp) { const x = sample(q, la, lo); if (x === x) return x; } return NaN; };
+  const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gp.map((q) => gid(q.v)).join('+'), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf?.u || S.data.hf), gid(S.data.hf1?.u || S.data.hf1), S.date, S.fc, S.curSrc].join('|');
+  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank && !clim) return hit;                                          // same data, same species, same view: nothing to redo
+  const pKey = probe && !rank && !clim && !stage ? `${outKey}|p` : '', pHit = pKey && FISH_OUT.get(pKey);   // v383: other fish's scores are kept too (a pan stopped
+  if (pHit) return pHit;                                                          // their sweep part way and the next one started over)
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
   if (FISH_IN.key !== inKey && !inSwap(inKey)) {
     const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
@@ -4465,7 +4476,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
       const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
       Td[k] = sample(sst, la, lo); depV[k] = dep[k] = sample(S.data.bathy, la, lo);
       if (!(dep[k] >= 0)) { const x = runDepth(la, lo); if (x === x) dep[k] = x; }      // land on the chart stays land
-      const h = S.date ? NaN : sample(S.data.goes, la, lo);
+      const h = S.date ? NaN : goesAt(la, lo);
       if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k];
       if (dep[k] < 0) nw++;
       const c = sample(S.data.chl, la, lo); if (c > 0) lchl[k] = Math.log10(c);
@@ -4489,13 +4500,14 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
       const far = distNm(g, (k) => !hourly[k] && Td[k] === Td[k]);
       for (let k = 0; k < n; k++) if (hourly[k] && Td[k] === Td[k]) { const w = clamp(far[k] / 10, 0, 1); T[k] = Td[k] + w * (T[k] - Td[k]); }
     }
-    Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, depV, lchl, cur, nh, nw, st: {} });
+    Object.assign(FISH_IN, { key: inKey, T, Td, hourly, dep, depV, lchl, cur, nh, nw, st: {}, fxm: new Map(), nan: new Float32Array(n).fill(NaN) });
   }
   if (stage === 1) return null;
   const { T, Td, hourly, dep, depV, lchl, cur, nh, nw } = FISH_IN;
   // v359: kept between the stages (each one used to sample these layers again, ~50 ms a time on a wide screen)
-  const fxKey = [inKey, subE, oxE, ...[fxS, fxB, fxP, fxC, fxF, fxL, fxO, fxM].map(gid)].join('|'), fxOld = FISH_IN.fx?.key === fxKey ? FISH_IN.fx : null;
-  const { Tsub, Tbot, lplk, clr, frt, sal, oxy, mix } = fxOld || (FISH_IN.fx = { key: fxKey, ...Object.fromEntries(['Tsub', 'Tbot', 'lplk', 'clr', 'frt', 'sal', 'oxy', 'mix'].map((x) => [x, new Float32Array(n).fill(NaN)])) });
+  const fxKey = [inKey, subE, oxE, ...[fxS, fxB, fxP, fxC, fxF, fxL, fxO, fxM].map(gidV)].join('|'), FXM = FISH_IN.fxm ||= new Map(), fxOld = FXM.get(fxKey) || null;   // v383: one per fish's layers
+  const { Tsub, Tbot, lplk, clr, frt, sal, oxy, mix } = fxOld || (() => { const use = { Tsub: fxS, Tbot: fxB, lplk: fxP, clr: fxC, frt: fxF, sal: fxL, oxy: fxO, mix: fxM };   // a layer this fish doesn't read stays the shared blank
+    const o = { key: fxKey, ...Object.fromEntries(Object.entries(use).map(([x, on]) => [x, on ? new Float32Array(n).fill(NaN) : FISH_IN.nan || new Float32Array(n).fill(NaN)])) }; FXM.set(fxKey, o); if (FXM.size > 6) FXM.delete(FXM.keys().next().value); return o; })();
   if (!fxOld && (fxS || fxB || fxP || fxC || fxF || fxL || fxO || fxM)) for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
     const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, k = j * g.nx + i;
     if (fxS && dep[k] < subE - 5) Tsub[k] = sample(fxS, la, lo);          // only where the water is deeper than that level
@@ -4535,7 +4547,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     const v = a.filter((x, k) => x > 0 && inRun(k)); return v.length > 150 ? pctNorm(v) : pctNorm(ok ? a.filter((x, k) => ok(k)) : a);
   };
   const at0 = hpN ? [hpN[1], hpN[2]] : (() => { const c = map.getCenter(); return [c.lat, c.lng]; })(), offs = offsAt(spk, sp, at0[0], at0[1]);
-  const stKey = [S.home, S.maxRun, offs, !!sp.drop, gid(fxP), gid(S.data.ssh), gid(fxF), gid(fxL), gid(fxW)].join('|');
+  const stKey = [S.home, S.maxRun, offs, !!sp.drop, gidV(fxP), gidV(S.data.ssh), gidV(fxF), gidV(fxL), gidV(fxW)].join('|');
   const struct0 = FISH_IN.st[stKey] || (FISH_IN.st[stKey] = (() => {
   const gT = grad(T);
   // v183: offshore fish fade the RAW shore edges before they're spread ~4 nm (spreading first carried the Gulf of Nicoya
@@ -4934,9 +4946,9 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   if (sp.inshore) S.fishT = fishT;                              // the inshore spots read their temps from it
   const out = { fishGrid, fishT, fishCur: { ...g, v: cur }, fishX: { ...g, sub: fxS ? Tsub : null, bot: fxB ? Tbot : null, plk: fxP ? lplk : null, clr: fxC ? clr : null, dep, sp },
     fishInfo, fishSpots: sp.inshore ? inshoreSpots(sp) : spots, fishSea: sea ? { ...g, v: sea } : null };
-  if (probe) return out;
-  FISH_OUT.set(outKey, out);
-  if (FISH_OUT.size > 16) FISH_OUT.delete(FISH_OUT.keys().next().value);
+  if (probe && !pKey) return out;
+  FISH_OUT.set(pKey || outKey, out);
+  if (FISH_OUT.size > 24) FISH_OUT.delete(FISH_OUT.keys().next().value);
   return out;
 }
 // ---------- v207: Surface action / Bottom action (the best water for any fish), and a better fish when yours is slow ----------
@@ -5055,7 +5067,7 @@ function mergeFish(list) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots };
 }
-const poolKey = (grp) => [grp === 'set' ? `set:${comboKeys().join()}` : grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, JSON.stringify(DEPBY), gid(S.data.fx_clr), gid(S.data.fx_plk), gid(S.data.fx_frt), gid(S.data.fx_sal), gid(S.data.fx_ox), gid(S.data.fx_oxb), gid(S.data.fx_mld), gid(S.data.fx_weed), gid(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
+const poolKey = (grp) => [grp === 'set' ? `set:${comboKeys().join()}` : grp, spOcean, grp === 'rank' ? '' : S.species, S.skip.join(), FISH_IN.key, S.home, S.maxRun, !!S.usOnly, JSON.stringify(DEPBY), gidV(S.data.fx_clr), gidV(S.data.fx_plk), gidV(S.data.fx_frt), gidV(S.data.fx_sal), gidV(S.data.fx_ox), gidV(S.data.fx_oxb), gidV(S.data.fx_mld), gidV(S.data.fx_weed), gidV(S.data.ssh), WRECKS?.length, SPOTS?.length, RIGS?.length].join('|');
 async function sweep(T, grp, wait, done) {
   const box = fishBox, my = ++T.tok, key = T.run = poolKey(grp), live = () => my === T.tok && (S.prod === 'fish' || (S.prod === 'ana' && grp === 'meat')) && !PLAY?.fish;
   try {
@@ -5119,7 +5131,9 @@ function* comboSteps(list, box) {
   for (let i = 0; i < n; i++) { let s = 0, any = false; L0.forEach(({ o }, x) => { const a = o.fishGrid.v[i]; if (a === a) { s += a * f[x]; any = true; } }); if (any) v[i] = s / L0.length; }
   const cand = [], home = homeRow();
   for (const { k } of L0) {       // each fish's own depth, distance and closed-water rules, ranked on the average of all of them
-    const o = inBox(box, () => scoreFish(k, true, (i) => (v[i] > 0 ? v[i] : 0))); yield;
+    const ck = `${k}|${L0.map(({ o }) => gid(o)).join()}|${f.join()}`;   // v383: ranked on exactly these scores before: same answer
+    const o = CB_MEMO.get(ck) || inBox(box, () => scoreFish(k, true, (i) => (v[i] > 0 ? v[i] : 0)));
+    if (o) { CB_MEMO.delete(ck); CB_MEMO.set(ck, o); if (CB_MEMO.size > 12) CB_MEMO.delete(CB_MEMO.keys().next().value); } yield;
     for (const s of o?.fishSpots || []) cand.push({ ...s, fish: k, own: s.score });
   }
   for (const s of cand) {
@@ -5141,7 +5155,7 @@ function* comboSteps(list, box) {
   }
   return { ...list[0].o, fishGrid: { ...g, v }, fishSpots: spots, combo: { g, fish, mean: v } };
 }
-const OWN_N = 3;
+const OWN_N = 3, CB_MEMO = new Map();
 // every fish's own spots, with its own number, for drawing and tapping
 const ownSpots = () => (comboOn()?.fish || []).flatMap((F) => (F.own || []).map((s, i) => ({ s, i, k: F.k })));
 const bigRing = (q) => { let a = 0; for (let i = 0, j = q.length - 1; i < q.length; j = i++) a += (q[j][1] - q[i][1]) * (q[j][0] + q[i][0]); return Math.abs(a) / 2 * 3600 * Math.cos((q[0]?.[0] || 0) * Math.PI / 180) > 6; };   // 6 square nm: smaller specks only clutter the chart
@@ -7366,13 +7380,21 @@ function goesExtra(zone, b2) {
     .sort((a, c) => c[1] - a[1]).slice(0, 3).map(([k]) => k);
 }
 var GOES_ST = { k: '', v: null };
+// v383: Where to fish picks come from the run around the home port, so its hourly and HF boxes are chosen there, not by the
+// middle of the screen: on a wide screen a pan moved the middle into another box and the whole picture was scored again.
+function fishRunBox() {
+  if (S.prod !== 'fish' || S.date) return null;
+  const hp = PORTS.find((x) => x[0] === S.home); if (!hp || !map.getBounds().pad(0.5).contains([hp[1], hp[2]])) return null;
+  const dl = (S.maxRun || 60) / 60, dlo = dl / Math.cos(hp[1] * Math.PI / 180);
+  return { s: hp[1] - dl, n: hp[1] + dl, w: hp[2] - dlo, e: hp[2] + dlo, c: L.latLng(hp[1], hp[2]) };
+}
 async function preForView(prod, force) {
   // Hourly GOES (and the composites built on it) only exist as Breakline's saved copy now: NOAA dropped the hourly
   // feed from ERDDAP in Nov 2026, and the prefetch builds it from the satellite's own files. So use it at any zoom.
   const savedOnly = savedOnlyProd(prod);
   if (!force && !savedOnly && map.getZoom() > 8) return null;
   await preReady; if (!PRE) return null;
-  const b = map.getBounds(), zone = savedOnly && prod !== 'goes' ? preZoneView({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) : force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
+  let b = map.getBounds(), zone = savedOnly && prod !== 'goes' ? preZoneView({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) : force || savedOnly ? preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()) : preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }); if (!zone) return null;
   const p = PRODUCTS[prod];
   if (p.zlev && S.zlev) return null;              // saved copies are surface only
   if (PRE_LATEST[prod]) {
@@ -7384,10 +7406,12 @@ async function preForView(prod, force) {
     // v187: the hourly copies are saved per box, and a view straddling two boxes used only one (off Guatemala the Central
     // America box starts at 91.5 W, so everything west of it was blank although the Chiapas box has it): stitch every box
     // the view touches, the main one first
-    const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, extra = goesExtra(zone, b2), zones = [zone, ...extra].join();
+    const b2 = { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, fr = fishRunBox();
+    if (fr) zone = preZone(fr) || preZoneAt(fr.c) || zone;
+    const extra = goesExtra(zone, fr || b2), zones = [zone, ...extra].join();
     const [main, ...more] = await Promise.all([zone, ...extra].map((z, i) => preGoesZone(z, !i).catch(() => null)));
     const others = more.filter(Boolean);
-    if (!main || !others.length) { const g = main || others[0]; return g ? { ...g, win: { ...g.win, zones } } : null; }
+    if (!main || !others.length) { const g = main || others[0]; return g ? { ...g, parts: [g], win: { ...g.win, zones } } : null; }
     const all = [main, ...others], d = Math.abs(main.dlat), lo1 = (g) => g.lon0 + (g.nx - 1) * g.dlon, la1 = (g) => g.lat0 + (g.ny - 1) * g.dlat;
     // v378: the stitch looked up every cell again on every pan (~110 ms at zoom 7 on a wide screen). Stitch a 2-degree-snapped
     // area and keep it: the next pan inside it, with the same hours, reuses it.
@@ -7406,7 +7430,7 @@ async function preForView(prod, force) {
       v[jj * nx + ii] = x;
       if (raw) raw[jj * nx + ii] = hit ? nearest(hit, la, lo, hit.raw) : NaN;   // v345: from the box that gave the value (it looked them all up again, twice each)
     }
-    GOES_ST.k = ck; GOES_ST.v = { ...main, raw: raw || undefined, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1, zones } };
+    GOES_ST.k = ck; GOES_ST.v = { ...main, parts: all, raw: raw || undefined, nx, ny, v, lat0: s0, lon0: w0, dlat: d, dlon: d, win: { s: s0, n: n0, w: w0, e: e0, pre: true, stride: 1, zones } };
     return GOES_ST.v;
   }
   // Breakline's own copy of Copernicus clarity / gap-free color (prefetch.py run_cmems): the backup when Copernicus fails
