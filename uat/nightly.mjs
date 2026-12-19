@@ -388,6 +388,64 @@ if (MODE === 'drifttest') {
   const sh = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(arg('png', `drift-${CASE}.png`), Buffer.from(sh.result.data, 'base64'));
   ws.close(); chrome.kill(); process.exit(0);
 }
+// v389: SST projection hindcast (Tyler: "come up with a good process to recursively get better at projecting the future sst
+// hourly based on the previous ones"). For each area, take saved hourly temp passes from the last ~2 days, move each forward
+// 3-24 h with the forecast currents at several strengths (k), and score it against the pass that really came at that hour:
+// ec = how well the edges line up (correlation of the temperature gradient), mae = average miss in °F after the bias, bias =
+// how much warmer the real water ran. The scores fold into a running state (newer runs count more), and the app projects with
+// the k that has done best for that area and lead, plus the bias. --state=<file> reads/writes it; default is a fresh one.
+if (MODE === 'sstproj') {
+  const BOXES = { obx: ['east', 33.5, 37.5, -77, -72.5], ne: ['east', 38.5, 41.5, -74.5, -68], sefl: ['fl', 24.8, 29, -80.6, -77.2], gulf: ['east', 26, 30, -90, -84],
+    cr: ['cr', 8, 11.5, -87, -84], cabo: ['cabo', 21.5, 24.5, -112, -108.5], haw: ['haw', 18.5, 22.5, -160.5, -154.5], pr: ['pr', 17.5, 19.2, -68, -64.5] };
+  const KS = [0, 0.1, 0.25, 0.4, 0.6, 1], LEADS = [3, 6, 9, 12, 15, 18, 21, 24];
+  const want = ONLY ? ONLY.split(',') : Object.keys(BOXES), stF = arg('state', ''), raw = [];
+  for (const id of want) {
+    const [zone, s0, n0, w0, e0] = BOXES[id]; const t0 = Date.now();
+    const r = await app(`(async()=>{await preReady;const zone='${zone}',bx={s:${s0},n:${n0},w:${w0},e:${e0}};
+      const keys=Object.keys(PRE.items).filter(k=>k.startsWith(zone+'/goes/')&&PRE.items[k].file&&!PRE.items[k].none).map(k=>k.split('/')[2]).sort(), has=new Set(keys);
+      const iso=(t)=>new Date(t).toISOString().slice(0,13)+':00:00Z', now=Date.now();
+      const bases=keys.filter(k=>/T(00|06|12|18):/.test(k)&&Date.parse(k)<now-3*3600e3).slice(-${+arg('bases', 8)});
+      map.fitBounds([[bx.s,bx.w],[bx.n,bx.e]],{animate:false}); const win=windowFor(0.083,300);
+      const crop=(g)=>{const cl=(x,n)=>clamp(x,0,n-1),la0=Math.min(g.lat0,g.lat0+(g.ny-1)*g.dlat),dl=Math.abs(g.dlat),fl=g.dlat<0;
+        const i0=cl(Math.floor((bx.w-g.lon0)/g.dlon),g.nx),i1=cl(Math.ceil((bx.e-g.lon0)/g.dlon),g.nx),j0=cl(Math.floor((bx.s-la0)/dl),g.ny),j1=cl(Math.ceil((bx.n-la0)/dl),g.ny),nx=i1-i0+1,ny=j1-j0+1,v=new Float32Array(nx*ny);
+        for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const jj=fl?g.ny-1-(j0+j):j0+j;v[j*nx+i]=g.v[jj*g.nx+i0+i];}return {nx,ny,dlat:dl,dlon:g.dlon,lat0:la0+j0*dl,lon0:g.lon0+i0*g.dlon,v};};
+      const G=async(t)=>crop(await preGrid(PRE.items[zone+'/goes/'+t],SST_C));
+      const grad=(g,get)=>{const o=new Float32Array(g.nx*g.ny).fill(NaN);for(let j=1;j<g.ny-1;j++)for(let i=1;i<g.nx-1;i++){const a=get(j,i+1)-get(j,i-1),b=get(j+1,i)-get(j-1,i);o[j*g.nx+i]=Math.hypot(a,b);}return o;};
+      const metric=(D,A)=>{const at=(j,i)=>sample(A,D.lat0+j*D.dlat,D.lon0+i*D.dlon),dv=(j,i)=>D.v[j*D.nx+i];let n=0,sb=0;const P=[];
+        for(let j=0;j<D.ny;j++)for(let i=0;i<D.nx;i++){const d=dv(j,i),a=at(j,i);if(d===d&&a===a){n++;sb+=a-d;P.push([d,a]);}}
+        if(n<120)return null;const bias=sb/n;let m=0;for(const[d,a]of P)m+=Math.abs(a-d-bias);
+        const gd=grad(D,dv),ga=grad(D,at);let x=0,y=0,xx=0,yy=0,xy=0,c=0;for(let q=0;q<gd.length;q++){const u=gd[q],w=ga[q];if(u===u&&w===w){c++;x+=u;y+=w;xx+=u*u;yy+=w*w;xy+=u*w;}}
+        const ec=c>100?(xy-x*y/c)/Math.sqrt(Math.max(1e-9,(xx-x*x/c)*(yy-y*y/c))):NaN;return {n,bias:+bias.toFixed(3),mae:+(m/n).toFixed(3),ec:+ec.toFixed(4)};};
+      const out=[];
+      for(const b of bases){let B;try{B=await G(b);}catch(e){continue}
+        const tb=Date.parse(b),ft=[0,6,12,18,24].map(h=>iso(tb+h*3600e3));let frames;
+        try{frames=await Promise.all(ft.map(t=>Promise.all([loadCmems(CM.uo6,win,t,260),loadCmems(CM.vo6,win,t,260)]).then(([u,v])=>({...u,u:u.v.map(x=>Math.abs(x)<3?x:NaN),vv:v.v.map(x=>Math.abs(x)<3?x:NaN),time:t}))));}catch(e){out.push({b,err:'cur '+e.message});continue}
+        for(const L of ${JSON.stringify(LEADS)}){const t=iso(tb+L*3600e3);if(!has.has(t))continue;let A;try{A=await G(t);}catch(e){continue}
+          const ks={};for(const k of ${JSON.stringify(KS)}){const m=metric(computeDrift(B,frames,L,k,0,160),A);if(m)ks[k]=m;}
+          if(Object.keys(ks).length)out.push({b,L,th:+t.slice(11,13),ks});}
+        await new Promise(r=>setTimeout(r,0));}
+      return {bases,out};})()`, 900000).catch((e) => ({ err: e.message }));
+    console.log(id, 'bases', r.bases?.length, 'rows', r.out?.length, r.err || '', `${Math.round((Date.now() - t0) / 1000)}s`);
+    raw.push({ id, ...r });
+  }
+  // fold into the running state: per area and lead, a running average where each new comparison counts 20% (newer weighs more)
+  let st = { v: 1, areas: {} }; if (stF && fs.existsSync(stF)) st = JSON.parse(fs.readFileSync(stF, 'utf8'));
+  const seen = (st.seen ||= {});
+  for (const a of raw) for (const row of a.out || []) {
+    if (!row.ks) continue; const tag = `${a.id}|${row.b}|${row.L}`; if (seen[tag]) continue; seen[tag] = 1;
+    const A = (st.areas[a.id] ||= { leads: {}, bias: {} }), Lz = (A.leads[row.L] ||= {});
+    for (const [k, m] of Object.entries(row.ks)) { const c = (Lz[k] ||= { ec: m.ec, mae: m.mae, n: 0 }), w = Math.max(0.2, 1 / (c.n + 1)); c.ec += w * (m.ec - c.ec); c.mae += w * (m.mae - c.mae); c.n++; c.ec = +c.ec.toFixed(4); c.mae = +c.mae.toFixed(3); }
+    const bk = `${row.L}@${Math.floor(row.th / 3) * 3}`, b0 = row.ks['0.25'] || Object.values(row.ks)[0], bb = (A.bias[bk] ||= { v: b0.bias, n: 0 }), w = Math.max(0.2, 1 / (bb.n + 1)); bb.v = +(bb.v + w * (b0.bias - bb.v)).toFixed(3); bb.n++;
+  }
+  for (const k of Object.keys(seen)) if (Date.now() - Date.parse(k.split('|')[1]) > 10 * 864e5) delete seen[k];
+  // the pick per area and lead: best edge match, unless a smaller k is within 0.005 of it (prefer the gentler push)
+  for (const A of Object.values(st.areas)) { A.k = {}; for (const [L, Lz] of Object.entries(A.leads)) { const e = Object.entries(Lz).filter(([, c]) => c.n >= 2); if (!e.length) continue; const top = Math.max(...e.map(([, c]) => c.ec)); A.k[L] = +e.filter(([, c]) => c.ec >= top - 0.005).map(([k]) => +k).sort((x, y) => x - y)[0]; } }
+  st.at = new Date().toISOString();
+  fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, 'sstproj-raw.json'), JSON.stringify(raw)); fs.writeFileSync(path.join(OUT, 'sstproj-state.json'), JSON.stringify(st)); if (stF) fs.writeFileSync(stF, JSON.stringify(st));
+  console.log('\n## SST projection hindcast: edge match (ec, higher is better) by current strength k, per area and lead');
+  for (const [id, A] of Object.entries(st.areas)) for (const [L, Lz] of Object.entries(A.leads)) console.log(`${id} +${L}h  ${KS.map((k) => `k${k}:${Lz[k] ? Lz[k].ec.toFixed(3) : '  -  '}`).join(' ')}  mae0.25=${Lz['0.25']?.mae ?? '-'}  pick k=${A.k[L] ?? '-'} (n=${Lz['0']?.n || 0})`);
+  ws.close(); chrome.kill(); process.exit(0);
+}
 // v324: shear on vs off, same page, same data (--zones=crs:Los Sueños:sailP,...)
 if (MODE === 'shab') {
   const res = [];

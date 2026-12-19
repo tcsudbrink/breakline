@@ -1,0 +1,45 @@
+# v389: the water temp projection teaches itself (Tyler: "a good process to recursively get better at projecting the future
+# sst hourly based on the previous ones"). Every ~6 hours: take the saved hourly temp passes from the last two days, move each
+# one forward 3-24 h with the forecast currents at several strengths, and score it against the pass that really came at that
+# hour (how well the edges line up, and how far off the temps are). The scores fold into a running state on the archive
+# branch (sstproj/state.json, newer runs count more); the app reads it and projects Where to fish with whatever has been
+# working best for that area and lead. Started by prefetch.yml; can also be run by hand.
+name: sstproj
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sstproj
+  cancel-in-progress: false
+
+jobs:
+  tune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Check out the archive branch
+        run: git clone --depth 1 --branch archive "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" arch
+      - name: Hindcast and fold into the state
+        run: |
+          mkdir -p arch/sstproj
+          node main/uat/nightly.mjs --mode=sstproj --bases=8 --state=arch/sstproj/state.json --out=out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sstproj, path: out, retention-days: 7 }
+      - name: Commit and push
+        working-directory: arch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sstproj
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -q -m "SST projection state $(date -u +%FT%H)"
+          for i in 1 2 3; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 5; done

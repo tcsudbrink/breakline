@@ -135,6 +135,8 @@ jobs:
           if [ "$w" -ge 55 ]; then go weather.yml '{"ref":"main"}'; fi
           t=$(mins tiles.yml); echo "global tiles last started $t min ago"      # its own 3-hour schedule ran 2 or 3 times a day and missed the Dec 7 color chart
           if [ "$t" -ge 150 ]; then go tiles.yml '{"ref":"main"}'; fi
+          p=$(mins sstproj.yml); echo "sst projection tuning last started $p min ago"    # v389: every ~6 h
+          if [ "$p" -ge 350 ]; then go sstproj.yml '{"ref":"main"}'; fi
           h=$(date -u +%H)
           if [ "$h" = 03 ] || [ "$h" = 06 ] || [ "$h" = 09 ]; then
             u=$(mins uat.yml); echo "test round last started $u min ago"
