@@ -31,6 +31,17 @@ jobs:
         run: |
           mkdir -p arch/sstproj
           node main/uat/nightly.mjs --mode=sstproj --bases=8 --state=arch/sstproj/state.json --out=out
+      # v390: the break-line lab (Tyler: "accurate at the very specific level for the temperature breaks ... where the
+      # hardest temperature and color breaks will be"). Save full-detail crops of the study boxes (lab_archive.py), then
+      # score every projection method on how many miles the hardest temp and colour breaks land from where they really
+      # showed up, and fold that into sstproj/lab.json (slow memory, by month, so the season counts as the record grows).
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Break-line lab
+        run: |
+          pip install -q numpy scipy pillow opencv-python-headless
+          python main/lab_archive.py arch
+          python main/uat/proj_lab.py --arch arch --out out/lab --every 1 --max-bases 120 --state arch/sstproj/lab.json --quiet
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sstproj, path: out, retention-days: 7 }
@@ -39,7 +50,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sstproj
+          git add sstproj lab
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
           git commit -q -m "SST projection state $(date -u +%FT%H)"
           for i in 1 2 3; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 5; done
