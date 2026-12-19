@@ -2952,6 +2952,7 @@ function drawLegend() {
   const p = PRODUCTS[S.prod], g = PG(); let rng = S.range[S.prod];
   let when = '';
   if ((p.hourly || S.prod === 'fish' || S.prod === 'ana') && g?.times?.length) when = `${S.prod === 'fish' || S.prod === 'ana' ? 'Now · temps ' : ''}${niceHour(g.times[g.times.length - 1])}`;
+  if (S.prod === 'fish' && FWIN.i && FWIN.states?.[FWIN.i]) { const st = FWIN.states[FWIN.i]; when = `${tx('Projected')} ${fwHr(st.a)}–${fwHr(st.b)}`; }   // v389
   else if (g?.comp && p.family) when = `${g.comp === 1 ? '24 h' : `${g.comp} days`} to ${niceHour(g.times[0])} · ${g.looks} looks`;
   else if (g?.date) when = g.baseDate ? `${nice(g.date)} · gaps from ${nice(g.baseDate).replace(/^\w+, /, '')}` : nice(g.date);
   if (S.fc > 0) when = `${niceHour(fcTime(S.fc))} (+${S.fc} h forecast)`;
@@ -4526,9 +4527,11 @@ function inSwap(key) {
 function putFish(o) { S.data.fish = o.fishGrid; S.fishT = o.fishT; S.fishCur = o.fishCur; S.fishX = o.fishX; S.fishInfo = o.fishInfo; S.fishSpots = o.fishSpots; S.fishSea = o.fishSea; }
 // v254: scoring several fish takes a second or two, and each one is cut to the chart's view. Pinning the view keeps them all on
 // one grid when the chart moves meanwhile (a pan, or the zoom to the new spots); it used to drop the mahi/tuna/wahoo ranking then.
+var FWIN = { i: 0, states: null, key: '', t: 0, busy: false, box: null };   // v389: the 3-hour Where to fish windows (see fishWindows)
 let FISH_BOX = null, fishBox = null;                               // FISH_BOX: the pinned view, or null for the chart as it is; fishBox: the view of the picks shown
 function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } finally { FISH_BOX = o; } }
 function buildFish() {
+  if (FWIN.i && !FWIN.busy) { const w = FWIN.i; FWIN.i = 0; FWIN.states = null; if (!PLAY?.fish) setTimeout(() => fishWinGo(w), 0); }   // v389: new temps or a pan while on a projected window: work the windows out again and stay on it
   fishBox = FISH_BOX || map.getBounds();
   const o = scoreFish(S.species); if (!o) return;
   S.fishOff = offNow();
@@ -7033,21 +7036,22 @@ async function fcFrame(h, win) {
 }
 // Carry today's temps forward with the forecast currents (backward trajectories, 2-hour steps). The water keeps its
 // temperature; only its position changes. So breaks, eddy edges and warm tongues move; nothing warms or cools.
-function computeDrift(base, frames, H) {
-  const stepDeg = Math.max(base.dlon, (base.nx - 1) * base.dlon / 200);
+// v389: k scales the currents (SSTP picks it per area and lead from how past projections did), t0 = hours from frames[0] to the base
+function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
+  const stepDeg = Math.max(base.dlon, (base.nx - 1) * base.dlon / cells);
   const nx = Math.max(2, Math.round((base.nx - 1) * base.dlon / stepDeg) + 1), ny = Math.max(2, Math.round((base.ny - 1) * base.dlat / stepDeg) + 1);
   const g = { nx, ny, lat0: base.lat0, lon0: base.lon0, dlat: (base.ny - 1) * base.dlat / (ny - 1), dlon: (base.nx - 1) * base.dlon / (nx - 1), v: new Float32Array(nx * ny).fill(NaN) };
   const vel = (la, lo, t) => {
     const f = clamp(t / 6, 0, frames.length - 1), k = Math.min(frames.length - 2, Math.floor(f)), a = f - k, A = frames[k], B = frames[Math.max(k + 1, 0)] || A;
     const u = (1 - a) * sample(A, la, lo, A.u) + a * sample(B, la, lo, B.u), v = (1 - a) * sample(A, la, lo, A.vv) + a * sample(B, la, lo, B.vv);
-    return u === u && v === v ? [v * 3600 / 111320, u * 3600 / (111320 * Math.cos(la * Math.PI / 180))] : null;   // deg per hour
+    return u === u && v === v ? [ks * v * 3600 / 111320, ks * u * 3600 / (111320 * Math.cos(la * Math.PI / 180))] : null;   // deg per hour
   };
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     let la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
     if (sample(base, la, lo) !== sample(base, la, lo)) continue;
-    for (let t = H; t > 0; t -= 2) {
-      const dt = Math.min(2, t), v1 = vel(la, lo, t); if (!v1) break;
-      const v2 = vel(la - v1[0] * dt / 2, lo - v1[1] * dt / 2, t - dt / 2) || v1;
+    if (ks) for (let t = H; t > 0; t -= 2) {
+      const dt = Math.min(2, t), v1 = vel(la, lo, t0 + t); if (!v1) break;
+      const v2 = vel(la - v1[0] * dt / 2, lo - v1[1] * dt / 2, t0 + t - dt / 2) || v1;
       la -= v2[0] * dt; lo -= v2[1] * dt;
     }
     g.v[j * nx + i] = sample(base, la, lo);
@@ -7303,7 +7307,12 @@ function updateDate() {
     // v235: an hour from another day says which day
     const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
     $('dLabel').textContent = innerWidth <= 640 ? (th ? `Temps: ${Date.now() - Date.parse(th) < 20 * 3600e3 ? new Date(th).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' }) : dy(th)}` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
-    $('dNext').disabled = !rOnly; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : 'Next'; $('dLatest').hidden = true; paintPlayBtn(); return;   // v146: the play button says Next 12 h here
+    $('dNext').disabled = !rOnly && S.prod !== 'fish'; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : S.prod === 'fish' ? tx('Where to fish in the next 3 hours') : 'Next'; $('dLatest').hidden = true; paintPlayBtn();   // v146: the play button says Next 12 h here
+    if (S.prod === 'fish' && FWIN.i > 0 && FWIN.states?.[FWIN.i]) {     // v389: a projected 3-hour window
+      const st = FWIN.states[FWIN.i]; $('dLabel').textContent = `${tx('Where to fish')} ${fwHr(st.a)}–${fwHr(st.b)}${innerWidth <= 640 ? '' : ` · ${tx('projected')}`}`;
+      $('dNext').disabled = FWIN.i >= FWIN.states.length - 1; $('dLatest').hidden = false; $('dLatest').textContent = tx('Now'); $('datebar').classList.add('forecast');
+    }
+    return;
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
   if (S.fc > 0) {
@@ -7867,6 +7876,7 @@ const depChange = () => {
 };
 $('depMin').onchange = depChange; $('depMax').onchange = depChange;
 function stepTime(dir) {
+  if (S.prod === 'fish' && !S.date && !S.hour && !(radarOnlyFc() && S.rfH > 0) && (FWIN.i > 0 || dir > 0)) { fishWinStep(dir); return; }   // v389
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   // forecast steps: 6 hours at a time from "now" (no data reload needed for the base chart)
   if (S.prod === 'wx') { S.wxH = clamp(S.wxH + 3 * dir, 0, 165); buildWx(); autoRange(); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
@@ -7907,7 +7917,7 @@ dp.onchange = () => {
   invalidateTimeData(); refresh();
 };
 $('dNext').onclick = () => stepTime(1);
-$('dLatest').onclick = () => { if (S.rfH) { S.rfH = 0; updateDate(); return; } if (S.fc) { S.fc = 0; refresh(); return; } S.date = null; S.hour = null; invalidateTimeData(); refresh(); };
+$('dLatest').onclick = () => { if (S.prod === 'fish' && FWIN.i) { if (PLAY?.fish) playStop(); fishWinShow(0); return; } if (S.rfH) { S.rfH = 0; updateDate(); return; } if (S.fc) { S.fc = 0; refresh(); return; } S.date = null; S.hour = null; invalidateTimeData(); refresh(); };
 
 // Currents source and depth level pickers
 document.querySelectorAll('#curMode button').forEach((b) => {
@@ -10294,11 +10304,11 @@ new Ctl3D().addTo(map);
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 function playStop() {
   if (!PLAY) return; const wasFish = PLAY.fish; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn();
-  if (wasFish && S.prod === 'fish') { buildFish(); renderRaster(); chart.draw(); updateDate(); status(''); }
+  if (wasFish && S.prod === 'fish' && !FWIN.i) { buildFish(); renderRaster(); chart.draw(); updateDate(); status(''); }
 }
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
 function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
-function paintPlayBtn() { try { if (!PLAY) { const fi = S.prod === 'fish', c = !fi && !!compFam(); $('dPlay').title = fi ? 'Play where to fish over the next 12 hours' : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi ? '▶ Next 12 h' : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
+function paintPlayBtn() { try { if (!PLAY) { const fi = S.prod === 'fish', c = !fi && !!compFam(); $('dPlay').title = fi ? 'Play where to fish over the next 24 hours, 3 hours at a time' : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi ? '▶ Next 24 h' : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
 async function playComposite() {
   const fam = compFam(); if (!fam) return;
   const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
@@ -13085,39 +13095,97 @@ function fitRail() {
 }
 addEventListener('resize', () => { clearTimeout(fitRail.t); fitRail.t = setTimeout(fitRail, 150); });
 setTimeout(fitRail, 0); setTimeout(fitRail, 1500);
-// v142: Where to fish, the next 12 hours. Today's water is carried along the NOAA forecast currents (the same drift
-// the Temp forecast uses), the picks are re-scored every 2 hours on it, then played like a movie.
-async function playFish() {
-  const sst0 = S.data.sst, goes0 = S.data.goes; if (!sst0 || S.date) { status('Go to Now first, then play.', true); return; }
-  PLAY = { fish: true, i: 0 }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = 'Stop';
-  status('Working out where to fish for the next 12 hours…');
-  const win = windowFor(0.083, 300), OFF = [0, 2, 4, 6, 8, 10, 12];
-  let frames; try { frames = await Promise.all([0, 6, 12].map((h) => fcFrame(h, win))); } catch (e) { status("The current forecast isn't answering right now. Try again in a minute.", true); playStop(); return; }
-  const states = [], curfc0 = S.data.curfc, box = fishBox, key0 = PN_HOOK.key();
-  const same = () => PN_HOOK.key() === key0;                        // another fish, port, run or filter: stop, the frames are for the old one
+// v142: Where to fish, the next 12 hours, played like a movie. v389 (Tyler: "it could be a 3 hour chunk (where to fish for 3 hour
+// windows for the next 24 hours) ... based on where you think the edges and changes will move", "allow you to tap the forward button
+// to progress through it too"): eight 3-hour windows out to 24 h. For each window the water is moved to the middle of the window
+// by the forecast currents at the strength that has matched the real satellite passes best for this area and lead (SSTP, tuned
+// every ~6 h by sstproj.yml), the hourly temps get the warming or cooling the passes have shown at that time of day, and the
+// picks are re-scored on it. ▶ plays them; › and ‹ step through them; Now goes back.
+const SSTP = { st: null, wait: null,
+  BOX: { obx: [33.5, 37.5, -77, -72.5], ne: [38.5, 41.5, -74.5, -68], sefl: [24.8, 29, -80.6, -77.2], gulf: [26, 30, -90, -84], cr: [8, 11.5, -87, -84], cabo: [21.5, 24.5, -112, -108.5], haw: [18.5, 22.5, -160.5, -154.5], pr: [17.5, 19.2, -68, -64.5] } };
+const loadSstp = () => SSTP.wait ||= fetch(`${ARCH_BASE.replace(/goes\/$/, '')}sstproj/state.json?t=${Math.floor(Date.now() / 36e5)}`).then((r) => (r.ok ? r.json() : null)).then((j) => (SSTP.st = j)).catch(() => null);
+// the current strength and temp change to use at a lead (hours from the temps' own time), here, arriving at UTC hour h
+function sstpFor(L, la, lo, h) {
+  const Ls = clamp(Math.round(L / 3) * 3, 3, 24), def = { k: L <= 6 ? 0.4 : L <= 12 ? 0.25 : L <= 18 ? 0.1 : 0, bias: 0, from: 'default' };
+  const st = SSTP.st; if (!st?.areas) return def;
+  const id = Object.entries(SSTP.BOX).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0], A = id && st.areas[id];
+  const pool = A?.leads?.[Ls] ? [A] : Object.values(st.areas), sum = {};
+  for (const P of pool) for (const [k, c] of Object.entries(P.leads?.[Ls] || {})) { const q = (sum[k] ||= { e: 0, n: 0 }); q.e += c.ec * c.n; q.n += c.n; }
+  const e = Object.entries(sum).filter(([, q]) => q.n >= 2).map(([k, q]) => [+k, q.e / q.n]); if (!e.length) return def;
+  const top = Math.max(...e.map((x) => x[1])), k = e.filter((x) => x[1] >= top - 0.005).map((x) => x[0]).sort((x, y) => x - y)[0];
+  const b = A?.bias?.[`${Ls}@${Math.floor(h / 3) * 3}`];
+  return { k, bias: b && b.n >= 2 ? clamp(b.v, -1.5, 1.5) : 0, from: A?.leads?.[Ls] ? id : 'pooled' };
+}
+// just the part of a grid inside bounds b (rows kept in the grid's own order), so a drift keeps its full detail
+function cropGrid(g, b) {
+  const cl = (x, n) => clamp(x, 0, n - 1), sh = Math.round(((g.lon0 + (g.nx - 1) * g.dlon / 2) - b.getCenter().lng) / 360) * 360;
+  const i0 = cl(Math.floor((b.getWest() + sh - g.lon0) / g.dlon), g.nx), i1 = cl(Math.ceil((b.getEast() + sh - g.lon0) / g.dlon), g.nx);
+  const ja = cl(Math.floor((b.getSouth() - g.lat0) / g.dlat), g.ny), jb = cl(Math.ceil((b.getNorth() - g.lat0) / g.dlat), g.ny), j0 = Math.min(ja, jb), j1 = Math.max(ja, jb);
+  const nx = i1 - i0 + 1, ny = j1 - j0 + 1; if (nx < 3 || ny < 3) return g;
+  const v = new Float32Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = g.v[(j0 + j) * g.nx + i0 + i];
+  return { ...g, nx, ny, lat0: g.lat0 + j0 * g.dlat, lon0: g.lon0 + i0 * g.dlon, v, parts: undefined };
+}
+const fwHr = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(':00', '').replace(' ', '').toLowerCase();
+async function fishWindows() {
+  const key = PN_HOOK.key(), box = fishBox;
+  if (FWIN.states && FWIN.key === key && FWIN.box?.equals?.(box) && Date.now() - FWIN.t < 20 * 60e3) return FWIN.states;
+  const sst0 = S.data.sst, goes0 = S.data.goes; if (!sst0 || S.date) throw new Error('now');
+  const win = windowFor(0.083, 300), now = Date.now(), fb = Date.parse(fcTime(0)), tg = Date.parse(goes0?.times?.slice(-1)[0] || '') || now;
+  const [frames] = await Promise.all([Promise.all([0, 6, 12, 18, 24, 30].map((h) => fcFrame(h, win))), loadSstp()]);
+  const c = box.getCenter(), states = [], curfc0 = S.data.curfc, start = Math.floor(now / 36e5) * 36e5, pb = box.pad(0.25);
+  const sstC = cropGrid(sst0, pb), goesC = goes0 && cropGrid(goes0, pb), cells = (g) => Math.min(g.nx, 360);
+  FWIN.busy = true;
   try {
-    for (const o of OFF) {
-      if (!PLAY?.fish || S.prod !== 'fish' || !same()) break;
-      if (o) { S.fc = o; S.data.curfc = frames[Math.min(2, Math.round(o / 6))]; S.data.sst = computeDrift(sst0, frames, o); S.data.goes = goes0 ? computeDrift(goes0, frames, o) : goes0; }
+    for (let w = 0; w < 8; w++) {
+      if (S.prod !== 'fish' || PN_HOOK.key() !== key) throw new Error('moved');
+      const a = w ? start + w * 3 * 36e5 : now, b = start + (w + 1) * 3 * 36e5, mid = w ? (a + b) / 2 : now, info = {};
+      if (w) {
+        const Lg = (mid - tg) / 36e5, Ls = (mid - now) / 36e5, pg = sstpFor(Lg, c.lat, c.lng, new Date(mid).getUTCHours()), ps = sstpFor(Ls, c.lat, c.lng, new Date(mid).getUTCHours());
+        S.fc = Math.round(Ls); S.data.curfc = frames[clamp(Math.round(Ls / 6), 0, frames.length - 1)];
+        S.data.sst = computeDrift(sstC, frames, Ls, ps.k, (now - fb) / 36e5, cells(sstC));
+        if (goes0) { const g = computeDrift(goesC, frames, Lg, pg.k, (tg - fb) / 36e5, cells(goesC)); if (pg.bias) g.v = g.v.map((x) => x + pg.bias); S.data.goes = { ...g, times: [new Date(mid).toISOString()] }; }
+        Object.assign(info, { k: pg.k, bias: pg.bias, from: pg.from });
+      }
       inBox(box, () => { buildFish(); if (S.mix) { const m = S.mix === 'set' ? comboNow([...scoreEach(fishPool('set'))], box) : mergeFish([...scoreEach(fishPool(S.mix))]); if (m) putFish(m); }
-      else if (S.meat && meatable()) { MEAT.key = ''; MEAT.list = meatPeaks([...scoreEach(fishPool('meat'))].map(({ k, o }) => ({ k, v: o.fishGrid.v, g: o.fishGrid }))); meatApply(); } });   // v254: scored on this hour's water too
-      states.push({ o, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, info: S.fishInfo });
+        else if (S.meat && meatable()) { MEAT.key = ''; MEAT.list = meatPeaks([...scoreEach(fishPool('meat'))].map(({ k, o }) => ({ k, v: o.fishGrid.v, g: o.fishGrid }))); meatApply(); } });
+      states.push({ a, b, info, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, Info: S.fishInfo });
       S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0;
-      status(`Working out where to fish for the next 12 hours… ${states.length} of ${OFF.length}`);
+      status(tx('Working out where to fish for the next 24 hours… {n} of {m}', { n: w + 1, m: 8 }));
       await new Promise((r) => setTimeout(r, 0));
     }
-  } finally { S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0; }
-  if (!PLAY?.fish || S.prod !== 'fish' || !states.length || !same()) { if (PLAY?.fish) playStop(); return; }
-  const hr = (o) => new Date(Date.now() + o * 3600e3).toLocaleTimeString('en-US', { hour: 'numeric' });
+  } finally { S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.curfc = curfc0; FWIN.busy = false; }
+  Object.assign(FWIN, { states, key, box, t: Date.now() });
+  return states;
+}
+function fishWinShow(i) {
+  const L = FWIN.states; if (!L?.[i]) return;
+  FWIN.i = i; const st = L[i];
+  S.data.fish = st.fish; S.fishSpots = st.spots; S.fishT = st.T; S.fishCur = st.cur; S.fishX = st.X; S.fishInfo = st.Info;
+  renderSpots(); renderRaster(); chart.draw(); updateDate(); drawLegend(); PN_HOOK.paint?.();
+  const top = st.spots?.[0];
+  status(i ? tx('{a}–{b}: the water moved ahead with the forecast currents and the picks re-scored on it.{t} A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b), t: top ? ` ${tx('Top pick {s}/100.', { s: top.score })}` : '' }) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.'));
+}
+const fishWinStep = (dir) => fishWinGo(clamp(FWIN.i + dir, 0, 7));
+async function fishWinGo(want) {
+  if (PLAY?.fish) { clearTimeout(PLAY.t); PLAY.paused = true; }
+  if (want === 0) { if (FWIN.states) fishWinShow(0); else { FWIN.i = 0; updateDate(); } return; }
+  if (FWIN.busy) return;
+  try { if (!FWIN.states || FWIN.key !== PN_HOOK.key() || !FWIN.box?.equals?.(fishBox)) status(tx('Working out where to fish for the next 24 hours…')); await fishWindows(); }
+  catch (e) { if (e.message !== 'moved') status(e.message === 'now' ? tx('Go to Now first.') : tx("The current forecast isn't answering right now. Try again in a minute."), true); return; }
+  fishWinShow(Math.min(want, FWIN.states.length - 1));
+}
+async function playFish() {
+  if (!S.data.sst || S.date) { status('Go to Now first, then play.', true); return; }
+  PLAY = { fish: true, i: 0 }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = 'Stop';
+  status(tx('Working out where to fish for the next 24 hours…'));
+  try { await fishWindows(); } catch (e) { if (e.message !== 'moved') status(tx("The current forecast isn't answering right now. Try again in a minute."), true); playStop(); return; }
+  if (!PLAY?.fish || S.prod !== 'fish') return;
+  PLAY.i = FWIN.i;
   const step = () => {
-    if (!PLAY?.fish || S.prod !== 'fish' || !same()) { playStop(); return; }
-    const st = states[PLAY.i];
-    S.data.fish = st.fish; S.fishSpots = st.spots; S.fishT = st.T; S.fishCur = st.cur; S.fishX = st.X; S.fishInfo = st.info;
-    renderSpots(); renderRaster(); chart.draw();
-    $('dLabel').textContent = st.o ? `Where to fish +${st.o} h · ${hr(st.o)}` : `Where to fish · now`;
-    status(st.o ? `+${st.o} h (${hr(st.o)}): today's water moved by the forecast currents, picks re-scored. Tap ■ to stop.` : 'Now. Then every 2 hours out to 12, as the forecast currents move the water.');
-    PLAY.i = (PLAY.i + 1) % states.length;
-    PLAY.t = setTimeout(step, PLAY.i === 0 ? 2600 : 1600);
+    if (!PLAY?.fish || S.prod !== 'fish' || PLAY.paused) return;
+    if (PN_HOOK.key() !== FWIN.key) { playStop(); return; }
+    fishWinShow(PLAY.i); PLAY.i = (PLAY.i + 1) % FWIN.states.length;
+    PLAY.t = setTimeout(step, PLAY.i === 0 ? 2600 : 1800);
   };
   step();
 }
