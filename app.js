@@ -7276,6 +7276,7 @@ async function refresh() {
     else if (gg?.subst) status(`NASA hasn't published MUR cloud-free for ${new Date(S.date + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} yet (it runs 1-3 days behind), so this is NOAA's ${gg.subst} cloud-free for that day.`);
     else if (ask) status(fishy ? `Daily water temp for ${md(ask.asked)} isn't out yet, so this uses ${md(ask.date)}.` : `${md(ask.asked)} isn't out yet for this layer, so this is ${md(ask.date)}.`);
     else if (S.fc > 0 && p.sst) status(`Today's temps moved ${S.fc} h by the forecast currents: breaks and eddy edges shift; the water itself doesn't warm or cool here.`);
+    else if (S.fc > 0 && S.prod === 'chl') status(tx('Pink dashed line: where the color edge was when the satellite passed. Watch the color move off it.'));   // v394: not the currents note
     else if (S.fc > 0) status('Ocean-model current forecast (Copernicus, 9 km). HF radar and satellite only show now.');
     else if (gg?.comp && p.family) status(`${gg.comp}-day composite: ${gg.looks} satellite looks stacked, ${gg.coverPct}% of the area covered${gg.noPolar && p.family === 'sst' ? " (GOES only: NOAA's polar-pass server didn't answer)" : ''}. ${p.family === 'sst' ? 'Each spot shows the warm end of its clear readings (clouds read cold).' : 'Each spot is the average of its clear readings.'}`);
     else if (p.hourly && hourNote()) { /* v364: says which part is the daily map */ }
@@ -10433,14 +10434,23 @@ $('dPlay').onclick = () => (PLAY ? playStop() : S.prod === 'fish' ? playFish() :
 // jump to the Hourly temps loop (or cycle the composites); it now loops the projected color, Now -> +24 h, 3 h a step.
 function chlPlayable() { return S.prod === 'chl' && !S.date && !S.hour; }
 async function playChl() {
+  // v394 (Tyler: "when I press the play button it looks like it's spazzing out"): each frame used to be a full refresh()
+  // (a "Loading…" toast, the color bar re-fitting so every color shifted, the currents notice popping back). Now each
+  // projected frame is worked out once, kept, and swapped in with only a redraw; the color bar stays put the whole loop.
   status(tx('Pink dashed line: where the color edge was when the satellite passed. Watch the color move off it.'));
-  PLAY = { chl: true }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = tx('Stop');
+  PLAY = { chl: true, cache: {}, box: map.getBounds() }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = tx('Stop');
   const step = async () => {
     if (!PLAY?.chl || !chlPlayable()) { if (PLAY?.chl) playStop(); return; }
-    S.fc = S.fc >= FC_MAX.chl ? 0 : S.fc + 3;
-    try { await refresh(); } catch (e) { playStop(); return; }
+    if (!PLAY.box.equals(map.getBounds())) { PLAY.cache = {}; PLAY.box = map.getBounds(); }   // moved the chart: work the frames out again here
+    const fc = S.fc >= FC_MAX.chl ? 0 : S.fc + 3, t0 = performance.now();
+    try {
+      if (fc && !PLAY.cache[fc]) { S.fc = fc; await applyForecast(); if (!PLAY?.chl) return; PLAY.cache[fc] = { drift: S.data.drift, curfc: S.data.curfc }; }
+      S.fc = fc; S.data.drift = fc ? PLAY.cache[fc].drift : null; S.data.curfc = fc ? PLAY.cache[fc].curfc : null;
+      renderRaster(); drawLegend(); chart.draw(); updateDate();
+    } catch (e) { console.warn('color play', e); playStop(); return; }
     if (!PLAY?.chl) return;
-    PLAY.t = setTimeout(step, S.fc === 0 ? 2600 : S.fc >= FC_MAX.chl ? 2600 : 1400);
+    const hold = fc === 0 || fc >= FC_MAX.chl ? 2200 : 1100;
+    PLAY.t = setTimeout(step, Math.max(150, hold - (performance.now() - t0)));   // even pacing whether the frame was new or kept
   };
   step();
 }
