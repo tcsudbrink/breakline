@@ -2957,7 +2957,7 @@ function drawLegend() {
   const p = PRODUCTS[S.prod], g = PG(); let rng = S.range[S.prod];
   let when = '';
   if ((p.hourly || S.prod === 'fish' || S.prod === 'ana') && g?.times?.length) when = `${S.prod === 'fish' || S.prod === 'ana' ? 'Now · temps ' : ''}${niceHour(g.times[g.times.length - 1])}`;
-  if (S.prod === 'fish' && FWIN.i && FWIN.states?.[FWIN.i]) { const st = FWIN.states[FWIN.i]; when = `${tx('Projected')} ${fwHr(st.a)}–${fwHr(st.b)}`; }   // v389
+  if (fwOn() && FWIN.i && FWIN.states?.[FWIN.i]) { const st = FWIN.states[FWIN.i]; when = `${tx('Projected')} ${fwHr(st.a)}–${fwHr(st.b)}`; }   // v389
   else if (g?.comp && p.family) when = `${g.comp === 1 ? '24 h' : `${g.comp} days`} to ${niceHour(g.times[0])} · ${g.looks} looks`;
   else if (g?.date) when = g.baseDate ? `${nice(g.date)} · gaps from ${nice(g.baseDate).replace(/^\w+, /, '')}` : nice(g.date);
   if (S.fc > 0) when = `${niceHour(fcTime(S.fc))} (+${S.fc} h forecast)`;
@@ -4532,6 +4532,7 @@ function inSwap(key) {
 function putFish(o) { S.data.fish = o.fishGrid; S.fishT = o.fishT; S.fishCur = o.fishCur; S.fishX = o.fishX; S.fishInfo = o.fishInfo; S.fishSpots = o.fishSpots; S.fishSea = o.fishSea; }
 // v254: scoring several fish takes a second or two, and each one is cut to the chart's view. Pinning the view keeps them all on
 // one grid when the chart moves meanwhile (a pan, or the zoom to the new spots); it used to drop the mahi/tuna/wahoo ranking then.
+const fwOn = () => S.prod === 'fish' || S.prod === 'ana';   // v395: Analysis steps through the same 3-hour windows
 var FWIN = { i: 0, states: null, key: '', t: 0, busy: false, box: null };   // v389: the 3-hour Where to fish windows (see fishWindows)
 let FISH_BOX = null, fishBox = null;                               // FISH_BOX: the pinned view, or null for the chart as it is; fishBox: the view of the picks shown
 function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } finally { FISH_BOX = o; } }
@@ -6300,7 +6301,9 @@ function renderAnalysis() {
   const pos = (la, lo) => `<span class="ll" data-ll="${la},${lo}">${posTxt(la, lo)}</span>`;
   const f1 = (x) => (x === x ? x.toFixed(1) : '?');
   const h = [];
-  h.push(`<p class="hint">As of ${A.asOf}. ${S.date ? `Water temp is the daily cloud-free map${S.data.sst?.date ? ` from ${nice(S.data.sst.date)}` : ''}.` : `Water temp is hourly GOES where it's clear (${S.fishInfo?.hourlyPct ?? 0}% of the area), daily cloud-free elsewhere.`} Covers what's on your screen.</p>`);
+  const fw = FWIN.i > 0 && FWIN.states?.[FWIN.i];   // v395: a projected 3-hour window
+  if (fw) h.push(`<p class="hint">${esc(tx('Projected for {a}–{b}: today\'s temps and color carried ahead by the forecast currents, at the strength past projections here say works best. The breaks, color edges and warm water below are read off that projected water. A projection, not a reading.', { a: fwHr(fw.a), b: fwHr(fw.b) }))} ${tx('Covers what\'s on your screen.')}</p>`);
+  else h.push(`<p class="hint">As of ${A.asOf}. ${S.date ? `Water temp is the daily cloud-free map${S.data.sst?.date ? ` from ${nice(S.data.sst.date)}` : ''}.` : `Water temp is hourly GOES where it's clear (${S.fishInfo?.hourlyPct ?? 0}% of the area), daily cloud-free elsewhere.`} Covers what's on your screen.</p>`);
   // The big picture
   const big = [];
   if (A.temps) big.push(`Surface water on the chart runs ${f1(A.temps.lo)} to ${f1(A.temps.hi)}°F, middle of the pack ${f1(A.temps.mid)}°F.`);
@@ -7345,9 +7348,9 @@ function updateDate() {
     // v235: an hour from another day says which day
     const t = (iso) => (dy(iso) === dy(Date.now()) ? '' : `${dy(iso)}, `) + new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
     $('dLabel').textContent = innerWidth <= 640 ? (th ? `Temps: ${Date.now() - Date.parse(th) < 20 * 3600e3 ? new Date(th).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' }) : dy(th)}` : 'Daily temps') : `Now · temps ${th ? t(th) : 'daily'}${tc ? ` · current ${t(tc)}` : ''} ET`;
-    $('dNext').disabled = !rOnly && S.prod !== 'fish'; $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : S.prod === 'fish' ? tx('Where to fish in the next 3 hours') : 'Next'; $('dLatest').hidden = true; paintPlayBtn();   // v146: the play button says Next 12 h here
-    if (S.prod === 'fish' && FWIN.i > 0 && FWIN.states?.[FWIN.i]) {     // v389: a projected 3-hour window
-      const st = FWIN.states[FWIN.i]; $('dLabel').textContent = `${tx('Where to fish')} ${fwHr(st.a)}–${fwHr(st.b)}${innerWidth <= 640 ? '' : ` · ${tx('projected')}`}`;
+    $('dNext').disabled = !rOnly && !fwOn(); $('dNext').title = rOnly ? 'Radar forecast: step ahead 1 hour' : S.prod === 'fish' ? tx('Where to fish in the next 3 hours') : S.prod === 'ana' ? tx('Analysis in the next 3 hours') : 'Next'; $('dLatest').hidden = true; paintPlayBtn();   // v146: the play button says Next 12 h here
+    if (fwOn() && FWIN.i > 0 && FWIN.states?.[FWIN.i]) {     // v389: a projected 3-hour window (v395: Analysis too)
+      const st = FWIN.states[FWIN.i]; $('dLabel').textContent = `${tx(S.prod === 'ana' ? 'Analysis' : 'Where to fish')} ${fwHr(st.a)}–${fwHr(st.b)}${innerWidth <= 640 ? '' : ` · ${tx('projected')}`}`;
       $('dNext').disabled = FWIN.i >= FWIN.states.length - 1; $('dLatest').hidden = false; $('dLatest').textContent = tx('Now'); $('datebar').classList.add('forecast');
     }
     return;
@@ -7914,7 +7917,7 @@ const depChange = () => {
 };
 $('depMin').onchange = depChange; $('depMax').onchange = depChange;
 function stepTime(dir) {
-  if (S.prod === 'fish' && !S.date && !S.hour && !(radarOnlyFc() && S.rfH > 0) && (FWIN.i > 0 || dir > 0)) { fishWinStep(dir); return; }   // v389
+  if (fwOn() && !S.date && !S.hour && !(radarOnlyFc() && S.rfH > 0) && (FWIN.i > 0 || dir > 0)) { fishWinStep(dir); return; }   // v389; v395 Analysis too
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   // forecast steps: 6 hours at a time from "now" (no data reload needed for the base chart)
   if (S.prod === 'wx') { S.wxH = clamp(S.wxH + 3 * dir, 0, 165); buildWx(); autoRange(); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
@@ -7955,7 +7958,7 @@ dp.onchange = () => {
   invalidateTimeData(); refresh();
 };
 $('dNext').onclick = () => stepTime(1);
-$('dLatest').onclick = () => { if (S.prod === 'fish' && FWIN.i) { if (PLAY?.fish) playStop(); fishWinShow(0); return; } if (S.rfH) { S.rfH = 0; updateDate(); return; } if (S.fc) { S.fc = 0; refresh(); return; } S.date = null; S.hour = null; invalidateTimeData(); refresh(); };
+$('dLatest').onclick = () => { if (fwOn() && FWIN.i) { if (PLAY?.fish) playStop(); fishWinShow(0); return; } if (S.rfH) { S.rfH = 0; updateDate(); return; } if (S.fc) { S.fc = 0; refresh(); return; } S.date = null; S.hour = null; invalidateTimeData(); refresh(); };
 
 // Currents source and depth level pickers
 document.querySelectorAll('#curMode button').forEach((b) => {
@@ -10342,11 +10345,11 @@ new Ctl3D().addTo(map);
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 function playStop() {
   if (!PLAY) return; const wasFish = PLAY.fish; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn();
-  if (wasFish && S.prod === 'fish' && !FWIN.i) { buildFish(); renderRaster(); chart.draw(); updateDate(); status(''); }
+  if (wasFish && fwOn() && !FWIN.i) { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); chart.draw(); updateDate(); status(''); }
 }
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
 function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
-function paintPlayBtn() { try { if (!PLAY) { const fi = S.prod === 'fish', ch = !fi && chlPlayable(), c = !fi && !ch && !!compFam(); $('dPlay').title = fi ? 'Play where to fish over the next 24 hours, 3 hours at a time' : ch ? tx('Play the projected color over the next 24 hours, 3 hours at a time') : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi || ch ? tx('▶ Next 24 h') : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || ch || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
+function paintPlayBtn() { try { if (!PLAY) { const fi = fwOn(), ch = !fi && chlPlayable(), c = !fi && !ch && !!compFam(); $('dPlay').title = fi ? (S.prod === 'ana' ? tx('Play the analysis over the next 24 hours, 3 hours at a time') : 'Play where to fish over the next 24 hours, 3 hours at a time') : ch ? tx('Play the projected color over the next 24 hours, 3 hours at a time') : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi || ch ? tx('▶ Next 24 h') : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || ch || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
 async function playComposite() {
   const fam = compFam(); if (!fam) return;
   const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
@@ -10429,7 +10432,7 @@ $('photoSat').value = S.ov.photoSat || 'n20';
 $('photoSat').onchange = () => { S.ov.photoSat = $('photoSat').value; store.set('ov', S.ov); syncPhoto(); };
 $('radarPlay').onclick = radarPlay;
 $('dRad6').onclick = () => radarAhead(6);
-$('dPlay').onclick = () => (PLAY ? playStop() : S.prod === 'fish' ? playFish() : chlPlayable() ? playChl() : compFam() ? playComposite() : playHourly());
+$('dPlay').onclick = () => (PLAY ? playStop() : fwOn() ? playFish() : chlPlayable() ? playChl() : compFam() ? playComposite() : playHourly());
 // v393 (Tyler: "I tried to loop through future chlorophyll and I couldn't see it"): on Color at the newest map, ▶ used to
 // jump to the Hourly temps loop (or cycle the composites); it now loops the projected color, Now -> +24 h, 3 h a step.
 function chlPlayable() { return S.prod === 'chl' && !S.date && !S.hour; }
@@ -13213,7 +13216,7 @@ async function fishWindows() {
   FWIN.busy = true;
   try {
     for (let w = 0; w < 8; w++) {
-      if (S.prod !== 'fish' || PN_HOOK.key() !== key) throw new Error('moved');
+      if (!fwOn() || PN_HOOK.key() !== key) throw new Error('moved');
       const a = w ? start + w * 3 * 36e5 : now, b = start + (w + 1) * 3 * 36e5, mid = w ? (a + b) / 2 : now, info = {};
       if (w) {
         const Lg = (mid - tg) / 36e5, Ls = (mid - now) / 36e5, pg = sstpFor(Lg, c.lat, c.lng, new Date(mid).getUTCHours()), ps = sstpFor(Ls, c.lat, c.lng, new Date(mid).getUTCHours());
@@ -13227,7 +13230,7 @@ async function fishWindows() {
       }
       inBox(box, () => { buildFish(); if (S.mix) { const m = S.mix === 'set' ? comboNow([...scoreEach(fishPool('set'))], box) : mergeFish([...scoreEach(fishPool(S.mix))]); if (m) putFish(m); }
         else if (S.meat && meatable()) { MEAT.key = ''; MEAT.list = meatPeaks([...scoreEach(fishPool('meat'))].map(({ k, o }) => ({ k, v: o.fishGrid.v, g: o.fishGrid }))); meatApply(); } });
-      states.push({ a, b, info, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, Info: S.fishInfo });
+      states.push({ a, b, info, fish: S.data.fish, spots: S.fishSpots, T: S.fishT, cur: S.fishCur, X: S.fishX, Info: S.fishInfo, chl: w ? S.data.chl : null });   // chl: the projected colour, for Analysis
       S.fc = 0; S.data.sst = sst0; S.data.goes = goes0; S.data.chl = chl0; S.data.curfc = curfc0;
       status(tx('Working out where to fish for the next 24 hours… {n} of {m}', { n: w + 1, m: 8 }));
       await new Promise((r) => setTimeout(r, 0));
@@ -13240,8 +13243,11 @@ function fishWinShow(i, again) {
   const L = FWIN.states; if (!L?.[i]) return;
   FWIN.i = i; const st = L[i]; if (!again) FWIN.hold = Date.now() + 2500;
   S.data.fish = st.fish; S.fishSpots = st.spots; S.fishT = st.T; S.fishCur = st.cur; S.fishX = st.X; S.fishInfo = st.Info;
+  // v395: Analysis reads this window's projected temps (fishT) and, for the colour edges, its projected colour
+  if (S.prod === 'ana') { const c0 = S.data.chl; if (st.chl) S.data.chl = st.chl; try { buildAnalysis(); } finally { S.data.chl = c0; } renderAnalysis(); }
   renderSpots(); renderRaster(); chart.draw(); updateDate(); drawLegend(); PN_HOOK.paint?.();
   const top = st.spots?.[0];
+  if (S.prod === 'ana') { status(i ? tx('{a}–{b}: the temps and color moved ahead with the forecast currents; breaks, edges and warm water re-read on them. A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b) }) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.')); return; }
   status(i ? tx('{a}–{b}: the water moved ahead with the forecast currents and the picks re-scored on it.{t} A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b), t: top ? ` ${tx('Top pick {s}/100.', { s: top.score })}` : '' }) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.'));
 }
 const fishWinStep = (dir) => fishWinGo(clamp(FWIN.i + dir, 0, 7));
@@ -13258,10 +13264,10 @@ async function playFish() {
   PLAY = { fish: true, i: 0 }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = 'Stop';
   status(tx('Working out where to fish for the next 24 hours…'));
   try { await fishWindows(); } catch (e) { if (e.message !== 'moved') status(tx("The current forecast isn't answering right now. Try again in a minute."), true); playStop(); return; }
-  if (!PLAY?.fish || S.prod !== 'fish') return;
+  if (!PLAY?.fish || !fwOn()) return;
   PLAY.i = FWIN.i;
   const step = () => {
-    if (!PLAY?.fish || S.prod !== 'fish' || PLAY.paused) return;
+    if (!PLAY?.fish || !fwOn() || PLAY.paused) return;
     if (PN_HOOK.key() !== FWIN.key) { playStop(); return; }
     fishWinShow(PLAY.i); PLAY.i = (PLAY.i + 1) % FWIN.states.length;
     PLAY.t = setTimeout(step, PLAY.i === 0 ? 2600 : 1800);
