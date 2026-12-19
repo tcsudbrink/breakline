@@ -1291,3 +1291,8 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 /* v368: each fish's own top spots, under the all-around list */
 #spotList li.own-head { cursor: default; padding-bottom: 0; } #spotList li.own { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 8px; cursor: default; }
 #spotList li.own .cb-tag { min-width: 96px; } #spotList li.own button { border: 1px solid var(--c); background: transparent; color: var(--text); border-radius: 12px; padding: 3px 9px; font: inherit; font-size: 0.8rem; cursor: pointer; } #spotList li.own button:hover { background: rgba(255,255,255,.08); }
+/* v388: the day's trend on a Where to fish pick */
+.pp-trend { margin: 6px 0 4px; padding: 6px 8px; border-radius: 8px; background: rgba(53, 194, 255, .07); border: 1px solid rgba(53, 194, 255, .18); }
+.pp-trend .pt-h { font-size: 12.5px; margin-bottom: 2px; }
+.pp-trend svg { display: block; margin: 2px 0; }
+.pp-trend .hint { font-size: 11px; }

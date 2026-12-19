@@ -6910,6 +6910,88 @@ async function spotForecast(lat, lon) {
   }
   return `${wxGraph(t, w.hourly, m?.hourly)}<table class="wxt"><tr><th></th><th>Time</th><th>Wind kt</th><th>Seas</th><th>Rain</th></tr>${rows}</table><div class="hint">Green: under 15 kt and 4 ft. Rain = inches over the next 3 h. ${w.hourly.wind_gusts_10m.some((x) => x != null) ? 'NOAA GFS wind, gusts (g) and rain, ECMWF seas, every 3 h.' : 'NOAA GFS wind (every 3 h, smoothed to hourly) and WaveWatch III seas.'}</div>`;
 }
+// v388 (Tyler: "On the where to fish feature, we should show how that trends over the course of the day ... project if conditions
+// get better or worse at a spot over the course of the day to come"). Hour by hour, from now to dark (or tomorrow's daylight once
+// it's evening), the pick's score times three things that change during the day:
+//  - the water: offshore, the hot-spot score of the water that will be sitting on the spot, carried by the forecast currents at a
+//    quarter strength (a reader at Oregon Inlet tested projecting GOES temps forward hour by hour: RTOFS currents x0.25 matched
+//    the next passes best; full strength overshoots). Bottom fish count it a third as much; inshore spots not at all.
+//  - fishable weather: wind and seas at the spot (the same forecast as Weather).
+//  - the bite: first and last light, solunar periods and moving tide, the same 15-minute rating as Best times.
+const CUR_ADV = 0.25;
+async function pickTrend(s, spk, box) {
+  const sp = SPECIES[spk] || {}, ins = !!sp.inshore, now = Date.now();
+  const [T, P] = await Promise.all([tidesFor(s.lat, s.lon), nwPoint(s.lat, s.lon).catch(() => null)]);
+  const nl = new Date(now + T.off), day0 = Date.UTC(nl.getUTCFullYear(), nl.getUTCMonth(), nl.getUTCDate()) - T.off;
+  const sum = (t0) => Solunar.summary(t0, s.lat, s.lon, T.turns), ev = (S0, k) => S0.events.find((x) => x.k === k)?.t;
+  let S0 = sum(day0), rise = ev(S0, 'sunrise'), set = ev(S0, 'sunset'), tom = false;
+  if (!set || now > set - 3600e3) { S0 = sum(day0 + 864e5); rise = ev(S0, 'sunrise'); set = ev(S0, 'sunset'); tom = true; }
+  if (!rise || !set) return box.remove();
+  const a = tom ? Math.floor((rise - 3600e3) / 3600e3) * 3600e3 : Math.ceil(now / 3600e3) * 3600e3, b = set + 3600e3, hrs = [];
+  for (let t = a; t <= b; t += 3600e3) hrs.push(t);
+  if (hrs.length < 3) return box.remove();
+  // the bite, as in Best times
+  const turns = T.turns.slice().sort((x, y) => x.t - y.t);
+  const bite = (m) => {
+    let v = 0; const why = [];
+    if (m > rise - 45 * 60e3 && m < rise + 90 * 60e3) { v += 2; why.push('first light'); } else if (m > set - 90 * 60e3 && m < set + 45 * 60e3) { v += 2; why.push('last light'); } else if (m < rise || m > set) v -= 1;
+    const w = S0.windows.find((x) => m >= x.a && m <= x.b); if (w) { v += w.kind === 'major' ? 2 : 1; why.push(`${w.kind} solunar`); }
+    const pv = turns.filter((x) => x.t <= m).pop(), nx = turns.find((x) => x.t > m);
+    if (pv && nx && m - pv.t >= 45 * 60e3 && nx.t - m >= 30 * 60e3) { v += ins ? 1.5 : 0.5; why.push(pv.k === 'low' ? 'incoming tide' : 'outgoing tide'); } else if (pv || nx) why.push('slack tide');
+    return { f: clamp(0.92 + 0.04 * v, 0.85, 1.08), why };
+  };
+  // fishable weather
+  const wx = (t) => {
+    if (!P?.hours?.length) return { f: 1 }; let i = 0; while (i + 1 < P.hours.length && P.hours[i + 1] <= t) i++;
+    const kt = P.ws[i], ft = P.wh?.[i] != null ? P.wh[i] * 3.28084 : null; if (kt == null) return { f: 1 };
+    const f = ins ? (kt < 15 ? 1 : kt <= 20 ? 0.88 : 0.72) : kt < 15 && (ft == null || ft < 4) ? 1 : kt <= 20 && (ft == null || ft <= 6) ? 0.85 : 0.65;
+    return { f, kt, ft };
+  };
+  // the water drifting over the spot
+  let water = () => 1;
+  const G = S.data.fish, here = G ? sample(G, s.lat, s.lon) : NaN, wW = ins ? 0 : sp.bottom ? 0.33 : 1;
+  if (wW && here > 0) try {
+    const frames = await Promise.all([0, 6, 12, 18, 24].map((h) => fcFrame(h, windowFor(0.083, 300))));
+    const t0 = Date.parse(frames[0].time), vel = makeVel(frames), memo = new Map();
+    water = (t) => {
+      const H = Math.max(0, (t - now) / 3600e3); if (H < 0.5) return 1; if (memo.has(t)) return memo.get(t);
+      let la = s.lat, lo = s.lon, ok = true;                    // backward: where the water on the spot at t comes from
+      for (let h = H; h > 0; h -= 1) { const dt = Math.min(1, h), v = vel(la, lo, (now - t0) / 3600e3 + h); if (!v) { ok = false; break; } la -= v[0] * dt * CUR_ADV; lo -= v[1] * dt * CUR_ADV; }
+      const o = ok ? sample(G, la, lo) : NaN, r = o === o ? clamp(o / here, 0.6, 1.2) : 1, f = 1 + wW * (r - 1);
+      memo.set(t, f); return f;
+    };
+  } catch (e) { /* no current forecast: the water part stays flat */ }
+  const pts = hrs.map((t) => { const B = bite(t + 1800e3), W = wx(t), F = water(t); return { t, v: Math.round(clamp(s.score * B.f * W.f * F, 0, 100)), B, W, F }; });
+  // the picture: a line over the hours, the best stretch shaded, dark hours dimmed
+  const hm = (t) => { const d = new Date(t + T.off); const h = d.getUTCHours(); return `${h % 12 || 12}${h >= 12 ? 'p' : 'a'}`; };
+  const top = Math.max(...pts.map((x) => x.v)), lo = Math.min(...pts.map((x) => x.v)), best = pts.filter((x) => x.v >= top - 2);
+  const runs = []; for (const x of best) { const r = runs[runs.length - 1]; if (r && x.t - r.b <= 3600e3) r.b = x.t; else runs.push({ a: x.t, b: x.t }); }
+  const W0 = 300, H0 = 74, L0 = 20, R0 = 8, T0 = 10, B0 = 16, X = (t) => L0 + (t - hrs[0]) / (hrs[hrs.length - 1] - hrs[0]) * (W0 - L0 - R0);
+  const y0 = Math.max(0, Math.floor((lo - 8) / 10) * 10), y1 = Math.min(100, Math.ceil((top + 5) / 10) * 10), Y = (v) => T0 + (1 - (v - y0) / Math.max(10, y1 - y0)) * (H0 - T0 - B0);
+  let svg = '';
+  if (rise > hrs[0]) svg += `<rect x="${L0}" y="${T0}" width="${(X(Math.min(rise, hrs[hrs.length - 1])) - L0).toFixed(1)}" height="${H0 - T0 - B0}" fill="rgba(0,0,0,.25)"/>`;
+  if (set < hrs[hrs.length - 1]) svg += `<rect x="${X(set).toFixed(1)}" y="${T0}" width="${(W0 - R0 - X(set)).toFixed(1)}" height="${H0 - T0 - B0}" fill="rgba(0,0,0,.25)"/>`;
+  for (const r of runs) svg += `<rect x="${(X(r.a) - 4).toFixed(1)}" y="${T0}" width="${(X(r.b) - X(r.a) + 8).toFixed(1)}" height="${H0 - T0 - B0}" fill="rgba(95,212,138,.18)"/>`;
+  svg += `<path d="${pts.map((x, k) => `${k ? 'L' : 'M'}${X(x.t).toFixed(1)},${Y(x.v).toFixed(1)}`).join('')}" fill="none" stroke="#35c2ff" stroke-width="2"/>`;
+  svg += pts.map((x) => `<circle cx="${X(x.t).toFixed(1)}" cy="${Y(x.v).toFixed(1)}" r="${x.v >= top - 2 ? 2.6 : 1.6}" fill="${x.v >= top - 2 ? '#5fd48a' : '#35c2ff'}"/>`).join('');
+  pts.forEach((x, k) => { if (k % 3 === 0 || k === pts.length - 1) svg += `<text x="${X(x.t).toFixed(1)}" y="${H0 - 4}" fill="#9fb3c8" font-size="8.5" text-anchor="middle">${hm(x.t)}</text>`; });
+  svg += `<text x="${L0 - 3}" y="${(Y(y1) + 3).toFixed(1)}" fill="#9fb3c8" font-size="8" text-anchor="end">${y1}</text><text x="${L0 - 3}" y="${(Y(y0) + 1).toFixed(1)}" fill="#9fb3c8" font-size="8" text-anchor="end">${y0}</text>`;
+  // the words: better or worse, the best stretch, and what drives the change
+  const n3 = Math.max(1, Math.floor(pts.length / 3)), avg = (L) => L.reduce((q, x) => q + x.v, 0) / L.length, l = avg(pts.slice(-n3)) - avg(pts.slice(0, n3)), e = 0;
+  const span = (r) => (r.a === r.b ? `${hm(r.a)}` : `${hm(r.a)}–${hm(r.b + 3600e3)}`), bestTxt = runs.slice(0, 2).map(span).join(' and ');
+  const pi = pts.indexOf(best[0]) / (pts.length - 1);
+  const trend = top - lo < 5 ? 'About the same all day' : pi <= 0.25 ? (tom ? 'Best early, then it fades' : 'Best right now, then it fades') : pi >= 0.6 || l - e >= 4 ? 'Getting better as the day goes on' : 'Peaks in the middle of the day';
+  const pk = best[0], why = [];
+  if (pk.B.why.length) why.push(pk.B.why.filter((x) => x !== 'slack tide').join(' + '));
+  const wtx = (x) => (x.W.kt != null ? `${Math.round(x.W.kt)} kt${x.W.ft != null && !ins ? `, ${Math.round(x.W.ft)} ft` : ''}` : 'rougher');
+  const worse = pts.find((x) => x.W.f < pts[0].W.f), calmer = pts.find((x) => x.W.f > pts[0].W.f);
+  if (worse) why.push(`wind and seas build to ${wtx(worse)} by ${hm(worse.t)}`); else if (calmer) why.push(`lays down to ${wtx(calmer)} by ${hm(calmer.t)}`);
+  else if (pts[0].W.f < 1) why.push(`rough all day (${wtx(pts[0])})`);
+  const fd = pts[pts.length - 1].F; if (wW && Math.abs(fd - 1) >= 0.05) why.push(fd > 1 ? 'better water drifts onto the spot later' : 'the best water drifts off the spot later');
+  box.innerHTML = `<div class="pt-h"><b>${tx(tom ? 'Tomorrow' : 'Rest of today')}:</b> ${tx(trend)}. ${tx('Best around {t}', { t: bestTxt })} (${top}).</div>
+    <svg viewBox="0 0 ${W0} ${H0}" width="100%" role="img" aria-label="${esc(tx('Projected score through the day'))}">${svg}</svg>
+    <div class="hint">${why.filter(Boolean).length ? `${esc(why.filter(Boolean).join('; '))}. ` : ''}${tx('A projection: the score with the forecast wind and seas, the tide and light, and the water drifting with the current.')}</div>`;
+}
 // 7-day graph for one spot: wind line, gusts dotted, seas as bars, green bands where it's fishable (under 15 kt and 4 ft)
 function wxGraph(t, wh, mh) {
   const W = 300, H = 120, L = 22, R = 22, T = 14, B = 18, now = Date.now();
@@ -8693,6 +8775,7 @@ function openReading(latlng, title, pick, spot) {
   // a recommended spot is placed just above the stepper first; keep the readout inside the room above it so nothing lands under the bar
   if (pick?.fit) po.maxHeight = Math.max(150, map.latLngToContainerPoint(latlng).y - po.autoPanPaddingTopLeft.y - 56);
   const pop = L.popup(po).setLatLng(latlng).setContent(el);
+  if (pick?.trend) { const tb = el.querySelector('.pp-trend'); if (tb) pick.trend(tb).then(() => { if (el.isConnected) growPop(pop); }).catch((e) => { console.warn('trend', e); tb.remove(); }); }
   const rowEls = ([k, v, info]) => {
     const tr = document.createElement('tr'); tr.dataset.k = k; tr.innerHTML = `<td>${k}</td><td>${v}</td>`;
     if (!info) return [tr];
@@ -10583,7 +10666,8 @@ function hotWhy(s, i, of) {
   return {
     title: s.combo ? `Hot spot ${i + 1} for several fish` : `Hot spot ${i + 1} for ${spc ? spc.label.toLowerCase() : 'fish'}`,
     play: s.d?.steps?.length ? () => WHYP.start(s.combo ? { ...s, score: s.own } : s, spk, i) : null,
-    html: `${s.d?.steps?.length ? `<button type="button" class="ppPlay">▶ ${tx('Play why')}</button>` : ''}<b>${tx('Why go here:')}</b> ${tx('#{i} of {n}, scores <b>{s}/100</b>.', { i: i + 1, n, s: s.score })}<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>${tx('What to do:')}</b> ${tips.join(' ')}`,
+    trend: S.date ? null : (box) => pickTrend(s, spk, box),
+    html: `${s.d?.steps?.length ? `<button type="button" class="ppPlay">▶ ${tx('Play why')}</button>` : ''}<b>${tx('Why go here:')}</b> ${tx('#{i} of {n}, scores <b>{s}/100</b>.', { i: i + 1, n, s: s.score })}${S.date ? '' : `<div class="pp-trend"><span class="hint">${tx('Working out how the day goes…')}</span></div>`}<ul>${pts.map((x) => `<li>${x}</li>`).join('')}</ul> <b>${tx('What to do:')}</b> ${tips.join(' ')}`,
     name: `${spc ? spc.label : 'Hot spot'} ${i + 1} · ${dayTxt()}`,
     note: `Where to fish #${i + 1} for ${spc ? spc.label.toLowerCase() : 'fish'}, ${s.score}/100 on ${dayTxt()}: ${s.why.join(', ')}`,
   };
