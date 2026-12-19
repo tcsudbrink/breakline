@@ -11908,14 +11908,23 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   addEventListener('error', (e) => { if (e.message) onErr(`${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
   addEventListener('unhandledrejection', (e) => onErr(`promise: ${e.reason?.message || e.reason}`));
   for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
+  const hid = [];   // hidden spans [start, end] (end 0 = still hidden), last 20
+  if (document.hidden) hid.push([performance.now(), 0]);
+  addEventListener('visibilitychange', () => {
+    const now = performance.now(), last = hid[hid.length - 1];
+    if (document.hidden) { if (!last || last[1]) { hid.push([now, 0]); if (hid.length > 20) hid.shift(); } } else if (last && !last[1]) last[1] = now;
+  });
+  const hiddenIn = (a, b) => hid.reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y || performance.now()) - Math.max(a, x)), 0);
   const orig = refresh;
   refresh = async function (...a) {   // time every chart load
     // ms = how long the user waited for a picture (the saved copy counts); msg = when the sharp NOAA copy finished.
     // A load the user already panned away from isn't counted (it used to log 20-50 s for pans nobody was waiting on).
+    // v382: time with the page hidden (phone switched to another app) isn't waiting; it logged 585 s in a 4-min session.
     const t = performance.now(), prod = S.prod, my = loading + 1;
     try { return await orig.apply(this, a); } finally {
-      const end = performance.now(), ms = Math.round((drawnAt > t ? drawnAt : end) - t);
-      if (loading === my && ms > 30) log('chart', { prod, ms, msg: `full ${Math.round(end - t)}` });
+      const end = performance.now(), seen = drawnAt > t ? drawnAt : end, off = hiddenIn(t, end);
+      const ms = Math.round(seen - t - hiddenIn(t, seen));
+      if (loading === my && ms > 30) log('chart', { prod, ms, msg: `full ${Math.round(end - t - off)}${off > 1000 ? ` hidden ${Math.round(off / 1000)}s` : ''}` });
     }
   };
   const t0 = Math.round(performance.now());   // page start -> app code running
