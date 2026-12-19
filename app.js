@@ -2063,6 +2063,11 @@ function drawChart(ctx, size) {
     }
   }
 
+  if (S.prod === 'chl' && S.fc > 0 && S.data.drift?.proj && CHL_GHOST.rings.length) {   // v393: where the color edge was at the pass
+    // magenta, not white: the depth lines are white and swallowed it
+    ctx.save(); ctx.setLineDash([8, 6]); ctx.lineWidth = 4.2; ctx.strokeStyle = 'rgba(0,0,0,.6)'; strokeRings(ctx, CHL_GHOST.rings, 60);
+    ctx.lineWidth = 2.4; ctx.strokeStyle = '#ff3ad8'; strokeRings(ctx, CHL_GHOST.rings, 60); ctx.restore();
+  }
   // Altimetry rings: solid = high (warm eddy), dashed = low (cold eddy)
   if ((S.ov.rings || S.prod === 'ana') && S.geo.rings.length) {
     const step = z >= (ana ? 10 : 8) ? 5 : 10;
@@ -7051,8 +7056,9 @@ function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
     const u = (1 - a) * sample(A, la, lo, A.u) + a * sample(B, la, lo, B.u), v = (1 - a) * sample(A, la, lo, A.vv) + a * sample(B, la, lo, B.vv);
     return u === u && v === v ? [ks * v * 3600 / 111320, ks * u * 3600 / (111320 * Math.cos(la * Math.PI / 180))] : null;   // deg per hour
   };
+  const mv = [];   // v393: how far each cell's water came, nm (the label says how much the picture moved)
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    let la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon;
+    let la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon; const la0 = la, lo0 = lo;
     if (sample(base, la, lo) !== sample(base, la, lo)) continue;
     if (ks) for (let t = H; t > 0; t -= 2) {
       const dt = Math.min(2, t), v1 = vel(la, lo, t0 + t); if (!v1) break;
@@ -7060,18 +7066,21 @@ function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
       la -= v2[0] * dt; lo -= v2[1] * dt;
     }
     g.v[j * nx + i] = sample(base, la, lo);
+    if ((i + j) % 3 === 0) mv.push(Math.hypot(la - la0, (lo - lo0) * Math.cos(la0 * Math.PI / 180)) * 60);
   }
-  return { ...g, date: fcTime(H).slice(0, 10), times: [fcTime(H)], drifted: true };
+  mv.sort((a, b) => a - b);
+  return { ...g, date: fcTime(H).slice(0, 10), times: [fcTime(H)], drifted: true, mvMed: mv[mv.length >> 1] || 0, mvMax: mv[Math.floor(mv.length * 0.95)] || 0 };
 }
 // v391: when a colour map was seen: its own time if it has one, else that day's afternoon polar pass (~1:30 PM local)
 const chlPassTime = (g) => { const t = g?.times?.[0]; if (t && !/T12:00:00/.test(t)) return Date.parse(t); const d = String(g?.date || t || '').slice(0, 10); const c = map.getCenter(); return d ? Date.parse(`${d}T13:30:00Z`) - c.lng / 15 * 36e5 : Date.now(); };
+const CHL_GHOST = { key: '', lv: 0, rings: [] };
 async function applyForecast() {
   if (!S.fc) { S.data.curfc = null; S.data.drift = null; return; }
   if (S.prod === 'cur') {
     S.data.curfc = await fcFrame(S.fc, windowFor(0.083, 300));
   } else if ((PRODUCTS[S.prod].sst || S.prod === 'chl') && S.data[S.prod]) {
     const win = windowFor(0.083, 300), hours = [], chl = S.prod === 'chl'; for (let h = 0; h <= S.fc + 6; h += 6) hours.push(h);
-    status(chl ? tx('Projecting where the color will be in {n} h…', { n: S.fc }) : `Forecasting where today's temps will be in ${S.fc} h…`);
+    if (!PLAY?.chl) status(chl ? tx('Projecting where the color will be in {n} h…', { n: S.fc }) : `Forecasting where today's temps will be in ${S.fc} h…`);
     const [frames] = await Promise.all([Promise.all(hours.map((h) => fcFrame(h, win))), loadSstp()]);
     // v391: how hard to push the water comes from the break-line lab (uat/proj_lab.py): full-strength currents put the
     // breaks furthest off; a gentle push (or none) lands closest. Colour uses the lab's colour record (the picture and the
@@ -7087,7 +7096,16 @@ async function applyForecast() {
     const meta = Object.fromEntries(Object.entries(base).filter(([q, x]) => (x == null || typeof x !== 'object') && !['nx', 'ny', 'lat0', 'lon0', 'dlat', 'dlon', '__gid'].includes(q)));
     S.data.drift = { ...meta, ...computeDrift(crop, frames, H, k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360)), k, H, proj: true };
     if (!chl) buildSstGeo(S.data.drift);
-    status('');
+    // v393: the color edge as the satellite saw it, dashed, held still while the projected color moves past it, so the
+    // move shows even when it's a mile or two. The edge = the middle of the color bar (where green turns to blue/yellow).
+    if (chl) {
+      const r = S.range.chl, lv = r ? Math.sqrt(r[0] * r[1]) : 0.5, key = `${gid(base)}|${lv.toFixed(3)}|${crop.nx}x${crop.ny}`;
+      if (CHL_GHOST.key !== key) {
+        const v = Float64Array.from(crop.v, (x) => (x === x && x > 0 ? Math.log10(x) : NaN));
+        CHL_GHOST.key = key; CHL_GHOST.lv = lv; CHL_GHOST.rings = contourRings(crop, meanFill(v), [Math.log10(lv)])[0]?.rings.map((rg) => rg.map(([la, lo2, e]) => [la, lo2, e || sample(crop, la, lo2) !== sample(crop, la, lo2)])) || [];
+      }
+    }
+    if (!PLAY?.chl) status('');
   }
 }
 
@@ -7335,7 +7353,7 @@ function updateDate() {
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
   if (S.fc > 0) {
-    $('dLabel').textContent = S.prod === 'chl' ? `${tx('Projected color')} ${new Date(Date.now() + S.fc * 36e5).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' })} (+${S.fc} h)${innerWidth <= 640 || !S.data.drift?.H ? '' : ` · ${tx('pass {h} h earlier', { h: Math.round(S.data.drift.H) })}`}` : `Forecast ${niceHour(fcTime(S.fc))} (+${S.fc} h)`;
+    $('dLabel').textContent = S.prod === 'chl' ? `${tx('Projected color')} ${new Date(Date.now() + S.fc * 36e5).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' })} (+${S.fc} h)${S.data.drift?.mvMed != null ? ` · ${tx('moved ~{n} nm', { n: S.data.drift.mvMed < 1 ? S.data.drift.mvMed.toFixed(1) : Math.round(S.data.drift.mvMed) })}` : ''}${innerWidth <= 640 || !S.data.drift?.H ? '' : ` · ${tx('pass {h} h earlier', { h: Math.round(S.data.drift.H) })}`}` : `Forecast ${niceHour(fcTime(S.fc))} (+${S.fc} h)`;
     $('dNext').disabled = S.fc >= FC_MAX[S.prod]; $('dLatest').hidden = false; $('dLatest').textContent = 'Now';
     return;
   }
@@ -10327,7 +10345,7 @@ function playStop() {
 }
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
 function compFam() { const f = PRODUCTS[S.prod]?.family; return f && curSrc(f).comp ? f : null; }
-function paintPlayBtn() { try { if (!PLAY) { const fi = S.prod === 'fish', c = !fi && !!compFam(); $('dPlay').title = fi ? 'Play where to fish over the next 24 hours, 3 hours at a time' : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi ? '▶ Next 24 h' : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
+function paintPlayBtn() { try { if (!PLAY) { const fi = S.prod === 'fish', ch = !fi && chlPlayable(), c = !fi && !ch && !!compFam(); $('dPlay').title = fi ? 'Play where to fish over the next 24 hours, 3 hours at a time' : ch ? tx('Play the projected color over the next 24 hours, 3 hours at a time') : c ? 'Play the 1, 3 and 7-day composites' : 'Loop the last 24 hours'; $('dPlay').textContent = fi || ch ? tx('▶ Next 24 h') : c ? '▶ 1/3/7-day' : '▶'; $('dPlay').classList.toggle('wide', fi || ch || c); } else $('dPlay').classList.remove('wide'); } catch (e) { /* before PLAY exists (first paint) */ } }
 async function playComposite() {
   const fam = compFam(); if (!fam) return;
   const keys = ['comp1', 'comp3', 'comp7'], start = S.src[fam];
@@ -10410,7 +10428,22 @@ $('photoSat').value = S.ov.photoSat || 'n20';
 $('photoSat').onchange = () => { S.ov.photoSat = $('photoSat').value; store.set('ov', S.ov); syncPhoto(); };
 $('radarPlay').onclick = radarPlay;
 $('dRad6').onclick = () => radarAhead(6);
-$('dPlay').onclick = () => (PLAY ? playStop() : S.prod === 'fish' ? playFish() : compFam() ? playComposite() : playHourly());
+$('dPlay').onclick = () => (PLAY ? playStop() : S.prod === 'fish' ? playFish() : chlPlayable() ? playChl() : compFam() ? playComposite() : playHourly());
+// v393 (Tyler: "I tried to loop through future chlorophyll and I couldn't see it"): on Color at the newest map, ▶ used to
+// jump to the Hourly temps loop (or cycle the composites); it now loops the projected color, Now -> +24 h, 3 h a step.
+function chlPlayable() { return S.prod === 'chl' && !S.date && !S.hour; }
+async function playChl() {
+  status(tx('Pink dashed line: where the color edge was when the satellite passed. Watch the color move off it.'));
+  PLAY = { chl: true }; $('dPlay').textContent = '■'; $('dPlay').classList.add('playing'); $('dPlay').classList.remove('wide'); $('dPlay').title = tx('Stop');
+  const step = async () => {
+    if (!PLAY?.chl || !chlPlayable()) { if (PLAY?.chl) playStop(); return; }
+    S.fc = S.fc >= FC_MAX.chl ? 0 : S.fc + 3;
+    try { await refresh(); } catch (e) { playStop(); return; }
+    if (!PLAY?.chl) return;
+    PLAY.t = setTimeout(step, S.fc === 0 ? 2600 : S.fc >= FC_MAX.chl ? 2600 : 1400);
+  };
+  step();
+}
 map.on('dragstart', () => { if (PLAY?.fish) playStop(); });
 syncXover(); syncPhoto(); syncRadar(); if (S.ov.flow) setTimeout(syncFlow, 3000);
 
@@ -13156,7 +13189,9 @@ function cropGrid(g, b) {
 }
 const fwHr = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(':00', '').replace(' ', '').toLowerCase();
 // v390: colour projection strength by hours ahead (lab: day-ahead colour lines landed closest at 0.1-0.4 of the currents)
-const chlK = (L, la, lo) => { const p = labPick('chl', L, la, lo); return p && p.n >= 10 ? p.k : sstpFor(L, la, lo, new Date().getUTCHours()).k; };
+// v393: with no colour record yet, borrow the temps' push but never past 0.25: the lab's colour tests (Dec 2026) found holding
+// still or 10% currents closest at 24 h and full strength worst; uncapped, the Gulf Stream carried Florida colour 30-150 nm.
+const chlK = (L, la, lo) => { const p = labPick('chl', L, la, lo); return p && p.n >= 10 ? p.k : Math.min(0.25, sstpFor(L, la, lo, new Date().getUTCHours()).k); };
 async function fishWindows() {
   const key = PN_HOOK.key(), box = fishBox;
   if (FWIN.states && FWIN.key === key && FWIN.box?.equals?.(box) && Date.now() - FWIN.t < 20 * 60e3) return FWIN.states;
