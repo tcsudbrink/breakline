@@ -575,7 +575,7 @@ export const NOTES = [
 },
 {
 "r": "sef",
-"t": "Historically January sailfish bit a mile off the beach in about 30 ft of water on threadfins"
+"t": "Historically, January sailfish bit a mile off the beach in about 30 ft of water on threadfins"
 },
 {
 "r": "sef",
