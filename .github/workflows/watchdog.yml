@@ -11,7 +11,7 @@ on:
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: [watchdog.py, archive.py, .github/workflows/watchdog.yml]
+    paths: [watchdog.py, archive.py, lab_archive.py, .github/workflows/watchdog.yml]
 
 permissions:
   contents: write
@@ -49,6 +49,7 @@ jobs:
         run: |
           python3 -m pip install --quiet pillow numpy || true
           python3 main/archive.py arch
+          python3 main/lab_archive.py arch || echo "lab archive failed"    # v390: full-detail study boxes for the projection lab
       - name: Commit and push
         working-directory: arch
         run: |
