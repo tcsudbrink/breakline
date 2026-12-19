@@ -682,7 +682,7 @@ function hourNote() {
   hourNote.said = t; status(t); return true;
 }
 const PG = () => {
-  if (S.fc > 0 && PRODUCTS[S.prod].sst && S.data.drift) return S.data.drift;
+  if (S.fc > 0 && (PRODUCTS[S.prod].sst || S.prod === 'chl') && S.data.drift) return S.data.drift;
   const g = S.data[S.prod];
   // v329 (Tyler: "Hourly should be exactly what the pass overhead looks like"): the Hourly chart always shows that hour's own
   // pixels, cloud black, never the 24 h fill (the fill stays underneath for the fish only). Classic now only changes the look.
@@ -5122,7 +5122,7 @@ const MIX_LBL = { top: 'Surface action (any fish)', bot: 'Bottom action (any fis
 const MIX = { tok: 0, key: '', run: '', out: null }, ALT = { tok: 0, key: '', run: '', best: undefined };
 const mixOn = () => S.prod === 'fish' && !!S.mix && !PLAY?.fish;
 const fishName = () => (S.mix && S.prod === 'fish' ? MIX_LBL[S.mix] : SPECIES[S.species]?.label || '');
-const onBottom = (k) => !!SPECIES[k].bottom || k === 'amberjack';       // reef and wreck fish, though scored like the others
+const onBottom = (k) => !!SPECIES[k]?.bottom || k === 'amberjack';       // reef and wreck fish, though scored like the others
 // v208: what's usually around by month, and what you mostly can't keep, live in outlook.js (the emails use them too)
 const homeLL = () => { const p = PORTS.find((x) => x[0] === S.home), c = map.getCenter(); return p ? [p[1], p[2]] : [c.lat, c.lng]; };
 const seasonOff = (k) => window.BLOutlook?.offSeason(k, ...homeLL(), S.date || undefined) || null;
@@ -7027,7 +7027,7 @@ function wxGraph(t, wh, mh) {
 }
 
 // ---------- Forecasts: currents (Copernicus ocean model, 6-hourly, ~9 days) + where today's temp features drift ----------
-const FC_MAX = { cur: 168, sst: 72, goes: 72 };   // how far ahead each chart can go (hours)
+const FC_MAX = { cur: 168, sst: 72, goes: 72, chl: 24 };   // how far ahead each chart can go (hours). v391: Color, 3 h at a time
 const fcBase = () => { const d = new Date(); d.setUTCMinutes(0, 0, 0); d.setUTCHours(Math.floor(d.getUTCHours() / 6) * 6); return d; };
 const fcTime = (h) => new Date(fcBase().getTime() + h * 3600e3).toISOString().slice(0, 13) + ':00:00Z';
 const FC_CACHE = new Map();
@@ -7063,17 +7063,31 @@ function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
   }
   return { ...g, date: fcTime(H).slice(0, 10), times: [fcTime(H)], drifted: true };
 }
+// v391: when a colour map was seen: its own time if it has one, else that day's afternoon polar pass (~1:30 PM local)
+const chlPassTime = (g) => { const t = g?.times?.[0]; if (t && !/T12:00:00/.test(t)) return Date.parse(t); const d = String(g?.date || t || '').slice(0, 10); const c = map.getCenter(); return d ? Date.parse(`${d}T13:30:00Z`) - c.lng / 15 * 36e5 : Date.now(); };
 async function applyForecast() {
   if (!S.fc) { S.data.curfc = null; S.data.drift = null; return; }
   if (S.prod === 'cur') {
     S.data.curfc = await fcFrame(S.fc, windowFor(0.083, 300));
-  } else if (PRODUCTS[S.prod].sst && S.data[S.prod]) {
-    const win = windowFor(0.083, 300), hours = []; for (let h = 0; h <= S.fc; h += 6) hours.push(h);
-    status(`Forecasting where today's temps will be in ${S.fc} h…`);
-    const frames = await Promise.all(hours.map((h) => fcFrame(h, win)));
-    S.data.curfc = frames[frames.length - 1];
-    S.data.drift = computeDrift(S.data[S.prod], frames, S.fc);
-    buildSstGeo(S.data.drift);
+  } else if ((PRODUCTS[S.prod].sst || S.prod === 'chl') && S.data[S.prod]) {
+    const win = windowFor(0.083, 300), hours = [], chl = S.prod === 'chl'; for (let h = 0; h <= S.fc + 6; h += 6) hours.push(h);
+    status(chl ? tx('Projecting where the color will be in {n} h…', { n: S.fc }) : `Forecasting where today's temps will be in ${S.fc} h…`);
+    const [frames] = await Promise.all([Promise.all(hours.map((h) => fcFrame(h, win))), loadSstp()]);
+    // v391: how hard to push the water comes from the break-line lab (uat/proj_lab.py): full-strength currents put the
+    // breaks furthest off; a gentle push (or none) lands closest. Colour uses the lab's colour record (the picture and the
+    // colour edges, scored against the next pass), else the same water as the temps.
+    // The colour on screen is a satellite pass from yesterday afternoon or so (passes are daily, ~1:30 PM local), so the
+    // water has already been moving since then: colour is carried from the pass time to the hour shown, not from now.
+    const base = S.data[S.prod], fb = Date.parse(fcTime(0)), tp = chl ? chlPassTime(base) : fb, H = chl ? Math.max(S.fc, (Date.now() + S.fc * 36e5 - tp) / 36e5) : S.fc;
+    const c = map.getCenter(), k = chl ? chlK(H, c.lat, c.lng) : sstpFor(S.fc, c.lat, c.lng, new Date(Date.now() + S.fc * 36e5).getUTCHours()).k;
+    S.data.curfc = frames[Math.min(frames.length - 1, Math.round(S.fc / 6))];
+    const pb = map.getBounds().pad(0.3), crop = base.nx * base.ny > 400000 ? cropGrid(base, pb) : base;
+    // keep the map's own labels (source, how it was made): the drawing reads some of them, and without them the projected
+    // colour drew in different shades from the same values
+    const meta = Object.fromEntries(Object.entries(base).filter(([q, x]) => (x == null || typeof x !== 'object') && !['nx', 'ny', 'lat0', 'lon0', 'dlat', 'dlon', '__gid'].includes(q)));
+    S.data.drift = { ...meta, ...computeDrift(crop, frames, H, k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360)), k, H, proj: true };
+    if (!chl) buildSstGeo(S.data.drift);
+    status('');
   }
 }
 
@@ -7321,7 +7335,7 @@ function updateDate() {
   }
   const canFc = FC_MAX[S.prod] && !S.date && !S.hour;   // at "latest", ▶ steps into the forecast
   if (S.fc > 0) {
-    $('dLabel').textContent = `Forecast ${niceHour(fcTime(S.fc))} (+${S.fc} h)`;
+    $('dLabel').textContent = S.prod === 'chl' ? `${tx('Projected color')} ${new Date(Date.now() + S.fc * 36e5).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' })} (+${S.fc} h)${innerWidth <= 640 || !S.data.drift?.H ? '' : ` · ${tx('pass {h} h earlier', { h: Math.round(S.data.drift.H) })}`}` : `Forecast ${niceHour(fcTime(S.fc))} (+${S.fc} h)`;
     $('dNext').disabled = S.fc >= FC_MAX[S.prod]; $('dLatest').hidden = false; $('dLatest').textContent = 'Now';
     return;
   }
@@ -7353,7 +7367,7 @@ function updateDate() {
     if (PRODUCTS[S.prod].future && S.date > isoDate(new Date())) $('dLabel').textContent = `${nice(S.date)} (forecast)`;
     $('dLatest').hidden = !S.date;
   }
-  $('dNext').title = canFc ? 'Forecast: step ahead 6 hours' : 'Next';
+  $('dNext').title = canFc ? (S.prod === 'chl' ? tx('Projected color: step ahead 3 hours') : 'Forecast: step ahead 6 hours') : 'Next';
   if (rOnly) { $('dNext').disabled = false; $('dNext').title = 'Radar forecast: step ahead 1 hour'; }
   paintPlayBtn();
 }
@@ -7887,7 +7901,7 @@ function stepTime(dir) {
   if (S.prod === 'wx') { S.wxH = clamp(S.wxH + 3 * dir, 0, 165); buildWx(); autoRange(); renderRaster(); drawLegend(); chart.draw(); updateDate(); return; }
   if (radarOnlyFc() && (S.rfH > 0 || dir > 0)) { S.rfH = clamp(S.rfH + dir, 0, 18); updateDate(); return; }
   if (FC_MAX[S.prod] && !S.date && !S.hour && (S.fc > 0 || dir > 0)) {
-    S.fc = clamp(S.fc + 6 * dir, 0, FC_MAX[S.prod]); refresh(); return;
+    S.fc = clamp(S.fc + (S.prod === 'chl' ? 3 : 6) * dir, 0, FC_MAX[S.prod]); refresh(); return;
   }
   if (p.hourly) {
     const cur = S.hour || g?.times?.[g.times.length - 1] || S.latestHour; if (!cur) return;
@@ -10627,7 +10641,7 @@ function hotWhy(s, i, of) {
   const spk = s.fish || S.species, spc = SPECIES[spk], nm = spc ? tx(spc.label).toLowerCase() : tx('fish'), n = of || (S.fishSpots || []).length;
   const home = PORTS.find((x) => x[0] === S.home), [dist, brg] = home ? rangeBearing([home[1], home[2]], [s.lat, s.lon]) : [NaN, NaN];
   const pts = [], tips = [], say = (t, v) => pts.push(tx(t, { f: nm, ...v })), tip = (t, v) => tips.push(tx(t, { f: nm, ...v }));
-  if (s.d) {
+  if (s.d && !s.d.ins) {          // v391: inshore picks carry d = { ins, steps, txt } (v385) for the playback; their words come from inshoreWhy below
     const d = s.d, [ok0, ok1] = d.ok;
     if (spc?.surfW !== 0) say(d.tf >= 1 ? '<b>{t}</b> is right in the sweet spot for {f} ({a}-{b}°F).' : '<b>{t}</b> is fishable for {f}, just off their best range ({a}-{b}°F).', { t: `${Math.round(d.T)}°F`, a: ok0, b: ok1 });
     if (!d.hourly && spc?.surfW !== 0) say('Clouds hid the hourly satellite here, so that temp is from the daily blend: check it when you get there.');
@@ -13115,9 +13129,9 @@ const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet
 const labPick = (v, L, la, lo) => {
   const A = SSTP.lab?.app?.[v]; if (!A) return null;
   const id = Object.entries(SSTP.lab.boxes || {}).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0];
-  const T = (id && A[id]) || null; if (!T) return null;
+  const T = (id && A[id]) || (v === 'chl' && A.all) || null; if (!T) return null;   // colour pools the boxes (few passes yet)
   const Ls = Object.keys(T).map(Number).sort((x, y) => Math.abs(x - L) - Math.abs(y - L))[0];
-  return Ls != null ? { k: T[Ls].k, from: `lab ${id}` } : null;
+  return Ls != null ? { k: T[Ls].k, n: T[Ls].n || 0, from: `lab ${id || 'all'}` } : null;
 };
 // the current strength and temp change to use at a lead (hours from the temps' own time), here, arriving at UTC hour h
 function sstpFor(L, la, lo, h) {
@@ -13142,7 +13156,7 @@ function cropGrid(g, b) {
 }
 const fwHr = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(':00', '').replace(' ', '').toLowerCase();
 // v390: colour projection strength by hours ahead (lab: day-ahead colour lines landed closest at 0.1-0.4 of the currents)
-const chlK = (L, la, lo) => labPick('chl', L, la, lo)?.k ?? SSTP.lab?.app?.chl?.all?.['24']?.k ?? 0.25;
+const chlK = (L, la, lo) => { const p = labPick('chl', L, la, lo); return p && p.n >= 10 ? p.k : sstpFor(L, la, lo, new Date().getUTCHours()).k; };
 async function fishWindows() {
   const key = PN_HOOK.key(), box = fishBox;
   if (FWIN.states && FWIN.key === key && FWIN.box?.equals?.(box) && Date.now() - FWIN.t < 20 * 60e3) return FWIN.states;
