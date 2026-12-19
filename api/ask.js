@@ -183,8 +183,11 @@ export async function POST(request) {
     const r = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
+      betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
       fallbacks: 'default',                     // on a policy decline, the API retries on a fallback model in the same call
+      // v382: if an earlier turn changed (a captains' notes update mid-chat), drop the old reasoning instead of a 400.
+      // adaptive is this model's default, so this changes nothing else.
+      thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
       output_config: { effort: 'medium' },
       cache_control: { type: 'ephemeral' },     // the system prompt, tools and earlier turns are cached between rounds
       system: SYSTEM,
@@ -193,6 +196,8 @@ export async function POST(request) {
     });
     const tokens = { in: r.usage?.input_tokens, cached: r.usage?.cache_read_input_tokens, out: r.usage?.output_tokens };
     console.log('ask', user.id, r.stop_reason, JSON.stringify(tokens));
+    const dropped = (r.input_transformations || []).filter((t) => t.type === 'thinking_dropped');
+    if (dropped.length) console.warn('ask thinking dropped', user.id, JSON.stringify(dropped));
     await logRound(user.id, messages, { content: r.content, stop: r.stop_reason, ms: Date.now() - t0, tokens, model: r.model });
     return json({ content: r.content, stop_reason: r.stop_reason, allowance });
   } catch (e) {
