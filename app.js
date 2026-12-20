@@ -1365,7 +1365,7 @@ const encLayer = L.tileLayer.wms('/erddap/enc/WMSServer', {
 function syncEnc() {
   if (S.ov.enc && !map.hasLayer(encLayer)) encLayer.addTo(map); if (!S.ov.enc && map.hasLayer(encLayer)) map.removeLayer(encLayer);
   // fade the color map under the chart so buoys, channel lines and soundings read (like a boating app)
-  map.getPane('data').style.opacity = encOn() ? 0.5 : 1;
+  map.getPane('data').style.opacity = encOn() ? (map.getZoom() >= 13 ? 0.35 : 0.5) : 1;   // v397: closer in, let the chart's soundings and channel read
 }
 map.on('zoomend', syncEnc);
 const encOn = () => S.ov.enc && map.getZoom() >= 11;
@@ -1375,7 +1375,7 @@ const DEM_URL = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_
 let hiTok = 0, hiTimer = null;
 function queueHiDem() { clearTimeout(hiTimer); hiTimer = setTimeout(loadHiDem, 350); }
 async function loadHiDem() {
-  if (map.getZoom() < 12 || !(S.ov.drop || (S.prod === 'fish' && SPECIES[S.species]?.inshore))) { if (S.data.hidem) { S.data.hidem = null; S.geo.drop = null; chart.draw(); } return; }
+  if (map.getZoom() < 12 || !(S.ov.drop || S.ov.depth || (S.prod === 'fish' && SPECIES[S.species]?.inshore))) { if (S.data.hidem) { S.data.hidem = null; S.geo.drop = null; S.geo.shoal = null; chart.draw(); } return; }
   const b = map.getBounds().pad(0.1), sz = map.getSize();
   const s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast();
   const H0 = S.data.hidem;
@@ -1390,7 +1390,7 @@ async function loadHiDem() {
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = raw[(H - 1 - j) * W + i]; v[j * W + i] = x === x && Math.abs(x) < 12000 ? x : NaN; }
     const dlat = (n - s) / H, dlon = (e - w) / W;
     S.data.hidem = { nx: W, ny: H, lat0: s + dlat / 2, lon0: w + dlon / 2, dlat, dlon, v, bb: [s, n, w, e], z: map.getZoom() };
-    buildDrops();
+    buildDrops(); buildShoals();
     if (S.prod === 'fish' && SPECIES[S.species]?.inshore) buildFish();
     chart.draw();
   } catch (err) { console.warn('hi-res depth', err); }
@@ -1429,6 +1429,43 @@ function buildDrops() {
     pts.push({ lat: g.lat0 + j * g.dlat, lon: g.lon0 + i * g.dlon, top: -hi * 3.28084, bot: -lo * 3.28084, slope: best });
   }
   S.geo.drop = { img: up, bb: g.bb, pts };
+}
+// v397 (Tyler: "If you look at navionics or garmin there's more detail inside the inlet"): zoomed in past 12, the inlets,
+// channels and flats get foot-by-foot depth lines (3, 6, 10, 15, 20 ft) and the shallows a pale tint (under 3 ft palest, then
+// 3-6 and 6-10 ft), from the same NOAA high-res survey depth (~3-10 m) the drop-offs use. Inside an inlet the 1-5 fm lines
+// from the chart's depth were all there was, and with NOAA's chart on they were hidden.
+const SHOAL_FT = [3, 6, 10, 15, 20];
+function buildShoals() {
+  const g = S.data.hidem; if (!g) { S.geo.shoal = null; return; }
+  const { nx, ny, v } = g, img = new ImageData(nx, ny); let wet = 0;
+  for (let k = 0; k < nx * ny; k++) {
+    const d = -v[k] * 3.28084; if (!(d > 0)) continue; wet++;
+    const a = d < 3 ? 110 : d < 6 ? 62 : d < 10 ? 26 : 0; if (!a) continue;
+    const o = k * 4; img.data[o] = 236; img.data[o + 1] = 248; img.data[o + 2] = 255; img.data[o + 3] = a;
+  }
+  if (!wet) { S.geo.shoal = null; return; }
+  const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny; cv.getContext('2d').putImageData(img, 0, 0);
+  const up = document.createElement('canvas'); up.width = nx; up.height = ny;
+  const ux = up.getContext('2d'); ux.translate(0, ny); ux.scale(1, -1); ux.drawImage(cv, 0, 0);
+  const vals = Float64Array.from(v, (x) => (x !== x ? 0 : x));
+  const lines = contourRings(g, vals, SHOAL_FT.map((f) => -f / 3.28084)).map((c) => ({ ft: Math.round(-c.value * 3.28084), rings: c.rings })).filter((c) => c.rings.length);
+  S.geo.shoal = { img: up, bb: g.bb, lines };
+}
+function drawShoals(ctx, boxes, size) {
+  const D = S.geo.shoal; if (!D || map.getZoom() < 12) return false;
+  const [s, n, w, e] = D.bb, [x0, y0] = project(n, w), [x1, y1] = project(s, e);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(D.img, x0, y0, x1 - x0, y1 - y0); ctx.restore();
+  const z = map.getZoom();
+  for (const c of D.lines) {
+    if (z < 13 && c.ft % 10 && c.ft !== 6) continue;                 // zoomed out a little: 6, 10 and 20 ft only
+    const big = c.ft === 6 || c.ft === 10 || c.ft === 20;
+    ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = big ? 2.4 : 1.8; strokeRings(ctx, c.rings);
+    ctx.strokeStyle = 'rgba(10,30,60,.9)'; ctx.lineWidth = big ? 1 : 0.7; if (!big) ctx.setLineDash([4, 3]);
+    const spots = strokeRings(ctx, c.rings, 140); ctx.setLineDash([]);
+    ctx.font = `italic ${big ? 700 : 600} 10.5px system-ui, sans-serif`;
+    placeLabels(ctx, spots, DEPTH_UNIT === 'm' ? `${(c.ft / 3.28084).toFixed(c.ft < 10 ? 1 : 0)}m` : `${c.ft}'`, boxes, size, 360);
+  }
+  return true;
 }
 function drawDrops(ctx) {
   const D = S.geo.drop; if (!D || !S.ov.drop || map.getZoom() < 12) return;
@@ -2107,10 +2144,11 @@ function drawChart(ctx, size) {
     if (z >= 9) [2, 3, 5].forEach((f) => show.add(f));
     if (z >= 10) show.add(1);
     if (ana && z < 9.5) { show.clear(); [20, 50, 100, 500, 1000].forEach((f) => show.add(f)); }
+    const shoals = drawShoals(ctx, boxes, size);   // v397: foot-by-foot lines in the inlets from the high-res depth
     for (const c of S.geo.depth) {
       if (!show.has(c.fm)) continue;
       const major = DEPTHS_MAJOR.includes(c.fm), inshore = DEPTHS_INSHORE.includes(c.fm);
-      if (inshore && encOn()) continue;          // NOAA chart has the real shoal lines
+      if (inshore && (encOn() || shoals)) continue;          // the high-res lines (or NOAA's chart) have the shoal lines
       if (inshore) {
         ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 2; strokeRings(ctx, c.rings);
         ctx.strokeStyle = 'rgba(10,30,60,.9)'; ctx.lineWidth = 0.8; ctx.setLineDash([4, 3]);
@@ -8122,7 +8160,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
     if (cb.dataset.ov === 'buoys') drawBuoys();
     if (cb.dataset.ov === 'enc') syncEnc();
-    if (cb.dataset.ov === 'drop') queueHiDem();
+    if (cb.dataset.ov === 'drop' || cb.dataset.ov === 'depth') queueHiDem();
     chart.draw();
   };
 });
