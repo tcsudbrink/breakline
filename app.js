@@ -1434,7 +1434,10 @@ function buildDrops() {
 // channels and flats get foot-by-foot depth lines (3, 6, 10, 15, 20 ft) and the shallows a pale tint (under 3 ft palest, then
 // 3-6 and 6-10 ft), from the same NOAA high-res survey depth (~3-10 m) the drop-offs use. Inside an inlet the 1-5 fm lines
 // from the chart's depth were all there was, and with NOAA's chart on they were hidden.
-const SHOAL_FT = [3, 6, 10, 15, 20];
+// v398 (Tyler: "More contours"): every foot to 10 ft, then 12, 15, 20, 25, 30, 40 ft; fewer as you zoom out
+const SHOAL_FT = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40];
+const shoalShow = (ft, z) => z >= 14 ? true : z >= 13 ? ft % 2 === 0 || ft === 5 || ft === 15 || ft === 25 : [3, 6, 10, 15, 20, 30, 40].includes(ft);
+const shoalBig = (ft) => ft === 5 || ft % 10 === 0;
 function buildShoals() {
   const g = S.data.hidem; if (!g) { S.geo.shoal = null; return; }
   const { nx, ny, v } = g, img = new ImageData(nx, ny); let wet = 0;
@@ -1457,13 +1460,13 @@ function drawShoals(ctx, boxes, size) {
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(D.img, x0, y0, x1 - x0, y1 - y0); ctx.restore();
   const z = map.getZoom();
   for (const c of D.lines) {
-    if (z < 13 && c.ft % 10 && c.ft !== 6) continue;                 // zoomed out a little: 6, 10 and 20 ft only
-    const big = c.ft === 6 || c.ft === 10 || c.ft === 20;
+    if (!shoalShow(c.ft, z)) continue;
+    const big = shoalBig(c.ft);
     ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = big ? 2.4 : 1.8; strokeRings(ctx, c.rings);
     ctx.strokeStyle = 'rgba(10,30,60,.9)'; ctx.lineWidth = big ? 1 : 0.7; if (!big) ctx.setLineDash([4, 3]);
     const spots = strokeRings(ctx, c.rings, 140); ctx.setLineDash([]);
     ctx.font = `italic ${big ? 700 : 600} 10.5px system-ui, sans-serif`;
-    placeLabels(ctx, spots, DEPTH_UNIT === 'm' ? `${(c.ft / 3.28084).toFixed(c.ft < 10 ? 1 : 0)}m` : `${c.ft}'`, boxes, size, 360);
+    placeLabels(ctx, spots, DEPTH_UNIT === 'm' ? `${(c.ft / 3.28084).toFixed(c.ft < 10 ? 1 : 0)}m` : `${c.ft}'`, boxes, size, big ? 300 : 420);
   }
   return true;
 }
