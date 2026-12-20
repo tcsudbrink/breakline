@@ -1779,7 +1779,15 @@ function beachCandidates(b) {
 function inshoreCandidates(sp) {
   const b = map.getBounds().pad(-0.04), out = [];
   const inV = (la, lo) => la > b.getSouth() && la < b.getNorth() && lo > b.getWest() && lo < b.getEast();
-  for (const [name, la, lo] of PORTS) if (inV(la, lo)) out.push({ lat: la, lon: lo, kind: 'inlet', name });
+  const st = map.getZoom() >= 10 ? structCandidates(b, sp || {}) : { out: [], inlets: new Map() };
+  for (const [name, la, lo] of PORTS) {
+    if (!inV(la, lo)) continue;
+    // v401: an inlet with charted jetties: the pick is the channel between the jetty tips, not the middle of the inlet
+    const tips = st.inlets.get(name);
+    if (tips && tips.length) continue;   // the jetty tips stand for the inlet
+    out.push({ lat: la, lon: lo, kind: 'inlet', name });
+  }
+  out.push(...st.out);
   for (const r of SPOTS || []) {
     if (!inV(r[0], r[1])) continue;
     const k = r[3] === 'reef' ? 'reef' : r[3] === 'pier' ? (/bridge/i.test(r[2]) ? 'bridge' : 'pier') : r[3] === 'jetty' ? 'jetty' : r[3] === 'rock' ? 'rock'
@@ -1788,7 +1796,9 @@ function inshoreCandidates(sp) {
   }
   for (const [la, lo, name, kind] of PLACES || []) {
     if (kind !== 'sea' || !inV(la, lo)) continue;
-    const k = /inlet|pass\b|cut\b|narrows|gut\b/i.test(name) ? 'inlet' : /shoal|bar\b|flats?\b|lump|point/i.test(name) ? 'shoal' : /channel/i.test(name) ? 'drop' : null;
+    let k = /inlet|pass\b|cut\b|narrows|gut\b/i.test(name) ? 'inlet' : /shoal|bar\b|flats?\b|lump|point/i.test(name) ? 'shoal' : /channel/i.test(name) ? 'drop' : null;
+    // v401: a named inlet with no channel (an old, closed one, "Old Inlet" off Fort Pierce in 1 ft) is a shallow spot, not an inlet
+    if (k === 'inlet') { const z = depthAt(la, lo); let deep = -z * 3.28084 >= 6; const cl = Math.cos(la * Math.PI / 180); for (let a = 0; a < 8 && !deep; a++) { const q = depthAt(la + 0.15 / 60 * Math.cos(a * Math.PI / 4), lo + 0.15 / 60 / cl * Math.sin(a * Math.PI / 4)); if (-q * 3.28084 >= 6) deep = true; } if (!deep) k = 'shoal'; }
     if (k) out.push({ lat: la, lon: lo, kind: k, name });
   }
   for (const p of S.geo.drop?.pts || []) if (inV(p.lat, p.lon)) out.push({ ...p, kind: 'drop', name: null });
@@ -1844,12 +1854,123 @@ function inletFlats(b) {
   }
   return out;
 }
+// v401 (Tyler: "inshore fish aren't large area fish, they're pretty specific to some structure"): the structure itself, from
+// NOAA's electronic charts (uat/build_struct.py -> data/struct/<lat>_<lon>.json): jetties (breakwaters, and rip rap running out to
+// an inlet mouth), bridges and their supports, docks and piers 40 m and up, rip rap. Each pick goes on the piece of it you fish:
+// a jetty's tip, a bridge's channel span, a dock's end, in the water right beside it.
+const STRUCT = { idx: null, tiles: new Map() };
+function loadStruct(b) {
+  if (!STRUCT.idx) { STRUCT.idx = fetch('data/struct/index.json?v=401').then((r) => r.json()).then((d) => (STRUCT.idx = d.tiles || {})).catch(() => (STRUCT.idx = {})); return []; }
+  if (STRUCT.idx instanceof Promise) return [];
+  const out = [];
+  for (let la = Math.floor(b.getSouth()); la <= Math.floor(b.getNorth()); la++) for (let lo = Math.floor(b.getWest()); lo <= Math.floor(b.getEast()); lo++) {
+    const k = `${la}_${lo}`; if (!STRUCT.idx[k]) continue;
+    const t = STRUCT.tiles.get(k);
+    if (t === undefined) {
+      STRUCT.tiles.set(k, null);
+      fetch(`data/struct/${k}.json?v=401`).then((r) => r.json()).then((d) => { STRUCT.tiles.set(k, d); if (S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {});
+    } else if (t) out.push(t);
+  }
+  return out;
+}
+const SIDE_W = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const sideWord = (deg) => SIDE_W[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+// the water right beside a point on a structure: within ~45 m, the deepest spot (up to the fish's own depth range)
+function besideWater(la, lo, sp, r = 0.025) {
+  const ft = (a, b) => { const z = depthAt(a, b); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; }, cl = Math.cos(la * Math.PI / 180), cap = sp.ft[1] * 1.5;
+  let best = null;
+  for (let i = 0; i <= 3; i++) for (let a = 0; a < (i ? 8 : 1); a++) {
+    const d = r * i / 3, y = la + d / 60 * Math.cos(a * Math.PI / 4), x = lo + d / 60 / cl * Math.sin(a * Math.PI / 4), f = ft(y, x);
+    if (!(f >= 1)) continue;
+    const v = (f <= cap ? f : 2 * cap - f) - d * 20; if (!best || v > best.v) best = { la: y, lo: x, f, v };   // deeper than the fish uses counts against it
+  }
+  return best;
+}
+// v401: an unnamed bridge or breakwater, named by where it is from the nearest port ("Bridge 1.8 nm SW of Fort Pierce Inlet")
+function fromPort(what, m) {
+  let pn = null, pd = Infinity, pb = 0;
+  for (const p of PORTS) { const [d, br] = rangeBearing([p[1], p[2]], m); if (d < pd) { pd = d; pn = p[0]; pb = br; } }
+  return pn && pd < 15 ? `${what} ${pd < 0.3 ? 'at' : `${pd.toFixed(1)} nm ${dir8(pb)} of`} ${pn.replace(/\s*\(.*\)$/, '')}` : what;
+}
+function structCandidates(b, sp) {
+  if (!INLET_SEA) { INLET_SEA = {}; fetch('data/inlets.json?v=306').then((r) => r.json()).then((d) => { INLET_SEA = d; }).catch(() => {}); }
+  const T = loadStruct(b); if (!T.length) return { out: [], inlets: new Map() };
+  const inV = (la, lo) => la > b.getSouth() && la < b.getNorth() && lo > b.getWest() && lo < b.getEast();
+  const nmB = (p, q) => rangeBearing(p, q)[0], ft = (a, c) => { const z = depthAt(a, c); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; };
+  const inl = PORTS.filter((p) => /inlet|pass\b|cut\b|harbor entrance|channel/i.test(p[0]) && INLET_SEA?.[p[0]]?.sea != null);
+  const out = [], inlets = new Map(), docks = [], jets = [];
+  for (const t of T) {
+    // jetties: a breakwater anywhere, or rip rap / a seawall reaching to within 0.5 nm of an inlet mouth
+    for (const [arr, any] of [[t.j || [], true], [t.r || [], false], [t.w || [], false]]) for (const o of arr) {
+      const L = o.L, e0 = L[0], e1 = L[L.length - 1];
+      if (!inV(e0[0], e0[1]) && !inV(e1[0], e1[1])) continue;
+      let port = null, pd = Infinity; for (const p of inl) { const d = Math.min(nmB([p[1], p[2]], e0), nmB([p[1], p[2]], e1)); if (d < pd) { pd = d; port = p; } }
+      const atInlet = port && pd < 0.5, len = L.reduce((a, p, i) => a + (i ? nmB(L[i - 1], p) : 0), 0);
+      if (!any && !(atInlet && len > 0.08)) {
+        if (arr === t.r && len > 0.05) { const m = L[Math.floor(L.length / 2)], w = besideWater(m[0], m[1], sp); if (w && inV(w.la, w.lo)) out.push({ lat: w.la, lon: w.lo, kind: 'rock', name: o.n || 'Rip rap', exact: true }); }
+        continue;
+      }
+      if (len < 0.04) continue;
+      // the tip: the end farther out toward the sea (by the inlet's sea bearing), else the end in deeper water
+      let tip = e1, ti = L.length - 1;
+      if (atInlet) {
+        const sea = INLET_SEA[port[0]].sea, al = (q) => { const [d, br] = rangeBearing([port[1], port[2]], q); return d * Math.cos((br - sea) * Math.PI / 180); };
+        if (al(e0) > al(e1)) { tip = e0; ti = 0; }
+        const m = L[Math.floor(L.length / 2)], [dm, bm] = rangeBearing([port[1], port[2]], m), side = Math.sin((bm - sea) * Math.PI / 180) * dm < 0 ? -1 : 1;
+        jets.push({ port, side, al: al(tip), tip, L, ti, len, sea });
+        continue;
+      }
+      if ((ft(e0[0], e0[1]) || 0) > (ft(e1[0], e1[1]) || 0)) { tip = e0; ti = 0; }
+      const w = besideWater(tip[0], tip[1], sp, 0.035); if (!w || !inV(w.la, w.lo)) continue;
+      out.push({ lat: w.la, lon: w.lo, kind: 'jetty', name: `${o.n || fromPort('Breakwater', o.L[Math.floor(o.L.length / 2)])}, the tip`, exact: true });
+    }
+    // bridges: the span over the deepest water (the channel, its fenders), and a span on the edge of the flat
+    for (const o of t.b || []) {
+      const P = o.L.filter((p) => inV(p[0], p[1])).map((p) => ({ p, f: ft(p[0], p[1]) })).filter((q) => q.f >= 2);
+      if (!P.length) continue;
+      P.sort((x, y) => y.f - x.f);
+      const name = o.n || fromPort('Bridge', o.L[Math.floor(o.L.length / 2)]);   // the chart seldom names a bridge
+      let ch = P[0].p; const sup = (t.p || []).concat((t.f || []).map((x) => x.L[0])).filter((q) => nmB(q, ch) < 0.06);
+      if (sup.length) { sup.sort((x, y) => nmB(x, ch) - nmB(y, ch)); ch = sup[0]; }
+      const w = besideWater(ch[0], ch[1], sp, 0.02); if (w) out.push({ lat: w.la, lon: w.lo, kind: 'bridge', name: `${name}, channel span`, exact: true });
+      const edge = P.find((q) => q.f >= Math.max(2, sp.ft[0]) && q.f <= Math.max(sp.ft[0] + 4, P[0].f * 0.5) && nmB(q.p, P[0].p) > 0.08);
+      if (edge) { const w2 = besideWater(edge.p[0], edge.p[1], sp, 0.02); if (w2) out.push({ lat: w2.la, lon: w2.lo, kind: 'bridge', name: `${name}, by the flat`, exact: true }); }
+    }
+    // docks and piers: the end out in the water
+    for (const [a, c, m] of t.d || []) {
+      if (!inV(a[0], a[1]) && !inV(c[0], c[1])) continue;
+      const fa = ft(a[0], a[1]), fc = ft(c[0], c[1]), end = (fc || 0) >= (fa || 0) ? c : a, f = Math.max(fa || 0, fc || 0);
+      if (f < 2 || m > 400) continue;   // longer than ~1,300 ft is a jetty walkway or a wharf, not a dock
+      docks.push({ end, m, f });
+    }
+  }
+  // an inlet's jetties come in pieces on the chart: one tip a side, the piece reaching farthest out to sea
+  const bestJ = new Map();
+  for (const j of jets) { const k = `${j.port[0]}|${j.side}`, o = bestJ.get(k); if (!o || j.al > o.al) bestJ.set(k, j); }
+  for (const j of bestJ.values()) {
+    const w = besideWater(j.tip[0], j.tip[1], sp, 0.035); if (!w || !inV(w.la, w.lo)) continue;
+    const nm0 = j.port[0].replace(/\s*\(.*\)$/, ''), side = ['north', 'east', 'south', 'west'][Math.round((((j.sea + 90 * j.side) % 360) + 360) % 360 / 90) % 4];
+    // the tip is where the inlet's current runs hardest past the rocks: it scores as the inlet does, when the fish likes inlets more
+    out.push({ lat: w.la, lon: w.lo, kind: 'jetty', name: `${nm0}, ${side} jetty tip`, exact: true, inlet: j.port[0], q: clamp((sp.like?.inlet || 1) / (sp.like?.jetty || 1), 1, 1.25) });
+    const a = inlets.get(j.port[0]) || []; a.push([w.la, w.lo]); inlets.set(j.port[0], a);
+    if (j.len > 0.15) {   // a long jetty: its inside part too, where fish hold out of the main current
+      const m = j.L[Math.round((j.ti === 0 ? 0.6 : 0.4) * (j.L.length - 1))], w2 = besideWater(m[0], m[1], sp);
+      if (w2 && inV(w2.la, w2.lo)) out.push({ lat: w2.la, lon: w2.lo, kind: 'jetty', name: `${nm0}, ${side} jetty, inside`, exact: true, q: 0.9, inlet: j.port[0] });
+    }
+  }
+  // the docks worth a look: long ones, ends in water the fish use, near deeper water (a channel edge carries the bait past)
+  const okF = (f) => f >= Math.max(2, sp.ft[0] * 0.7) && f <= sp.ft[1] * 1.5;
+  for (const d of docks) { let deep = 0; for (let k = 0; k < 8; k++) { const g = ft(d.end[0] + 0.06 / 60 * Math.cos(k * Math.PI / 4), d.end[1] + 0.06 / 60 / Math.cos(d.end[0] * Math.PI / 180) * Math.sin(k * Math.PI / 4)); if (g > deep) deep = g; } d.q = (okF(d.f) ? 1 : 0.5) * (0.7 + 0.3 * Math.min(1, d.m / 150)) * (deep >= d.f + 4 ? 1 : 0.8); }
+  docks.sort((x, y) => y.q - x.q);
+  for (const d of docks.slice(0, 30)) { const w = besideWater(d.end[0], d.end[1], sp, 0.015); if (w) out.push({ lat: w.la, lon: w.lo, kind: 'pier', name: `${d.m >= 150 ? 'Long dock' : 'Dock'}, the end (${Math.round(d.m * 3.28084 / 10) * 10} ft long)`, exact: true, q: d.q }); }
+  return { out, inlets };
+}
 // v385 (Tyler: "some of the inshore picks need to be more granular on the location where you should fish since there's land
 // around"): a named cove, point or shoal, or an inlet's harbor point, can sit on land or on the wrong depth. Move it to the closest
 // water in the fish's depths within ~0.4 nm, favoring an edge where the depth changes. Piers, bridges and jetties stay put (fished
 // from the structure); a spot with no fishable water near it is dropped.
 function snapWater(c, sp) {
-  if (['pier', 'bridge', 'jetty', 'beach', 'wreck'].includes(c.kind)) return c;
+  if (c.exact || ['pier', 'bridge', 'jetty', 'beach', 'wreck'].includes(c.kind)) return c;
   const ft = (la, lo) => { const z = depthAt(la, lo); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; }, f0 = ft(c.lat, c.lon), [a, b] = sp.ft, hi = Math.max(b * 1.5, a + 4);
   const okD = (f) => f >= Math.max(1, a * 0.7) && f <= hi;
   if (okD(f0) && c.kind !== 'inlet' && c.kind !== 'shoal') return c;              // already in good water (shoals: find their edge)
@@ -1929,7 +2050,7 @@ function inshoreSpots(sp) {
     else if (c.kind === 'drop') { const lo = Math.max(c.top, sp.ft[0]), hi = Math.min(c.bot, sp.ft[1]); df = hi > lo ? 1 : 0.35; }
     else if (ft !== ft) df = ['pier', 'jetty', 'inlet', 'bridge'].includes(c.kind) ? 0.75 : 0.4;
     else df = ft >= sp.ft[0] && ft <= sp.ft[1] ? 1 : ft < sp.ft[0] ? 0.5 : Math.max(0.25, 1 - (ft - sp.ft[1]) / (sp.ft[1] * 2));
-    const like = sp.like[c.kind] || (sp.bait ? 0.15 : 0.3);
+    const like = (sp.like[c.kind] || (sp.bait ? 0.15 : 0.3)) * (c.q ?? 1);   // v401: c.q = how good this dock is
     // v379: pompano also on the surf, the water clarity and the current along the beach
     let wh = NaN, clr = NaN, kt = NaN, sf = 1;
     let inside = false;
@@ -1984,12 +2105,12 @@ function inshoreSpots(sp) {
     if (t === t) why.push(`${t.toFixed(1)}°F${tf >= 1 ? '' : tf > 0 ? ` (${sp.t[1]}-${sp.t[2]}° is best)` : ' (outside their range)'}`);
     if (tb === tb) why.push(`${tb.toFixed(0)}°F on the bottom nearby (model)`);
     why.push((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''));   // v322: this fish's reason, not the spot's
-    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, ft: c.kind === 'drop' || c.kind === 'beach' ? (c.kind === 'drop' ? c.top : NaN) : ft, top: c.top, bot: c.bot, t, tb, tf, df, like, wh, clr, kt, inside, inNm, d: dIns, surfNA: surf && !surf.ok ? 1 : surf?.past ? 2 : 0 });
+    res.push({ lat: c.lat, lon: c.lon, score: sc, why, kind: c.kind, name: c.name, exact: !!c.exact, ft: c.kind === 'drop' || c.kind === 'beach' ? (c.kind === 'drop' ? c.top : NaN) : ft, top: c.top, bot: c.bot, t, tb, tf, df, like, wh, clr, kt, inside, inNm, d: dIns, surfNA: surf && !surf.ok ? 1 : surf?.past ? 2 : 0 });
   }
   res.sort((a, b) => b.score - a.score);
   const out = [], per = {};
   for (const r of res) {
-    if (out.some((o) => rangeBearing([o.lat, o.lon], [r.lat, r.lon])[0] < (r.kind === 'beach' && o.kind === 'beach' ? 1.5 : 0.35) || (r.name && o.name === r.name))) continue;
+    if (out.some((o) => rangeBearing([o.lat, o.lon], [r.lat, r.lon])[0] < (r.kind === 'beach' && o.kind === 'beach' ? 1.5 : r.exact && o.exact ? 0.1 : 0.35) || (r.name && o.name === r.name))) continue;   // v401: two pieces of structure can sit 0.1 nm apart
     if ((per[r.kind] = (per[r.kind] || 0) + 1) > (sp.surf && r.kind === 'beach' ? 5 : 3)) continue;     // keep the list varied (pompano: mostly beaches, v384: room for the inlet)
     out.push(r); if (out.length >= 8) break;
   }
@@ -2803,7 +2924,9 @@ function rasterize(g, pixel) {   // pixel(lat, lon, out[4]) -> sets rgba; return
 
 function renderRaster() {
   try { document.body.classList.toggle('combo-look', comboLook()); } catch (e) { /* still loading */ }
-  const p = PRODUCTS[S.prod], g = PG();
+  const p = PRODUCTS[S.prod], g0 = PG();
+  // v401: inshore fish hold on structure, not across open areas: no score wash over the bay, only the picks on the structure
+  const g = S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix ? null : g0;
   try { clsImgSync(g); } catch (e) { /* still loading */ }
   if (!g) { if (dataLayer) { map.removeLayer(dataLayer); dataLayer = null; } return; }
   let r;
@@ -4674,7 +4797,11 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gp.map((q) => gid(q.v)).join('+'), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf?.u || S.data.hf), gid(S.data.hf1?.u || S.data.hf1), S.date, S.fc, S.curSrc].join('|');
   const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
-  if (hit && !rank && !clim) return hit;                                          // same data, same species, same view: nothing to redo
+  if (hit && !rank && !clim) {                                                     // same data, same species, same view: nothing to redo
+    // v401: except inshore picks, which also hang on the chart's structure, bottom and seagrass files arriving and on the view
+    if (sp.inshore && spk === S.species) { S.fishT = hit.fishT; hit.fishSpots = inshoreSpots(sp); }
+    return hit;
+  }
   const pKey = probe && !rank && !clim && !stage ? `${outKey}|p` : '', pHit = pKey && FISH_OUT.get(pKey);   // v383: other fish's scores are kept too (a pan stopped
   if (pHit) return pHit;                                                          // their sweep part way and the next one started over)
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
@@ -5882,7 +6009,7 @@ function renderSpots() {
   for (const id of ['maxRun', 'depMin']) $(id).closest('.row2').hidden = ins;
   document.querySelector('#fishPanel .hint.long').hidden = ins;
   if (ins) {
-    $('fishBasis').textContent = SPECIES[S.species].surf ? `Pompano picks: the ocean beaches, piers, bars and jetties on screen, scored on the water temp, the surf (wave forecast), the water clarity (satellite) and the current along the beach. Each pick lists the tides at the nearest NOAA station; the incoming fishes best.` : SPECIES[S.species].bait ? `Bait spots: reefs, wrecks, rigs, inlets, piers, bars${SPECIES[S.species].like.beach >= 0.5 ? ' and beaches' : ''} on screen, scored on how much ${SPECIES[S.species].label.toLowerCase()} use each kind of spot, the depth and the water temp. Each pick lists the tides and the wind. Bait moves fast: check the sounder and look for birds and flipping bait.` : `Inshore picks: inlets, jetties, piers, reefs, shoals${map.getZoom() >= 12 ? ' and drop-offs (NOAA high-res bottom)' : ''} on screen, scored on water temp and depth for ${SPECIES[S.species].label.toLowerCase()}.${map.getZoom() < 12 ? ' Zoom in closer to add drop-offs.' : ''} Each pick lists the tides at the nearest NOAA station and when to fish them, the solunar periods (★ = lines up with that tide), and the wind.`;
+    $('fishBasis').textContent = SPECIES[S.species].surf ? `Pompano picks: the ocean beaches, piers, bars and jetties on screen, scored on the water temp, the surf (wave forecast), the water clarity (satellite) and the current along the beach. Each pick lists the tides at the nearest NOAA station; the incoming fishes best.` : SPECIES[S.species].bait ? `Bait spots: reefs, wrecks, rigs, inlets, piers, bars${SPECIES[S.species].like.beach >= 0.5 ? ' and beaches' : ''} on screen, scored on how much ${SPECIES[S.species].label.toLowerCase()} use each kind of spot, the depth and the water temp. Each pick lists the tides and the wind. Bait moves fast: check the sounder and look for birds and flipping bait.` : `Inshore picks: the structure itself${map.getZoom() >= 10 ? ' (jetty tips, bridge spans, dock ends and rip rap from NOAA\'s charts)' : ''}, plus reefs, shoals${map.getZoom() >= 12 ? ' and drop-offs (NOAA high-res bottom)' : ''} on screen, scored on water temp and depth for ${SPECIES[S.species].label.toLowerCase()}.${map.getZoom() < 12 ? ' Zoom in closer to add drop-offs.' : ''} Each pick lists the tides at the nearest NOAA station and when to fish them, the solunar periods (★ = lines up with that tide), and the wind.`;
   } else $('fishBasis').textContent = (learned(S.species) ? `Tuned to your ${learned(S.species).n} logged catches. ` : '') + (fi ? (SPECIES[S.species]?.surfW === 0 ? `${fi.bot ? 'Bottom temp from the ocean model.' : 'Bottom temp not loaded, so this is the wall and depth only.'} ${fi.cur ? `Current over ${SPECIES[S.species].curOk} kt counts against a spot.` : ''}` : `Water temp: hourly GOES${fi.hour ? ` (${niceHour(fi.hour)})` : ''} for ${fi.hourlyPct}% of the area, daily cloud-free for the rest. ${fi.cur ? (SPECIES[S.species]?.curOk ? `Current over ${SPECIES[S.species].curOk} kt counts against a spot.` : 'Strong current (over ~1.2 kt) counts against a spot.') : 'Currents not loaded.'}`) : '');
   PN_HOOK.paint?.();
   el.querySelectorAll('li[data-i]').forEach((li) => { li.onclick = () => { const s = S.fishSpots[+li.dataset.i]; if (innerWidth <= 1024) { setFishCollapsed(true); PN_HOOK.go?.(+li.dataset.i, true); return; } map.setView([s.lat, s.lon], Math.max(map.getZoom(), SPECIES[S.species]?.inshore ? 13 : 9)); openPick({ lat: s.lat, lon: s.lon, ...hotWhy(s, +li.dataset.i) }); }; });
