@@ -11262,7 +11262,8 @@ function biteOrder(la, lo) {
     : la > -6 && la < 24 && lo > -112 && lo < -77 ? ['sailP', 'blueP', 'dorado', 'yellowfin']        // Central America, Mexico's Pacific
     : la > 24.3 && la < 28.3 && lo > -82 && lo < -78.7 ? ['sailA', 'mahi', 'blackfin', 'kingmack', 'wahoo']   // Southeast Florida and the Keys
     : la > 18 && la < 23 && lo > -161 && lo < -154 ? ['blueP', 'yellowfin', 'mahi', 'wahoo', 'striped'] : [];   // Hawaii
-  const rank = (k, i) => -(n[k] || 0) * 1000 + (lead.includes(k) ? lead.indexOf(k) * 10 - 500 : 0) + (O?.offSeason?.(k, la, lo) ? 200 : 0) + ((O?.rareHere?.(k, la, lo, d)?.f ?? 1) < 1 ? 100 : 0) + i;
+  const surf = surfWater(la, lo);   // v400: the beach surf leads with surf fish, offshore fish go to the back
+  const rank = (k, i) => (surf ? (!insideOk(k) ? 50000 : SURF_LEAD.includes(k) ? SURF_LEAD.indexOf(k) * 10 - 9000 : -5000) : 0) - (n[k] || 0) * 1000 + (lead.includes(k) ? lead.indexOf(k) * 10 - 500 : 0) + (O?.offSeason?.(k, la, lo) ? 200 : 0) + ((O?.rareHere?.(k, la, lo, d)?.f ?? 1) < 1 ? 100 : 0) + i;
   return keys.map((k, i) => [k, rank(k, i)]).sort((a, b) => a[1] - b[1]).map(([k]) => k);
 }
 // v399 (Tyler: "when you're tracking your day and you're inside the inlet the options for a bite should be only inshore fish,
@@ -11291,6 +11292,20 @@ function insideWater(la, lo) {
   }
   return open > 2 && land >= 4;                                          // the lagoons, the ICW, the rivers
 }
+// v400 (Tyler: "beach surf should have pompano, snook, tarpon. Sailfish / mahi shouldn't be leading there"): within ~0.4 nm of
+// the beach in under 20 ft, outside the inlets. The bite card leads with the surf fish; offshore fish stay on the list, at the back.
+const SURF_LEAD = ['pompano', 'snook', 'tarpon', 'reddrum', 'striper', 'spanish', 'flounder', 'trout', 'mangrove'];
+function surfWater(la, lo) {
+  const ft = (a, b) => { const z = depthAt(a, b); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; }, f0 = ft(la, lo);
+  if (!(f0 < 20) || insideWater(la, lo)) return false;
+  const cl = Math.cos(la * Math.PI / 180);
+  for (let d = 0; d < 16; d++) for (let r = 0.05; r <= 0.4; r += 0.05) {
+    const g = ft(la + r / 60 * Math.cos(d * Math.PI / 8), lo + r / 60 / cl * Math.sin(d * Math.PI / 8));
+    if (g <= 0) return true;
+    if (!(g < 40)) break;
+  }
+  return false;
+}
 function speciesNear(la, lo) {
   let keys = speciesFor(oceanAt(la, lo), la, lo).filter(([, v]) => !v.bait).map(([k]) => k);   // v379: bait isn't a catch to log
   for (const c of S.catches) if (!keys.includes(c.species)) keys.push(c.species);
@@ -11298,7 +11313,7 @@ function speciesNear(la, lo) {
   return keys;
 }
 function catchForm(ev, idx) {
-  const opts = speciesNear(ev.lat, ev.lon).map((k) => `<option value="${k}">${esc(spLabel(k))}</option>`).join('');
+  const opts = biteOrder(ev.lat, ev.lon).map((k) => `<option value="${k}">${esc(spLabel(k))}</option>`).join('');
   return `<div class="tc-add" data-i="${idx}"><select class="tc-sp"><option value="">Caught something here?</option>${opts}<option value="__other">Other…</option></select>` +
     `<input class="tc-n" type="number" min="1" max="500" value="1" aria-label="How many"><button class="ghost tc-go">Add</button><button class="ghost tc-miss" title="A bite that got off">Bite, got off</button></div>`;
 }
@@ -11631,7 +11646,7 @@ function biteBack(R) {
 // The card. On the water: "Was that a fish?" with the likely species. After the fact (a tap on the chart): the same card for that spot.
 function biteAsk(ev) {
   BITE.open = ev; BITE.logged = null;
-  const keys = biteOrder(ev.lat, ev.lon), inside = keys.every(insideOk), first = [inside && !insideOk(S.species) ? null : S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
+  const keys = biteOrder(ev.lat, ev.lon), inside = keys.every(insideOk) || surfWater(ev.lat, ev.lon), first = [inside && !insideOk(S.species) ? null : S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
   const live = ev.type !== 'pin', title = { circle: 'You turned a full circle. Get a bite?', back: 'You backed down hard. Was that a fish?', mark: 'Fish on? What was it?', pin: 'What happened here?' }[ev.type];
   const card = $('biteCard');
   card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>
