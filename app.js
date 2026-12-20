@@ -7050,7 +7050,11 @@ async function fcFrame(h, win) {
 // Carry today's temps forward with the forecast currents (backward trajectories, 2-hour steps). The water keeps its
 // temperature; only its position changes. So breaks, eddy edges and warm tongues move; nothing warms or cools.
 // v389: k scales the currents (SSTP picks it per area and lead from how past projections did), t0 = hours from frames[0] to the base
-function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
+// v396 (Tyler, Analysis at Fort Pierce 5-8 PM tomorrow: "Why is there this big gap"): in the Gulf Stream at full strength a
+// day's water comes from 40-80 nm upstream, past the edge of the temps loaded, and those cells came out blank (21% of the
+// view). A trace that would leave the picture now stops at its edge and takes the temp there. fill: a cloud-free map also
+// stops before land or a gap, so it never comes out blank either (hourly temps keep their cloud gaps for the daily map to fill).
+function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200, fill = false) {
   const stepDeg = Math.max(base.dlon, (base.nx - 1) * base.dlon / cells);
   const nx = Math.max(2, Math.round((base.nx - 1) * base.dlon / stepDeg) + 1), ny = Math.max(2, Math.round((base.ny - 1) * base.dlat / stepDeg) + 1);
   const g = { nx, ny, lat0: base.lat0, lon0: base.lon0, dlat: (base.ny - 1) * base.dlat / (ny - 1), dlon: (base.nx - 1) * base.dlon / (nx - 1), v: new Float32Array(nx * ny).fill(NaN) };
@@ -7059,6 +7063,7 @@ function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
     const u = (1 - a) * sample(A, la, lo, A.u) + a * sample(B, la, lo, B.u), v = (1 - a) * sample(A, la, lo, A.vv) + a * sample(B, la, lo, B.vv);
     return u === u && v === v ? [ks * v * 3600 / 111320, ks * u * 3600 / (111320 * Math.cos(la * Math.PI / 180))] : null;   // deg per hour
   };
+  const laS = Math.min(base.lat0, base.lat0 + (base.ny - 1) * base.dlat), laN = Math.max(base.lat0, base.lat0 + (base.ny - 1) * base.dlat), loW = base.lon0, loE = base.lon0 + (base.nx - 1) * base.dlon;
   const mv = [];   // v393: how far each cell's water came, nm (the label says how much the picture moved)
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     let la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon; const la0 = la, lo0 = lo;
@@ -7066,7 +7071,10 @@ function computeDrift(base, frames, H, ks = 1, t0 = 0, cells = 200) {
     if (ks) for (let t = H; t > 0; t -= 2) {
       const dt = Math.min(2, t), v1 = vel(la, lo, t0 + t); if (!v1) break;
       const v2 = vel(la - v1[0] * dt / 2, lo - v1[1] * dt / 2, t0 + t - dt / 2) || v1;
-      la -= v2[0] * dt; lo -= v2[1] * dt;
+      const nla = la - v2[0] * dt, nlo = lo - v2[1] * dt;
+      if (nla < laS || nla > laN || nlo < loW || nlo > loE) break;
+      if (fill) { const q = sample(base, nla, nlo); if (q !== q) break; }
+      la = nla; lo = nlo;
     }
     g.v[j * nx + i] = sample(base, la, lo);
     if ((i + j) % 3 === 0) mv.push(Math.hypot(la - la0, (lo - lo0) * Math.cos(la0 * Math.PI / 180)) * 60);
@@ -7097,7 +7105,7 @@ async function applyForecast() {
     // keep the map's own labels (source, how it was made): the drawing reads some of them, and without them the projected
     // colour drew in different shades from the same values
     const meta = Object.fromEntries(Object.entries(base).filter(([q, x]) => (x == null || typeof x !== 'object') && !['nx', 'ny', 'lat0', 'lon0', 'dlat', 'dlon', '__gid'].includes(q)));
-    S.data.drift = { ...meta, ...computeDrift(crop, frames, H, k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360)), k, H, proj: true };
+    S.data.drift = { ...meta, ...computeDrift(crop, frames, H, k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360), S.prod === 'sst'), k, H, proj: true };
     if (!chl) buildSstGeo(S.data.drift);
     // v393: the color edge as the satellite saw it, dashed, held still while the projected color moves past it, so the
     // move shows even when it's a mile or two. The edge = the middle of the color bar (where green turns to blue/yellow).
@@ -13221,7 +13229,7 @@ async function fishWindows() {
       if (w) {
         const Lg = (mid - tg) / 36e5, Ls = (mid - now) / 36e5, pg = sstpFor(Lg, c.lat, c.lng, new Date(mid).getUTCHours()), ps = sstpFor(Ls, c.lat, c.lng, new Date(mid).getUTCHours());
         S.fc = Math.round(Ls); S.data.curfc = frames[clamp(Math.round(Ls / 6), 0, frames.length - 1)];
-        S.data.sst = computeDrift(sstC, frames, Ls, ps.k, (now - fb) / 36e5, cells(sstC));
+        S.data.sst = computeDrift(sstC, frames, Ls, ps.k, (now - fb) / 36e5, cells(sstC), true);
         if (goes0) { const g = computeDrift(goesC, frames, Lg, pg.k, (tg - fb) / 36e5, cells(goesC)); if (pg.bias) g.v = g.v.map((x) => x + pg.bias); S.data.goes = { ...g, times: [new Date(mid).toISOString()] }; }
         // v390: the colour (chlorophyll) edges ride the same water: lab hindcasts of day-to-day colour passes put the
         // break lines closest with the currents at about a quarter strength (uat/proj_lab.py)
