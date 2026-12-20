@@ -11265,9 +11265,36 @@ function biteOrder(la, lo) {
   const rank = (k, i) => -(n[k] || 0) * 1000 + (lead.includes(k) ? lead.indexOf(k) * 10 - 500 : 0) + (O?.offSeason?.(k, la, lo) ? 200 : 0) + ((O?.rareHere?.(k, la, lo, d)?.f ?? 1) < 1 ? 100 : 0) + i;
   return keys.map((k, i) => [k, rank(k, i)]).sort((a, b) => a[1] - b[1]).map(([k]) => k);
 }
+// v399 (Tyler: "when you're tracking your day and you're inside the inlet the options for a bite should be only inshore fish,
+// not sailfish"). Inside = behind an inlet mouth (up to 3 nm in, on the inland side) or water hemmed in by land with no 30 ft
+// water within 2 nm (the sounds, the ICW, the rivers). There the bite card offers inshore fish, plus mangrove snapper and
+// Spanish mackerel, which come in through the inlets. Out front and offshore it is unchanged.
+const INSIDE_ALSO = new Set(['mangrove', 'spanish']);
+const insideOk = (k) => !!(SPECIES[k]?.inshore || INSIDE_ALSO.has(k));
+function insideWater(la, lo) {
+  const ft = (a, b) => { const z = depthAt(a, b); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; }, f0 = ft(la, lo);
+  if (!(f0 < 30)) return false;                                          // no chart here, or already deep water
+  if (!INLET_SEA) { INLET_SEA = {}; fetch('data/inlets.json?v=306').then((r) => r.json()).then((d) => { INLET_SEA = d; }).catch(() => {}); }
+  const cl = Math.cos(la * Math.PI / 180); let land = 0, open = Infinity;      // open: nm to the nearest 30 ft water
+  for (let d = 0; d < 8; d++) {
+    for (let r = 0.25; r <= 2; r += 0.25) {
+      const g = ft(la + r / 60 * Math.cos(d * Math.PI / 4), lo + r / 60 / cl * Math.sin(d * Math.PI / 4));
+      if (g !== g) break;
+      if (g <= 0) { land++; break; }
+      if (g >= 30) { open = Math.min(open, r); break; }
+    }
+  }
+  for (const [name, a, b] of PORTS) {                                    // behind an inlet mouth, on its inland side (its gorge can run 30+ ft)
+    const sea = INLET_SEA[name]?.sea; if (sea == null || !/inlet|pass\b|cut\b/i.test(name)) continue;
+    const [nm, brg] = rangeBearing([a, b], [la, lo]);
+    if (nm >= 0.15 && nm <= 3 && angDiff(brg, sea) >= 120) return true;
+  }
+  return open > 2 && land >= 4;                                          // the lagoons, the ICW, the rivers
+}
 function speciesNear(la, lo) {
-  const keys = speciesFor(oceanAt(la, lo), la, lo).filter(([, v]) => !v.bait).map(([k]) => k);   // v379: bait isn't a catch to log
+  let keys = speciesFor(oceanAt(la, lo), la, lo).filter(([, v]) => !v.bait).map(([k]) => k);   // v379: bait isn't a catch to log
   for (const c of S.catches) if (!keys.includes(c.species)) keys.push(c.species);
+  if (insideWater(la, lo)) { const ins = [...keys.filter((k) => SPECIES[k]?.inshore), ...keys.filter((k) => INSIDE_ALSO.has(k))]; if (ins.length) keys = ins; }
   return keys;
 }
 function catchForm(ev, idx) {
@@ -11604,7 +11631,7 @@ function biteBack(R) {
 // The card. On the water: "Was that a fish?" with the likely species. After the fact (a tap on the chart): the same card for that spot.
 function biteAsk(ev) {
   BITE.open = ev; BITE.logged = null;
-  const keys = biteOrder(ev.lat, ev.lon), first = [S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
+  const keys = biteOrder(ev.lat, ev.lon), inside = keys.every(insideOk), first = [inside && !insideOk(S.species) ? null : S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
   const live = ev.type !== 'pin', title = { circle: 'You turned a full circle. Get a bite?', back: 'You backed down hard. Was that a fish?', mark: 'Fish on? What was it?', pin: 'What happened here?' }[ev.type];
   const card = $('biteCard');
   card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>
