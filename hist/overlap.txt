@@ -1,20 +1,80 @@
-2025-04-02 02:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-02 09:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-02 16:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-02 21:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-03 02:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-03 09:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-03 16:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-03 21:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-04 02:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-04 09:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-04 16:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-04 21:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-05 02:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-05 09:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-05 16:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-05 21:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-06 02:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-06 09:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-06 16:00:00+00:00 FAIL HTTP Error 403: Forbidden
-2025-04-06 21:00:00+00:00 FAIL HTTP Error 403: Forbidden
+04-02 02 obx   clear G19 0.59 G16 0.48 both 0.46 | diff +0.02 spread 0.12 | hardest breaks 0.19 nm apart, strength 0.90x
+04-02 02 oc    clear G19 0.88 G16 0.75 both 0.74 | diff -0.01 spread 0.05 | hardest breaks 0.10 nm apart, strength 0.92x
+04-02 02 ecfl  clear G19 0.39 G16 0.41 both 0.38 | diff +0.01 spread 0.06 | hardest breaks 0.22 nm apart, strength 1.03x
+04-02 02 cr    clear G19 0.62 G16 0.63 both 0.57 | diff -0.06 spread 0.05 | hardest breaks 0.15 nm apart, strength 0.99x
+04-02 09 obx   clear G19 0.39 G16 0.35 both 0.31 | diff +0.16 spread 0.13 | hardest breaks 0.37 nm apart, strength 1.17x
+04-02 09 oc    clear G19 0.84 G16 0.80 both 0.77 | diff +0.16 spread 0.08 | hardest breaks 0.15 nm apart, strength 0.96x
+04-02 09 ecfl  clear G19 0.67 G16 0.72 both 0.66 | diff +0.14 spread 0.07 | hardest breaks 0.15 nm apart, strength 1.01x
+04-02 09 cr    clear G19 0.43 G16 0.47 both 0.35 | diff +0.02 spread 0.05 | hardest breaks 0.19 nm apart, strength 1.01x
+04-02 16 obx   clear G19 0.19 G16 0.07 both 0.07 | diff +0.15 spread 0.12 | hardest breaks 11.08 nm apart, strength 0.90x
+04-02 16 oc    clear G19 0.46 G16 0.44 both 0.42 | diff +0.21 spread 0.07 | hardest breaks 0.17 nm apart, strength 1.07x
+04-02 16 ecfl  clear G19 0.64 G16 0.68 both 0.62 | diff +0.09 spread 0.06 | hardest breaks 0.11 nm apart, strength 1.06x
+04-02 16 cr    clear G19 0.52 G16 0.40 both 0.38 | diff -0.04 spread 0.10 | hardest breaks 0.35 nm apart, strength 0.95x
+04-02 21 obx   clear G19 0.07 G16 0.01 both 0.01
+04-02 21 oc    clear G19 0.26 G16 0.13 both 0.09 | diff -0.01 spread 0.13 | hardest breaks 44.39 nm apart, strength 1.18x
+04-02 21 ecfl  clear G19 0.63 G16 0.68 both 0.61 | diff +0.00 spread 0.06 | hardest breaks 0.05 nm apart, strength 0.96x
+04-02 21 cr    clear G19 0.32 G16 0.28 both 0.25 | diff -0.15 spread 0.11 | hardest breaks 0.20 nm apart, strength 0.99x
+04-03 02 obx   clear G19 0.56 G16 0.42 both 0.35 | diff +0.08 spread 0.15 | hardest breaks 0.07 nm apart, strength 0.99x
+04-03 02 oc    clear G19 0.46 G16 0.17 both 0.15 | diff +0.11 spread 0.20 | hardest breaks 0.14 nm apart, strength 0.99x
+04-03 02 ecfl  clear G19 0.63 G16 0.70 both 0.63 | diff -0.01 spread 0.07 | hardest breaks 0.22 nm apart, strength 1.03x
+04-03 02 cr    clear G19 0.42 G16 0.47 both 0.40 | diff -0.09 spread 0.08 | hardest breaks 0.20 nm apart, strength 1.00x
+04-03 09 obx   clear G19 0.00 G16 0.01 both 0.00
+04-03 09 oc    clear G19 0.01 G16 0.00 both 0.00
+04-03 09 ecfl  clear G19 0.55 G16 0.53 both 0.47 | diff +0.09 spread 0.07 | hardest breaks 0.11 nm apart, strength 0.98x
+04-03 09 cr    clear G19 0.24 G16 0.40 both 0.22 | diff +0.05 spread 0.06 | hardest breaks 50.93 nm apart, strength 1.24x
+04-03 16 obx   clear G19 0.02 G16 0.00 both 0.00
+04-03 16 oc    clear G19 0.00 G16 0.00 both 0.00
+04-03 16 ecfl  clear G19 0.49 G16 0.00 both 0.00
+04-03 16 cr    clear G19 0.55 G16 0.00 both 0.00
+04-03 21 obx   clear G19 0.02 G16 0.05 both 0.01
+04-03 21 oc    clear G19 0.00 G16 0.00 both 0.00
+04-03 21 ecfl  clear G19 0.59 G16 0.63 both 0.56 | diff -0.02 spread 0.07 | hardest breaks 0.04 nm apart, strength 1.05x
+04-03 21 cr    clear G19 0.73 G16 0.42 both 0.41 | diff -0.11 spread 0.08 | hardest breaks 0.21 nm apart, strength 0.99x
+04-04 02 obx   clear G19 0.11 G16 0.11 both 0.09 | diff -0.05 spread 0.11 | hardest breaks 0.10 nm apart, strength 1.07x
+04-04 02 oc    clear G19 0.00 G16 0.00 both 0.00
+04-04 02 ecfl  clear G19 0.60 G16 0.70 both 0.59 | diff -0.01 spread 0.10 | hardest breaks 0.16 nm apart, strength 1.00x
+04-04 02 cr    clear G19 0.70 G16 0.44 both 0.40 | diff -0.10 spread 0.05 | hardest breaks 0.41 nm apart, strength 1.02x
+04-04 09 obx   clear G19 0.16 G16 0.07 both 0.06 | diff +0.11 spread 0.12 | hardest breaks 1.38 nm apart, strength 0.84x
+04-04 09 oc    clear G19 0.00 G16 0.00 both 0.00
+04-04 09 ecfl  clear G19 0.53 G16 0.48 both 0.44 | diff +0.10 spread 0.09 | hardest breaks 0.43 nm apart, strength 0.96x
+04-04 09 cr    clear G19 0.65 G16 0.50 both 0.46 | diff +0.03 spread 0.05 | hardest breaks 0.24 nm apart, strength 0.99x
+04-04 16 obx   clear G19 0.12 G16 0.07 both 0.06 | diff +0.12 spread 0.13 | hardest breaks 2.62 nm apart, strength 0.80x
+04-04 16 oc    clear G19 0.00 G16 0.00 both 0.00
+04-04 16 ecfl  clear G19 0.62 G16 0.63 both 0.59 | diff +0.01 spread 0.06 | hardest breaks 0.07 nm apart, strength 0.94x
+04-04 16 cr    clear G19 0.73 G16 0.68 both 0.65 | diff -0.03 spread 0.09 | hardest breaks 0.39 nm apart, strength 0.95x
+04-04 21 obx   clear G19 0.32 G16 0.28 both 0.26 | diff -0.04 spread 0.11 | hardest breaks 0.06 nm apart, strength 1.03x
+04-04 21 oc    clear G19 0.00 G16 0.00 both 0.00
+04-04 21 ecfl  clear G19 0.58 G16 0.59 both 0.55 | diff -0.08 spread 0.07 | hardest breaks 0.14 nm apart, strength 1.05x
+04-04 21 cr    clear G19 0.78 G16 0.72 both 0.71 | diff -0.05 spread 0.06 | hardest breaks 0.50 nm apart, strength 0.97x
+04-05 02 obx   clear G19 0.49 G16 0.46 both 0.43 | diff +0.03 spread 0.09 | hardest breaks 0.48 nm apart, strength 1.15x
+04-05 02 oc    clear G19 0.00 G16 0.00 both 0.00
+04-05 02 ecfl  clear G19 0.65 G16 0.66 both 0.61 | diff -0.04 spread 0.06 | hardest breaks 0.15 nm apart, strength 1.03x
+04-05 02 cr    clear G19 0.75 G16 0.64 both 0.62 | diff -0.08 spread 0.05 | hardest breaks 0.32 nm apart, strength 0.97x
+04-05 09 obx   clear G19 0.24 G16 0.20 both 0.17 | diff +0.13 spread 0.14 | hardest breaks 0.58 nm apart, strength 0.91x
+04-05 09 oc    clear G19 0.10 G16 0.02 both 0.01
+04-05 09 ecfl  clear G19 0.58 G16 0.47 both 0.44 | diff +0.04 spread 0.07 | hardest breaks 0.46 nm apart, strength 0.99x
+04-05 09 cr    clear G19 0.63 G16 0.66 both 0.60 | diff +0.04 spread 0.05 | hardest breaks 0.27 nm apart, strength 1.00x
+04-05 16 obx   clear G19 0.20 G16 0.18 both 0.16 | diff +0.09 spread 0.09 | hardest breaks 0.47 nm apart, strength 0.91x
+04-05 16 oc    clear G19 0.00 G16 0.00 both 0.00
+04-05 16 ecfl  clear G19 0.55 G16 0.48 both 0.45 | diff +0.04 spread 0.06 | hardest breaks 0.25 nm apart, strength 1.04x
+04-05 16 cr    clear G19 0.80 G16 0.78 both 0.78 | diff -0.03 spread 0.05 | hardest breaks 0.44 nm apart, strength 0.97x
+04-05 21 obx   clear G19 0.05 G16 0.05 both 0.04 | diff +0.03 spread 0.10 | hardest breaks 21.34 nm apart, strength 1.71x
+04-05 21 oc    clear G19 0.00 G16 0.00 both 0.00
+04-05 21 ecfl  clear G19 0.63 G16 0.68 both 0.60 | diff -0.06 spread 0.07 | hardest breaks 0.14 nm apart, strength 0.88x
+04-05 21 cr    clear G19 0.73 G16 0.75 both 0.73 | diff -0.06 spread 0.07 | hardest breaks 0.23 nm apart, strength 1.02x
+04-06 02 obx   clear G19 0.14 G16 0.10 both 0.07 | diff +0.08 spread 0.15 | hardest breaks 1.16 nm apart, strength 0.69x
+04-06 02 oc    clear G19 0.02 G16 0.02 both 0.02 | diff +0.18 spread 0.12
+04-06 02 ecfl  clear G19 0.69 G16 0.53 both 0.50 | diff -0.07 spread 0.07 | hardest breaks 0.34 nm apart, strength 0.95x
+04-06 02 cr    clear G19 0.62 G16 0.65 both 0.62 | diff -0.12 spread 0.05 | hardest breaks 0.17 nm apart, strength 0.99x
+04-06 09 obx   clear G19 0.15 G16 0.09 both 0.05 | diff +0.16 spread 0.16 | hardest breaks 1.11 nm apart, strength 0.76x
+04-06 09 oc    clear G19 0.01 G16 0.00 both 0.00
+04-06 09 ecfl  clear G19 0.61 G16 0.41 both 0.38 | diff +0.04 spread 0.08 | hardest breaks 0.40 nm apart, strength 0.92x
+04-06 09 cr    clear G19 0.42 G16 0.51 both 0.40 | diff -0.03 spread 0.06 | hardest breaks 0.58 nm apart, strength 1.12x
+04-06 16 obx   clear G19 0.45 G16 0.41 both 0.38 | diff +0.10 spread 0.10 | hardest breaks 0.07 nm apart, strength 0.94x
+04-06 16 oc    clear G19 0.02 G16 0.02 both 0.02 | diff +0.24 spread 0.20
+04-06 16 ecfl  clear G19 0.65 G16 0.66 both 0.62 | diff -0.02 spread 0.07 | hardest breaks 0.10 nm apart, strength 0.94x
+04-06 16 cr    clear G19 0.65 G16 0.67 both 0.64 | diff -0.02 spread 0.06 | hardest breaks 0.32 nm apart, strength 1.00x
+04-06 21 obx   clear G19 0.27 G16 0.29 both 0.26 | diff +0.04 spread 0.10 | hardest breaks 0.69 nm apart, strength 0.97x
+04-06 21 oc    clear G19 0.00 G16 0.00 both 0.00
+04-06 21 ecfl  clear G19 0.75 G16 0.49 both 0.49 | diff -0.10 spread 0.07 | hardest breaks 0.05 nm apart, strength 0.95x
+04-06 21 cr    clear G19 0.73 G16 0.73 both 0.71 | diff -0.10 spread 0.07 | hardest breaks 0.20 nm apart, strength 0.97x
