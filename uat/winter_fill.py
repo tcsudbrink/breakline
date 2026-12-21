@@ -155,9 +155,23 @@ def probe(arch):
     open(os.path.join(arch, "hist", "probe.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
 
 
+def welcome(hour):
+    """NASA answers 403 to everything from some of GitHub's machines. Leave quietly; winter.yml gives the month to another one."""
+    for k in range(3):
+        try:
+            signed((URL if hour.year * 100 + hour.month >= 202504 else OLD).format(hour)); return
+        except urllib.error.HTTPError as ex:
+            if ex.code != 403:
+                return
+        except Exception:  # noqa: BLE001
+            return
+        time.sleep(5)
+    print("::notice::NASA refuses this machine; leaving the month for another one"); sys.exit(0)
+
+
 def overlap(arch):
     """The two satellites and versions side by side for the days both ran, so older winters can be trusted (or not)."""
-    say = []
+    say = []; welcome(dt.datetime(2025, 4, 3, 9, tzinfo=dt.timezone.utc))
     for d in range(2, 7):
         for h in (2, 9, 16, 21):
             t = dt.datetime(2025, 4, d, h, tzinfo=dt.timezone.utc)
@@ -186,16 +200,22 @@ def month(arch, m, q, workers, debias):
     t = dt.datetime.fromisoformat(m + "-01T00:00:00+00:00"); hrs = []
     while t.strftime("%Y-%m") == m and t < dt.datetime.now(dt.timezone.utc):
         hrs.append(t); t += dt.timedelta(hours=1)
+    welcome(hrs[len(hrs) // 2]); shut = []          # shut: refusals in a row, in case it turns us away part way
     names = ("sea_surface_temperature", "quality_level") + (("sses_bias",) if debias else ())
 
     def one(h):
+        if len(shut) > 40:
+            return h, None
         for k in range(3):
             try:
-                return h, boxes(h, names)
+                x = boxes(h, names); shut.clear()
+                return h, x
             except urllib.error.HTTPError as ex:
                 if ex.code == 404:
                     return h, None
                 err = ex
+                if ex.code == 403:
+                    shut.append(h)
             except Exception as ex:  # noqa: BLE001
                 err = ex
             time.sleep(5 * (k + 1))
@@ -215,6 +235,8 @@ def month(arch, m, q, workers, debias):
                     keep[b][0].append(PL.iso(h)); keep[b][1].append(encode(x))
             if n % 48 == 0:
                 print(m, PL.iso(h), n, "hours", f"{got / 1e9:.2f} GB", flush=True)
+    if len(shut) > 40:
+        print("::notice::NASA turned this machine away part way; leaving the month for another one"); return
     os.makedirs(os.path.join(arch, "hist"), exist_ok=True)
     for b, (hh, vv) in keep.items():
         if hh:

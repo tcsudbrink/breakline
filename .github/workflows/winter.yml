@@ -1,27 +1,53 @@
 # Pulls past seasons of hourly water temperature for the break mover (uat/winter_fill.py). Not on a schedule: it runs when this
-# file changes. PLAN: "probe" compares recent hours with the live crops; months pull those months into hist/ on the archive branch.
+# file changes, pulls whatever months in WANT are not on the archive branch yet, then starts itself again for any still missing.
+# NASA refuses some of GitHub's machines outright (403 on every file); those quit at once and the month goes to another machine.
 name: winter
 
 on:
   push:
     paths: ['.github/workflows/winter.yml']
+  workflow_dispatch:
+    inputs:
+      round: { description: 'How many times it has restarted itself', default: '0' }
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: winter
   cancel-in-progress: false
 
+env:
+  WANT: "2025-12 overlap 2026-01 2026-02 2024-12 2025-01 2025-02 2023-12 2024-01 2024-02 2026-06 2026-07 2026-08 2025-06 2025-07 2025-08 2024-06 2024-07 2024-08 2026-03 2026-04 2026-05 2026-09 2026-10 2026-11 2025-03 2025-04 2025-05 2025-09 2025-10 2025-11 2024-03 2024-04 2024-05 2024-09 2024-10 2024-11"
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      left: ${{ steps.p.outputs.left }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: archive }
+      - id: p
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          ok = lambda f: os.path.exists("hist/" + f)
+          done = lambda m: (ok("overlap.txt") and "clear G19" in open("hist/overlap.txt").read()) if m == "overlap" else all(ok(f"{b}_{m}.npz") for b in ("obx", "oc", "ecfl", "cr"))
+          print("left=" + json.dumps([m for m in os.environ["WANT"].split() if not done(m)]))
+          PY
+
   pull:
+    needs: plan
+    if: needs.plan.outputs.left != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       max-parallel: 4
       fail-fast: false
       matrix:
-        plan: ["overlap", "2024-12", "2025-01", "2025-02", "2023-12", "2024-01", "2024-02", "2026-06", "2026-07", "2026-08", "2025-06", "2025-07", "2025-08", "2024-06", "2024-07", "2024-08", "2026-03", "2026-04", "2026-05", "2026-09", "2026-10", "2026-11", "2025-03", "2025-04", "2025-05", "2025-09", "2025-10", "2025-11", "2024-03", "2024-04", "2024-05", "2024-09", "2024-10", "2024-11"]
+        plan: ${{ fromJSON(needs.plan.outputs.left) }}
     env:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
     steps:
@@ -33,16 +59,26 @@ jobs:
       - run: pip install -q numpy scipy pillow opencv-python-headless h5py
       - name: Pull
         run: |
-          mkdir -p arch/hist
-          if [ "${{ matrix.plan }}" = probe ]; then python -W ignore main/uat/winter_fill.py --arch arch --probe 2>&1 | tee arch/hist/probe.txt.log; mv arch/hist/probe.txt.log arch/hist/probe.txt
-          elif [ "${{ matrix.plan }}" = overlap ]; then python -W ignore main/uat/winter_fill.py --arch arch --overlap
+          if [ "${{ matrix.plan }}" = overlap ]; then python -W ignore main/uat/winter_fill.py --arch arch --overlap
           else python -W ignore main/uat/winter_fill.py --arch arch --month "${{ matrix.plan }}"; fi
       - name: Commit and push
         working-directory: arch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add hist
+          git add -A .
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
           git commit -q -m "Past temps ${{ matrix.plan }}"
           for i in 1 2 3 4 5; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 7; done
+
+  again:
+    needs: [plan, pull]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ROUND: ${{ inputs.round || '0' }}
+    steps:
+      - run: |
+          if [ "$ROUND" -ge 15 ]; then echo "::error::still missing months after 15 rounds"; exit 1; fi
+          sleep 60; gh workflow run winter.yml --repo "${{ github.repository }}" --ref main -f round=$((ROUND + 1))
