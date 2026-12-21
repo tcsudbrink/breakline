@@ -1,0 +1,47 @@
+# Pulls past winters of hourly water temperature for the break mover (uat/winter_fill.py). Not on a schedule: it runs when this
+# file changes. PLAN: "probe" compares recent hours with the live crops; months pull those months into hist/ on the archive branch.
+name: winter
+
+on:
+  push:
+    paths: ['.github/workflows/winter.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: winter
+  cancel-in-progress: false
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        plan: ["probe"]
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: git clone --depth 1 --branch archive "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" arch
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - name: Pull
+        run: |
+          mkdir -p arch/hist
+          if [ "${{ matrix.plan }}" = probe ]; then python -W ignore main/uat/winter_fill.py --arch arch --probe 2>&1 | tee arch/hist/probe.txt.log; mv arch/hist/probe.txt.log arch/hist/probe.txt
+          else python -W ignore main/uat/winter_fill.py --arch arch --month "${{ matrix.plan }}"; fi
+      - name: Commit and push
+        working-directory: arch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hist
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -q -m "Winter temps ${{ matrix.plan }}"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 7; done

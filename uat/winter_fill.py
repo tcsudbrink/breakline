@@ -1,0 +1,203 @@
+"""Past winters of hourly water temperature for the break mover (Tyler, 2026-12-21: "Pull last winter").
+
+The live charts use NOAA AOML's hourly GOES-19 temps, which only go back five days. NASA's PO.DAAC keeps the same NOAA product
+(ACSPO hourly 2 km, ABI_G19-STAR-L3C-v3.0, from April 2025). Only the parts of each file that cover the four study boxes are
+read. The satellite's own Level-2 file was tried first: its "good" flag drops most of the East Coast water in winter (Dec 17
+2026 06Z: 4% clear off OBX where AOML has 32%).
+
+  python uat/winter_fill.py --arch <archive checkout> --probe                  compare recent hours with the saved live crops
+  python uat/winter_fill.py --arch <archive checkout> --month 2025-12          -> hist/<box>_<YYYY-MM>.npz
+Needs EARTHDATA_TOKEN. hist files: v (hour, row, col) uint8 in the live "sst" encoding, hours, lat0, dlat, lon0, dlon.
+"""
+import argparse
+import datetime as dt
+import io
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import proj_lab as PL  # noqa: E402
+
+COL = "ABI_G19-STAR-L3C-v3.0"
+URL = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/" + COL + "/{:%Y%m%d%H}0000-NOAA-L3C_GHRSST-SSTsubskin-ABI_G19-ACSPO_V3.00-v02.1-fv01.0.nc"
+UA = "Breakline-archive/1.0"
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def signed(url):
+    """The short-lived storage address NASA hands out for a file; the login goes to NASA only, never on to the storage."""
+    for _ in range(4):
+        rq = urllib.request.Request(url, headers={"User-Agent": UA})
+        if ".earthdata.nasa.gov/" in url:
+            rq.add_unredirected_header("Authorization", "Bearer " + os.environ["EARTHDATA_TOKEN"])
+        rq.add_header("Range", "bytes=0-0")
+        try:
+            with urllib.request.build_opener(Stay).open(rq, timeout=60) as r:
+                return url, int(r.headers["Content-Range"].split("/")[-1])
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308):
+                url = e.headers["Location"]; continue
+            raise
+    raise RuntimeError("too many redirects")
+
+
+class Ranged(io.RawIOBase):
+    B = 1 << 17
+
+    def __init__(self, url):
+        self.u, self.size = signed(url); self.p = 0; self.c = {}; self.got = 0
+
+    def readable(self): return True
+    def seekable(self): return True
+    def tell(self): return self.p
+
+    def seek(self, o, w=0):
+        self.p = o if w == 0 else self.p + o if w == 1 else self.size + o
+        return self.p
+
+    def readinto(self, b):
+        n = min(len(b), self.size - self.p)
+        if n <= 0:
+            return 0
+        a, z = self.p // self.B, (self.p + n - 1) // self.B
+        miss = [i for i in range(a, z + 1) if i not in self.c]
+        if miss:
+            lo, hi = miss[0] * self.B, min((miss[-1] + 1) * self.B, self.size) - 1
+            rq = urllib.request.Request(self.u, headers={"User-Agent": UA, "Range": f"bytes={lo}-{hi}"})
+            for k in range(4):
+                try:
+                    with urllib.request.urlopen(rq, timeout=90) as r:
+                        d = r.read()
+                    if r.status != 206 or len(d) != hi - lo + 1:
+                        raise OSError("short read")
+                    break
+                except Exception:  # noqa: BLE001
+                    if k == 3:
+                        raise
+                    time.sleep(2 * (k + 1))
+            self.got += len(d)
+            for i in range(miss[0], miss[-1] + 1):
+                self.c[i] = d[(i - miss[0]) * self.B:(i - miss[0] + 1) * self.B]
+        b[:n] = b"".join(self.c[i] for i in range(a, z + 1))[self.p - a * self.B:][:n]
+        self.p += n
+        return n
+
+
+def boxes(hour, names=("sea_surface_temperature", "quality_level")):
+    """{box: (lat, lon, {name: values})}, north row first, and the bytes it took."""
+    import h5py
+    r = Ranged(URL.format(hour)); out = {}
+    with h5py.File(r, "r") as f:
+        lat, lon = f["lat"][:], f["lon"][:]
+        for b, (s, n, w, e, _) in PL.BOXES.items():
+            j = np.where((lat >= s - 0.021) & (lat <= n + 0.021))[0]; i = np.where((lon >= w - 0.021) & (lon <= e + 0.021))[0]
+            v = {}
+            for k in names:
+                d = f[k]; x = d[0, j[0]:j[-1] + 1, i[0]:i[-1] + 1] if d.ndim == 3 else d[j[0]:j[-1] + 1, i[0]:i[-1] + 1]
+                g = lambda a, q: float(np.ravel(d.attrs[a])[0]) if a in d.attrs else q  # noqa: B023,E731
+                y = x.astype(np.float32) * g("scale_factor", 1) + g("add_offset", 0)
+                if "_FillValue" in d.attrs:
+                    y[x == np.ravel(d.attrs["_FillValue"])[0]] = np.nan
+                v[k] = y
+            la, lo = lat[j], lon[i]
+            if la[0] < la[-1]:
+                la = la[::-1]; v = {k: y[::-1] for k, y in v.items()}
+            v["sea_surface_temperature"] = v["sea_surface_temperature"] - 273.15
+            out[b] = (la, lo, v)
+        info = {k: (f[k].shape, f[k].chunks) for k in f if hasattr(f[k], "chunks")}
+    return out, r.got, info
+
+
+def encode(v):
+    lo, hi, _ = PL.ENC["sst"]
+    q = np.round(1 + (np.clip(v, lo, hi) - lo) / (hi - lo) * 254)
+    q[~np.isfinite(v)] = 0
+    return q.astype(np.uint8)
+
+
+def probe(arch):
+    st = PL.Store(arch); PL.OPT["src"] = "lab"; say = []
+    hrs = sorted({k.split("/")[-1] for k, (_, e) in st.lab.items() if "/goes/" in k and e.get("src") == "aoml"})[::9]
+    for h in hrs[:16]:
+        try:
+            t0 = time.time(); B, got, info = boxes(PL.P(h), ("sea_surface_temperature", "quality_level", "sses_bias"))
+        except Exception as ex:  # noqa: BLE001
+            say.append(f"{h} FAIL {str(ex)[:120]}"); continue
+        if len(say) < 1:
+            say.append(str(info))
+        say.append(f"{h} {got / 1e6:.1f} MB {time.time() - t0:.1f} s")
+        for b, (la, lo, v) in B.items():
+            src = st.lab.get(f"{b}/goes/{h}")
+            if not src or src[1].get("src") != "aoml":
+                continue
+            a = PL.decode(PL.png(src[0]), "sst"); e = src[1]
+            jj = np.rint((la - e["lat0"]) / e["dlat"]).astype(int); ii = np.rint((lo - e["lon0"]) / e["dlon"]).astype(int)
+            mj, mi = (jj >= 0) & (jj < a.shape[0]), (ii >= 0) & (ii < a.shape[1])
+            a = a[jj[mj]][:, ii[mi]]; x = {k: y[mj][:, mi] for k, y in v.items()}; A = np.isfinite(a); line = f"   {b:5s} live {A.mean():.2f}"
+            for q in (5, 4, 3, 2):
+                m = (x["quality_level"] >= q) & np.isfinite(x["sea_surface_temperature"]); c = m & A
+                if c.sum() > 30:
+                    d = x["sea_surface_temperature"][c] - a[c]; d2 = d - x["sses_bias"][c]
+                    line += f" | q>={q} {m.mean():.2f} same {(m == A).mean():.1%} diff {np.median(d):+.2f}/{np.abs(d - np.median(d)).mean():.2f} debiased {np.nanmedian(d2):+.2f}/{np.nanmean(np.abs(d2 - np.nanmedian(d2))):.2f}"
+            say.append(line)
+    os.makedirs(os.path.join(arch, "hist"), exist_ok=True)
+    open(os.path.join(arch, "hist", "probe.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
+
+
+def month(arch, m, q, workers, debias):
+    t = dt.datetime.fromisoformat(m + "-01T00:00:00+00:00"); hrs = []
+    while t.strftime("%Y-%m") == m and t < dt.datetime.now(dt.timezone.utc):
+        hrs.append(t); t += dt.timedelta(hours=1)
+    names = ("sea_surface_temperature", "quality_level") + (("sses_bias",) if debias else ())
+
+    def one(h):
+        for k in range(3):
+            try:
+                return h, boxes(h, names)
+            except urllib.error.HTTPError as ex:
+                if ex.code == 404:
+                    return h, None
+                err = ex
+            except Exception as ex:  # noqa: BLE001
+                err = ex
+            time.sleep(5 * (k + 1))
+        print("FAIL", PL.iso(h), str(err)[:100], flush=True)
+        return h, None
+    keep = {b: ([], []) for b in PL.BOXES}; geo = {}; got = n = 0
+    with ThreadPoolExecutor(workers) as ex:
+        for h, r in ex.map(one, hrs):
+            if r is None:
+                continue
+            n += 1; got += r[1]
+            for b, (la, lo, v) in r[0].items():
+                x = v["sea_surface_temperature"] - (np.nan_to_num(v["sses_bias"]) if debias else 0)
+                x = np.where((v["quality_level"] >= q) & (x > -2.5) & (x < 40), x, np.nan)
+                geo[b] = (la[0], (la[-1] - la[0]) / (len(la) - 1), lo[0], (lo[-1] - lo[0]) / (len(lo) - 1))
+                if np.isfinite(x).mean() > 0.002:
+                    keep[b][0].append(PL.iso(h)); keep[b][1].append(encode(x))
+            if n % 48 == 0:
+                print(m, PL.iso(h), n, "hours", f"{got / 1e9:.2f} GB", flush=True)
+    os.makedirs(os.path.join(arch, "hist"), exist_ok=True)
+    for b, (hh, vv) in keep.items():
+        if hh:
+            np.savez_compressed(os.path.join(arch, "hist", f"{b}_{m}.npz"), v=np.stack(vv), hours=np.array(hh), geo=np.array(geo[b], float))
+    print(m, "done:", n, "of", len(hrs), "hours,", {b: len(k[0]) for b, k in keep.items()}, f"{got / 1e9:.2f} GB")
+    if n < 0.9 * len(hrs):
+        sys.exit("too many hours missing")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("--arch", required=True); ap.add_argument("--probe", action="store_true"); ap.add_argument("--month")
+    ap.add_argument("--q", type=int, default=5); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--debias", action="store_true")
+    a = ap.parse_args()
+    probe(a.arch) if a.probe else month(a.arch, a.month, a.q, a.workers, a.debias)
