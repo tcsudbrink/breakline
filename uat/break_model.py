@@ -200,8 +200,8 @@ def predict(M, bid, L, X):
 
 
 def gate(M, bid, L):
-    """True where the model has been beating 'held in place' on days it had not seen. Never past 18 h: it was not trained there."""
-    if not M or M.get("feats") != FEATS or L < 2 or L > 18:
+    """True where the model has been beating 'held in place' on days it had not seen. Never past 15 h: it was not trained there."""
+    if not M or M.get("feats") != FEATS or L < 2 or L > 15.5:
         return False
     return bool(M["gate"].get(bid, {}).get("6" if L <= 9 else "12", {}).get("on"))
 

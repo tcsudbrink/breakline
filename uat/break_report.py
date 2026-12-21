@@ -308,13 +308,13 @@ def main():
         def moved(L):
             if L not in memo:
                 try:
-                    memo[L] = BM.lines(M, H, t0, L, segments) if M and M.get("feats") == BM.FEATS and L <= 18 else None
+                    memo[L] = BM.lines(M, H, t0, L, segments) if M and M.get("feats") == BM.FEATS and L <= 15.5 else None
                 except Exception as e:  # noqa: BLE001
                     print("model failed:", bid, L, e); memo[L] = None
             return memo[L]
         for T in targets:
             Lh = (T.astimezone(dt.timezone.utc) - t0).total_seconds() / 3600
-            gs = ((M or {}).get("gate", {}).get(bid, {}).get("6" if Lh <= 9 else "12") or {}) if Lh <= 18 else {}
+            gs = ((M or {}).get("gate", {}).get(bid, {}).get("6" if Lh <= 9 else "12") or {}) if Lh <= 15.5 else {}
             segs = moved(Lh) if BM.gate(M, bid, Lh) else None
             how = "held in place" if segs is None else "new model"
             w3 = gs.get("w3_held" if segs is None else "w3")
