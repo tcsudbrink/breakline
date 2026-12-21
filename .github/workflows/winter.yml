@@ -21,7 +21,7 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix:
-        plan: ["2025-12", "2026-01", "2026-02"]
+        plan: ["overlap", "2024-12", "2025-01", "2025-02", "2023-12", "2024-01", "2024-02"]
     env:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
     steps:
@@ -35,6 +35,7 @@ jobs:
         run: |
           mkdir -p arch/hist
           if [ "${{ matrix.plan }}" = probe ]; then python -W ignore main/uat/winter_fill.py --arch arch --probe 2>&1 | tee arch/hist/probe.txt.log; mv arch/hist/probe.txt.log arch/hist/probe.txt
+          elif [ "${{ matrix.plan }}" = overlap ]; then python -W ignore main/uat/winter_fill.py --arch arch --overlap
           else python -W ignore main/uat/winter_fill.py --arch arch --month "${{ matrix.plan }}"; fi
       - name: Commit and push
         working-directory: arch

@@ -26,6 +26,7 @@ import proj_lab as PL  # noqa: E402
 
 COL = "ABI_G19-STAR-L3C-v3.0"
 URL = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/" + COL + "/{:%Y%m%d%H}0000-NOAA-L3C_GHRSST-SSTsubskin-ABI_G19-ACSPO_V3.00-v02.1-fv01.0.nc"
+OLD = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/ABI_G16-STAR-L3C-v2.70/{:%Y%m%d%H}0000-STAR-L3C_GHRSST-SSTsubskin-ABI_G16-ACSPO_V2.70-v02.0-fv01.0.nc"      # GOES-16, up to 2025-04-07
 UA = "Breakline-archive/1.0"
 
 
@@ -93,10 +94,10 @@ class Ranged(io.RawIOBase):
         return n
 
 
-def boxes(hour, names=("sea_surface_temperature", "quality_level")):
+def boxes(hour, names=("sea_surface_temperature", "quality_level"), url=None):
     """{box: (lat, lon, {name: values})}, north row first, and the bytes it took."""
     import h5py
-    r = Ranged(URL.format(hour)); out = {}
+    r = Ranged((url or (URL if hour.year * 100 + hour.month >= 202504 else OLD)).format(hour)); out = {}
     with h5py.File(r, "r") as f:
         lat, lon = f["lat"][:], f["lon"][:]
         for b, (s, n, w, e, _) in PL.BOXES.items():
@@ -154,6 +155,33 @@ def probe(arch):
     open(os.path.join(arch, "hist", "probe.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
 
 
+def overlap(arch):
+    """The two satellites and versions side by side for the days both ran, so older winters can be trusted (or not)."""
+    say = []
+    for d in range(2, 7):
+        for h in (2, 9, 16, 21):
+            t = dt.datetime(2025, 4, d, h, tzinfo=dt.timezone.utc)
+            try:
+                a, b = boxes(t, url=URL)[0], boxes(t, url=OLD)[0]
+            except Exception as ex:  # noqa: BLE001
+                say.append(f"{t} FAIL {str(ex)[:100]}"); continue
+            for k in a:
+                x, y = [np.where(q[k][2]["quality_level"] >= 5, q[k][2]["sea_surface_temperature"], np.nan) for q in (a, b)]
+                A, B = np.isfinite(x), np.isfinite(y); c = A & B; line = f"{t:%m-%d %H} {k:5s} clear G19 {A.mean():.2f} G16 {B.mean():.2f} both {c.mean():.2f}"
+                if c.sum() > 200:
+                    dd = x[c] - y[c]
+                    g = PL.Grid(PL.BOXES[k], 0.02); w = {}
+                    for nm, q, src in (("19", x, a), ("16", y, b)):
+                        la, lo = src[k][0], src[k][1]; f = g.sample(np.where(c, q, np.nan), dict(lat0=la[0], dlat=0.02, lon0=lo[0], dlon=0.02)); w[nm] = PL.break_points(f, g)
+                    line += f" | diff {np.median(dd):+.2f} spread {np.abs(dd - np.median(dd)).mean():.2f}"
+                    if min(len(w["19"][0]), len(w["16"][0])) >= 15:
+                        from scipy.spatial import cKDTree
+                        hard = {q: P[s >= np.percentile(s, 90)] for q, (P, s) in w.items()}
+                        line += f" | hardest breaks {np.median(cKDTree(hard['19']).query(hard['16'])[0]) / 1.15078:.2f} nm apart, strength {np.percentile(w['16'][1], 90) / np.percentile(w['19'][1], 90):.2f}x"
+                say.append(line)
+    open(os.path.join(arch, "hist", "overlap.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
+
+
 def month(arch, m, q, workers, debias):
     t = dt.datetime.fromisoformat(m + "-01T00:00:00+00:00"); hrs = []
     while t.strftime("%Y-%m") == m and t < dt.datetime.now(dt.timezone.utc):
@@ -197,7 +225,7 @@ def month(arch, m, q, workers, debias):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("--arch", required=True); ap.add_argument("--probe", action="store_true"); ap.add_argument("--month")
+    ap = argparse.ArgumentParser(); ap.add_argument("--arch", required=True); ap.add_argument("--probe", action="store_true"); ap.add_argument("--month"); ap.add_argument("--overlap", action="store_true")
     ap.add_argument("--q", type=int, default=5); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--debias", action="store_true")
     a = ap.parse_args()
-    probe(a.arch) if a.probe else month(a.arch, a.month, a.q, a.workers, a.debias)
+    probe(a.arch) if a.probe else overlap(a.arch) if a.overlap else month(a.arch, a.month, a.q, a.workers, a.debias)
