@@ -28,6 +28,7 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(__file__))
 import proj_lab as PL  # noqa: E402
+import break_check as BC  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
 NAMES = {"obx": "OBX (Oregon and Hatteras inlets)", "oc": "Ocean City and the canyons", "ecfl": "East Florida (Miami to Ponce)", "cr": "Costa Rica Pacific"}
@@ -84,6 +85,13 @@ def dm(v, pos, neg):
 
 def f_of(c):
     return c * 9 / 5 + 32
+
+
+def sides(lo, hi, conv, fmt):
+    """The two sides of a break as text, low first; a side the satellite could not see says cloud, not nan."""
+    if math.isfinite(lo) and math.isfinite(hi) and lo > hi:
+        lo, hi = hi, lo
+    return tuple(format(conv(v), fmt) if math.isfinite(v) else "cloud" for v in (lo, hi))
 
 
 # ---------------------------------------------------------------- break segments
@@ -165,7 +173,9 @@ def method_for(lab, box, L):
         return "persist", None
     Ln = min(Ls, key=lambda x: abs(x - L))
     b = best.get(f"temp|{box}|{mon}|{Ln}")
-    return (b["m"], b) if b else ("persist", None)
+    if not b or not b["m"].startswith(("cur", "flow", "mix")):      # yesterday's pass / the luck baseline are not ways to move a break
+        return "persist", None
+    return b["m"], b
 
 
 def project(st, bid, g, t0, base, L, m):
@@ -224,6 +234,28 @@ def draw_map(g, field, now_segs, proj_segs, chl_segs, P_, path):
     im.save(path, optimize=True)
 
 
+# ---------------------------------------------------------------- how the last projections did
+def check_section(rec):
+    hr = lambda t: f"{t:%a} {t:%I %p}".replace(" 0", " ")
+    rows, text = [], ["", "HOW THE LAST PROJECTIONS DID"]
+    for bid in ("obx", "oc", "ecfl", "cr"):
+        cells = []
+        for L in BC.GRADE_LEADS:
+            r = BC.newest(rec, bid, L); t = BC.tally(rec, bid, L)
+            if not r:
+                cells.append("<span style='color:#777'>nothing clear to check yet</span>"); text.append(f"{NAMES[bid]}, {L} h later: nothing clear to check yet"); continue
+            T = (PL.P(r["t0"]) + dt.timedelta(hours=L)).astimezone(ET)
+            v = [BC.verdict(q) for q in r["g"][str(L)]]
+            sofar = f"Of {t['n']} checked in the last 30 days: {t['w1']} within 1 nm, {t['w3']} within 3 nm, typical miss {t['med']:.1f} nm"
+            cells.append(f"<span style='color:#555'>{hr(T)} ET</span><br>" + "<br>".join(f"#{n + 1}: <b style='color:{c}'>{x}</b>" for n, (x, c) in enumerate(v)) + f"<br><span style='color:#777;font-size:12px'>{sofar}</span>")
+            text.append(f"{NAMES[bid]}, {L} h later ({hr(T)} ET): " + "; ".join(f"#{n + 1} {x}" for n, (x, _) in enumerate(v)) + f". {sofar}.")
+        rows.append(f"<tr style='border-top:1px solid #ddd'><td valign=top><b>{NAMES[bid]}</b></td>" + "".join(f"<td valign=top>{c}</td>" for c in cells) + "</tr>")
+    return ("<h3 style='margin:14px 0 4px'>How the last projections did</h3><p style='color:#555;margin:0 0 6px'>The newest projections we could check, 6 and 12 hours after the satellite pass "
+            "they came from. The miss is the distance from the projected line to the nearest of the hardest breaks that really showed up. Hit is within 1 nm, about one satellite square.</p>"
+            "<table cellpadding=6 style='border-collapse:collapse;font-size:13px'><tr style='text-align:left;color:#555'><th>Area</th><th>6 hours later</th><th>12 hours later</th></tr>"
+            + "".join(rows) + "</table>"), text
+
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
@@ -251,6 +283,19 @@ def main():
             "at each time below, and the hardest colour breaks. Strength is degrees F per mile across the break. The track record "
             "line says how often, over the last week or so, the hardest break landed within a mile of where it was projected.</p>"]
     text = [f"Projected breaks, {'morning' if ed == 'am' else 'evening'} {net:%a %b} {net.day}", ""]
+    # how the last projections did: every edition's breaks 6 and 12 h ahead are kept, then measured against the pass that came
+    grids = {}
+    def grid_of(b):
+        if b not in grids:
+            gg = PL.Grid(PL.BOXES[b], 0.02); grids[b] = (gg, depth_grid(b, gg))
+        return grids[b]
+    hist = BC.load(outdir)
+    try:
+        BC.grade_all(hist, st, grid_of, now)
+        ch, ct = check_section(hist)
+        html.append(ch); text += ct
+    except Exception as e:  # noqa: BLE001
+        print("check failed:", e)
     for bid in ("obx", "oc", "ecfl", "cr"):
         g = PL.Grid(PL.BOXES[bid], 0.02)
         hours = st.hours(bid)
@@ -303,6 +348,7 @@ def main():
                 "moved the way the satellite saw it moving" if m.startswith("flow") else "moved half with currents, half with the motion the satellite saw"
             proj.append((f"{T:%I %p}".lstrip("0"), Lh, how, f"{rec['w1']:.0%} within 1 mile" if rec else "no track record yet", segs))
         last_proj = proj[-1][4] if proj else []
+        BC.add(hist, rid, bid, t0, m, {L: segments(project(st, bid, g, t0, base, L, m), g, "temp", z=Z2) for L in BC.GRADE_LEADS})
         rows, extra = [], []
         used = [set() for _ in proj]
         for n, s in enumerate(now_segs):
@@ -317,17 +363,17 @@ def main():
                 ch = "" if abs(q["str"] - s["str"]) < 0.15 * s["str"] else (", stronger" if q["str"] > s["str"] else ", weaker")
                 path.append(f"{lbl}: {'same spot' if dd < 0.3 else f'{dd:.1f} nm {compass(bb)}'}{ch}")
             rows.append(f"<tr><td valign=top><b>{n + 1}</b></td><td valign=top>{ds['pos']}<br><span style='color:#555'>{ds['from']}{'<br>' + ds['near'] if ds['near'] else ''}</span></td>"
-                        f"<td valign=top>{depth_txt(s, bid)}</td><td valign=top>{f_of(s['lo']):.1f} / {f_of(s['hi']):.1f}F</td><td valign=top>{s['str'] * 1.8:.1f}F/mi</td><td valign=top>{s['len_nm']:.1f} nm</td>"
+                        f"<td valign=top>{depth_txt(s, bid)}</td><td valign=top>{' / '.join(sides(s['lo'], s['hi'], f_of, '.1f'))}F</td><td valign=top>{s['str'] * 1.8:.1f}F/mi</td><td valign=top>{s['len_nm']:.1f} nm</td>"
                         f"<td valign=top style='font-size:12px'>{'<br>'.join(path)}</td></tr>")
-            text.append(f"{n + 1}. {ds['pos']} ({ds['from']}{'; ' + ds['near'] if ds['near'] else ''}) {depth_txt(s, bid)}, {f_of(s['lo']):.1f}/{f_of(s['hi']):.1f}F, "
+            text.append(f"{n + 1}. {ds['pos']} ({ds['from']}{'; ' + ds['near'] if ds['near'] else ''}) {depth_txt(s, bid)}, {'/'.join(sides(s['lo'], s['hi'], f_of, '.1f'))}F, "
                         f"{s['str'] * 1.8:.1f}F/mi, {s['len_nm']:.1f} nm. Projected: {'; '.join(path)}")
         for pi, (lbl, Lh, how, trk, segs) in enumerate(proj):
             for qi, q in enumerate(segs):
                 if qi in used[pi]:
                     continue
                 ds = describe(q, P_, SP)
-                extra.append(f"<li>{lbl}: a new hard break at {ds['pos']} ({ds['from']}), {f_of(q['lo']):.1f} / {f_of(q['hi']):.1f}F, {q['str'] * 1.8:.1f}F/mi</li>")
-                text.append(f"   new by {lbl}: {ds['pos']} ({ds['from']}) {f_of(q['lo']):.1f}/{f_of(q['hi']):.1f}F")
+                extra.append(f"<li>{lbl}: a new hard break at {ds['pos']} ({ds['from']}), {' / '.join(sides(q['lo'], q['hi'], f_of, '.1f'))}F, {q['str'] * 1.8:.1f}F/mi</li>")
+                text.append(f"   new by {lbl}: {ds['pos']} ({ds['from']}) {'/'.join(sides(q['lo'], q['hi'], f_of, '.1f'))}F")
         html.append("<table cellpadding=4 style='border-collapse:collapse;font-size:13px'><tr style='text-align:left;color:#555'><th>#</th><th>Where now</th>"
                     "<th>Depth</th><th>Cold / warm</th><th>Hard</th><th>Long</th><th>Projected</th></tr>" + "".join(rows) + "</table>")
         if extra:
@@ -348,8 +394,8 @@ def main():
             crow = []
             for n, s in enumerate(csegs):
                 ds = describe(s, P_, SP)
-                crow.append(f"<li>{ds['pos']} ({ds['from']}{'; ' + ds['near'] if ds['near'] else ''}; {depth_txt(s, bid)}): {10 ** s['lo']:.2f} to {10 ** s['hi']:.2f} mg/m³ (blue to greener), {s['len_nm']:.0f} nm long</li>")
-                text.append(f"   colour #{n + 1}: {ds['pos']} ({ds['from']}) {10 ** s['lo']:.2f}-{10 ** s['hi']:.2f} mg/m3")
+                crow.append(f"<li>{ds['pos']} ({ds['from']}{'; ' + ds['near'] if ds['near'] else ''}; {depth_txt(s, bid)}): {' to '.join(sides(s['lo'], s['hi'], lambda v: 10 ** v, '.2f'))} mg/m³ (blue to greener), {s['len_nm']:.0f} nm long</li>")
+                text.append(f"   colour #{n + 1}: {ds['pos']} ({ds['from']}) {'-'.join(sides(s['lo'], s['hi'], lambda v: 10 ** v, '.2f'))} mg/m3")
             html.append(f"<p style='margin:8px 0 2px'><b>Colour breaks</b> (passes of {cday}; held in place: moving them has not beaten that yet):</p><ul style='margin:0'>" + "".join(crow) + "</ul>")
         else:
             html.append("<p style='margin:8px 0 2px;color:#555'>Colour: no clear pass in the last 3 days.</p>")
@@ -357,12 +403,19 @@ def main():
         png = f"{rid}-{bid}.png"
         draw_map(g, base, now_segs, last_proj, csegs, P_, os.path.join(outdir, png))
         html.append(f"<p><img src='{RAW}{png}' width='560' style='max-width:100%;border:1px solid #ccc' alt='{NAMES[bid]} map'></p>")
+        try:
+            if BC.draw(st, bid, g, Z2, [(L, BC.newest(hist, bid, L)) for L in BC.GRADE_LEADS], os.path.join(outdir, f"{rid}-{bid}-check.png"), ramp, f_of, ET):
+                html.append(f"<p style='margin:8px 0 2px'><b>Last projection against what really came</b></p><p style='margin:0'><img src='{RAW}{rid}-{bid}-check.png' width='740' "
+                            f"style='max-width:100%;border:1px solid #ccc' alt='{NAMES[bid]}: projected and real breaks'></p>")
+        except Exception as e:  # noqa: BLE001
+            print("check map failed:", bid, e)
     html.append("<p style='color:#777;font-size:12px;margin-top:18px'>Projections, not readings. The satellite sees 2 km squares (about 1.2 miles), "
                 "so a quarter-mile position is finer than it can confirm. Methods and scores come from the break-line lab, which re-scores "
                 "every projection against the pass that really came, every 6 hours.</p></div>")
     subj = f"Breakline Projected Breaks: {'Morning' if ed == 'am' else 'Evening'} {net:%b} {net.day}"
     json.dump({"id": rid, "subject": subj, "html": "".join(html), "text": "\n".join(text), "at": now.isoformat()},
               open(os.path.join(outdir, "latest.json"), "w"), separators=(",", ":"))
+    BC.save(outdir, hist)
     # keep two weeks of maps
     cut = (net - dt.timedelta(days=14)).strftime("%Y-%m-%d")
     for f in os.listdir(outdir):
