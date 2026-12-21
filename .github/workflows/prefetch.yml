@@ -14,12 +14,12 @@ permissions:
   id-token: write
   actions: write          # lets each run queue the next one (GitHub's own schedule skips runs when it's busy)
 
-concurrency:
-  group: prefetch
-  cancel-in-progress: false
-
 jobs:
   prefetch:
+    # one at a time. On the job, not the whole workflow, so the `next` job below runs after this lock is let go
+    concurrency:
+      group: prefetch
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -145,21 +145,31 @@ jobs:
             u=$(mins uat.yml); echo "test round last started $u min ago"
             if [ "$u" -ge 150 ]; then cap=0; [ "$h" = 03 ] && cap=400; go uat.yml "{\"ref\":\"main\",\"inputs\":{\"cap\":\"$cap\"}}"; fi
           fi
-      # Keep a steady 10-minute rhythm: always queue the next run 10 minutes after this one started. The
-      # concurrency group above keeps at most one run waiting (a newer one replaces it), so this can't double up.
-      # (It used to skip queueing when GitHub said a run was already waiting; on Dec 1 2026 GitHub reported one that
-      # never existed and the chain stopped for 3 hours.) Retries if the API hiccups, and fails the run loudly if
-      # it never gets through. The Supabase watchdog (api/daily-recap.js ?watch=1) restarts the chain if it still dies.
-      - name: Queue the next check
+      # Keep a steady 10-minute rhythm: hold the lock until 10 minutes after this one started. The concurrency group above
+      # keeps at most one run waiting (a newer one replaces it), so extra starts can't double up.
+      - name: Wait out the 10 minutes
         if: always()
+        run: |
+          left=$(( 600 - ($(date +%s) - ${{ steps.start.outputs.t }}) ))
+          if [ "$left" -gt 0 ]; then sleep "$left"; fi
+
+  # Queue the next run, always (skipping it when GitHub said one was waiting stopped the chain for 3 hours on Dec 1 2026).
+  # Its own job because on Dec 20 2026 runs queued seconds before the lock was let go were twice left waiting with nothing
+  # running, until another request came in. After the lock is free the new run starts at once, and wakes any left waiting.
+  # A run replaced while it waited (cancelled) queues nothing. If the chain still dies, api/daily-recap.js ?watch=1 restarts it.
+  next:
+    needs: prefetch
+    if: always() && needs.prefetch.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Queue the next check
         env:
           GH_TOKEN: ${{ github.token }}
           API: https://api.github.com/repos/${{ github.repository }}/actions
         run: |
-          left=$(( 600 - ($(date +%s) - ${{ steps.start.outputs.t }}) ))
-          if [ "$left" -gt 0 ]; then sleep "$left"; fi
           for i in 1 2 3 4 5; do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json"               "$API/workflows/prefetch.yml/dispatches" -d '{"ref":"${{ github.ref_name }}"}')
+            code=$(curl -s -m 20 -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/workflows/prefetch.yml/dispatches" -d '{"ref":"${{ github.ref_name }}"}')
             if [ "$code" = "204" ]; then echo "queued the next run"; exit 0; fi
             echo "dispatch attempt $i got HTTP $code"; sleep $((i * 10))
           done

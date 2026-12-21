@@ -730,6 +730,7 @@ const NET = { down: false, t: null, soon: null, busy: false, raw: window.fetch.b
 const netOff = () => NET.down || !navigator.onLine;
 function netSoon() { if (!NET.soon) NET.soon = setTimeout(() => { NET.soon = null; netCheck(); }, 250); }
 window.fetch = (...a) => NET.raw(...a).then((r) => { if (r.headers.get('x-bl-offline')) netSoon(); return r; }, (e) => { if (e?.name !== 'AbortError') netSoon(); throw e; });
+let NO_SIG = false;   // the "No signal" note is up (kept as a flag: the text on screen may be translated)
 const status = (msg, err, retry) => {
   const el = $('status');
   // v198: with no signal, a chart that wasn't saved just doesn't draw: no "NOAA CoastWatch West is down" next to the
@@ -740,7 +741,7 @@ const status = (msg, err, retry) => {
   // v246: what a chart had to say meanwhile ("No hourly satellite temps here") waits its turn instead of getting lost
   if (ST.hold > Date.now() && msg !== ST.holdMsg && (!msg || !/…$/.test(msg))) ST.next = msg ? [S.prod, msg, err, retry] : null;
   if (ST.hold > Date.now() && !(err && msg) && msg !== ST.holdMsg) return;      // v230: the home port note isn't wiped by a chart finishing
-  clearTimeout(ST.t);
+  clearTimeout(ST.t); NO_SIG = /^No signal:/.test(msg || '');
   el.hidden = !msg; el.textContent = msg || ''; el.classList.toggle('err', !!err);
   el.classList.toggle('busy', !err && /…$/.test(msg || ''));   // v376: a working message gets a spinner
   el.classList.toggle('retry', !!retry); el.onclick = retry ? () => { el.onclick = null; el.classList.remove('retry'); delete ST.quiet[msg]; retry(); } : null;
@@ -748,6 +749,7 @@ const status = (msg, err, retry) => {
   const fade = (ms, m) => { ST.t = setTimeout(() => { if (el.textContent === m) { ST.quiet[m] = Date.now() + 90e3; el.hidden = true; el.textContent = ''; el.onclick = null; el.classList.remove('retry', 'err'); } }, ms); };
   if (retry && msg) fade(12000, msg);
   else if (/^Trying .* again/.test(msg || '')) fade(20000, msg);
+  else if (/^No signal:/.test(msg || '')) fade(12000, msg);
   if (err && msg) USE_HOOK.warn?.(msg);
 };
 const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
@@ -2892,6 +2894,64 @@ firstDraw.then(loadBuoys); setInterval(loadBuoys, 10 * 60 * 1000);
 let lastBuoyZoomBand = null;
 map.on('moveend', () => { const z = map.getZoom() >= 11; if ((dataLayer || reliefLayer) && (z ? !RCLIP || !RCLIP.contains(map.getBounds()) : !!RCLIP)) { renderRaster(); renderRelief(); } });
 map.on('zoomend', () => { const band = map.getZoom() >= 9; if (band !== lastBuoyZoomBand) { lastBuoyZoomBand = band; drawBuoys(); } });
+
+// ---------- Ships (AIS) ----------
+// v402: api/ais.js passes on ship positions once a feed is connected; until then it answers {on:false} and the layer stays
+// out of the Layers list. 2-degree cells, zoom 8 and in, refreshed every minute while the layer is on and the app in front.
+const AIS = { on: false, cells: new Map(), layer: null, t: null, run: 0, credit: '' }, AIS_CELL = 2, AIS_TTL = 60e3;
+const aisKind = (t) => (t === 30 ? 'fish' : t === 31 || t === 32 || t === 52 ? 'tug' : t >= 60 && t < 70 ? 'pass' : t >= 70 && t < 80 ? 'cargo' : t >= 80 && t < 90 ? 'tank' : t === 36 || t === 37 ? 'pleas' : 'oth');
+const AIS_NAME = { fish: 'Fishing vessel', tug: 'Tug or tow', pass: 'Passenger vessel', cargo: 'Cargo ship', tank: 'Tanker', pleas: 'Pleasure boat', oth: 'Vessel' };
+function aisCells() {
+  const b = map.getBounds(), out = [];
+  for (let a = Math.floor(b.getSouth() / AIS_CELL); a * AIS_CELL < b.getNorth(); a++) for (let o = Math.floor(b.getWest() / AIS_CELL); o * AIS_CELL < b.getEast(); o++) out.push(`${a * AIS_CELL}_${((o * AIS_CELL + 180) % 360 + 360) % 360 - 180}`);
+  return out.length > 20 ? [] : out;
+}
+async function aisLoad() {
+  clearTimeout(AIS.t); const run = ++AIS.run;
+  if (!AIS.on || !S.ov.ais || map.getZoom() < 8) { aisDraw(); return; }
+  const now = Date.now(), want = aisCells().filter((c) => now - (AIS.cells.get(c)?.at || 0) > AIS_TTL);
+  aisDraw();
+  if (!netOff() && document.visibilityState === 'visible') await Promise.all(want.map(async (c) => {
+    try {
+      const r = await fetch(`/api/ais?c=${c}`, { signal: AbortSignal.timeout(9000) }); if (!r.ok) return;
+      const j = await r.json(); if (j.credit) AIS.credit = j.credit; AIS.cells.set(c, { at: Date.now(), v: j.v || [] });
+    } catch (e) { /* the last positions stay, and age out below */ }
+  }));
+  if (run !== AIS.run) return;
+  if (want.length) aisDraw();
+  AIS.t = setTimeout(aisLoad, AIS_TTL + 2000);
+}
+function aisHtml(v) {
+  const [mmsi, name, type, , , sog, cog, , len, seen, dest] = v, min = Math.max(0, Math.round((Date.now() / 1000 - seen) / 60));
+  return `<div class="pp"><div class="coord">${esc(name || `MMSI ${mmsi}`)}</div><table>
+    <tr><td>Type</td><td>${AIS_NAME[aisKind(type)]}${len ? `, ${Math.round(len * 3.28084)} ft` : ''}</td></tr>
+    <tr><td>Speed</td><td>${sog == null ? '–' : sog < 0.5 ? 'Stopped' : `${sog.toFixed(1)} kt${cog == null ? '' : ` heading ${Math.round(cog)}°`}`}</td></tr>
+    ${dest ? `<tr><td>Bound for</td><td>${esc(dest)}</td></tr>` : ''}
+    <tr><td>Last heard</td><td>${min < 1 ? 'just now' : `${min} min ago`}</td></tr></table>
+    <p class="hint">Not for avoiding collisions: many boats don't broadcast, and shore antennas miss most ships far offshore.${AIS.credit ? ` ${esc(AIS.credit)}` : ''}</p></div>`;
+}
+function aisDraw() {
+  const open = AIS.layer && Object.values(AIS.layer._layers).some((m) => m.isPopupOpen()), z = map.getZoom();
+  const show = AIS.on && S.ov.ais && z >= 8;
+  if (open && show) return;   // don't shut a card someone is reading; the next minute redraws
+  if (AIS.layer) { map.removeLayer(AIS.layer); AIS.layer = null; }
+  if (!show) return;
+  const sec = Date.now() / 1000, b = map.getBounds().pad(0.1), c = map.getCenter(), seen = new Map();
+  for (const k of aisCells()) for (const v of AIS.cells.get(k)?.v || []) {
+    if (sec - v[9] > 1800 || !b.contains([v[3], v[4]])) continue;
+    if (z < 11 && !(v[5] >= 0.5) && v[2] !== 30) continue;   // zoomed out: boats under way, not every boat at the dock
+    if (!(seen.get(v[0])?.[9] >= v[9])) seen.set(v[0], v);
+  }
+  const d2 = (v) => (v[3] - c.lat) ** 2 + (v[4] - c.lng) ** 2, list = [...seen.values()].sort((p, q) => d2(p) - d2(q)).slice(0, 400);
+  AIS.layer = L.layerGroup(list.map((v) => {
+    const mv = v[5] >= 0.5, h = v[7] ?? v[6] ?? 0, old = sec - v[9] > 600;
+    return L.marker([v[3], v[4]], { icon: L.divIcon({ className: '', html: `<div class="ais ${aisKind(v[2])}${old ? ' old' : ''}"><svg viewBox="-8 -8 16 16" ${mv ? `style="transform:rotate(${Math.round(h)}deg)"` : ''}>${mv ? '<path d="M0-7 4.5 6 0 3.5-4.5 6z"/>' : '<circle r="3.6"/>'}</svg></div>`, iconSize: [28, 28], iconAnchor: [14, 14] }), zIndexOffset: 400, keyboard: false, title: v[1] || `MMSI ${v[0]}` })
+      .bindPopup(() => aisHtml(v), POP_OPTS(280));
+  })).addTo(map);
+}
+map.on('moveend', () => { if (AIS.on && S.ov.ais) { clearTimeout(AIS.t); AIS.t = setTimeout(aisLoad, 400); } });
+document.addEventListener('visibilitychange', () => { if (AIS.on && S.ov.ais && document.visibilityState === 'visible') aisLoad(); });
+firstDraw.then(async () => { try { AIS.on = !!(await (await fetch('/api/ais')).json()).on; } catch (e) { return; } $('aisRow').hidden = !AIS.on; if (AIS.on) aisLoad(); });
 
 // ---------- Raster ----------
 // v151: zoomed far in, the picture covering the whole data window grew to ~90,000 px across at zoom 16, past what the
@@ -8289,6 +8349,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
     if (cb.dataset.ov === 'relief') renderRelief();
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
     if (cb.dataset.ov === 'buoys') drawBuoys();
+    if (cb.dataset.ov === 'ais') aisLoad();
     if (cb.dataset.ov === 'enc') syncEnc();
     if (cb.dataset.ov === 'drop' || cb.dataset.ov === 'depth') queueHiDem();
     chart.draw();
@@ -12095,7 +12156,12 @@ $('offGo').onclick = offlinePack;
 offShow();
 { const p = offPacks().find((x) => Date.now() - x.at > OFF_KEEP_DAYS * 864e5); if (p) offDelete(p.id, `Your saved charts for ${p.name} from ${new Date(p.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} expired after ${OFF_KEEP_DAYS} days.`); }
 // with no signal, say so once, so nobody waits on a chart that can't load
-addEventListener('offline', () => status(offPacks().length ? 'No signal: showing your saved charts. Weather, tides and HF radar need a connection.' : 'No signal: showing only charts you already opened. Weather, tides and HF radar need a connection.', true));
+// v402: only once it has lasted 5 s with the app in front (a phone swapping Wi-Fi for cellular drops for a second); it
+// fades after 12 s, or as soon as the signal is back (netCheck). The banner below stays the whole time
+addEventListener('offline', () => setTimeout(() => {
+  if (!netOff() || document.visibilityState !== 'visible') return;
+  status(offPacks().length ? 'No signal: showing your saved charts. Weather, tides and HF radar need a connection.' : 'No signal: showing only charts you already opened. Weather, tides and HF radar need a connection.', true);
+}, 5000));
 // v166: a standing "You're offline" banner while there's no connection (the toast above goes away; this stays)
 // v197: navigator.onLine only knows whether there's a network interface, not whether anything answers (a phone on a
 // boat's dead Wi-Fi, a blocked connection), so the UAT pass cut the network and saw no banner. A tiny HEAD request
@@ -12112,6 +12178,7 @@ async function netCheck() {
   if (NET.down !== !ok) {
     NET.down = !ok; offBanner();
     // a "server is down" note that got in before this check finished: the banner explains it now
+    if (!NET.down && NO_SIG) status('');   // v402: the signal is back, so the note goes
     const st = $('status'); if (NET.down && st.classList.contains('err') && !/offline|signal/i.test(st.textContent)) status('');
   }
   if (document.visibilityState === 'visible') NET.t = setTimeout(netCheck, NET.down ? 15000 : 60000);

@@ -33,4 +33,11 @@ usage = [E(O)]; assert.deepEqual(await badExperiences(new Date(T), ['o']), { fou
 usage = [E(C)]; down = true; await assert.rejects(badExperiences(new Date(T), ['o'])); down = false;
 assert.deepEqual(await badExperiences(new Date(T), ['o']), { found: 1, sent: 1 }); assert.deepEqual(await badExperiences(new Date(T), ['o']), { found: 1, sent: 0 }); assert.equal(mail.length, 1); ok('a failed send is retried, then emailed once');
 assert.match(mail[0].html, /Cap &lt;b&gt;, cap@example.com, Hatteras/); ok('says who, safely');
+// the prefetch chain (Dec 20 2026: a run left waiting with nothing running)
+{ const { chainState } = await import('../api/_watch.js'), N = Date.parse('2026-12-21T01:00:00Z'), at = (m) => new Date(N - m * 60e3).toISOString();
+  const R = (status, made, ended, conclusion = 'success') => ({ id: made, status, created_at: at(made), run_started_at: at(made), updated_at: at(ended ?? made), conclusion: status === 'completed' ? conclusion : null });
+  const s = (...r) => { const x = chainState(r, N); return [x.nudge, x.down, x.stuck.length]; };
+  assert.deepEqual(s(R('in_progress', 9), R('completed', 19, 9)), [false, false, 0]); assert.deepEqual(s(R('queued', 1), R('completed', 11, 1)), [false, false, 0]); ok('a healthy chain is left alone');
+  assert.deepEqual(s(R('pending', 8), R('completed', 18, 8)), [true, false, 0]); assert.deepEqual(s(R('completed', 9, 7, 'cancelled'), R('completed', 18, 8)), [true, false, 0]); ok('a run left waiting is nudged in minutes, no email');
+  assert.deepEqual(s(R('queued', 36), R('completed', 46, 36)), [true, false, 1]); assert.deepEqual(s(R('queued', 50), R('completed', 60, 50)), [true, true, 1]); assert.deepEqual(s(), [true, true, 0]); ok('45 minutes with nothing running is worth an email'); }
 console.log(n, 'passed');

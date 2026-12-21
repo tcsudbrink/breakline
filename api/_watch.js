@@ -44,6 +44,16 @@ export function findProblems(rows, ai = []) {
   return [...out.values()].sort((a, b) => b.urgent - a.urgent);
 }
 
+// The prefetch chain, from GitHub's newest runs. idle = minutes with nothing running; stuck = unfinished runs over 30 min old
+// (a run times out at 25). A gap of a minute or two between runs is normal, so nudge (ask for a run, which also wakes one
+// GitHub left waiting) after 6, and call it down, worth an email, only after 45: by then several nudges have failed.
+export function chainState(runs, now) {
+  const min = (t) => (now - new Date(t)) / 60e3, stuck = runs.filter((r) => r.status !== 'completed' && min(r.created_at) > 30 && !(r.status === 'in_progress' && min(r.run_started_at || r.created_at) <= 30));
+  if (runs.some((r) => r.status === 'in_progress' && !stuck.includes(r))) return { idle: 0, stuck, nudge: false, down: false };
+  const ran = runs.filter((r) => r.status === 'completed' && r.conclusion !== 'cancelled').map((r) => min(r.updated_at)), idle = Math.round(ran.length ? Math.min(...ran) : 9999);
+  return { idle, stuck, nudge: idle >= 6, down: idle > 45 };
+}
+
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const et = (d) => new Date(d).toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 

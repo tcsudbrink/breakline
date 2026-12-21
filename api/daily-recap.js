@@ -11,7 +11,7 @@
 // and anything that needs attention (data freshness, prefetch failures, slow chart loads, errors users saw, bug reports).
 import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
 import { fcmCheck } from './_push.js';
-import { badExperiences, NOT_OURS } from './_watch.js';
+import { badExperiences, chainState, NOT_OURS } from './_watch.js';
 import { retrySignups } from './_signup.js';
 
 const SEND_HOUR_ET = 18, AM_HOUR_ET = 8;
@@ -247,7 +247,8 @@ async function build(now, request, am = false) {
   // ---- needs attention ----
   const flags = [];
   for (const h of health.filter((x) => x.bad)) flags.push(`${h.k}: ${h.v}${h.note ? ` (${h.note})` : ''}.`);
-  for (const w of warns.filter((x) => x.sids.size >= 2 || /couldn't load|didn't load/i.test(x.msg || ''))) flags.push(`Users saw "${w.msg}" (${w.sids.size} session${w.sids.size > 1 ? 's' : ''}).`);
+  // a phone out of range isn't a fault: "No signal" stays in the messages table below but is never flagged
+  for (const w of warns.filter((x) => !/^No signal:/.test(x.msg || '')).filter((x) => x.sids.size >= 2 || /couldn't load|didn't load/i.test(x.msg || ''))) flags.push(`Users saw "${w.msg}" (${w.sids.size} session${w.sids.size > 1 ? 's' : ''}).`);
   for (const e of errors.filter((x) => x.sids.size >= 2)) flags.push(`Script error in ${e.sids.size} sessions: ${e.msg}`);
   if (slow.length >= 3) flags.push(`${slow.length} chart loads took over 10 s (${count(slow, (e) => PROD[e.prod] || e.prod).map(([p, n]) => `${p} ${n}`).join(', ')}).`);
   const bugs = feedback.filter((f) => f.kind === 'bug');
@@ -348,28 +349,20 @@ async function watch(now, to) {
     if (out.manifestAge > 2) out.problems.push(`The saved charts haven't updated in ${out.manifestAge} hours (normally every 10-60 minutes).`);
   } catch (e) { out.problems.push(`Couldn't read the saved-chart manifest (${String(e.message || e).slice(0, 80)}).`); }
   try {
-    const runs = (await (await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/runs?per_page=5`, { headers: ghHeaders(), signal: AbortSignal.timeout(15000) })).json()).workflow_runs;
+    const runs = (await (await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/runs?per_page=12`, { headers: ghHeaders(), signal: AbortSignal.timeout(15000) })).json()).workflow_runs;
     if (!Array.isArray(runs)) throw new Error('no runs list (GitHub rate limit?)');
-    // An unfinished run older than 30 min is stuck, not busy (the job times out at 25 min). On 2026-12-07 one sat
-    // "queued" with no job for 3 h, and because it looked busy nothing restarted the chain.
-    const ageMin = (r) => (now - new Date(r.created_at)) / 60e3;
-    const stuck = runs.filter((r) => r.status !== 'completed' && ageMin(r) > 30);
-    const live = runs.some((r) => r.status !== 'completed' && ageMin(r) <= 30);
-    out.lastRunMin = runs.length ? Math.round(ageMin(runs[0])) : 9999;
-    out.chainDown = !live && (out.lastRunMin > 25 || stuck.length > 0);
-    if (out.chainDown) {
-      out.problems.unshift(stuck.length ? `The prefetch chain stalled: a run has been stuck in GitHub's queue for ${Math.round(ageMin(stuck[0]))} minutes.`
-        : `The prefetch chain stopped: no run for ${out.lastRunMin} minutes.`);
-      if (env.GITHUB_TOKEN) {
-        for (const r of stuck) {
-          const c = await fetch(`https://api.github.com/repos/${REPO}/actions/runs/${r.id}/cancel`, { method: 'POST', headers: ghHeaders() });
-          if (c.status >= 400) await fetch(`https://api.github.com/repos/${REPO}/actions/runs/${r.id}/force-cancel`, { method: 'POST', headers: ghHeaders() });
-        }
-        const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/prefetch.yml/dispatches`, { method: 'POST', headers: { ...ghHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
-        out.restarted = r.status === 204;
-        out.problems.push(out.restarted ? 'The watchdog restarted it automatically.' : `The watchdog tried to restart it but GitHub said ${r.status}.`);
-      } else out.problems.push('Automatic restart is off (no GITHUB_TOKEN in Vercel). Restart it: GitHub > breakline > Actions > prefetch > Run workflow.');
-    }
+    // v402: a stall is put right quietly (chainState in _watch.js); the owner hears only if that isn't working. The charts
+    // themselves being late is checked above, whatever the chain says.
+    const c = chainState(runs, now), post = (path, body) => fetch(`https://api.github.com/repos/${REPO}/actions/${path}`, { method: 'POST', headers: { ...ghHeaders(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+    out.idleMin = c.idle; out.chainDown = c.down;
+    let failed = '';
+    if (c.nudge && env.GITHUB_TOKEN) {
+      for (const r of c.stuck) { const x = await post(`runs/${r.id}/cancel`); if (x.status >= 400) await post(`runs/${r.id}/force-cancel`); }
+      const r = await post('workflows/prefetch.yml/dispatches', { ref: 'main' });
+      out.restarted = r.status === 204; if (!out.restarted) failed = `The watchdog tried to restart it but GitHub said ${r.status}.`;
+      console.log('prefetch nudged', c.idle, 'min idle', r.status);
+    } else if (c.nudge) failed = 'Automatic restart is off (no GITHUB_TOKEN in Vercel). Restart it: GitHub > breakline > Actions > prefetch > Run workflow.';
+    if (c.down || (failed && c.idle > 25)) out.problems.unshift(`The prefetch chain stopped: nothing has run for ${c.idle} minutes.`, failed || 'The watchdog keeps restarting it, but GitHub is not running it.');
   } catch (e) { out.ghError = String(e.message || e).slice(0, 100); }
 
   const down = out.problems.length > 0;

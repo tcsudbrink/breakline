@@ -1301,3 +1301,8 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 .pp-trend .pt-h { font-size: 12.5px; margin-bottom: 2px; }
 .pp-trend svg { display: block; margin: 2px 0; }
 .pp-trend .hint { font-size: 11px; }
+/* v402: ships (AIS) */
+.ais { width: 28px; height: 28px; display: grid; place-items: center; color: #cfd8dc; }
+.ais svg { width: 18px; height: 18px; fill: currentColor; stroke: #0b1722; stroke-width: 1.1; paint-order: stroke; overflow: visible; }
+.ais.old { opacity: .5; }
+.ais.fish { color: #ff9f43; } .ais.tug { color: #4dd0c8; } .ais.pass { color: #64b5f6; } .ais.cargo { color: #7ed957; } .ais.tank { color: #ff6b6b; } .ais.pleas { color: #e58cff; }

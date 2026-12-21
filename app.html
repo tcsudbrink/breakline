@@ -30,7 +30,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=392">
+<link rel="stylesheet" href="style.css?v=402">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -162,6 +162,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <label><input type="checkbox" data-ov="places"> Place names (canyons, banks, capes, towns)</label>
   <label><input type="checkbox" data-ov="wrecks"> Wrecks, fish havens, obstructions</label>
   <label><input type="checkbox" data-ov="buoys"> Live buoys (NDBC)</label>
+  <label id="aisRow" hidden><input type="checkbox" data-ov="ais"> Ships and boats (AIS), zoomed in</label>
   <label><input type="checkbox" data-ov="ports"> Inlets</label>
   <label><input type="checkbox" data-ov="flow"> Animated currents (moving streaks)</label>
   <label><input type="checkbox" data-ov="mpa"> Protected areas that restrict fishing (NOAA)</label>
@@ -542,12 +543,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=401"></script>
+<script src="i18n.js?v=402"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
 <script src="outlook.js?v=384"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=401"></script>
+<script src="app.js?v=402"></script>
 </body>
 </html>
