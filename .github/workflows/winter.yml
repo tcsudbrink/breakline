@@ -1,4 +1,4 @@
-# Pulls past winters and summers of hourly water temperature for the break mover (uat/winter_fill.py). Not on a schedule: it runs when this
+# Pulls past seasons of hourly water temperature for the break mover (uat/winter_fill.py). Not on a schedule: it runs when this
 # file changes. PLAN: "probe" compares recent hours with the live crops; months pull those months into hist/ on the archive branch.
 name: winter
 
@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
-      max-parallel: 3
+      max-parallel: 4
       fail-fast: false
       matrix:
-        plan: ["overlap", "2024-12", "2025-01", "2025-02", "2023-12", "2024-01", "2024-02", "2026-06", "2026-07", "2026-08", "2025-06", "2025-07", "2025-08", "2024-06", "2024-07", "2024-08"]
+        plan: ["overlap", "2024-12", "2025-01", "2025-02", "2023-12", "2024-01", "2024-02", "2026-06", "2026-07", "2026-08", "2025-06", "2025-07", "2025-08", "2024-06", "2024-07", "2024-08", "2026-03", "2026-04", "2026-05", "2026-09", "2026-10", "2026-11", "2025-03", "2025-04", "2025-05", "2025-09", "2025-10", "2025-11", "2024-03", "2024-04", "2024-05", "2024-09", "2024-10", "2024-11"]
     env:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
     steps:

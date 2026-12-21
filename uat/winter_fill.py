@@ -220,7 +220,7 @@ def month(arch, m, q, workers, debias):
         if hh:
             np.savez_compressed(os.path.join(arch, "hist", f"{b}_{m}.npz"), v=np.stack(vv), hours=np.array(hh), geo=np.array(geo[b], float))
     print(m, "done:", n, "of", len(hrs), "hours,", {b: len(k[0]) for b, k in keep.items()}, f"{got / 1e9:.2f} GB")
-    if n < 0.9 * len(hrs):
+    if n < 0.7 * len(hrs):          # the archive itself is short some months (Feb 2025 has 79% of its hours)
         sys.exit("too many hours missing")
 
 
