@@ -4628,7 +4628,9 @@ async function loadFx(k, lev) {
   const f = FX[k], win = windowFor(f.res, f.cells), cs = lev ? { ...CM[f.cm], elev: ZLEV[lev].e } : CM[f.cm];
   if (CM_SAVED[f.cm] && !S.date) {      // v162: clarity for the picks from Breakline's own copy, like the clarity chart
     await preReady;
-    const b = map.getBounds(), zone = PRE && (preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()));
+    // v403: the box around the home port's run, as the hourly temps do since v383. It went by the middle of the screen, so a pan at zoom 7
+    // on a wide screen read the next region's clarity and scored every fish again, then again on the way back (400+ ms freezes)
+    const b = map.getBounds(), fr = fishRunBox(), zone = PRE && ((fr && (preZone(fr) || preZoneAt(fr.c))) || preZone({ s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }) || preZoneAt(map.getCenter()));
     const e = zone && preEntry(`${zone}/${CM_SAVED[f.cm]}/latest`);
     if (e?.file) { const g = await preGrid(e, f.conv); return { ...g, win: { ...PRE_BOX[zone], pre: true, stride: 1 }, lev }; }
   }
