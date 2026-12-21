@@ -1,4 +1,4 @@
-# Pulls past winters of hourly water temperature for the break mover (uat/winter_fill.py). Not on a schedule: it runs when this
+# Pulls past winters and summers of hourly water temperature for the break mover (uat/winter_fill.py). Not on a schedule: it runs when this
 # file changes. PLAN: "probe" compares recent hours with the live crops; months pull those months into hist/ on the archive branch.
 name: winter
 
@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
-      max-parallel: 2
+      max-parallel: 3
       fail-fast: false
       matrix:
-        plan: ["overlap", "2024-12", "2025-01", "2025-02", "2023-12", "2024-01", "2024-02"]
+        plan: ["overlap", "2024-12", "2025-01", "2025-02", "2023-12", "2024-01", "2024-02", "2026-06", "2026-07", "2026-08", "2025-06", "2025-07", "2025-08", "2024-06", "2024-07", "2024-08"]
     env:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
     steps:
@@ -44,5 +44,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add hist
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
-          git commit -q -m "Winter temps ${{ matrix.plan }}"
+          git commit -q -m "Past temps ${{ matrix.plan }}"
           for i in 1 2 3 4 5; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 7; done
