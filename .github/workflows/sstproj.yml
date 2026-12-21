@@ -42,6 +42,17 @@ jobs:
           pip install -q numpy scipy pillow opencv-python-headless
           python main/lab_archive.py arch
           python main/uat/proj_lab.py --arch arch --out out/lab --every 1 --max-bases 120 --state arch/sstproj/lab.json --quiet
+      # v403: the break mover retrains itself on every saved pass and checks itself on days it had not seen
+      # (uat/break_train.py -> sstproj/breakmodel.json, used by the projected-breaks email). Worked-out days are cached.
+      - uses: actions/cache@v4
+        with:
+          path: breakrows
+          key: breakrows-${{ github.run_id }}
+          restore-keys: breakrows-
+      - name: Retrain the break mover
+        continue-on-error: true
+        timeout-minutes: 30
+        run: OMP_NUM_THREADS=1 python -W ignore main/uat/break_train.py --arch arch --rows breakrows
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sstproj, path: out, retention-days: 7 }

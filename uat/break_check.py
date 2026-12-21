@@ -77,22 +77,23 @@ def save(outdir, rec, keep_days=30):
     json.dump(rec, open(record_path(outdir), "w"), separators=(",", ":"))
 
 
-def add(rec, rid, bid, t0, method, by_lead):
-    """by_lead {6: segments, 12: segments}: what the edition said. One entry per box and base pass."""
+def add(rec, rid, bid, t0, method, by_lead, alt=None):
+    """by_lead {6: segments, 12: segments}: what the edition said. One entry per box and base pass. method {6: name, 12: name}.
+    alt: the same from the way that was NOT used, graded alongside so the two are always compared on the same passes."""
     t = PL.iso(t0)
     if any(r["bid"] == bid and r["t0"] == t for r in rec["runs"]):
         return
-    rec["runs"].append({"id": rid, "bid": bid, "t0": t, "m": method,
-                        "p": {str(L): [{"lat": round(s["lat"], 4), "lon": round(s["lon"], 4), "pts": [[round(a, 3), round(b, 3)] for a, b in s["pts"]]} for s in segs]
-                              for L, segs in by_lead.items()}})
+    pack = lambda x: {str(L): [{"lat": round(s["lat"], 4), "lon": round(s["lon"], 4), "pts": [[round(a, 3), round(b, 3)] for a, b in s["pts"]]} for s in segs]
+                      for L, segs in x.items() if segs is not None}
+    rec["runs"].append({"id": rid, "bid": bid, "t0": t, "m": {str(k): v for k, v in method.items()}, "p": pack(by_lead), "q": pack(alt or {})})
 
 
 def grade_all(rec, st, grids, now):
     """Fill in r['g'][lead] = one {'hard','any'} or None (cloudy) per projected break, wherever the real pass is in."""
     for r in rec["runs"]:
         g, z = grids(r["bid"])
-        for L, segs in r["p"].items():
-            if not segs or L in r.setdefault("g", {}):
+        for key, L, segs in [("g", L, s) for L, s in r["p"].items()] + [("h", L, s) for L, s in r.get("q", {}).items()]:
+            if not segs or L in r.setdefault(key, {}):
                 continue
             T = PL.P(r["t0"]) + dt.timedelta(hours=int(L))
             if T + dt.timedelta(hours=2) > now:
@@ -100,7 +101,7 @@ def grade_all(rec, st, grids, now):
             act = actual(st, r["bid"], g, T, z)
             if act is None and (now - T).total_seconds() < 30 * 3600:
                 continue                                   # the pass may still come in with the next archive run
-            r["g"][L] = [grade(s["pts"], act, g) for s in segs]
+            r[key][L] = [grade(s["pts"], act, g) for s in segs]
 
 
 def newest(rec, bid, L):
@@ -126,6 +127,20 @@ def tally(rec, bid, L):
         return None
     h = np.array([x["hard"] for x in q])
     return {"n": len(h), "med": float(np.median(h)), "w1": int((h <= 1).sum()), "w3": int((h <= 3).sum())}
+
+
+def versus(rec, bid, L):
+    """New model against held in place, only on editions where both were graded: (editions, typical miss new, held)."""
+    a, b, n = [], [], 0
+    for r in rec["runs"]:
+        g, h = r.get("g", {}).get(str(L)), r.get("h", {}).get(str(L))
+        if r["bid"] != bid or not g or not h:
+            continue
+        x, y = [q["hard"] for q in g if q], [q["hard"] for q in h if q]
+        if x and y:
+            m = isinstance(r["m"], dict) and r["m"].get(str(L)) == "model"
+            a += x if m else y; b += y if m else x; n += 1
+    return (n, float(np.median(a)), float(np.median(b))) if n else None
 
 
 def draw(st, bid, g, z, runs, path, ramp, f_of, tz):

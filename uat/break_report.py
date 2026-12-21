@@ -5,7 +5,8 @@ Runs in .github/workflows/breaks.yml (started by prefetch.yml about 5 AM and 7 P
 saved the newest full-detail passes. For each study box (OBX, Ocean City, east Florida, Costa Rica Pacific) it:
   - finds the hardest temp breaks in the newest clear hours (2 km hourly GOES-19, cloud-filled from the last 3 hours),
   - projects them to four times of day (morning edition: 9 AM, noon, 3 PM, 6 PM ET; evening: midnight, 3 AM, 6 AM, 9 AM)
-    with whichever method the break-line lab (uat/proj_lab.py, sstproj/lab.json) has scored best for that box and lead,
+    with the trained break mover (uat/break_model.py, retrained by break_train.py) in the areas and leads where it has been
+    beating "held in place" on days it had not seen, and held in place everywhere else,
   - finds the hardest colour (chlorophyll) breaks in the newest day of passes,
   - describes each: position, nm and bearing from the nearest inlet, nearest named spot, how hard (F per mile), the water
     on each side, how long, and where it is projected to go,
@@ -14,7 +15,6 @@ Writes <arch>/breaks/latest.json ({id, subject, html, text}) and the maps; api/d
 """
 import argparse
 import datetime as dt
-import io
 import json
 import math
 import os
@@ -29,6 +29,7 @@ from scipy import ndimage
 sys.path.insert(0, os.path.dirname(__file__))
 import proj_lab as PL  # noqa: E402
 import break_check as BC  # noqa: E402
+import break_model as BM  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
 NAMES = {"obx": "OBX (Oregon and Hatteras inlets)", "oc": "Ocean City and the canyons", "ecfl": "East Florida (Miami to Ponce)", "cr": "Costa Rica Pacific"}
@@ -164,42 +165,6 @@ def describe(s, P_, SP):
     return {"pos": f"{dm(s['lat'], 'N', 'S')} {dm(s['lon'], 'E', 'W')}", "from": f"{d:.0f} nm {compass(b)} of {best[0]}", "near": near}
 
 
-# ---------------------------------------------------------------- projection
-def method_for(lab, box, L):
-    mon = dt.datetime.now(dt.timezone.utc).strftime("%m")
-    best = (lab or {}).get("best", {})
-    Ls = sorted({int(k.split("|")[3]) for k in best if k.startswith(f"temp|{box}|{mon}|")} or {0})
-    if Ls == [0]:
-        return "persist", None
-    Ln = min(Ls, key=lambda x: abs(x - L))
-    b = best.get(f"temp|{box}|{mon}|{Ln}")
-    if not b or not b["m"].startswith(("cur", "flow", "mix")):      # yesterday's pass / the luck baseline are not ways to move a break
-        return "persist", None
-    return b["m"], b
-
-
-def project(st, bid, g, t0, base, L, m):
-    if m == "persist" or L <= 0:
-        return base
-    cur = st.currents(bid, t0, g)
-    cosl = math.cos(math.radians((g.s + g.n) / 2))
-    u_px = v_px = None
-    if cur is not None:
-        u_px = cur[0] * 3600 * L / 1852 / 60 / (g.step * cosl); v_px = cur[1] * 3600 * L / 1852 / 60 / g.step
-    fl = None
-    if m.startswith(("flow", "mix")):
-        old = PL.stack_fill([st.temp(bid, PL.iso(t0 - dt.timedelta(hours=6 + i)), g) for i in range(3)])
-        prev = PL.stack_fill([st.temp(bid, PL.iso(t0 - dt.timedelta(hours=i)), g) for i in range(3)])
-        fl = PL.flow_px(old, prev, 5, 32) if old is not None and prev is not None else None
-    if m.startswith("cur") and u_px is not None:
-        k = float(m[3:]); return PL.advect(base, k * u_px, k * v_px)
-    if m.startswith("flow") and fl is not None:
-        a = float(m[4:]); return PL.advect(base, a * fl[0] * L / 6, a * fl[1] * L / 6)
-    if m.startswith("mix") and fl is not None and u_px is not None:
-        k = float(m[3:]); return PL.advect(base, 0.5 * (k * u_px + fl[0] * L / 6), 0.5 * (k * v_px + fl[1] * L / 6))
-    return base
-
-
 # ---------------------------------------------------------------- map
 def ramp(v, lo, hi):
     x = np.clip((v - lo) / max(hi - lo, 1e-6), 0, 1)
@@ -247,6 +212,9 @@ def check_section(rec):
             T = (PL.P(r["t0"]) + dt.timedelta(hours=L)).astimezone(ET)
             v = [BC.verdict(q) for q in r["g"][str(L)]]
             sofar = f"Of {t['n']} checked in the last 30 days: {t['w1']} within 1 nm, {t['w3']} within 3 nm, typical miss {t['med']:.1f} nm"
+            vs = BC.versus(rec, bid, L)
+            if vs and vs[0] >= 3:
+                sofar += f". Head to head on {vs[0]} emails: new model {vs[1]:.1f} nm, held in place {vs[2]:.1f} nm"
             cells.append(f"<span style='color:#555'>{hr(T)} ET</span><br>" + "<br>".join(f"#{n + 1}: <b style='color:{c}'>{x}</b>" for n, (x, c) in enumerate(v)) + f"<br><span style='color:#777;font-size:12px'>{sofar}</span>")
             text.append(f"{NAMES[bid]}, {L} h later ({hr(T)} ET): " + "; ".join(f"#{n + 1} {x}" for n, (x, _) in enumerate(v)) + f". {sofar}.")
         rows.append(f"<tr style='border-top:1px solid #ddd'><td valign=top><b>{NAMES[bid]}</b></td>" + "".join(f"<td valign=top>{c}</td>" for c in cells) + "</tr>")
@@ -270,10 +238,8 @@ def main():
         base = day0.replace(hour=0) + dt.timedelta(days=1)      # tonight and tomorrow morning's trip: midnight, 3, 6, 9 AM
         targets = [base + dt.timedelta(hours=h) for h in (0, 3, 6, 9)]
     st = PL.Store(a.arch)
-    lab = None
-    lp = os.path.join(a.arch, "sstproj", "lab.json")
-    if os.path.exists(lp):
-        lab = json.load(open(lp))
+    mp = os.path.join(a.arch, "sstproj", "breakmodel.json")
+    M = json.load(open(mp)) if os.path.exists(mp) else None
     P_, SP = ports(), spots()
     outdir = os.path.join(a.arch, "breaks"); os.makedirs(outdir, exist_ok=True)
     rid = f"{net:%Y-%m-%d}-{ed}"
@@ -281,7 +247,7 @@ def main():
             f"<h2 style='margin:0 0 4px'>Projected breaks, {'morning' if ed == 'am' else 'evening'} {net:%a %b} {net.day}</h2>",
             "<p style='color:#555;margin:0 0 14px'>The hardest temp breaks in the newest clear satellite hours, where they are projected to be "
             "at each time below, and the hardest colour breaks. Strength is degrees F per mile across the break. The track record "
-            "line says how often, over the last week or so, the hardest break landed within a mile of where it was projected.</p>"]
+            "line says how often a projected break landed within 3 nautical miles of one of the real hardest breaks, on days the model had not seen.</p>"]
     text = [f"Projected breaks, {'morning' if ed == 'am' else 'evening'} {net:%a %b} {net.day}", ""]
     # how the last projections did: every edition's breaks 6 and 12 h ahead are kept, then measured against the pass that came
     grids = {}
@@ -336,19 +302,27 @@ def main():
         # one row per hard break now, with where it is projected to be at each time; breaks that only show up in a
         # projection (two lines merging, a new edge forming) are listed after
         proj = []       # (label, L, method text, track, segs)
-        # one method for the whole edition (the lab's pick for the middle of it), so a break's path doesn't jump about
-        # because a different method won at the next lead
-        Lmid = (targets[len(targets) // 2].astimezone(dt.timezone.utc) - t0).total_seconds() / 3600
-        m, _ = method_for(lab, bid, Lmid)
+        # the trained mover where it has earned it, else held in place (sliding the picture with the currents or the last
+        # hours' motion has not beaten holding still: Dec 2026, break_train.py)
+        H = BM.Hist(st, bid, g, Z2); memo = {}
+        def moved(L):
+            if L not in memo:
+                try:
+                    memo[L] = BM.lines(M, H, t0, L, segments) if M and M.get("feats") == BM.FEATS and L <= 18 else None
+                except Exception as e:  # noqa: BLE001
+                    print("model failed:", bid, L, e); memo[L] = None
+            return memo[L]
         for T in targets:
             Lh = (T.astimezone(dt.timezone.utc) - t0).total_seconds() / 3600
-            rec = (lab or {}).get("rec", {}).get(f"temp|{bid}|{dt.datetime.now(dt.timezone.utc):%m}|{min(PL.LEADS, key=lambda x: abs(x - Lh))}|{m}")
-            segs = segments(project(st, bid, g, t0, base, Lh, m), g, "temp", z=Z2)
-            how = "held in place" if m == "persist" else f"moved with the forecast currents at {m[3:]}x" if m.startswith("cur") else \
-                "moved the way the satellite saw it moving" if m.startswith("flow") else "moved half with currents, half with the motion the satellite saw"
-            proj.append((f"{T:%I %p}".lstrip("0"), Lh, how, f"{rec['w1']:.0%} within 1 mile" if rec else "no track record yet", segs))
+            gs = ((M or {}).get("gate", {}).get(bid, {}).get("6" if Lh <= 9 else "12") or {}) if Lh <= 18 else {}
+            segs = moved(Lh) if BM.gate(M, bid, Lh) else None
+            how = "held in place" if segs is None else "new model"
+            w3 = gs.get("w3_held" if segs is None else "w3")
+            proj.append((f"{T:%I %p}".lstrip("0"), Lh, how, f"{w3:.0%} within 3 nm" if w3 is not None else "too far ahead for a track record", now_segs if segs is None else segs))
         last_proj = proj[-1][4] if proj else []
-        BC.add(hist, rid, bid, t0, m, {L: segments(project(st, bid, g, t0, base, L, m), g, "temp", z=Z2) for L in BC.GRADE_LEADS})
+        use = {L: BM.gate(M, bid, L) and moved(L) is not None for L in BC.GRADE_LEADS}
+        BC.add(hist, rid, bid, t0, {L: "model" if u else "persist" for L, u in use.items()}, {L: moved(L) if u else now_segs for L, u in use.items()},
+               {L: now_segs if u else moved(L) for L, u in use.items()})
         rows, extra = [], []
         used = [set() for _ in proj]
         for n, s in enumerate(now_segs):
@@ -358,7 +332,7 @@ def main():
                 cand = [(nm_brg(s["lat"], s["lon"], q["lat"], q["lon"]), qi, q) for qi, q in enumerate(segs)]
                 cand = [c for c in cand if c[0][0] <= 8]
                 if not cand:
-                    path.append(f"{lbl}: fades"); continue
+                    path.append(f"{lbl}: not expected to stay among the hardest"); continue
                 (dd, bb), qi, q = min(cand, key=lambda c: c[0][0]); used[pi].add(qi)
                 ch = "" if abs(q["str"] - s["str"]) < 0.15 * s["str"] else (", stronger" if q["str"] > s["str"] else ", weaker")
                 path.append(f"{lbl}: {'same spot' if dd < 0.3 else f'{dd:.1f} nm {compass(bb)}'}{ch}")
@@ -367,13 +341,22 @@ def main():
                         f"<td valign=top style='font-size:12px'>{'<br>'.join(path)}</td></tr>")
             text.append(f"{n + 1}. {ds['pos']} ({ds['from']}{'; ' + ds['near'] if ds['near'] else ''}) {depth_txt(s, bid)}, {'/'.join(sides(s['lo'], s['hi'], f_of, '.1f'))}F, "
                         f"{s['str'] * 1.8:.1f}F/mi, {s['len_nm']:.1f} nm. Projected: {'; '.join(path)}")
+        fresh = []                     # [times, segment]: the same new break at several times is one line
         for pi, (lbl, Lh, how, trk, segs) in enumerate(proj):
             for qi, q in enumerate(segs):
                 if qi in used[pi]:
                     continue
+                same = next((x for x in fresh if nm_brg(x[1]["lat"], x[1]["lon"], q["lat"], q["lon"])[0] < 4), None)
+                if same:
+                    if lbl not in same[0]:
+                        same[0].append(lbl)
+                else:
+                    fresh.append([[lbl], q])
+        for lbls, q in fresh:
+                lbl = ", ".join(lbls)
                 ds = describe(q, P_, SP)
-                extra.append(f"<li>{lbl}: a new hard break at {ds['pos']} ({ds['from']}), {' / '.join(sides(q['lo'], q['hi'], f_of, '.1f'))}F, {q['str'] * 1.8:.1f}F/mi</li>")
-                text.append(f"   new by {lbl}: {ds['pos']} ({ds['from']}) {'/'.join(sides(q['lo'], q['hi'], f_of, '.1f'))}F")
+                extra.append(f"<li>{lbl}: also expected among the hardest at {ds['pos']} ({ds['from']}), {' / '.join(sides(q['lo'], q['hi'], f_of, '.1f'))}F, {q['str'] * 1.8:.1f}F/mi</li>")
+                text.append(f"   also {lbl}: {ds['pos']} ({ds['from']}) {'/'.join(sides(q['lo'], q['hi'], f_of, '.1f'))}F")
         html.append("<table cellpadding=4 style='border-collapse:collapse;font-size:13px'><tr style='text-align:left;color:#555'><th>#</th><th>Where now</th>"
                     "<th>Depth</th><th>Cold / warm</th><th>Hard</th><th>Long</th><th>Projected</th></tr>" + "".join(rows) + "</table>")
         if extra:
@@ -410,8 +393,8 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("check map failed:", bid, e)
     html.append("<p style='color:#777;font-size:12px;margin-top:18px'>Projections, not readings. The satellite sees 2 km squares (about 1.2 miles), "
-                "so a quarter-mile position is finer than it can confirm. Methods and scores come from the break-line lab, which re-scores "
-                "every projection against the pass that really came, every 6 hours.</p></div>")
+                "so a quarter-mile position is finer than it can confirm. The model is measured against the passes that really came "
+                "and retrained about every 6 hours. An area only uses it while it is beating breaks held in place.</p></div>")
     subj = f"Breakline Projected Breaks: {'Morning' if ed == 'am' else 'Evening'} {net:%b} {net.day}"
     json.dump({"id": rid, "subject": subj, "html": "".join(html), "text": "\n".join(text), "at": now.isoformat()},
               open(os.path.join(outdir, "latest.json"), "w"), separators=(",", ":"))
