@@ -21,7 +21,7 @@ jobs:
       max-parallel: 2
       fail-fast: false
       matrix:
-        plan: ["probe"]
+        plan: ["2025-12", "2026-01", "2026-02"]
     env:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
     steps:
