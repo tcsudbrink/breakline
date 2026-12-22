@@ -79,7 +79,7 @@ async function build(now, request, am = false) {
   const [usersRes, profiles, subs, free, usage, spots, trips, catches, alerts, feedback, authAct, aiLog] = await Promise.all([
     fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
     all('profiles?select=id,first_name,last_name,email,home_port,lapse_step,lapse_at'),
-    all('subscriptions?select=user_id,plan,status,current_period_end,cancel_at_period_end'),
+    all('subscriptions?select=user_id,plan,status,current_period_end,cancel_at_period_end,updated_at'),
     all('free_accounts?select=email,note'),
     all(`usage_events?select=at,sid,user_id,kind,prod,area,ms,msg,platform&at=gte.${sinceIso}&order=at.asc`),
     all(`spots?select=user_id&created_at=gte.${sinceIso}&deleted_at=is.null`),
@@ -317,12 +317,42 @@ ${errors.length ? `<p style="font-size:13px;margin:10px 0 4px"><b>Script errors<
 ${feedback.length ? `${h2('Feedback')}${table(null, feedback.map((f) => [esc(f.kind), esc(f.message.slice(0, 220)), esc(f.email)]))}` : ''}
 ${h2('Activity')}
 <p style="margin:0;font-size:14px">${spots.length} spots saved · ${trips.length} trips recorded · ${catches.reduce((n, c) => n + (c.n || 1), 0)} fish logged · ${alerts.filter((a) => a.active).length} water alerts on</p>
+${growthCharts(real, sub, freeSet, now)}
 <p style="font-size:12px;color:#999;margin:24px 0 0">Sent by api/daily-recap.js at 6 PM ET. Raw events: Supabase &gt; usage_events; Ask Breakline: ai_log.</p></div>`;
   const text = [subject, '', 'Needs attention:', ...(flags.length ? flags.map((f) => `- ${f}`) : ['- nothing']), '', ...(am ? ['Overnight test rounds:', ...(night.length ? night.flatMap((n) => [`- ${n.title} ${n.url}`, ...n.lines.map((l) => `    ${l}`)]) : ['- none reported']), ''] : []), 'Top users:',
     ...(topRows.length ? topRows.map((r) => `${r.i}. ${r.who}: ${r.visits ? `${r.visits} visits, avg ${r.avg} min, ${r.mins} min total` : `signed in (last ${r.seen})`}, ${r.areas}, ${r.status}`) : ['- none']), '',
     `Ask Breakline (${asks.length} questions):`, ...asks.flatMap((a) => [`- ${name(a.user)}, ${fmtEt(a.at, { hour: 'numeric', minute: '2-digit' })}: ${a.q}`, `  Looked up: ${a.steps.map((st) => st.name).join(' > ') || 'nothing'}`, `  Answer: ${a.answer.slice(0, 600)}`]), '',
     'Where:', ...areaRows.map((r) => `- ${r.a}: ${r.people} people`), '', 'Performance:', ...health.map((h) => `- ${h.k}: ${h.v}`)].join('\n');
   return { subject, html, text };
+}
+
+// v419 (Tyler: "have a chart at the bottom that shows sign ups, people in trial, and paid"): the last 30 days, one bar per ET day.
+// Built from tables (bgcolor cells), which Outlook, Gmail and phones all draw; no images or outside chart service.
+// In trial / paid are counted as of the end of each day. Paid uses the subscription's last update as its start date (the table
+// keeps no start date), so a subscriber who changed plan shows from the change. Gifts count as paid, like the account counts above.
+function growthCharts(real, sub, freeSet, now) {
+  const DAYS = 30, dayKey = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const days = []; for (let i = DAYS - 1; i >= 0; i--) days.push(dayKey(now - i * 864e5));
+  const end = (d) => { const t = Date.parse(`${d}T23:59:59-05:00`); return Math.min(t, now); };
+  const people = real.filter((u) => !freeSet.has((u.email || '').toLowerCase()));
+  const paidAt = (u) => { const x = sub.get(u.id); return x && ['active', 'trialing'].includes(x.status) ? Date.parse(x.updated_at || u.created_at) : null; };
+  const trialEnd = (u) => Math.max(Date.parse(u.created_at) + 5 * 864e5, Date.parse('2027-01-01T05:00:00Z'));
+  const series = [
+    { t: 'Sign-ups per day', c: '#005790', v: days.map((d) => people.filter((u) => dayKey(u.created_at) === d).length), tot: (v) => `${v.reduce((a, b) => a + b, 0)} in 30 days` },
+    { t: 'In trial (end of day)', c: '#e08a00', v: days.map((d) => { const e = end(d); return people.filter((u) => { const c = Date.parse(u.created_at), pa = paidAt(u); return c <= e && trialEnd(u) > e && !(pa && pa <= e); }).length; }), tot: (v) => `${v[v.length - 1]} now` },
+    { t: 'Paid (end of day)', c: '#2a8f3d', v: days.map((d) => { const e = end(d); return people.filter((u) => { const pa = paidAt(u); return pa && pa <= e; }).length; }), tot: (v) => `${v[v.length - 1]} now` },
+  ];
+  const H = 70, lab = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const chart = (x) => {
+    const max = Math.max(1, ...x.v), top = x.v.lastIndexOf(max);
+    const bars = x.v.map((n, i) => { const h = n ? Math.max(2, Math.round((n / max) * H)) : 0;
+      return `<td valign="bottom" align="center" style="padding:0 1px;vertical-align:bottom" title="${lab(days[i])}: ${n}">${n && (i === top || i === x.v.length - 1) ? `<div style="font-size:10px;color:#555;line-height:12px">${n}</div>` : ''}${h ? `<table cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td height="${h}" bgcolor="${x.c}" style="height:${h}px;background:${x.c};font-size:0;line-height:0">&nbsp;</td></tr></table>` : `<table cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td height="1" bgcolor="#dde3ea" style="height:1px;font-size:0;line-height:0">&nbsp;</td></tr></table>`}</td>`; }).join('');
+    return `<p style="font-size:13px;margin:14px 0 4px"><b>${x.t}</b> <span style="color:#777">· ${x.tot(x.v)}</span></p>
+<table cellpadding="0" cellspacing="0" border="0" width="100%" style="table-layout:fixed;border-bottom:1px solid #ccc"><tr style="height:${H + 14}px">${bars}</tr></table>
+<table cellpadding="0" cellspacing="0" border="0" width="100%" style="font-size:10px;color:#888"><tr><td align="left">${lab(days[0])}</td><td align="center">${lab(days[15])}</td><td align="right">${lab(days[DAYS - 1])}</td></tr></table>`;
+  };
+  return `<h2 style="font-size:16px;margin:26px 0 8px;color:#005790">Sign-ups, trials and paid: last 30 days</h2>${series.map(chart).join('')}
+<p style="font-size:11px;color:#999;margin:6px 0 0">Your own, test and free accounts are left out. Founding month: every trial runs through Dec 31. Paid includes gifts and counts from the subscription's last change.</p>`;
 }
 
 // v262: the night's test rounds (uat.yml opens one GitHub issue per round; the repo is public, so no token needed)
