@@ -340,6 +340,7 @@ function growthCharts(real, sub, freeSet, now) {
   const series = [
     { t: 'Sign-ups per day', c: '#005790', v: days.map((d) => people.filter((u) => dayKey(u.created_at) === d).length), tot: (v) => `${v.reduce((a, b) => a + b, 0)} in 30 days` },
     { t: 'In trial (end of day)', c: '#e08a00', v: days.map((d) => { const e = end(d); return people.filter((u) => { const c = Date.parse(u.created_at), pa = paidAt(u); return c <= e && trialEnd(u) > e && !(pa && pa <= e); }).length; }), tot: (v) => `${v[v.length - 1]} now` },
+    { t: 'Free accounts (end of day)', c: '#7a5bb5', v: days.map((d) => { const e = end(d); return real.filter((u) => freeSet.has((u.email || '').toLowerCase()) && Date.parse(u.created_at) <= e).length; }), tot: (v) => `${v[v.length - 1]} now` },
     { t: 'Paid (end of day)', c: '#2a8f3d', v: days.map((d) => { const e = end(d); return people.filter((u) => { const pa = paidAt(u); return pa && pa <= e; }).length; }), tot: (v) => `${v[v.length - 1]} now` },
   ];
   const H = 70, lab = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -351,8 +352,8 @@ function growthCharts(real, sub, freeSet, now) {
 <table cellpadding="0" cellspacing="0" border="0" width="100%" style="table-layout:fixed;border-bottom:1px solid #ccc"><tr style="height:${H + 14}px">${bars}</tr></table>
 <table cellpadding="0" cellspacing="0" border="0" width="100%" style="font-size:10px;color:#888"><tr><td align="left">${lab(days[0])}</td><td align="center">${lab(days[15])}</td><td align="right">${lab(days[DAYS - 1])}</td></tr></table>`;
   };
-  return `<h2 style="font-size:16px;margin:26px 0 8px;color:#005790">Sign-ups, trials and paid: last 30 days</h2>${series.map(chart).join('')}
-<p style="font-size:11px;color:#999;margin:6px 0 0">Your own, test and free accounts are left out. Founding month: every trial runs through Dec 31. Paid includes gifts and counts from the subscription's last change.</p>`;
+  return `<h2 style="font-size:16px;margin:26px 0 8px;color:#005790">Sign-ups, trials, free and paid: last 30 days</h2>${series.map(chart).join('')}
+<p style="font-size:11px;color:#999;margin:6px 0 0">Your own and test accounts are left out; free (comped) accounts have their own chart and aren't in the others. Founding month: every trial runs through Dec 31. Paid includes gifts and counts from the subscription's last change.</p>`;
 }
 
 // v262: the night's test rounds (uat.yml opens one GitHub issue per round; the repo is public, so no token needed)
