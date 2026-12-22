@@ -10,9 +10,9 @@
   "src": "https://commons.wikimedia.org/wiki/File:Black_Marlin_Artwork_by_Frank_Olsen.jpg"
  },
  "blackdrum": {
-  "by": "Wikimedia Commons, File:Histoire naturelle des poissons (Pl. 118) (7950011906).jpg",
+  "by": "U.S. Food and Drug Administration, Regulatory Fish Encyclopedia (photo by Warren E. Savary), via Wikimedia Commons, File:Pogonias cromis (RFEIMG-0383).jpg",
   "license": "Public domain",
-  "src": "https://commons.wikimedia.org/wiki/File:Histoire_naturelle_des_poissons_(Pl._118)_(7950011906).jpg"
+  "src": "https://commons.wikimedia.org/wiki/File:Pogonias_cromis_(RFEIMG-0383).jpg"
  },
  "blackfin": {
   "source": "https://commons.wikimedia.org/wiki/File:Blackfin_tuna,_Duane_Raver_Jr.jpg",
@@ -186,5 +186,10 @@
   "by": "Wikimedia Commons, File:Histoire naturelle des poissons (Pl. 40) (7949929604).jpg",
   "license": "Public domain",
   "src": "https://commons.wikimedia.org/wiki/File:Histoire_naturelle_des_poissons_(Pl._40)_(7949929604).jpg"
+ },
+ "sheepshead": {
+  "by": "U.S. Food and Drug Administration, Regulatory Fish Encyclopedia (photo by Warren E. Savary), via Wikimedia Commons, File:Archosargus probatocephalus (RFEIMG-0375).jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Archosargus_probatocephalus_(RFEIMG-0375).jpg"
  }
 }

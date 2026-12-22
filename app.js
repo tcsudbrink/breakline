@@ -11256,9 +11256,18 @@ const FISH_COL = { tuna: '#ffd23f', marlin: '#4fc3ff', sail: '#4fc3ff', sword: '
 // v406 (Tyler: "The pictures of the fish on the map should be the image of what the actual fish looks like"): public-domain
 // pictures of the real fish (USFWS Duane Raver paintings, FDA Regulatory Fish Encyclopedia photos, NOAA and old public-domain
 // plates, via Wikimedia Commons; sources in img/fish/CREDITS.json), cut out and shrunk to 96x48. Species without one keep the shape.
-const FISH_PIC = new Set('amberjack bigeye black blackdrum blackfin blue blueline cobia cod falsealb flounder gag goggle golden haddock kingmack mahi mako mangrove mutton pilchard pollock pompano reddrum redgrouper runner sailA seabass snapper snook spanish spear striper sword tarpon threadfin trigger trout wahoo white yellowfin yellowtail'.split(' '));
+const FISH_PIC = new Set('amberjack bigeye black blackdrum blackfin blue blueline cobia cod falsealb flounder gag goggle golden haddock kingmack mahi mako mangrove mutton pilchard pollock pompano reddrum redgrouper runner sailA seabass snapper sheepshead snook spanish spear striper sword tarpon threadfin trigger trout wahoo white yellowfin yellowtail'.split(' '));
 const FISH_PIC_AS = { blueP: 'blue', sailP: 'sailA', dorado: 'mahi', bonita: 'falsealb', swordD: 'sword', swordN: 'sword' };
-const fishPic = (k) => { const p = FISH_PIC_AS[k] || k; return FISH_PIC.has(p) ? p : null; };
+// v416 (Tyler: "update my sheepshead picture and black drum picture"): a fish logged with "Other…" is saved as the name typed
+// ("Sheepshead", "black drum", "Redfish"), so typed names find their picture too
+const FISH_PIC_NAME = { sheepshead: 'sheepshead', sheephead: 'sheepshead', convictfish: 'sheepshead', blackdrum: 'blackdrum', drum: 'blackdrum', reddrum: 'reddrum',
+  redfish: 'reddrum', kingfish: 'kingmack', kingmackerel: 'kingmack', dolphin: 'mahi', mahimahi: 'mahi', spanishmackerel: 'spanish', cobia: 'cobia', snook: 'snook',
+  tarpon: 'tarpon', pompano: 'pompano', flounder: 'flounder', fluke: 'flounder', seatrout: 'trout', speckledtrout: 'trout', specks: 'trout', striper: 'striper',
+  stripedbass: 'striper', rockfish: 'striper', wahoo: 'wahoo', amberjack: 'amberjack', yellowfin: 'yellowfin', yellowfintuna: 'yellowfin', blackfin: 'blackfin',
+  blackfintuna: 'blackfin', mangrovesnapper: 'mangrove', redsnapper: 'snapper', muttonsnapper: 'mutton', yellowtailsnapper: 'yellowtail', triggerfish: 'trigger',
+  graytriggerfish: 'trigger', blackseabass: 'seabass', seabass: 'seabass', gagrouper: 'gag', gaggrouper: 'gag', redgrouper: 'redgrouper', falsealbacore: 'falsealb',
+  littletunny: 'falsealb', bluerunner: 'runner', sailfish: 'sailA', swordfish: 'sword' };
+const fishPic = (k) => { const p = FISH_PIC_AS[k] || k; if (FISH_PIC.has(p)) return p; const n = FISH_PIC_NAME[String(k || '').toLowerCase().replace(/[^a-z]/g, '')]; return n && FISH_PIC.has(n) ? n : null; };
 const fishSvg = (k, miss, cls = 'fish-ico') => {
   const pic = fishPic(k);
   if (pic) return `<img class="${cls} fish-pic${miss ? ' miss' : ''}" src="img/fish/${pic}.webp" alt="" decoding="async" draggable="false">`;
