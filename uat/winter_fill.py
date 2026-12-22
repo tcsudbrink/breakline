@@ -28,6 +28,30 @@ COL = "ABI_G19-STAR-L3C-v3.0"
 URL = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/" + COL + "/{:%Y%m%d%H}0000-NOAA-L3C_GHRSST-SSTsubskin-ABI_G19-ACSPO_V3.00-v02.1-fv01.0.nc"
 OLD = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/ABI_G16-STAR-L3C-v2.70/{:%Y%m%d%H}0000-STAR-L3C_GHRSST-SSTsubskin-ABI_G16-ACSPO_V2.70-v02.0-fv01.0.nc"      # GOES-16, up to 2025-04-07
 UA = "Breakline-archive/1.0"
+# v416 (Tyler, 2026-12-22: "add another 10 years of test data to the break mover"): before GOES-16 the only hourly record is
+# EUMETSAT OSI SAF's GOES-13 L3C (Jan 2010 - Dec 2017, 0.05 deg, night only: GOES-13 has no 12 um channel, so no daytime temps).
+# Its folders are not named by the file's own day, so the file list comes from NASA's public search (CMR) instead of a pattern.
+G13 = "GOES13-OSISAF-L3C-v1.0"
+
+
+def g13_urls(m):
+    """{hour: https address} for one month of GOES-13 files, from NASA's public granule search (no login needed)."""
+    t0 = dt.datetime.fromisoformat(m + "-01T00:00:00+00:00"); t1 = (t0 + dt.timedelta(days=32)).replace(day=1)
+    out = {}; page = 1
+    while True:
+        q = (f"https://cmr.earthdata.nasa.gov/search/granules.json?short_name={G13}&provider=POCLOUD&page_size=2000&page_num={page}"
+             f"&temporal={t0:%Y-%m-%dT%H:%M:%SZ},{t1:%Y-%m-%dT%H:%M:%SZ}")
+        import json
+        with urllib.request.urlopen(urllib.request.Request(q, headers={"User-Agent": UA}), timeout=90) as r:
+            ent = json.load(r)["feed"]["entry"]
+        for e in ent:
+            h = dt.datetime.strptime(e["title"][:10], "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+            u = [l["href"] for l in e["links"] if l["href"].startswith("https://") and l["href"].endswith(".nc")]
+            if u and h.strftime("%Y-%m") == m:
+                out[h] = u[0]
+        if len(ent) < 2000:
+            return out
+        page += 1
 
 
 class Stay(urllib.request.HTTPRedirectHandler):
@@ -155,11 +179,11 @@ def probe(arch):
     open(os.path.join(arch, "hist", "probe.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
 
 
-def welcome(hour):
+def welcome(hour, url=None):
     """NASA answers 403 to everything from some of GitHub's machines. Leave quietly; winter.yml gives the month to another one."""
     for k in range(3):
         try:
-            signed((URL if hour.year * 100 + hour.month >= 202504 else OLD).format(hour)); return
+            signed(url or (URL if hour.year * 100 + hour.month >= 202504 else OLD).format(hour)); return
         except urllib.error.HTTPError as ex:
             if ex.code != 403:
                 return
@@ -196,11 +220,17 @@ def overlap(arch):
     open(os.path.join(arch, "hist", "overlap.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
 
 
-def month(arch, m, q, workers, debias):
+def month(arch, m, q, workers, debias, g13=False):
     t = dt.datetime.fromisoformat(m + "-01T00:00:00+00:00"); hrs = []
     while t.strftime("%Y-%m") == m and t < dt.datetime.now(dt.timezone.utc):
         hrs.append(t); t += dt.timedelta(hours=1)
-    welcome(hrs[len(hrs) // 2]); shut = []          # shut: refusals in a row, in case it turns us away part way
+    U = g13_urls(m) if g13 else {}
+    if g13:
+        print(m, len(U), "GOES-13 files of", len(hrs), "hours", flush=True)
+        hrs = [h for h in hrs if h in U]
+        if not hrs:
+            print("::notice::no GOES-13 files this month"); return
+    welcome(hrs[len(hrs) // 2], U.get(hrs[len(hrs) // 2])); shut = []          # shut: refusals in a row, in case it turns us away part way
     names = ("sea_surface_temperature", "quality_level") + (("sses_bias",) if debias else ())
 
     def one(h):
@@ -208,7 +238,7 @@ def month(arch, m, q, workers, debias):
             return h, None
         for k in range(3):
             try:
-                x = boxes(h, names); shut.clear()
+                x = boxes(h, names, url=U.get(h)); shut.clear()
                 return h, x
             except urllib.error.HTTPError as ex:
                 if ex.code == 404:
@@ -246,8 +276,34 @@ def month(arch, m, q, workers, debias):
         sys.exit("too many hours missing")
 
 
+def probe13(arch):
+    """One GOES-13 night and day hour: what is in the file and how much water each quality level keeps, before pulling 8 years."""
+    import h5py
+    say = []
+    for m, hs in (("2014-07", (6, 18)), ("2015-01", (8, 17)), ("2011-10", (4,))):
+        U = g13_urls(m); say.append(f"{m}: {len(U)} files")
+        for d in (3, 17):
+            for hh in hs:
+                h = dt.datetime(int(m[:4]), int(m[5:]), d, hh, tzinfo=dt.timezone.utc)
+                if h not in U:
+                    say.append(f"  {h:%m-%d %H}Z missing"); continue
+                if len(say) < 3:
+                    r = Ranged(U[h])
+                    with h5py.File(r, "r") as f:
+                        say.append("  vars " + ", ".join(f"{k}{f[k].shape}" for k in f if hasattr(f[k], "shape")))
+                        say.append("  sst attrs " + str({a: np.ravel(f["sea_surface_temperature"].attrs[a])[:3].tolist() for a in f["sea_surface_temperature"].attrs if a in ("scale_factor", "add_offset", "_FillValue", "units")}))
+                B, got, _ = boxes(h, url=U[h]); line = f"  {h:%m-%d %H}Z {got / 1e6:.1f} MB"
+                for b, (la, lo, v) in B.items():
+                    x, ql = v["sea_surface_temperature"], v["quality_level"]; ok = np.isfinite(x)
+                    line += f" | {b} {len(la)}x{len(lo)} d{abs(la[1] - la[0]):.3f} any {ok.mean():.2f} q3 {(ok & (ql >= 3)).mean():.2f} q4 {(ok & (ql >= 4)).mean():.2f} q5 {(ok & (ql >= 5)).mean():.2f} med {np.nanmedian(x) if ok.any() else float('nan'):.1f}C"
+                say.append(line)
+    os.makedirs(os.path.join(arch, "hist"), exist_ok=True)
+    open(os.path.join(arch, "hist", "probe13.txt"), "w").write("\n".join(say) + "\n"); print("\n".join(say))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--arch", required=True); ap.add_argument("--probe", action="store_true"); ap.add_argument("--month"); ap.add_argument("--overlap", action="store_true")
     ap.add_argument("--q", type=int, default=5); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--debias", action="store_true")
+    ap.add_argument("--g13", action="store_true"); ap.add_argument("--probe13", action="store_true")
     a = ap.parse_args()
-    probe(a.arch) if a.probe else overlap(a.arch) if a.overlap else month(a.arch, a.month, a.q, a.workers, a.debias)
+    probe13(a.arch) if a.probe13 else probe(a.arch) if a.probe else overlap(a.arch) if a.overlap else month(a.arch, a.month, a.q, a.workers, a.debias, a.g13)

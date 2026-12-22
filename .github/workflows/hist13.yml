@@ -1,0 +1,94 @@
+# Eight more years for the break mover (Tyler, 2026-12-22: "add another 10 years of test data to the break mover"). Before
+# GOES-16 (Dec 2017) the only hourly water temps are EUMETSAT OSI SAF's GOES-13 L3C, Jan 2010 - Nov 2017: 0.05 deg (about 5 km,
+# not 2 km) and night only. A push runs the probe (what the files hold, which quality level to keep); "Run workflow" with
+# mode=pull pulls the months into the release "hist13-raw" as <box>_<YYYY-MM>.npz. Restarts itself while months are missing.
+name: hist13
+
+on:
+  push:
+    paths: ['.github/workflows/hist13.yml']
+  workflow_dispatch:
+    inputs:
+      mode: { description: 'probe or pull', default: 'pull' }
+      q: { description: 'lowest quality level kept', default: '4' }
+      round: { description: 'How many times it has restarted itself', default: '0' }
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: hist13
+  cancel-in-progress: false
+
+env:
+  WANT: "2017-11 2017-10 2017-09 2017-08 2017-07 2017-06 2017-05 2017-04 2017-03 2017-02 2017-01 2016-12 2016-11 2016-10 2016-09 2016-08 2016-07 2016-06 2016-05 2016-04 2016-03 2016-02 2016-01 2015-12 2015-11 2015-10 2015-09 2015-08 2015-07 2015-06 2015-05 2015-04 2015-03 2015-02 2015-01 2014-12 2014-11 2014-10 2014-09 2014-08 2014-07 2014-06 2014-05 2014-04 2014-03 2014-02 2014-01 2013-12 2013-11 2013-10 2013-09 2013-08 2013-07 2013-06 2013-05 2013-04 2013-03 2013-02 2013-01 2012-12 2012-11 2012-10 2012-09 2012-08 2012-07 2012-06 2012-05 2012-04 2012-03 2012-02 2012-01 2011-12 2011-11 2011-10 2011-09 2011-08 2011-07 2011-06 2011-05 2011-04 2011-03 2011-02 2011-01 2010-12 2010-11 2010-10 2010-09 2010-08 2010-07 2010-06 2010-05 2010-04 2010-03 2010-02 2010-01"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  probe:
+    if: github.event_name == 'push' || inputs.mode == 'probe'
+    runs-on: ubuntu-latest
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - run: mkdir -p out && python -W ignore main/uat/winter_fill.py --arch out --probe13
+
+  plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pull'
+    runs-on: ubuntu-latest
+    outputs:
+      left: ${{ steps.p.outputs.left }}
+    steps:
+      - id: p
+        run: |
+          gh release view hist13-raw --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create hist13-raw --repo "${{ github.repository }}" --title "Past hourly water temps, GOES-13 (raw)" --notes "Hourly 0.05 deg GOES-13 OSI SAF night water temps (2010-2017) cut to the four study boxes, for training and testing the break mover. Not used by the app." --latest=false
+          gh release view hist13-raw --repo "${{ github.repository }}" --json assets -q '.assets[].name' > have.txt
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          have = set(open("have.txt").read().split())
+          left = [m for m in os.environ["WANT"].split() if not any(f"{b}_{m}.npz" in have for b in ("obx", "oc", "ecfl", "cr"))]
+          print("left=" + json.dumps(left[:250]))
+          PY
+
+  pull:
+    needs: plan
+    if: needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 8
+      fail-fast: false
+      matrix:
+        month: ${{ fromJSON(needs.plan.outputs.left) }}
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - name: Pull
+        run: mkdir -p out && python -W ignore main/uat/winter_fill.py --arch out --g13 --q "${{ inputs.q || '4' }}" --month "${{ matrix.month }}"
+      - name: Upload
+        if: always()
+        run: |
+          ls out/hist/*.npz >/dev/null 2>&1 || { echo "nothing new"; exit 0; }
+          gh release upload hist13-raw out/hist/*.npz --clobber --repo "${{ github.repository }}"
+
+  again:
+    needs: [plan, pull]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    env:
+      ROUND: ${{ inputs.round || '0' }}
+    steps:
+      - run: |
+          if [ "$ROUND" -ge 15 ]; then echo "::error::still missing months after 15 rounds"; exit 1; fi
+          sleep 60; gh workflow run hist13.yml --repo "${{ github.repository }}" --ref main -f mode=pull -f q="${{ inputs.q || '4' }}" -f round=$((ROUND + 1))
