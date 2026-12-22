@@ -160,7 +160,7 @@ async function picks(zone) {
 // ---------- v322: inshore fish, every region (Tyler: "Loop through the world on the inshore species") ----------
 // Where each one actually lives (FishBase / NOAA / FWC ranges), to catch a fish offered where it isn't, or missing where it is
 const INSHORE_RANGE = {
-  reddrum: [[24.6, 39, -98, -74.5], [21, 26, -98, -96.4]], trout: [[24.6, 39, -98, -74.5], [18.5, 26, -98, -89]], flounder: [[25, 44.5, -98, -65]],
+  reddrum: [[24.6, 39, -98, -74.5], [21, 26, -98, -96.4]], blackdrum: [[24.6, 40.6, -98, -73.8], [18.5, 26, -98, -89]], trout: [[24.6, 39, -98, -74.5], [18.5, 26, -98, -89]], flounder: [[25, 44.5, -98, -65]],
   striper: [[34.3, 47.5, -82, -60]], snook: [[24.3, 29.5, -83.2, -79.8], [-23, 23.5, -98, -34]], tarpon: [[-25, 38.5, -98, -34]] };
 // none of the US estuary fish in the Bahamas or Bermuda; tarpon are in the Bahamas (Andros, Bimini) but not Bermuda
 const NOEST = (la, lo) => (la < 27.5 && la > 20.5 && lo > -79.8 && lo < -72) || (la > 31 && la < 33.5 && lo > -66 && lo < -63.5);

@@ -30,7 +30,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=403">
+<link rel="stylesheet" href="style.css?v=404">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -467,7 +467,9 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <ol id="tripEvents" class="trip-events"></ol>
     <div id="tripOther"></div>
     <div class="row"><button class="ghost tripPin">Add a bite on the map</button></div>
-    <div class="row"><button id="tripSave">Save my day</button><button id="tripShare" class="ghost">Share picture</button><button id="tripDiscard" class="ghost">Close</button></div>
+    <p id="tripDirty" class="trip-dirty" role="status" hidden></p>
+    <div class="row"><button id="tripSave" class="trip-save">Save my day</button></div>
+    <div class="row"><button id="tripShare" class="ghost">Share picture</button><button id="tripDiscard" class="ghost">Close</button></div>
   </div>
   <p id="tripLearn" class="hint"></p>
   <div class="row"><button id="tripPat" class="ghost">Your fish patterns &amp; reports</button></div>
@@ -543,12 +545,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=403"></script>
+<script src="i18n.js?v=404"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=384"></script>
+<script src="outlook.js?v=404"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=403"></script>
+<script src="app.js?v=404"></script>
 </body>
 </html>

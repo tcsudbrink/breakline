@@ -1623,6 +1623,23 @@ const INSHORE_FISH = {
       inlet: 'For bulls, anchor on the edge of the inlet channel and soak a chunk of mullet or menhaden on the bottom.',
       reef: 'Cast a shrimp or a soft plastic to the edge of the oysters, and keep it moving so it does not snag.', def: 'Fish a shrimp or cut bait on the bottom along the edge.' },
   },
+  blackdrum: {
+    about: 'Black drum root along the bottom for clams, oysters, crabs and shrimp, using the barbels under the chin to find them. They hold on oyster bars, around bridge and pier pilings and jetty rocks, and on deeper channel edges, and the big ones run the inlets and beaches in spring.',
+    kind: { reef: 'Oyster bars and shell bottom are the black drum pantry: clams, oysters and crabs. They grub along the edges on a moving tide.',
+      bridge: 'Bridge pilings grow barnacles and mussels and hold crabs, and black drum sit tight to them, especially in the deeper holes the current scours out.',
+      pier: 'Pier pilings are crusted with barnacles and crabs, and black drum feed right against them.',
+      jetty: 'The jetty rocks hold crabs and barnacles, and drum work along the base of them on the tide.',
+      inlet: 'The big spawning drum gather in the inlets and passes in late winter and spring, and the channel edges hold fish all year.',
+      drop: 'In cold water black drum stack up in the deeper holes and on channel edges, where the water holds its temperature.',
+      rock: 'Rocks and hard bottom hold crabs and shellfish, so drum feed along them.',
+      shoal: 'Drum push up on bars and flats to tail for crabs and clams, mostly on the rising tide.',
+      beach: 'In spring big drum run the surf and the sloughs along the beach, eating clams and crabs the waves stir up.' },
+    how: { reef: 'Fish a piece of blue crab, a clam or a shrimp on the bottom right on the oyster edge, and wait for the slow pull.',
+      bridge: 'Drop a crab or a clam straight down beside the pilings and hold it there; a heavier sinker keeps it in the strike zone in current.',
+      pier: 'Fish a clam or a crab right against the pilings on the bottom.',
+      inlet: 'For the big ones, anchor on the channel edge and soak a half blue crab or a fresh clam on the bottom.',
+      beach: 'Fish fresh clams or sand fleas on a fish-finder rig in the deeper slough.', def: 'Soak a clam, a crab or a shrimp on the bottom and be patient: drum bite slowly.' },
+  },
   trout: {
     about: 'Speckled trout live on grass flats and along the edges where shallow water drops to a channel, ambushing shrimp and small baitfish. In winter they move into deeper creeks and holes.',
     kind: { drop: 'Trout sit on the edge where a flat drops into a channel, ambushing shrimp and bait as the tide pulls it off the shallows.',
@@ -4391,6 +4408,11 @@ const SPECIES = {
   flounder: { label: 'Flounder', ocean: 'atl', inshore: true, region: 'fln', t: [48, 58, 82, 92], ft: [2, 95], like: { drop: 1, inlet: 0.95, reef: 0.85, shoal: 0.75, bridge: 0.7, pier: 0.65, jetty: 0.65, rock: 0.6 } },
   striper: { label: 'Striped bass', ocean: 'atl', inshore: true, region: 'stb', t: [41, 54, 68, 80], ft: [3, 60], like: { inlet: 1, jetty: 1, bridge: 0.95, rock: 0.9, shoal: 0.85, drop: 0.75, pier: 0.6, reef: 0.4 } },
   reddrum: { label: 'Red drum', ocean: 'atl', inshore: true, region: 'rdr', t: [46, 60, 84, 92], ft: [1, 30], like: { shoal: 1, reef: 0.9, inlet: 0.9, jetty: 0.85, pier: 0.65, drop: 0.65, bridge: 0.55, rock: 0.55 } },
+  // v404 (Tyler: "Need to add black drum to the species"). Black drum root for clams, oysters and crabs on hard and shell bottom: oyster
+  // bars, bridge and pier pilings, jetty rocks and deeper channel edges, and run the inlets and surf in spring (Delaware Bay and the
+  // Chesapeake April-June, the Carolinas late winter-spring, Florida all year, peak winter). Fed 50-85 F, most active about 58-78 F
+  // (FWC, VMRC, NC DMF, SC DNR, Texas Parks and Wildlife; Murphy & Taylor 1989). New Jersey to Texas and on to Mexico.
+  blackdrum: { label: 'Black drum', ocean: 'atl', inshore: true, region: 'bdr', t: [48, 58, 78, 88], ft: [2, 60], like: { reef: 1, bridge: 1, pier: 0.9, jetty: 0.9, inlet: 0.85, drop: 0.8, rock: 0.7, shoal: 0.65, beach: 0.5 } },
   trout: { label: 'Speckled trout', ocean: 'atl', inshore: true, region: 'sst', t: [48, 62, 80, 90], ft: [1, 20], like: { drop: 1, shoal: 0.95, reef: 0.85, bridge: 0.7, pier: 0.6, jetty: 0.5, inlet: 0.45, rock: 0.45 } },
   snook: { label: 'Snook', ocean: 'atl', inshore: true, region: 'snk', t: [57, 70, 85, 91], ft: [1, 25], like: { inlet: 1, bridge: 1, jetty: 0.9, pier: 0.8, drop: 0.6, shoal: 0.6, rock: 0.4, reef: 0.3 } },
   tarpon: { label: 'Tarpon', ocean: 'atl', inshore: true, region: 'tpn', t: [68, 76, 90, 98], ft: [3, 45], like: { inlet: 1, bridge: 0.9, drop: 0.8, shoal: 0.7, jetty: 0.7, pier: 0.5, reef: 0.3, rock: 0.3 } },
@@ -4646,7 +4668,8 @@ async function loadFx(k, lev) {
 // and Bermuda have none of the US estuary fish; tarpon and snook run on through the Caribbean to Brazil.
 const BAH_BDA = (la, lo) => (la < 27.5 && la > 20.5 && lo > -79.8 && lo < -72) || (la > 31 && la < 33.5 && lo > -66 && lo < -63.5);
 const USEST = (la, lo, n) => la >= 24.6 && la <= n && lo >= -98 && lo <= -74.5 && !BAH_BDA(la, lo);
-const REGION_OK = { rdr: (la, lo) => USEST(la, lo, 39.0) || (la >= 21 && la < 26 && lo < -96.4),          // Long Island is a stray; Tuxpan, Veracruz the south end
+const REGION_OK = { rdr: (la, lo) => USEST(la, lo, 39.0) || (la >= 21 && la < 26 && lo < -96.4),
+  bdr: (la, lo) => USEST(la, lo, 40.6) || (la >= 18.5 && la < 26 && lo < -89 && lo > -98),     // v404: New Jersey (Delaware Bay) to Texas and the Mexican Gulf          // Long Island is a stray; Tuxpan, Veracruz the south end
   sst: (la, lo) => USEST(la, lo, 39.0) || (la >= 18.5 && la < 26 && lo < -89 && lo > -98),  // Tangier Sound the real north end; Gulf to Campeche
   fln: (la, lo) => la >= 25 && la <= 44.5 && lo >= -98 && lo <= -65 && !BAH_BDA(la, lo),     // fluke to Maine, southern and Gulf flounder to Texas
   stb: (la, lo) => la >= 34.3 && la <= 47.5 && lo >= -82 && lo <= -60 && !BAH_BDA(la, lo),   // Topsail is the coastal wintering limit
@@ -5814,7 +5837,7 @@ const dayT = (t) => { const d = new Date(t), n = new Date(); return d.toDateStri
 // Which stage of the tide to fish, by spot type and species
 function tidePlan(kind, sp, ft) {
   const flats = (kind === 'shoal' || kind === 'reef') && !(ft > 10);
-  if (flats && (sp === 'reddrum' || sp === 'trout')) return { want: 'rising', why: 'rising water pushes fish up onto the flat and the oyster edges' };
+  if (flats && (sp === 'reddrum' || sp === 'blackdrum' || sp === 'trout')) return { want: 'rising', why: 'rising water pushes fish up onto the flat and the oyster edges' };
   if (kind === 'drop') return { want: 'falling', why: 'falling water pulls bait off the shallows and over the edge' };
   if (kind === 'reef' && ft > 10) return { want: 'moving', why: 'either direction; the reef holds fish best when it runs, and slack is slow' };
   if (sp === 'pompano') return { want: 'rising', why: 'the incoming fills the trough and brings pompano up the beach to feed' };
@@ -5996,7 +6019,7 @@ function windNotes(w, kind, sp, lat, lon, stage) {
   if (w.kt >= 20) n.push('too much wind for most inshore spots; look for a lee shore');
   else if (kind === 'inlet' && onshore && w.kt >= 12 && stage === 'falling') n.push('wind against the outgoing tide: the inlet stacks up and gets rough');
   else if ((kind === 'shoal' || (kind === 'reef' && sp !== 'flounder')) && w.kt >= 12) n.push('choppy and muddy on the flats; fish the lee side or the wind-blown edge where bait piles up');
-  else if (onshore && w.kt >= 8 && ['reddrum', 'trout', 'striper'].includes(sp)) n.push('onshore wind pushes bait against this shoreline: good');
+  else if (onshore && w.kt >= 8 && ['reddrum', 'blackdrum', 'trout', 'striper'].includes(sp)) n.push('onshore wind pushes bait against this shoreline: good');
   else if (offshore && w.kt >= 8) n.push('offshore wind: flatter water here, and it lowers the tide a bit');
   else if (w.kt < 6) n.push('light wind: easy to fish and sight fish');
   return n.join('; ');
@@ -11220,7 +11243,7 @@ const FISH_OF = { yellowfin: 'tuna', bigeye: 'tuna', bluefin: 'tuna', blackfin: 
   white: 'marlin', blue: 'marlin', striped: 'marlin', blueP: 'marlin', black: 'marlin', spear: 'marlin', sailA: 'sail', sailP: 'sail', swordD: 'sword', swordN: 'sword',
   mahi: 'mahi', dorado: 'mahi', wahoo: 'slim', kingmack: 'slim', spanish: 'slim', cobia: 'jack', amberjack: 'jack', yellowtail: 'jack', mako: 'shark',
   snapper: 'bottom', gag: 'bottom', redgrouper: 'bottom', trigger: 'bottom', mangrove: 'bottom', mutton: 'bottom', seabass: 'bottom', cod: 'bottom', haddock: 'bottom', pollock: 'bottom',
-  blueline: 'bottom', golden: 'bottom', flounder: 'flat', striper: 'fish', reddrum: 'fish', trout: 'slim', snook: 'slim', tarpon: 'jack',
+  blueline: 'bottom', golden: 'bottom', flounder: 'flat', striper: 'fish', reddrum: 'fish', blackdrum: 'fish', trout: 'slim', snook: 'slim', tarpon: 'jack',
   pompano: 'jack', goggle: 'fish', threadfin: 'slim', greenie: 'slim', pilchard: 'slim', runner: 'jack', bonita: 'tuna' };
 const EYE = { tuna: 23.6, marlin: 23.4, sail: 23.4, sword: 22.8, mahi: 24.6, slim: 27, jack: 25, shark: 27, bottom: 23.8, flat: 24.6, fish: 24.6 };
 // one color per family so they tell apart at chart size: tuna gold, billfish blue, mahi green, mackerel/jacks silver, bottom fish red
@@ -11238,7 +11261,24 @@ function tripStart() {
 async function tripWakeLock() {
   try { if ('wakeLock' in navigator && $('tripAwake').checked && !TRIP.lock) { TRIP.lock = await navigator.wakeLock.request('screen'); TRIP.lock.addEventListener('release', () => { TRIP.lock = null; }); } } catch (e) { /* not allowed right now */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.trip) tripWakeLock(); });
+// v404 (Tyler: "it didn't track me doing that. We went in to the little neighborhood"): a phone stops giving a web page GPS while
+// the screen is locked or another app (the camera, texts) is in front, so the track jumped straight across what it missed. Those
+// stretches are now kept as gaps: drawn dashed and grey, not as a run the boat made, and called out so it's clear why.
+const GAP_MS = 4 * 60e3;
+// a gap = 4+ minutes with no point AND a quarter mile+ moved meanwhile (on screen, a moving boat gets a fix every few seconds;
+// at anchor the phone may send none for a while, and that isn't a gap)
+function tripGaps(P) { const g = []; for (let i = 1; i < P.length; i++) if (P[i][0] - P[i - 1][0] > GAP_MS && nmBetween(P[i - 1], P[i]) > 0.25) g.push([i - 1, i]); return g; }
+function tripGapTxt(P) { const g = tripGaps(P); if (!g.length) return ''; const m = g.reduce((s, [a, b]) => s + (P[b][0] - P[a][0]), 0); return `GPS paused ${g.length === 1 ? 'once' : `${g.length} times`} (${hhmm(m)})`; }
+document.addEventListener('visibilitychange', () => {
+  if (!S.trip) return;
+  if (document.visibilityState === 'hidden') { TRIP.hidAt = Date.now(); return; }
+  tripWakeLock();
+  const away = TRIP.hidAt ? Date.now() - TRIP.hidAt : 0; TRIP.hidAt = 0;
+  if (away > GAP_MS) {
+    status(`Tracking paused for ${hhmm(away)} while Breakline was off the screen, so that part of your track is missing (shown dashed). Keep Breakline open on the screen to track the whole day.`, true);
+    setTimeout(() => { if ($('status').textContent.startsWith('Tracking paused')) status(''); }, 15000);
+  }
+});
 function tripWatch() {
   if (TRIP.watch != null) return;
   tripWakeLock();
@@ -11484,7 +11524,7 @@ function insideWater(la, lo) {
 }
 // v400 (Tyler: "beach surf should have pompano, snook, tarpon. Sailfish / mahi shouldn't be leading there"): within ~0.4 nm of
 // the beach in under 20 ft, outside the inlets. The bite card leads with the surf fish; offshore fish stay on the list, at the back.
-const SURF_LEAD = ['pompano', 'snook', 'tarpon', 'reddrum', 'striper', 'spanish', 'flounder', 'trout', 'mangrove'];
+const SURF_LEAD = ['pompano', 'snook', 'tarpon', 'reddrum', 'blackdrum', 'striper', 'spanish', 'flounder', 'trout', 'mangrove'];
 function surfWater(la, lo) {
   const ft = (a, b) => { const z = depthAt(a, b); return z < 0 ? -z * 3.28084 : z >= 0 ? 0 : NaN; }, f0 = ft(la, lo);
   if (!(f0 < 20) || insideWater(la, lo)) return false;
@@ -11514,12 +11554,13 @@ function tripUi() {
   $('btnTrip').classList.toggle('rec', live);
   if (live) {
     const p = S.trip.pts, el = Date.now() - Math.min(S.trip.start, p[0]?.[0] ?? S.trip.start), nm = tripNm(p);
-    $('tripStats').textContent = `${hhmm(el)} on the water · ${nm.toFixed(1)} nm · ${p.length} points${TRIP.watch == null ? ' · GPS paused' : ''}`;
+    const gp = tripGapTxt(p);
+    $('tripStats').textContent = `${hhmm(el)} on the water · ${nm.toFixed(1)} nm · ${p.length} points${TRIP.watch == null ? ' · GPS paused' : ''}${gp ? ` · ${gp}` : ''}`;
     $('tripChip').textContent = `● Tracking ${hhmm(el)} · ${nm.toFixed(1)} nm`;
   }
   if (rv) {
     const nm = tripNm(rv.pts), mine = S.catches.filter((c) => c.trip_id === rv.id && !c.deleted);
-    $('tripSum').textContent = `${new Date(rv.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${hhmm((rv.end || rv.start) - Math.min(rv.start, rv.pts[0]?.[0] ?? rv.start))} · ${nm.toFixed(1)} nm · ${rv.events.length} stops and turns`;
+    $('tripSum').textContent = `${new Date(rv.start).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${hhmm((rv.end || rv.start) - Math.min(rv.start, rv.pts[0]?.[0] ?? rv.start))} · ${nm.toFixed(1)} nm · ${rv.events.length} stops and turns${tripGapTxt(rv.pts) ? ` · ${tripGapTxt(rv.pts)}: the dashed lines weren't tracked` : ''}`;
     $('tripEvents').innerHTML = rv.events.map((e, i) => `<li data-i="${i}">
       <b>${i + 1}. ${e.type === 'stop' ? `Stopped ${hhmm(e.t1 - e.t)}` : e.type === 'circle' ? 'Turned a full circle' : e.type === 'back' ? 'Backed down hard' : `Turned ${e.turn}° ${e.dir}`}</b>
       <small>${new Date(e.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${posTxt(e.lat, e.lon)}${e.c && condTxt(e.c) ? `<br>${condTxt(e.c)}` : ''}</small>
@@ -11529,7 +11570,11 @@ function tripUi() {
       ${mine.filter((c) => c.ev === i).map((c) => `<div class="tc-row">${catchTxt(c)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
       ${catchForm(e, i)}</li>`).join('') || '<li><small>No stops or hard turns found. Add your catches on the map below.</small></li>';
     $('tripOther').innerHTML = mine.filter((c) => c.ev == null).map((c) => `<div class="tc-row">${catchTxt(c)} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('');
-    $('tripSave').textContent = rv.saved ? 'Save changes' : 'Save my day';
+    // v404 (Tyler: "the save changes button needs to be more clear"): it says what state the day is in, and what isn't saved
+    const sv = $('tripSave'), clean = rv.saved && !rv.dirty;
+    sv.textContent = clean ? '✓ Saved' : rv.saved ? 'Save changes' : 'Save my day'; sv.classList.toggle('done', clean); sv.disabled = clean;
+    $('tripDirty').hidden = clean;
+    $('tripDirty').textContent = rv.saved ? "You've made changes to this day. Tap Save changes to keep them." : "This day isn't saved yet. Tap Save my day to keep the track and your catches.";
   }
   logRender();
   tripLearnTxt();
@@ -11542,7 +11587,15 @@ function tripLearnTxt() {
 function tripDraw() {
   TRIP.layer.clearLayers();
   const t = S.trip || TRIP.review;
-  if (t && t.pts.length > 1) L.polyline(t.pts.map((p) => [p[1], p[2]]), { color: S.trip ? '#ff5a5f' : '#ffd23f', weight: 3, opacity: 0.9, interactive: false }).addTo(TRIP.layer);
+  if (t && t.pts.length > 1) {
+    // v404: where GPS paused, the track breaks; the jump across is a dashed grey line with a note, not part of the run
+    const P = t.pts, gaps = tripGaps(P), runs = []; let a = 0;
+    for (const [i, j] of gaps) { runs.push(P.slice(a, i + 1)); a = j; }
+    runs.push(P.slice(a));
+    L.polyline(runs.filter((r) => r.length > 1).map((r) => r.map((p) => [p[1], p[2]])), { color: S.trip ? '#ff5a5f' : '#ffd23f', weight: 3, opacity: 0.9, interactive: false }).addTo(TRIP.layer);
+    for (const [i, j] of gaps) L.polyline([[P[i][1], P[i][2]], [P[j][1], P[j][2]]], { color: '#9aa4ad', weight: 2, opacity: 0.9, dashArray: '4 6' })
+      .bindTooltip(`GPS paused ${hhmm(P[j][0] - P[i][0])} (${new Date(P[i][0]).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} to ${new Date(P[j][0]).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}): the phone's screen was off or Breakline was in the background, so this stretch wasn't tracked`, { sticky: true }).addTo(TRIP.layer);
+  }
   if (TRIP.review) TRIP.review.events.forEach((e, i) => L.marker([e.lat, e.lon], { icon: L.divIcon({ className: '', html: `<div class="trip-ev ${e.type}">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
     .on('click', () => { $('tripPanel').hidden = false; $('tripEvents').querySelector(`li[data-i="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }).addTo(TRIP.layer));
   const open = LOG.day ? new Set(logDayCatches(LOG.day).map((c) => c.id)) : TRIP.review ? new Set(S.catches.filter((c) => c.trip_id === TRIP.review.id).map((c) => c.id)) : S.trip ? new Set(S.catches.filter((c) => c.trip_id === S.trip.id).map((c) => c.id)) : null;
@@ -11565,6 +11618,7 @@ async function addCatch(species, n, la, lo, ev, miss) {
   const t = e?.t || (past ? new Date(`${day}T12:00:00`).getTime() : Date.now());
   S.catches.push({ id: newId(), trip_id: rv?.id || null, ev, species, n: Math.max(1, Math.min(500, n | 0 || 1)), lat: +la.toFixed(5), lon: +lo.toFixed(5),
     t: new Date(t).toISOString(), why: [...(e?.why || []), ...(miss ? [MISS] : [])], c, u: Date.now() });
+  if (rv) rv.dirty = true;
   store.set('catches', S.catches); tripUi(); tripDraw(); tripSync();
 }
 // a catch logged on the water: tied to the day being recorded, placed where the boat is now
@@ -11582,11 +11636,11 @@ async function tripSaveDay() {
   if (rv.pts.length > 1500) { const k = Math.ceil(rv.pts.length / 1500); rv.pts = rv.pts.filter((p, i) => i % k === 0 || i === rv.pts.length - 1); }
   // the reasons given at a spot travel with the catches logged there (the model weighs them)
   for (const c of S.catches) if (c.trip_id === rv.id && c.ev != null && rv.events[c.ev]) { c.why = rv.events[c.ev].why; c.u = Date.now(); }
-  const i = S.trips.findIndex((x) => x.id === rv.id), copy = { ...rv, u: Date.now() }; delete copy.saved;
+  const i = S.trips.findIndex((x) => x.id === rv.id), copy = { ...rv, u: Date.now() }; delete copy.saved; delete copy.dirty;
   if (i >= 0) S.trips[i] = copy; else S.trips.push(copy);
   store.set('trips', S.trips); store.set('catches', S.catches);
-  TRIP.review = null; tripUi(); tripDraw(); tripSync();
-  status('Day saved. Your catches now help pick where to fish.');
+  const again = rv.saved; TRIP.review = null; tripUi(); tripDraw(); tripSync();
+  status(again ? 'Changes saved.' : 'Day saved. Your catches now help pick where to fish.'); setTimeout(() => { if (/^(Changes saved|Day saved)/.test($('status').textContent)) status(''); }, 5000);
   if (S.prod === 'fish') buildFish(), chart.draw();
 }
 // account sync: last change wins, like spots
@@ -11667,12 +11721,14 @@ $('tripEnd').onclick = () => { if (confirm('Stop tracking and review your day?')
 $('tripAwake').checked = store.get('tripAwake', true);
 $('tripAwake').onchange = () => { store.set('tripAwake', $('tripAwake').checked); if ($('tripAwake').checked) tripWakeLock(); else { try { TRIP.lock?.release(); } catch (e) { /* none */ } } };
 $('tripSave').onclick = tripSaveDay;
-$('tripDiscard').onclick = () => { if (!TRIP.review) return; if (!TRIP.review.saved && !confirm('Throw this day away? The track and its catches won\'t be saved.')) return;
+$('tripDiscard').onclick = () => { if (!TRIP.review) return;
+  if (TRIP.review.saved && TRIP.review.dirty) { if (confirm('Save your changes before closing? OK saves them, Cancel throws them away.')) { tripSaveDay(); return; } }
+  else if (!TRIP.review.saved && !confirm('Throw this day away? The track and its catches won\'t be saved.')) return;
   if (!TRIP.review.saved) { S.catches = S.catches.filter((c) => c.trip_id !== TRIP.review.id); store.set('catches', S.catches); }
   TRIP.review = null; LOG.day = null; tripUi(); tripDraw(); };
 $('tripEvents').addEventListener('click', (ev) => {
   const li = ev.target.closest('li[data-i]'); if (!li || !TRIP.review) return; const e = TRIP.review.events[+li.dataset.i];
-  if (ev.target.classList.contains('chip')) { const w = ev.target.dataset.w; e.why = e.why.includes(w) ? e.why.filter((x) => x !== w) : [...e.why, w]; ev.target.classList.toggle('on'); }
+  if (ev.target.classList.contains('chip')) { const w = ev.target.dataset.w; e.why = e.why.includes(w) ? e.why.filter((x) => x !== w) : [...e.why, w]; ev.target.classList.toggle('on'); tripDirty(); }
   if (ev.target.classList.contains('tc-go') || ev.target.classList.contains('tc-miss')) {
     const miss = ev.target.classList.contains('tc-miss'), box = ev.target.closest('.tc-add'); let sp = box.querySelector('.tc-sp').value;
     if (sp === '__other') sp = (prompt('What species?') || '').trim().slice(0, 40);
@@ -11681,9 +11737,11 @@ $('tripEvents').addEventListener('click', (ev) => {
   }
   if (ev.target.classList.contains('tc-del')) tripDelCatch(ev.target.dataset.id);
 });
-$('tripEvents').addEventListener('input', (ev) => { if (!ev.target.classList.contains('tc-note')) return; const li = ev.target.closest('li[data-i]'); TRIP.review.events[+li.dataset.i].note = ev.target.value.slice(0, 300); });
+$('tripEvents').addEventListener('input', (ev) => { if (!ev.target.classList.contains('tc-note')) return; const li = ev.target.closest('li[data-i]'); TRIP.review.events[+li.dataset.i].note = ev.target.value.slice(0, 300); tripDirty(true); });
+// v404: an edit to a saved day marks it changed (quiet: typing a note only updates the note line, not the whole list)
+function tripDirty(quiet) { const rv = TRIP.review; if (!rv || rv.dirty) return; rv.dirty = true; if (quiet && rv.saved) { const sv = $('tripSave'); sv.textContent = 'Save changes'; sv.classList.remove('done'); sv.disabled = false; $('tripDirty').hidden = false; $('tripDirty').textContent = "You've made changes to this day. Tap Save changes to keep them."; } else tripUi(); }
 $('tripOther').addEventListener('click', (ev) => { if (ev.target.classList.contains('tc-del')) tripDelCatch(ev.target.dataset.id); });
-function tripDelCatch(id) { const c = S.catches.find((x) => x.id === id); if (!c) return; c.deleted = true; c.u = Date.now(); store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); }
+function tripDelCatch(id) { const c = S.catches.find((x) => x.id === id); if (!c) return; c.deleted = true; c.u = Date.now(); store.set('catches', S.catches); if (TRIP.review) TRIP.review.dirty = true; tripUi(); tripDraw(); tripSync(); }
 // "Add a catch on the map": the next tap on the chart drops it there
 document.querySelectorAll('.tripPin').forEach((b) => { b.onclick = () => {
   // while tracking, log it right where the boat is; otherwise the next tap on the chart places it
@@ -12595,7 +12653,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   const inView = (lat, lon) => map.getBounds().pad(-0.05).contains([lat, lon]);
   const where = (lat, lon) => { const home = PORTS.find((x) => x[0] === S.home); if (!home) return ''; const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); return `${d.toFixed(1)} nm @ ${Math.round(b)}°T from ${S.home}`; };
   const LAYER = { temp_hourly: 'goes', temp_daily: 'sst', color: 'chl', altimetry: 'ssh', currents: 'cur', weather: 'wx' };
-  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', my_drift: 'Looking at your drift', scan_around: 'Scanning the water around you', my_spots: 'Looking at your spots' };
+  const TOOL_LABEL = { view_area: 'Looking at the chart', read_point: 'Reading that spot', find_spots: 'Scoring the water', tomorrow: "Checking tomorrow's water", forecast: 'Pulling the forecast', show_on_map: 'Marking it on the map', where_am_i: 'Checking the water where you are', my_drift: 'Looking at your drift', scan_around: 'Scanning the water around you', my_spots: 'Looking at your spots', delete_spots: 'Waiting for you to confirm', save_spot: 'Saving the spot', rename_spot: 'Renaming the spot' };
 
   const TOOLS = {
     async view_area({ lat, lon, zoom, layer }) {
@@ -12630,6 +12688,52 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         return { name: w.name, position: fmtLL(w.lat, w.lon), lat: w.lat, lon: w.lon, icon: SPOT_ICON[iconOf(w)][0], saved: w.t ? w.t.slice(0, 10) : null, chart_depth_fm: z === z && z < 0 ? Math.round(-z / FATHOM) : w.fm ?? null, note: w.note || null, charted_within_half_nm: near.length ? near : ['nothing charted'] };
       });
       return { count: live.length, spots };
+    },
+    // v404 (Tyler: "make it so that the ai can actually do stuff like deleting the waypoints"): spot changes from the chat. A delete
+    // always waits for the person's own tap on the card in the chat (2 minutes, then it's dropped), and keeps an Undo there.
+    async delete_spots({ all, names }) {
+      const live = (S.wpts || []).filter((w) => !w.deleted_at);
+      if (!live.length) return { deleted: 0, note: 'They have no saved spots on this device.' };
+      let hit = live, miss = [];
+      if (!all) {
+        hit = []; for (const n of (names || []).map((x) => String(x).trim().toLowerCase()).filter(Boolean)) {
+          const ex = live.filter((w) => w.name.toLowerCase() === n), part = ex.length ? ex : live.filter((w) => w.name.toLowerCase().includes(n));
+          if (part.length) for (const w of part) { if (!hit.includes(w)) hit.push(w); } else miss.push(n);
+        }
+        if (!hit.length) return { deleted: 0, not_found: miss, spots_they_have: live.slice(0, 40).map((w) => w.name) };
+      }
+      const list = hit.slice(0, 8).map((w) => `<li>${esc(w.name)}</li>`).join('') + (hit.length > 8 ? `<li>…and ${hit.length - 8} more</li>` : '');
+      const card = add('ask-msg bot ask-act', `<b>${all ? `Delete all ${hit.length} of your saved spots?` : `Delete ${hit.length === 1 ? 'this spot' : `these ${hit.length} spots`}?`}</b><ul>${list}</ul><div class="row"><button class="aa-yes">Delete</button><button class="ghost aa-no">Keep them</button></div>`);
+      const yes = await new Promise((res) => { card.querySelector('.aa-yes').onclick = () => res(true); card.querySelector('.aa-no').onclick = () => res(false); setTimeout(() => res(null), 120e3); });
+      const row = card.querySelector('.row');
+      if (!yes) { row.innerHTML = `<small>${yes === null ? 'No answer, so nothing was deleted.' : 'Kept. Nothing was deleted.'}</small>`; return { deleted: 0, declined: true, ...(yes === null ? { note: 'They did not tap Delete within 2 minutes.' } : {}) }; }
+      const ids = new Set(hit.map((w) => w.id)), before = S.wpts.slice();
+      S.wpts = S.wpts.filter((w) => !ids.has(w.id)); saveWpts();
+      row.innerHTML = `<small>Deleted ${hit.length} spot${hit.length === 1 ? '' : 's'}.</small> <button class="ghost aa-undo">Undo</button>`;
+      row.querySelector('.aa-undo').onclick = () => {
+        const g = store.get('wptsGone', {}), now = Date.now(); for (const id of ids) delete g[id]; store.set('wptsGone', g);
+        const have = new Set(S.wpts.map((w) => w.id)); S.wpts = [...before.filter((w) => ids.has(w.id) && !have.has(w.id)).map((w) => ({ ...w, u: now })), ...S.wpts];
+        S.wpts.sort((a, b) => before.findIndex((x) => x.id === a.id) - before.findIndex((x) => x.id === b.id)); saveWpts();
+        row.innerHTML = `<small>Undone: ${hit.length} spot${hit.length === 1 ? ' is' : 's are'} back.</small>`;
+      };
+      return { deleted: hit.length, names: hit.slice(0, 40).map((w) => w.name), ...(miss.length ? { not_found: miss } : {}), left: S.wpts.length };
+    },
+    async save_spot({ lat, lon, name, note }) {
+      if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return { error: 'That position is not valid.' };
+      name = String(name || '').trim().slice(0, 80) || `Spot ${S.wpts.length + 1}`;
+      const sst = sample(S.data.sst, lat, lon), z = sample(S.data.bathy, lat, lon), [ta, tb] = tds(lat, lon);
+      const w = { id: newId(), u: Date.now(), name, lat: +lat.toFixed(5), lon: +lon.toFixed(5), t: new Date().toISOString(),
+        sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${S.tdPair}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: note ? String(note).slice(0, 500) : undefined };
+      S.wpts.push(w); saveWpts();
+      return { saved: true, name, position: fmtLL(w.lat, w.lon), total_spots: S.wpts.length };
+    },
+    async rename_spot({ name, new_name }) {
+      const n = String(name || '').trim().toLowerCase(), nn = String(new_name || '').trim().slice(0, 80);
+      if (!nn) return { error: 'The new name is empty.' };
+      const live = (S.wpts || []).filter((w) => !w.deleted_at), ex = live.filter((w) => w.name.toLowerCase() === n), m = ex.length ? ex : live.filter((w) => w.name.toLowerCase().includes(n));
+      if (m.length !== 1) return { error: m.length ? `${m.length} spots match "${name}": ${m.slice(0, 10).map((w) => w.name).join(', ')}. Ask which one.` : `No spot named "${name}".`, ...(m.length ? {} : { spots_they_have: live.slice(0, 40).map((w) => w.name) }) };
+      const old = m[0].name; m[0].name = nn; m[0].u = Date.now(); saveWpts();
+      return { renamed: true, from: old, to: nn };
     },
     async where_am_i() {
       if (!ME.pos) return { error: 'My location is off. Ask them to tap the location button (the circle at the top right of the chart) and allow location, then ask again.' };
@@ -12889,7 +12993,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   // what anglers type for a fish, by species key (first one scored in their area wins)
   const ALIAS = { yellowfin: 'yft|atun aleta amarilla|aleta amarilla|atum amarelo|albacora laje', bluefin: 'bft|atun rojo|atun azul|atum azul|giants', bigeye: 'bet|patudo', mahi: 'dolphin|dorado|dourado|mahi mahi', dorado: 'dolphin|mahi|dourado|mahi mahi',
-    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', mutton: 'mutton|muttons|pargo criollo|sama|cioba', mangrove: 'mangrove|mangroves|mango|mangos|gray snapper|grey snapper|pargo prieto|caranha', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
+    wahoo: 'hoo|peto|cavala aipim', sailA: 'pez vela|agulhao vela', sailP: 'pez vela|agulhao vela', white: 'marlin blanco', blue: 'marlin azul', blueP: 'marlin azul', swordD: 'swordfish|sword|pez espada|espadarte', mutton: 'mutton|muttons|pargo criollo|sama|cioba', mangrove: 'mangrove|mangroves|mango|mangos|gray snapper|grey snapper|pargo prieto|caranha', kingmack: 'king|kings|kingfish', striper: 'striper|stripers|rockfish|lubina rayada', reddrum: 'redfish|red|reds|corvina roja', blackdrum: 'black drum|drum|corvina negra|tambor|corvina-preta', snook: 'robalo', tarpon: 'sabalo|tarpao', trout: 'specks|sea trout|seatrout' };
   // something typed while the chat is asking: an answer if it reads like one, otherwise it's their own question
   function guided(q) {
     const g = ASK.guide; if (!g) return false;
@@ -12994,7 +13098,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
         const calls = r.content.filter((x) => x.type === 'tool_use');
         const run1 = async (b) => {
           let out;
-          try { out = TOOLS[b.name] ? await Promise.race([TOOLS[b.name](b.input || {}), sleep(35e3).then(() => ({ error: 'The chart is still loading (NOAA is slow). Answer from what you already have, or say to try again in a minute.' }))]) : { error: 'unknown tool' }; }
+          try { out = TOOLS[b.name] ? await Promise.race([TOOLS[b.name](b.input || {}), sleep(b.name === 'delete_spots' ? 150e3 : 35e3).then(() => ({ error: 'The chart is still loading (NOAA is slow). Answer from what you already have, or say to try again in a minute.' }))]) : { error: 'unknown tool' }; }
           catch (e) { console.warn('ask tool', b.name, e); out = { error: e.message || String(e) }; }
           return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(out), ...(out?.error ? { is_error: true } : {}) };
         };

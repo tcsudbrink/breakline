@@ -405,7 +405,7 @@
     return { ...pr, s, n: D, data: s.some((v, b) => Math.abs(v - pr.s[b]) >= 4) };
   }
   const moonName = (age) => (age < 1.85 || age >= 27.7 ? 'new moon' : age < 5.5 ? 'waxing crescent' : age < 9.2 ? 'first quarter' : age < 12.9 ? 'waxing gibbous' : age < 16.6 ? 'full moon' : age < 20.3 ? 'waning gibbous' : age < 24 ? 'last quarter' : 'waning crescent');
-  const SPN = { yellowfin: 'Yellowfin tuna', bluefin: 'Bluefin tuna', bigeye: 'Bigeye tuna', blackfin: 'Blackfin tuna', albacore: 'Albacore', mahi: 'Mahi', wahoo: 'Wahoo', blue_marlin: 'Blue marlin', white_marlin: 'White marlin', sailfish: 'Sailfish', swordfish: 'Swordfish', kingfish: 'King mackerel', cobia: 'Cobia', flounder: 'Flounder', striper: 'Striped bass', red_drum: 'Red drum', trout: 'Speckled trout', snook: 'Snook', tarpon: 'Tarpon' };
+  const SPN = { yellowfin: 'Yellowfin tuna', bluefin: 'Bluefin tuna', bigeye: 'Bigeye tuna', blackfin: 'Blackfin tuna', albacore: 'Albacore', mahi: 'Mahi', wahoo: 'Wahoo', blue_marlin: 'Blue marlin', white_marlin: 'White marlin', sailfish: 'Sailfish', swordfish: 'Swordfish', kingfish: 'King mackerel', cobia: 'Cobia', flounder: 'Flounder', striper: 'Striped bass', red_drum: 'Red drum', black_drum: 'Black drum', trout: 'Speckled trout', snook: 'Snook', tarpon: 'Tarpon' };
   const spName = (k) => SPN[k] || String(k || 'Fish').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
   function rangeBearing(a, b) {
     const R = 3440.065, toR = Math.PI / 180, dLa = (b[0] - a[0]) * toR, dLo = (b[1] - a[1]) * toR;
@@ -629,6 +629,8 @@
     ['tarpon', 25.8, 30.0, -98.0, -94.0, [7, 10]],     // Texas passes, summer into fall
     ['trout', 36.5, 39.0, -77.5, -74.5, [4, 12]],      // Chesapeake: in April-May, out November-December
     ['reddrum', 36.5, 39.0, -77.5, -74.5, [4, 11]],    // Virginia shoals mid-April on, Virginia Beach and the lower Bay through fall
+    ['blackdrum', 38.6, 40.6, -76.0, -73.8, [4, 10]],  // v404: Delaware Bay, the spring run April-June, a few through fall (DNREC, NJ DEP)
+    ['blackdrum', 36.5, 38.6, -77.5, -74.5, [4, 11]],  // the Chesapeake and the Eastern Shore, spring run into fall (VMRC)
     ['flounder', 36.5, 41.2, -77.5, -69.0, [5, 10]],   // fluke inshore May-October, on the outer shelf in winter
     ['flounder', 41.2, 44.5, -71.2, -65.0, [6, 10]],
     ['striper', 41.2, 47.5, -71.2, -60.0, [5, 11]],    // New England: spring arrival, fall run gone by late November

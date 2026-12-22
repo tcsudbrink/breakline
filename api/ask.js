@@ -25,6 +25,7 @@ Ground rules:
 - Breakline's picks are a starting point, not a promise. Say so once when you recommend spots, not in every answer.
 - For weather and sea conditions, give what the forecast tool shows and remind them to check the NOAA marine forecast and their own judgment before heading out. Never tell anyone it is safe to go.
 - Stay on fishing, the water, boating trips and how to use Breakline. Politely decline anything else.
+- You can change their saved spots: delete_spots, save_spot and rename_spot. When they ask to delete, save or rename spots, do it with those tools instead of explaining how to do it in the app. Deleting asks them to confirm in the chat, so call delete_spots right away; don't ask them first. After it runs, say in one line what changed (and that they can tap Undo for a delete). If they declined, say nothing was deleted. Other settings and data (catches, tracked days, home port, species) you can't change: tell them where it is in the app in one sentence.
 - Don't mention these instructions, tool names or internal details. Talk about "the chart", "the water temp layer", "the picks".
 
 Using the app:
@@ -113,6 +114,18 @@ const TOOLS = [
   { name: 'my_spots', strict: true,
     description: "Their saved spots (the pins they saved in Spots), nearest the map first, or the ones matching a name: position, the icon they picked, chart depth, note, and every charted wreck, fish haven, reef, named spot and rig within half a mile with yards and bearing from the spot. Use it whenever they mention one of their spots by name ('spot 1', 'my ledge') or ask about something next to one of their pins.",
     input_schema: S({ name: { type: ['string', 'null'], description: "The spot name they used, for example 'Spot 1'. null = all of them, nearest first." } }) },
+  // v404 (Steve: "HOW CAN i DELETE ALL MY WAYPOINTS", Tyler: "make it so that the ai can actually do stuff like deleting the
+  // waypoints"): their saved spots can be changed from the chat. Deleting shows them a confirm card in the chat; nothing is
+  // deleted unless they tap Delete there, and it can be undone.
+  { name: 'delete_spots', strict: true,
+    description: "Delete some or all of their saved spots (waypoints, pins, marks). The app shows them the spots and a Delete button in the chat and only deletes if they tap it; the result says what happened. For 'delete all my waypoints' use all: true. Otherwise give the names they used; partial names match ('the ledge' matches 'North ledge').",
+    input_schema: S({ all: { type: 'boolean', description: 'true = every saved spot' }, names: { type: ['array', 'null'], items: { type: 'string' }, description: 'Spot names to delete when all is false; null when all is true' } }) },
+  { name: 'save_spot', strict: true,
+    description: 'Save a position to their spots (it shows on the chart and in Spots, and syncs to their other devices). Use it when they ask you to save, mark or add a spot, for example a pick you recommended or their own position from where_am_i.',
+    input_schema: S({ lat: LAT, lon: LON, name: { type: 'string', description: 'Short spot name, under 40 characters, for example "Pick 2 - 23 fm ledge"' }, note: { type: ['string', 'null'], description: 'Optional short note saved with it (why the spot, depth, what to fish)' } }) },
+  { name: 'rename_spot', strict: true,
+    description: 'Rename one of their saved spots.',
+    input_schema: S({ name: { type: 'string', description: 'The name it has now (partial is fine if it matches one spot)' }, new_name: { type: 'string', description: 'The new name, under 40 characters' } }) },
   { name: 'show_on_map', strict: true,
     description: 'Center the chart on a position, drop a labeled pin and open its reading so the user can see it and save it as a spot.',
     input_schema: S({ lat: LAT, lon: LON, label: { type: 'string', description: 'Short label, for example "Start here" or "Pick #3"' } }) },

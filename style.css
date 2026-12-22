@@ -309,6 +309,10 @@ button.ghost { background: transparent !important; }
 #rail .tool.rec .ico { color: #ff5a5f; animation: recblink 1.6s infinite; }
 @keyframes recblink { 50% { opacity: .35; } }
 .trip-stats { font-weight: 700; margin: 4px 0 8px; }
+/* v404 (Tyler: "the save changes button needs to be more clear"): one big button that says what state the day is in */
+#tripPanel button.trip-save { flex: 1; min-height: 48px; font-size: 17px; font-weight: 800; background: #ffd23f !important; border-color: #ffd23f !important; color: #111 !important; border-radius: 10px; }
+#tripPanel button.trip-save.done { background: transparent !important; border-color: #3ecf6e !important; color: #3ecf6e !important; cursor: default; }
+.trip-dirty { margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; background: rgba(255, 210, 63, .14); border: 1px solid rgba(255, 210, 63, .5); font-weight: 600; }
 .trip-list { list-style: none; padding: 0; margin: 0; } .trip-list button { width: 100%; text-align: left; margin: 3px 0; }
 .trip-events { list-style: none; padding: 0; margin: 6px 0; }
 .trip-events li { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 4px; }
@@ -647,6 +651,9 @@ button.mob, .mob-btn { background: #d7263d !important; border-color: #d7263d !im
 .ask-msg.me { align-self: flex-end; background: #1d4f73; border-bottom-right-radius: 4px; }
 .ask-msg.bot { align-self: flex-start; background: #13243a; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .ask-msg.bot b { color: #fff; }
+.ask-msg.ask-act { white-space: normal; border-color: #ffd23f; }
+.ask-msg.ask-act ul { margin: 6px 0; padding-left: 18px; }
+.ask-msg.ask-act .aa-yes { background: #d7263d !important; border-color: #d7263d !important; color: #fff !important; font-weight: 700; }
 .ask-msg.err { align-self: stretch; background: rgba(233,71,42,.12); border: 1px solid rgba(233,71,42,.4); }
 .ask-step { align-self: flex-start; color: var(--muted); font-size: 0.75rem; display: flex; align-items: center; gap: 6px; }
 .ask-step::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: askPulse 1s infinite alternate; }
