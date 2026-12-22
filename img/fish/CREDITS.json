@@ -1,0 +1,146 @@
+{
+ "amberjack": {
+  "source": "https://commons.wikimedia.org/wiki/File:Seriola_dumerili_(FDA_189).jpg",
+  "license": "Public domain"
+ },
+ "black": {
+  "source": "https://commons.wikimedia.org/wiki/File:Black_Marlin_Artwork_by_Frank_Olsen.jpg",
+  "license": "Public domain"
+ },
+ "blackdrum": {
+  "source": "https://commons.wikimedia.org/wiki/File:Pogonias_cromis_(FDA_122).jpg",
+  "license": "Public domain"
+ },
+ "blackfin": {
+  "source": "https://commons.wikimedia.org/wiki/File:Blackfin_tuna,_Duane_Raver_Jr.jpg",
+  "license": "Public domain"
+ },
+ "blue": {
+  "source": "https://commons.wikimedia.org/wiki/File:Blue_marlin_(Duane_Raver).png",
+  "license": "Public domain"
+ },
+ "blueline": {
+  "source": "https://commons.wikimedia.org/wiki/File:Caulolatilus_microps_(FDA_274).jpg",
+  "license": "Public domain"
+ },
+ "cobia": {
+  "source": "https://commons.wikimedia.org/wiki/File:Rachycentron_canadum_(FDA_167).jpg",
+  "license": "Public domain"
+ },
+ "cod": {
+  "source": "https://commons.wikimedia.org/wiki/File:Gadus_morhua_(FDA_117).jpg",
+  "license": "Public domain"
+ },
+ "falsealb": {
+  "source": "https://commons.wikimedia.org/wiki/File:Euthynnus_alletteratus_(FDA_086).jpg",
+  "license": "Public domain"
+ },
+ "flounder": {
+  "source": "https://commons.wikimedia.org/wiki/File:FMIB_51521_Summer_Flounder;_Plaice_Paralichthys_dentatus.jpeg",
+  "license": "Public domain"
+ },
+ "gag": {
+  "source": "https://commons.wikimedia.org/wiki/File:Mycteroperca_microlepis_(FDA_093).jpg",
+  "license": "Public domain"
+ },
+ "goggle": {
+  "source": "https://commons.wikimedia.org/wiki/File:Fish4443_-_Flickr_-_NOAA_Photo_Library.jpg",
+  "license": "Public domain"
+ },
+ "golden": {
+  "source": "https://commons.wikimedia.org/wiki/File:Lopholatilus_chamaeleonticeps_(FDA_272).jpg",
+  "license": "Public domain"
+ },
+ "haddock": {
+  "source": "https://commons.wikimedia.org/wiki/File:Melanogrammus_aeglefinus_(FDA_113).jpg",
+  "license": "Public domain"
+ },
+ "kingmack": {
+  "source": "https://commons.wikimedia.org/wiki/File:Scomberomorus_cavalla_(FDA_080).jpg",
+  "license": "Public domain"
+ },
+ "mahi": {
+  "source": "https://commons.wikimedia.org/wiki/File:Coryphaena_hippurus_(FDA_210).jpg",
+  "license": "Public domain"
+ },
+ "mako": {
+  "source": "https://commons.wikimedia.org/wiki/File:Shortfin_mako_shark_(Duane_Raver).png",
+  "license": "Public domain"
+ },
+ "mangrove": {
+  "source": "https://commons.wikimedia.org/wiki/File:Lutjanus_griseus_(FDA_058).jpg",
+  "license": "Public domain"
+ },
+ "pilchard": {
+  "source": "https://commons.wikimedia.org/wiki/File:Harengula_jaguana.jpg",
+  "license": "Public domain"
+ },
+ "pollock": {
+  "source": "https://commons.wikimedia.org/wiki/File:FMIB_41960_Pollack_(Pollachius_virens_(Linnaeus)).jpeg",
+  "license": "Public domain"
+ },
+ "pompano": {
+  "source": "https://commons.wikimedia.org/wiki/File:Trachinotus_carolinus_(FDA_083).jpg",
+  "license": "Public domain"
+ },
+ "reddrum": {
+  "source": "https://commons.wikimedia.org/wiki/File:Red_drum_sciaenops_ocellata.jpg",
+  "license": "Public domain"
+ },
+ "redgrouper": {
+  "source": "https://commons.wikimedia.org/wiki/File:Epinephelus_morio_(FDA_261).jpg",
+  "license": "Public domain"
+ },
+ "runner": {
+  "source": "https://commons.wikimedia.org/wiki/File:Caranx_crysos_(FDA_096).jpg",
+  "license": "Public domain"
+ },
+ "sailA": {
+  "source": "https://commons.wikimedia.org/wiki/File:Sailfish_(Duane_Raver).png",
+  "license": "Public domain"
+ },
+ "seabass": {
+  "source": "https://commons.wikimedia.org/wiki/File:Black_sea_bass_(Duane_Raver).png",
+  "license": "Public domain"
+ },
+ "snapper": {
+  "source": "https://commons.wikimedia.org/wiki/File:Lutjanus_campechanus_(FDA_049).jpg",
+  "license": "Public domain"
+ },
+ "spanish": {
+  "source": "https://commons.wikimedia.org/wiki/File:Scomberomorus_maculatus_(FDA_088).jpg",
+  "license": "Public domain"
+ },
+ "spear": {
+  "source": "https://commons.wikimedia.org/wiki/File:Longbill_spearfish_(Duane_Raver).png",
+  "license": "Public domain"
+ },
+ "striper": {
+  "source": "https://commons.wikimedia.org/wiki/File:Striped_bass_morone_saxatilis_fish_(white_background).jpg",
+  "license": "Public domain"
+ },
+ "sword": {
+  "source": "https://commons.wikimedia.org/wiki/File:Swordfish_(Duane_Raver).png",
+  "license": "Public domain"
+ },
+ "tarpon": {
+  "source": "https://commons.wikimedia.org/wiki/File:FMIB_51739_Tarpon_or_Grande_Ecaille_Tarpon_atlanticus_Cuv_&_Val_Florida.jpeg",
+  "license": "Public domain"
+ },
+ "threadfin": {
+  "source": "https://commons.wikimedia.org/wiki/File:Fish4368_-_Flickr_-_NOAA_Photo_Library.jpg",
+  "license": "Public domain"
+ },
+ "trigger": {
+  "source": "https://commons.wikimedia.org/wiki/File:Balistes_capriscus_(FDA_059).jpg",
+  "license": "Public domain"
+ },
+ "trout": {
+  "source": "https://commons.wikimedia.org/wiki/File:Spotted_seatrout_fish_cynoscion_nebulosus.jpg",
+  "license": "Public domain"
+ },
+ "white": {
+  "source": "https://commons.wikimedia.org/wiki/File:White_marlin_(Duane_Raver).png",
+  "license": "Public domain"
+ }
+}

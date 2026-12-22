@@ -337,6 +337,9 @@ button.ghost { background: transparent !important; }
 .fish-ico circle { fill: #111; }
 .fish-ico.miss path { fill: rgba(0, 0, 0, 0.35); stroke-width: 1.6; }
 .fish-ico.sm { width: 26px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+.fish-pic { object-fit: contain; }
+.fish-pic.miss { filter: grayscale(1) brightness(0.8); opacity: 0.6; }
+.catch-pin .fish-pic { width: 44px; height: 22px; }
 /* v318 logbook */
 #logSp { margin: 4px 0 6px; }
 .log-tot { margin: 2px 0 4px; color: var(--muted); font-size: 0.8rem; }

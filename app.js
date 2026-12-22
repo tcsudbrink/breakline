@@ -11249,7 +11249,16 @@ const FISH_OF = { yellowfin: 'tuna', bigeye: 'tuna', bluefin: 'tuna', blackfin: 
 const EYE = { tuna: 23.6, marlin: 23.4, sail: 23.4, sword: 22.8, mahi: 24.6, slim: 27, jack: 25, shark: 27, bottom: 23.8, flat: 24.6, fish: 24.6 };
 // one color per family so they tell apart at chart size: tuna gold, billfish blue, mahi green, mackerel/jacks silver, bottom fish red
 const FISH_COL = { tuna: '#ffd23f', marlin: '#4fc3ff', sail: '#4fc3ff', sword: '#8fa8ff', mahi: '#7fe05a', slim: '#d5e0ea', jack: '#d5e0ea', shark: '#a9b6c3', bottom: '#ff8a65', flat: '#e6c48a', fish: '#e6c48a' };
-const fishSvg = (k, miss, cls = 'fish-ico') => { const f = FISH_OF[k] || 'fish', col = FISH_COL[f]; return `<svg class="${cls}${miss ? ' miss' : ''}" viewBox="0 0 32 16" aria-hidden="true"><path d="${FISH_SHAPE[f]}" style="${miss ? `stroke:${col}` : `fill:${col}`}"/><circle cx="${EYE[f]}" cy="${f === 'bottom' ? 7.4 : 7.3}" r="0.9"${miss ? ` style="fill:${col}"` : ''}/></svg>`; };
+// v406 (Tyler: "The pictures of the fish on the map should be the image of what the actual fish looks like"): public-domain
+// pictures of the real fish (USFWS Duane Raver paintings, FDA Regulatory Fish Encyclopedia photos, NOAA and old public-domain
+// plates, via Wikimedia Commons; sources in img/fish/CREDITS.json), cut out and shrunk to 96x48. Species without one keep the shape.
+const FISH_PIC = new Set('amberjack black blackdrum blackfin blue blueline cobia cod falsealb flounder gag goggle golden haddock kingmack mahi mako mangrove pilchard pollock pompano reddrum redgrouper runner sailA seabass snapper spanish spear striper sword tarpon threadfin trigger trout white'.split(' '));
+const FISH_PIC_AS = { blueP: 'blue', sailP: 'sailA', dorado: 'mahi', bonita: 'falsealb', swordD: 'sword', swordN: 'sword' };
+const fishPic = (k) => { const p = FISH_PIC_AS[k] || k; return FISH_PIC.has(p) ? p : null; };
+const fishSvg = (k, miss, cls = 'fish-ico') => {
+  const pic = fishPic(k);
+  if (pic) return `<img class="${cls} fish-pic${miss ? ' miss' : ''}" src="img/fish/${pic}.webp" alt="" decoding="async" draggable="false">`;
+  const f = FISH_OF[k] || 'fish', col = FISH_COL[f]; return `<svg class="${cls}${miss ? ' miss' : ''}" viewBox="0 0 32 16" aria-hidden="true"><path d="${FISH_SHAPE[f]}" style="${miss ? `stroke:${col}` : `fill:${col}`}"/><circle cx="${EYE[f]}" cy="${f === 'bottom' ? 7.4 : 7.3}" r="0.9"${miss ? ` style="fill:${col}"` : ''}/></svg>`; };
 const catchTxt = (c) => (isMiss(c) ? `${fishSvg(c.species, true, 'fish-ico sm')} ${c.species === 'unknown' ? 'Bite' : `${esc(spLabel(c.species))} bite`}, got off` : `${fishSvg(c.species, false, 'fish-ico sm')} ${c.n} ${esc(spLabel(c.species))}`);
 const BITE = { raw: [], last: 0, open: null, timer: 0 };
 const LOG = { day: null, sp: '' };   // v318 logbook: the untracked day open on the chart, and the fish filter
