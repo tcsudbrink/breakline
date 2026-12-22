@@ -38,6 +38,9 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install -q numpy scipy pillow opencv-python-headless h5py
       - run: mkdir -p out && python -W ignore main/uat/winter_fill.py --arch out --probe13
+      - run: |
+          gh release view hist13-raw --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create hist13-raw --repo "${{ github.repository }}" --title "Past hourly water temps, GOES-13 (raw)" --notes "Hourly 0.05 deg GOES-13 OSI SAF night water temps (2010-2017) cut to the four study boxes, for training and testing the break mover. Not used by the app." --latest=false
+          gh release upload hist13-raw out/hist/probe13.txt --clobber --repo "${{ github.repository }}"
 
   plan:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pull'
