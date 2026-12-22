@@ -61,6 +61,7 @@ jobs:
       - name: Pull
         run: mkdir -p out && python -W ignore main/uat/winter_fill.py --arch out --month "${{ matrix.month }}"
       - name: Upload
+        if: always()   # a month short of hours (Dec 2017 starts on the 15th) still keeps what it got
         run: |
           ls out/hist/*.npz >/dev/null 2>&1 || { echo "nothing new"; exit 0; }
           gh release upload hist-raw out/hist/*.npz --clobber --repo "${{ github.repository }}"
