@@ -1,7 +1,6 @@
 # Eight more years for the break mover (Tyler, 2026-12-22: "add another 10 years of test data to the break mover"). Before
 # GOES-16 (Dec 2017) the only hourly water temps are EUMETSAT OSI SAF's GOES-13 L3C, Jan 2010 - Nov 2017: 0.05 deg (about 5 km,
-# not 2 km) and night only. A push runs the probe (what the files hold, which quality level to keep); "Run workflow" with
-# mode=pull pulls the months into the release "hist13-raw" as <box>_<YYYY-MM>.npz. Restarts itself while months are missing.
+# not 2 km) and night only. The probe (mode=probe, 2026-12-22) showed quality 4 keeps most clear water. A push or mode=pull pulls the months into the release "hist13-raw" as <box>_<YYYY-MM>.npz. Restarts itself while months are missing.
 name: hist13
 
 on:
@@ -27,7 +26,7 @@ env:
 
 jobs:
   probe:
-    if: github.event_name == 'push' || inputs.mode == 'probe'
+    if: inputs.mode == 'probe'
     runs-on: ubuntu-latest
     env:
       EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
@@ -43,7 +42,7 @@ jobs:
           gh release upload hist13-raw out/hist/probe13.txt --clobber --repo "${{ github.repository }}"
 
   plan:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'pull'
+    if: github.event_name == 'push' || inputs.mode == 'pull'
     runs-on: ubuntu-latest
     outputs:
       left: ${{ steps.p.outputs.left }}

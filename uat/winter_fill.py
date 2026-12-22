@@ -227,7 +227,7 @@ def month(arch, m, q, workers, debias, g13=False):
     U = g13_urls(m) if g13 else {}
     if g13:
         print(m, len(U), "GOES-13 files of", len(hrs), "hours", flush=True)
-        hrs = [h for h in hrs if h in U]
+        hrs = [h for h in hrs if h in U and (h.hour <= 12 or h.hour >= 22)]   # night only: daytime files hold no water temps
         if not hrs:
             print("::notice::no GOES-13 files this month"); return
     welcome(hrs[len(hrs) // 2], U.get(hrs[len(hrs) // 2])); shut = []          # shut: refusals in a row, in case it turns us away part way
