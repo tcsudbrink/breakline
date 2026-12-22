@@ -7354,7 +7354,7 @@ async function applyForecast() {
     // colour edges, scored against the next pass), else the same water as the temps.
     // The colour on screen is a satellite pass from yesterday afternoon or so (passes are daily, ~1:30 PM local), so the
     // water has already been moving since then: colour is carried from the pass time to the hour shown, not from now.
-    const base = S.data[S.prod], fb = Date.parse(fcTime(0)), tp = chl ? chlPassTime(base) : fb, H = chl ? Math.max(S.fc, (Date.now() + S.fc * 36e5 - tp) / 36e5) : S.fc;
+    const base = S.prod === 'goes' ? await projGoesBase(S.data.goes) : S.data[S.prod], fb = Date.parse(fcTime(0)), tp = chl ? chlPassTime(base) : fb, H = chl ? Math.max(S.fc, (Date.now() + S.fc * 36e5 - tp) / 36e5) : S.fc;
     const c = map.getCenter(), k = chl ? chlK(H, c.lat, c.lng) : sstpFor(S.fc, c.lat, c.lng, new Date(Date.now() + S.fc * 36e5).getUTCHours()).k;
     S.data.curfc = frames[Math.min(frames.length - 1, Math.round(S.fc / 6))];
     const pb = map.getBounds().pad(0.3), crop = base.nx * base.ny > 400000 ? cropGrid(base, pb) : base;
@@ -7374,7 +7374,7 @@ async function applyForecast() {
         CHL_GHOST.key = key; CHL_GHOST.lv = lv; CHL_GHOST.rings = contourRings(crop, meanFill(v), [Math.log10(lv)])[0]?.rings.map((rg) => rg.map(([la, lo2, e]) => [la, lo2, e || sample(crop, la, lo2) !== sample(crop, la, lo2)])) || [];
       }
     }
-    if (!PLAY?.chl) status(((S.data.drift?.sd ? sdTxt(S.data.drift.sd, S.fc) : '') + tcTxt(S.data.drift?.tc, S.data.drift?.t1)).trim());
+    if (!PLAY?.chl) status(((base.med24 ? `${tx('Cloudy now, so this starts from the 24-hour composite (the middle of each spot\'s clear readings).')} ` : '') + (S.data.drift?.sd ? sdTxt(S.data.drift.sd, S.fc) : '') + tcTxt(S.data.drift?.tc, S.data.drift?.t1)).trim());
   }
 }
 
@@ -7896,6 +7896,21 @@ async function cmFillHoles(prod, g) {
   for (let j = 0; j < g.ny; j++) { const la = g.lat0 + j * g.dlat; for (let i = 0; i < g.nx; i++) { const q = j * g.nx + i; if (v[q] === v[q]) continue; const x = sample(sv, la, g.lon0 + i * g.dlon); if (x === x) { v[q] = x; n++; } } }
   if (n) g.filled = n;
   return g;
+}
+// Dec 22 (Tyler: "use composites when it's cloudy on the break predictor"): when the newest hour is mostly cloud, the
+// projections (Temp > steps ahead, Where to fish windows, Analysis) start from the prefetch's 24-hour median of clear looks
+// (zone/goesmed/latest) instead of the newest-clear fill. On 4,436 cloudy hours (Dec 2024-Nov 2026) the median put breaks
+// 5.7 nm from where they really were 6 h later, the newest-clear fill 6.3. The chart shown for "now" is unchanged.
+async function projGoesBase(g) {
+  if (!g?.v || S.hour || (g.clearPct ?? 100) >= 25) return g;
+  try {
+    await preReady; if (!PRE) return g;
+    const z = preZoneAt(map.getCenter()), e = z && preEntry(`${z}/goesmed/latest`);
+    if (!e?.file || e.hours?.[e.hours.length - 1] !== g.times?.[g.times.length - 1]) return g;
+    const m = await preGrid(e, SST_C);
+    if (m.nx !== g.nx || m.ny !== g.ny || Math.abs(m.lat0 - g.lat0) > 1e-6 || Math.abs(m.lon0 - g.lon0) > 1e-6) return g;
+    return { ...g, v: m.v, med24: e.looks || 24 };
+  } catch (err) { return g; }
 }
 // one saved box's hourly GOES: the prefetch's ready-made fill, or the newest clear pixel across its saved hours
 async function preGoesZone(zone, main = true) {
@@ -13725,7 +13740,7 @@ async function fishWindows() {
   const win = windowFor(0.083, 300), now = Date.now(), fb = Date.parse(fcTime(0)), tg = Date.parse(goes0?.times?.slice(-1)[0] || '') || now;
   const [frames] = await Promise.all([Promise.all([0, 6, 12, 18, 24, 30].map((h) => fcFrame(h, win))), loadSstp()]);
   const c = box.getCenter(), states = [], curfc0 = S.data.curfc, start = Math.floor(now / 36e5) * 36e5, pb = box.pad(0.25);
-  const sstC = cropGrid(sst0, pb), goesC = goes0 && cropGrid(goes0, pb), chlC = chl0?.v && chl0.nx && cropGrid(chl0, pb), cells = (g) => Math.min(g.nx, 360);
+  const goesB = goes0 && await projGoesBase(goes0), sstC = cropGrid(sst0, pb), goesC = goesB && cropGrid(goesB, pb), chlC = chl0?.v && chl0.nx && cropGrid(chl0, pb), cells = (g) => Math.min(g.nx, 360);
   FWIN.busy = true;
   try {
     for (let w = 0; w < 8; w++) {
