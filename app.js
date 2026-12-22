@@ -11256,7 +11256,7 @@ const FISH_COL = { tuna: '#ffd23f', marlin: '#4fc3ff', sail: '#4fc3ff', sword: '
 // v406 (Tyler: "The pictures of the fish on the map should be the image of what the actual fish looks like"): public-domain
 // pictures of the real fish (USFWS Duane Raver paintings, FDA Regulatory Fish Encyclopedia photos, NOAA and old public-domain
 // plates, via Wikimedia Commons; sources in img/fish/CREDITS.json), cut out and shrunk to 96x48. Species without one keep the shape.
-const FISH_PIC = new Set('amberjack black blackdrum blackfin blue blueline cobia cod falsealb flounder gag goggle golden haddock kingmack mahi mako mangrove pilchard pollock pompano reddrum redgrouper runner sailA seabass snapper spanish spear striper sword tarpon threadfin trigger trout white'.split(' '));
+const FISH_PIC = new Set('amberjack black blackdrum blackfin blue blueline cobia cod falsealb flounder gag goggle golden haddock kingmack mahi mako mangrove pilchard pollock pompano reddrum redgrouper runner sailA seabass snapper snook spanish spear striper sword tarpon threadfin trigger trout white'.split(' '));
 const FISH_PIC_AS = { blueP: 'blue', sailP: 'sailA', dorado: 'mahi', bonita: 'falsealb', swordD: 'sword', swordN: 'sword' };
 const fishPic = (k) => { const p = FISH_PIC_AS[k] || k; return FISH_PIC.has(p) ? p : null; };
 const fishSvg = (k, miss, cls = 'fish-ico') => {

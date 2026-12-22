@@ -142,5 +142,9 @@
  "white": {
   "source": "https://commons.wikimedia.org/wiki/File:White_marlin_(Duane_Raver).png",
   "license": "Public domain"
+ },
+ "snook": {
+  "by": "Breakline (drawn for the app, Dec 2026)",
+  "license": "Breakline's own artwork"
  }
 }
