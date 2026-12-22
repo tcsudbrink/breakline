@@ -1286,7 +1286,7 @@ const FRESH_VIEW = !store.get('view', null), HOME_AT = FRESH_VIEW && store.get('
 const map = L.map('map', {
   // v166: zoom 4 showed only a grey data box on an empty grid (the charts load a screen-sized window, not the globe);
   // the floor is now the widest view that still fills: 5, or 6 on very wide screens (see minZoomFor)
-  zoomControl: true, attributionControl: false, minZoom: innerWidth > 1800 ? 6 : 5, maxZoom: 14,   // v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge
+  zoomControl: true, attributionControl: false, minZoom: innerWidth > 1800 ? 6 : 5, maxZoom: 16,   // v417 (Tyler: "allow a little further zoom"): back to 16 for docks, inlets and creek mouths; v153: 16 was past every data set (a ~1 km view of plain color); 14 still shows a single wreck or ledge
   zoomSnap: 0.5,   // v223: this setting had been swallowed by the comment above since v153, so every pinch and swipe jumped a whole level
   inertiaMaxSpeed: 850,   // v223: a flick coasts at most ~530 px; with no limit it could throw the chart past everything loaded
   maxBounds: [[WORLD.s, WORLD.w], [WORLD.n, WORLD.e]], maxBoundsViscosity: 0.8, preferCanvas: true,
