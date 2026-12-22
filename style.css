@@ -339,7 +339,8 @@ button.ghost { background: transparent !important; }
 .fish-ico.sm { width: 26px; height: 13px; vertical-align: -2px; margin-right: 4px; }
 .fish-pic { object-fit: contain; }
 .fish-pic.miss { filter: grayscale(1) brightness(0.8); opacity: 0.6; }
-.catch-pin .fish-pic { width: 44px; height: 22px; }
+.catch-pin .fish-pic { width: 52px; height: 26px; margin: -3px 0 0 -6px; filter: drop-shadow(0 0 0.8px #fff) drop-shadow(0 0 0.8px #fff) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)); }
+.catch-pin:has(.fish-pic) { filter: none; }
 /* v318 logbook */
 #logSp { margin: 4px 0 6px; }
 .log-tot { margin: 2px 0 4px; color: var(--muted); font-size: 0.8rem; }
