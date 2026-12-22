@@ -11,6 +11,7 @@ import datetime as dt
 import glob
 import hashlib
 import json
+import math
 import os
 import pickle
 import sys
@@ -26,8 +27,19 @@ import proj_lab as PL  # noqa: E402
 
 LEADS = (3, 6, 9, 12, 15)
 SETS = {"base": dict(lam=60, lbox=200, margin=0.6), "loose": dict(lam=20, lbox=60, margin=0.6), "tight": dict(lam=200, lbox=600, margin=0.6), "bold": dict(lam=60, lbox=200, margin=0.0)}
-HALF = 60.0          # days: older passes count half, so the season can change under it
+SEASON, YEAR = 20.0, 1.0   # (season study Dec 21, 2 years of unseen days: best of 36 settings) a pass counts by how close it is in the time of year (days, bell curve) and by this much per year back
 EVAL_DAYS = 21
+
+
+def case(st, H, bid, g, z, t, L, step):
+    """One projection: every candidate line with what was known at t, and how far each ended up from the real hardest breaks."""
+    act = BC.actual(st, bid, g, t + dt.timedelta(hours=L), z)
+    c = BM.candidates(H, t, L, BR.segments) if act else None
+    if c is None:
+        return None
+    y = [BC.grade(q["pts"], act, g) for _, _, q in c[1]]
+    return {"b": bid, "step": step, "t": PL.iso(t), "L": L, "X": BM.features(H, c, L), "y": np.array([np.nan if q is None else q["hard"] for q in y], np.float32),
+            "src": [s for s, _, _ in c[1]], "rank": [r for _, r, _ in c[1]], "xy": [BC.to_mi(q["pts"], g, act["cx"]).astype(np.float32) for *_, q in c[1]]}
 
 
 def rows_for(a):
@@ -35,19 +47,48 @@ def rows_for(a):
     st = PL.Store(arch); PL.OPT["src"] = "lab" if step == 0.02 else "all"
     if step == 0.04:
         st.lab = {k: v for k, v in st.lab.items() if "/goes/" not in k}
-    g = PL.Grid(PL.BOXES[bid], step); z = BR.depth_grid(bid, g); H = BM.Hist(st, bid, g, z); out = []
-    for h in hours:
-        t = PL.P(h)
-        for L in LEADS:
-            act = BC.actual(st, bid, g, t + dt.timedelta(hours=L), z)
-            c = BM.candidates(H, t, L, BR.segments) if act else None
-            if c is None:
-                continue
-            y = [BC.grade(q["pts"], act, g) for _, _, q in c[1]]
-            out.append({"b": bid, "step": step, "t": h, "L": L, "X": BM.features(H, c, L), "y": np.array([np.nan if q is None else q["hard"] for q in y], np.float32),
-                        "src": [s for s, _, _ in c[1]], "rank": [r for _, r, _ in c[1]], "xy": [BC.to_mi(q["pts"], g, act["cx"]).astype(np.float32) for *_, q in c[1]]})
+    g = PL.Grid(PL.BOXES[bid], step); z = BR.depth_grid(bid, g); H = BM.Hist(st, bid, g, z)
+    out = [r for h in hours for L in LEADS if (r := case(st, H, bid, g, z, PL.P(h), L, step))]
     pickle.dump(out, open(path + ".tmp", "wb")); os.replace(path + ".tmp", path)
     return len(out)
+
+
+def dated(D):
+    for r in D:
+        r["P"] = PL.P(r["t"]); r["T"] = r["P"] + dt.timedelta(hours=r["L"])
+    D.sort(key=lambda r: (r["P"], r["b"], r["step"], r["L"]))
+    return D
+
+
+# A ridge fit only needs sums over the cases, kept per box, lead and day the real pass came in.
+def moments(D):
+    M = {}
+    for d in D:
+        o = np.isfinite(d["y"])
+        if o.any():
+            X = d["X"][o].astype(np.float64); y = np.minimum(d["y"][o], BM.CAP).astype(np.float64); w = 1 / o.sum()
+            k = (d["b"], d["L"], d["T"].toordinal()); m = (w * X.T @ X, w * X.T @ y, 1.0, float(o.sum()))
+            M[k] = add([M[k], m]) if k in M else m
+    return M
+
+
+def add(ms, w=None):
+    w = [1.0] * len(ms) if w is None else w
+    return tuple(sum(q * m[i] for q, m in zip(w, ms)) for i in range(4))
+
+
+def past(arch):
+    """The past winters' sums (break_hist.py), or none when the features have changed since they were made."""
+    p = os.path.join(arch, "hist", "moments.npz")
+    if not os.path.exists(p):
+        return {}
+    f = np.load(p)
+    if f["feats"].tolist() != BM.FEATS:
+        print("past winters skipped: made for other features"); return {}
+    n = len(BM.FEATS); iu = np.triu_indices(n); out = {}
+    for (b, L, o), u, v, c in zip(f["key"], f["xx"], f["xy"], f["n"]):
+        A = np.zeros((n, n)); A[iu] = u; out[(b, int(L), int(o))] = (A + np.triu(A, 1).T, v.astype(np.float64), float(c[0]), float(c[1]))
+    return out
 
 
 def build(arch, cache, procs):
@@ -70,38 +111,44 @@ def build(arch, cache, procs):
     with Pool(procs) as pool:
         n = sum(pool.imap_unordered(rows_for, jobs))
     D = [r for p in glob.glob(os.path.join(d, "*.pkl")) for r in pickle.load(open(p, "rb"))]
-    for r in D:
-        r["P"] = PL.P(r["t"]); r["T"] = r["P"] + dt.timedelta(hours=r["L"])
-    D.sort(key=lambda r: (r["P"], r["b"], r["step"], r["L"]))
+    dated(D)
     print(f"rows: {len(jobs)} day files worked out ({n} cases), {len(D)} cases in all", flush=True)
     return D
 
 
-def fit(ds, L, now, lam, lbox, **_):
-    ds = [d for d in ds if abs(d["L"] - L) <= 3 and np.isfinite(d["y"]).any()]
-    if len(ds) < 60:
+def weight(day, now, season=SEASON, year=YEAR):
+    """Both ordinals. A July pass says little about January; the same weeks a year ago say a lot."""
+    ago = now - day; k = round(ago / 365.25)
+    return year ** k * math.exp(-0.5 * ((ago - k * 365.25) / season) ** 2)
+
+
+def fit(M, L, now, lam, lbox, season=SEASON, year=YEAR, **_):
+    """Only sums from before day `now` (an ordinal)."""
+    by = collections.defaultdict(list)
+    for (b, l, o), m in M.items():
+        if abs(l - L) <= 3 and o < now and (w := weight(o, now, season, year)) > 1e-3:
+            by[b].append((m, w))
+    S = {b: add([m for m, _ in v], [w for _, w in v]) for b, v in by.items()}
+    if sum(len(v) for v in by.values()) == 0 or sum(m[2] for v in by.values() for m, _ in v) < 60:
         return None
-    ok = [np.isfinite(d["y"]) for d in ds]
-    X = np.vstack([d["X"][o] for d, o in zip(ds, ok)]).astype(np.float64); y = np.concatenate([np.minimum(d["y"][o], BM.CAP) for d, o in zip(ds, ok)])
-    w = np.concatenate([np.full(o.sum(), 0.5 ** ((now - d["P"]).total_seconds() / 86400 / HALF) / o.sum()) for d, o in zip(ds, ok)])
-    bx = np.concatenate([[d["b"]] * o.sum() for d, o in zip(ds, ok)])
-    mu, sd = X.mean(0), X.std(0) + 1e-6; mu[0], sd[0] = 0, 1
-    Z = (X - mu) / sd; pen = np.full(Z.shape[1], float(lam)); pen[0] = 1e-3
-    b0 = np.linalg.solve((Z * w[:, None]).T @ Z + np.diag(pen), (Z * w[:, None]).T @ y); per = {}
+    A, c, n, _ = add(list(S.values())); mu = A[0] / n; var = np.diag(A) / n - mu ** 2          # column 0 is the constant 1
+    sd = np.sqrt(np.maximum(var, 0)) + 1e-6; mu[0], sd[0] = 0, 1
+    T = np.diag(1 / sd); T[0, 1:] = -mu[1:] / sd[1:]                                             # Z = X T
+    pen = np.full(len(mu), float(lam)); pen[0] = 1e-3
+    b0 = np.linalg.solve(T.T @ A @ T + np.diag(pen), T.T @ c); per = {}
     for q in BM.BOX:
-        m = bx == q; ZW = Z[m] * w[m][:, None]
-        per[q] = np.linalg.solve(ZW.T @ Z[m] + lbox * np.eye(Z.shape[1]), ZW.T @ y[m] + lbox * b0) if m.sum() > 50 else b0
+        per[q] = np.linalg.solve(T.T @ S[q][0] @ T + lbox * np.eye(len(mu)), T.T @ S[q][1] + lbox * b0) if q in S and sum(m[3] for m, _ in by[q]) > 50 else b0
     return {"mu": mu.round(6).tolist(), "sd": sd.round(6).tolist(), "b": {k: v.round(5).tolist() for k, v in per.items()}}
 
 
-def walk(D, cfg, days):
+def walk(D, M, cfg, days):
     """Unseen-day cases at full detail: (box, lead, day, nm saved per line against held in place, share within 3 nm new / held, misses new / held)."""
     out = []
     for day in days:
-        t0 = PL.P(day + "T00:00:00Z")
+        t0 = PL.P(day + "T00:00:00Z").toordinal()
         for L in (6, 12):
             te = [d for d in D if d["step"] == 0.02 and d["L"] == L and d["t"][:10] == day]
-            m = fit([d for d in D if d["T"] < t0], L, t0, **cfg) if te else None
+            m = fit(M, L, t0, **cfg) if te else None
             if not m:
                 continue
             for d in te:
@@ -129,7 +176,8 @@ def main():
     path = os.path.join(a.arch, "sstproj", "breakmodel.json"); old = json.load(open(path)) if os.path.exists(path) else {}
     D = build(a.arch, a.rows, a.procs)
     days = sorted({d["t"][:10] for d in D if d["step"] == 0.02})[-EVAL_DAYS:]
-    res = {n: walk(D, c, days) for n, c in SETS.items()}
+    M = moments(D); M.update({k: v for k, v in past(a.arch).items() if k not in M})
+    res = {n: walk(D, M, c, days) for n, c in SETS.items()}
     # each area and lead counts the same, however many clear passes it had
     avg = {n: float(np.mean([np.mean([r[3] for r in q if (r[0], r[1]) == k]) for k in {(r[0], r[1]) for r in q}])) for n, q in res.items() if q}
     if not avg:
@@ -149,7 +197,7 @@ def main():
             g.setdefault(b, {})[str(L)] = {"on": bool(on), "saves": round(mean, 2), "low": round(lo, 2), "days": nd, "n": len(q), "w3": round(float(np.mean([r[4] for r in q])), 3),
                                            "w3_held": round(float(np.mean([r[5] for r in q])), 3), "med": med(6), "med_held": med(7)}
             print(f"{b:5s} +{L:2d} h: {'NEW MODEL' if on else 'held'}  typical miss {med(7)} -> {med(6)} nm, within 3 nm {g[b][str(L)]['w3_held']:.0%} -> {g[b][str(L)]['w3']:.0%}, saves {mean:+.2f} (low {lo:+.2f}) over {nd} days, {len(q)} passes")
-    w = {str(L): fit(D, L, now, **SETS[name]) for L in LEADS}
+    w = {str(L): fit(M, L, now.toordinal() + 1, **SETS[name]) for L in LEADS}
     log = (old.get("log") or [])[-400:] + [{"at": now.isoformat()[:16], "set": name, "avg": {k: round(v, 3) for k, v in avg.items()}, "gate": {b: {L: [x["on"], x["saves"]] for L, x in v.items()} for b, v in g.items()}}]
     json.dump({"v": 1, "at": now.isoformat(), "name": name, "set": SETS[name], "feats": BM.FEATS, "w": {k: v for k, v in w.items() if v}, "gate": g, "cases": len(D), "from": D[0]["t"][:10], "log": log}, open(path, "w"), separators=(",", ":"))
     print("settings", name, avg)
