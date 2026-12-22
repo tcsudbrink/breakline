@@ -272,33 +272,52 @@ def main():
         for x in seen:
             if x is not None:
                 water |= np.isfinite(x)
-        t0 = None; base = None; best = (0, None, None)
-        recent = [h for h in hours if (now - PL.P(h)).total_seconds() <= 24 * 3600]
-        for h in reversed(recent):
-            t = PL.P(h)
-            fill = PL.stack_fill([st.temp(bid, PL.iso(t - dt.timedelta(hours=i)), g) for i in range(3)])
-            if fill is None or not water.any():
-                continue
-            c = (np.isfinite(fill) & water).sum() / water.sum()
+        # Dec 22 (Tyler: "use composites when it's cloudy"): if the newest 3-hour fill sees under a quarter of the water, the
+        # 'now' field is a composite: the median of every clear look in the last 24 h, else (still too thin) the newest clear
+        # reading of the last 48 h. On 4,436 cloudy hours, Dec 2024-Nov 2026 (scratchpad comp_test.py), 6 h misses fell from
+        # 8.3 nm (the old fallback: the newest hour that was clear) to 5.9, 12 h from 9.3 to 6.9, and breaks show on 97% of
+        # cloudy runs instead of 83%. Costa Rica was a wash; the East Coast gained most (winter 5.1 -> 3.5 nm at 6 h).
+        t0 = None; base = None; mode = "clear"; clear = 0.0; nlooks = 0
+        recent = [h for h in hours if (now - PL.P(h)).total_seconds() <= 48 * 3600]
+        if recent and water.any():
+            t = PL.P(recent[-1])
+            back = [st.temp(bid, PL.iso(t - dt.timedelta(hours=i)), g) for i in range(48)]
+            fill = PL.stack_fill(back[:3])
+            c = 0 if fill is None else (np.isfinite(fill) & water).sum() / water.sum()
             if c >= 0.25:
-                best = (c, t, fill); break
-            if c > best[0]:
-                best = (c, t, fill)
-        if best[0] >= 0.08:
-            _, t0, base = best
+                t0, base = t, fill
+            else:
+                looks = [x for x in back[:24] if x is not None and np.isfinite(x).any()]
+                if looks:
+                    with np.errstate(all="ignore"):
+                        import warnings
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("ignore"); cm = np.nanmedian(np.stack(looks), 0)
+                    if (np.isfinite(cm) & water).sum() / water.sum() >= 0.08 and segments(cm, g, "temp", z=depth_grid(bid, g)):
+                        t0, base, mode, nlooks = t, cm, "comp24", len(looks)
+                if base is None:
+                    f48 = PL.stack_fill(back)
+                    if f48 is not None and (np.isfinite(f48) & water).sum() / water.sum() >= 0.08:
+                        t0, base, mode = t, f48, "new48"
         html.append(f"<h3 style='margin:18px 0 4px;border-top:1px solid #ccc;padding-top:10px'>{NAMES[bid]}</h3>")
         text += ["", NAMES[bid].upper()]
         if base is None:
-            html.append("<p>Too cloudy in the last 24 hours to see the breaks.</p>"); text.append("Too cloudy in the last 24 hours to see the breaks."); continue
+            html.append("<p>Too cloudy in the last 48 hours to see the breaks.</p>"); text.append("Too cloudy in the last 48 hours to see the breaks."); continue
         clear = (np.isfinite(base) & water).sum() / max(water.sum(), 1)
-        Z2 = depth_grid(bid, g)
-        now_segs = segments(base, g, "temp", z=Z2)
         t0s = f"{t0.astimezone(ET):%I %p}".lstrip("0")
         age = (now - t0).total_seconds() / 3600
-        if age > 6:
-            msg = f"Clouds since {t0s} ET {'yesterday' if t0.astimezone(ET).date() < net.date() else 'today'} ({age:.0f} h ago), so these are the last hard breaks the satellite saw; projections this far out have a weak track record."
+        if age > 6:      # the satellite feed itself is behind, not just cloudy
+            msg = f"The newest satellite hour is {age:.0f} h old ({t0s} ET {'yesterday' if t0.astimezone(ET).date() < net.date() else 'today'}); projections this far out have a weak track record."
             html.append(f"<p style='color:#a15c00;margin:0 0 6px'><b>{msg}</b></p>"); text.append(msg)
-        html.append(f"<p style='color:#555;margin:0 0 6px'>Temps from {t0s} ET (2 km hourly satellite, the last 3 hours filled together; {clear:.0%} of the water clear).</p>")
+        if mode == "clear":
+            html.append(f"<p style='color:#555;margin:0 0 6px'>Temps from {t0s} ET (2 km hourly satellite, the last 3 hours filled together; {clear:.0%} of the water clear).</p>")
+        else:
+            what = (f"a 24-hour composite (at each spot, the middle reading of the clear looks in the last {nlooks} satellite hours)" if mode == "comp24"
+                    else "the newest clear reading at each spot from the last 48 hours")
+            msg = f"Cloudy now, so these breaks come from {what}, up to {t0s} ET." + ("" if bid == "cr" else " In past cloudy spells here this put breaks about a quarter closer than the last clear hour did.")
+            html.append(f"<p style='color:#a15c00;margin:0 0 6px'><b>{msg}</b> {clear:.0%} of the water covered.</p>"); text.append(msg)
+        Z2 = depth_grid(bid, g)
+        now_segs = segments(base, g, "temp", z=Z2)
         # one row per hard break now, with where it is projected to be at each time; breaks that only show up in a
         # projection (two lines merging, a new edge forming) are listed after
         proj = []       # (label, L, method text, track, segs)
