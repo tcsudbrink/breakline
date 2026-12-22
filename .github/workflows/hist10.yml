@@ -1,0 +1,77 @@
+# Ten years of hourly water temps for the break mover (Tyler, 2026-12-21: "add 10 years of projections to guess where the water
+# will move, test your result against what actually happened, and then get better"). The three newest years are on the archive
+# branch (winter.yml); this pulls Dec 2017 - Nov 2023 (GOES-16 from its first full month) into the release "hist-raw" as
+# <box>_<YYYY-MM>.npz, so the archive branch the app reads stays small. Restarts itself while months are missing.
+name: hist10
+
+on:
+  push:
+    paths: ['.github/workflows/hist10.yml']
+  workflow_dispatch:
+    inputs:
+      round: { description: 'How many times it has restarted itself', default: '0' }
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: hist10
+  cancel-in-progress: false
+
+env:
+  WANT: "2023-11 2023-10 2023-09 2023-08 2023-07 2023-06 2023-05 2023-04 2023-03 2023-02 2023-01 2022-12 2022-11 2022-10 2022-09 2022-08 2022-07 2022-06 2022-05 2022-04 2022-03 2022-02 2022-01 2021-12 2021-11 2021-10 2021-09 2021-08 2021-07 2021-06 2021-05 2021-04 2021-03 2021-02 2021-01 2020-12 2020-11 2020-10 2020-09 2020-08 2020-07 2020-06 2020-05 2020-04 2020-03 2020-02 2020-01 2019-12 2019-11 2019-10 2019-09 2019-08 2019-07 2019-06 2019-05 2019-04 2019-03 2019-02 2019-01 2018-12 2018-11 2018-10 2018-09 2018-08 2018-07 2018-06 2018-05 2018-04 2018-03 2018-02 2018-01 2017-12"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      left: ${{ steps.p.outputs.left }}
+    steps:
+      - id: p
+        run: |
+          gh release view hist-raw --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create hist-raw --repo "${{ github.repository }}" --title "Past hourly water temps (raw)" --notes "Hourly 2 km GOES-16 ACSPO water temps cut to the four study boxes, for training the break mover. Not used by the app." --latest=false
+          gh release view hist-raw --repo "${{ github.repository }}" --json assets -q '.assets[].name' > have.txt
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          have = set(open("have.txt").read().split())
+          left = [m for m in os.environ["WANT"].split() if not all(f"{b}_{m}.npz" in have for b in ("obx", "oc", "ecfl", "cr"))]
+          print("left=" + json.dumps(left[:250]))
+          PY
+
+  pull:
+    needs: plan
+    if: needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 8
+      fail-fast: false
+      matrix:
+        month: ${{ fromJSON(needs.plan.outputs.left) }}
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - name: Pull
+        run: mkdir -p out && python -W ignore main/uat/winter_fill.py --arch out --month "${{ matrix.month }}"
+      - name: Upload
+        run: |
+          ls out/hist/*.npz >/dev/null 2>&1 || { echo "nothing new"; exit 0; }
+          gh release upload hist-raw out/hist/*.npz --clobber --repo "${{ github.repository }}"
+
+  again:
+    needs: [plan, pull]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    env:
+      ROUND: ${{ inputs.round || '0' }}
+    steps:
+      - run: |
+          if [ "$ROUND" -ge 15 ]; then echo "::error::still missing months after 15 rounds"; exit 1; fi
+          sleep 60; gh workflow run hist10.yml --repo "${{ github.repository }}" --ref main -f round=$((ROUND + 1))
