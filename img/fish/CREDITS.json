@@ -1,15 +1,18 @@
 {
  "amberjack": {
-  "source": "https://commons.wikimedia.org/wiki/File:Seriola_dumerili_(FDA_189).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Fish4447 - Flickr - NOAA Photo Library.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Fish4447_-_Flickr_-_NOAA_Photo_Library.jpg"
  },
  "black": {
-  "source": "https://commons.wikimedia.org/wiki/File:Black_Marlin_Artwork_by_Frank_Olsen.jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Black Marlin Artwork by Frank Olsen.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Black_Marlin_Artwork_by_Frank_Olsen.jpg"
  },
  "blackdrum": {
-  "source": "https://commons.wikimedia.org/wiki/File:Pogonias_cromis_(FDA_122).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Histoire naturelle des poissons (Pl. 118) (7950011906).jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Histoire_naturelle_des_poissons_(Pl._118)_(7950011906).jpg"
  },
  "blackfin": {
   "source": "https://commons.wikimedia.org/wiki/File:Blackfin_tuna,_Duane_Raver_Jr.jpg",
@@ -24,28 +27,33 @@
   "license": "Public domain"
  },
  "cobia": {
-  "source": "https://commons.wikimedia.org/wiki/File:Rachycentron_canadum_(FDA_167).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Rachycentron canadum Robertson.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Rachycentron_canadum_Robertson.jpg"
  },
  "cod": {
   "source": "https://commons.wikimedia.org/wiki/File:Gadus_morhua_(FDA_117).jpg",
   "license": "Public domain"
  },
  "falsealb": {
-  "source": "https://commons.wikimedia.org/wiki/File:Euthynnus_alletteratus_(FDA_086).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Histoire naturelle des poissons (10438825453).jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Histoire_naturelle_des_poissons_(10438825453).jpg"
  },
  "flounder": {
-  "source": "https://commons.wikimedia.org/wiki/File:FMIB_51521_Summer_Flounder;_Plaice_Paralichthys_dentatus.jpeg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:FMIB 41962 Flounder (Paralichthys dentatus (Linnaeus)).jpeg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:FMIB_41962_Flounder_(Paralichthys_dentatus_(Linnaeus)).jpeg"
  },
  "gag": {
-  "source": "https://commons.wikimedia.org/wiki/File:Mycteroperca_microlepis_(FDA_093).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Fish4335 - Flickr - NOAA Photo Library.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Fish4335_-_Flickr_-_NOAA_Photo_Library.jpg"
  },
  "goggle": {
-  "source": "https://commons.wikimedia.org/wiki/File:Fish4443_-_Flickr_-_NOAA_Photo_Library.jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Fish4443 - Flickr - NOAA Photo Library.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Fish4443_-_Flickr_-_NOAA_Photo_Library.jpg"
  },
  "golden": {
   "source": "https://commons.wikimedia.org/wiki/File:Lopholatilus_chamaeleonticeps_(FDA_272).jpg",
@@ -56,20 +64,23 @@
   "license": "Public domain"
  },
  "kingmack": {
-  "source": "https://commons.wikimedia.org/wiki/File:Scomberomorus_cavalla_(FDA_080).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Fish4434 - Flickr - NOAA Photo Library.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Fish4434_-_Flickr_-_NOAA_Photo_Library.jpg"
  },
  "mahi": {
-  "source": "https://commons.wikimedia.org/wiki/File:Coryphaena_hippurus_(FDA_210).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Ichthyologie; ou, Histoire naturelle des poissons (Plate 174) (6918419986).jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Ichthyologie;_ou,_Histoire_naturelle_des_poissons_(Plate_174)_(6918419986).jpg"
  },
  "mako": {
   "source": "https://commons.wikimedia.org/wiki/File:Shortfin_mako_shark_(Duane_Raver).png",
   "license": "Public domain"
  },
  "mangrove": {
-  "source": "https://commons.wikimedia.org/wiki/File:Lutjanus_griseus_(FDA_058).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:American food and game fishes (Plate (48)) BHL8309033.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:American_food_and_game_fishes_(Plate_(48))_BHL8309033.jpg"
  },
  "pilchard": {
   "source": "https://commons.wikimedia.org/wiki/File:Harengula_jaguana.jpg",
@@ -88,12 +99,14 @@
   "license": "Public domain"
  },
  "redgrouper": {
-  "source": "https://commons.wikimedia.org/wiki/File:Epinephelus_morio_(FDA_261).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:FMIB 38143 Epinephelus morio (Cuvier & Valenciennes) Red Grouper; Mero 2.jpeg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:FMIB_38143_Epinephelus_morio_(Cuvier_%26_Valenciennes)_Red_Grouper;_Mero_2.jpeg"
  },
  "runner": {
-  "source": "https://commons.wikimedia.org/wiki/File:Caranx_crysos_(FDA_096).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:FMIB 41959 Yellow mackerel (Caranx crysos (Mitchill)).jpeg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:FMIB_41959_Yellow_mackerel_(Caranx_crysos_(Mitchill)).jpeg"
  },
  "sailA": {
   "source": "https://commons.wikimedia.org/wiki/File:Sailfish_(Duane_Raver).png",
@@ -108,8 +121,9 @@
   "license": "Public domain"
  },
  "spanish": {
-  "source": "https://commons.wikimedia.org/wiki/File:Scomberomorus_maculatus_(FDA_088).jpg",
-  "license": "Public domain"
+  "by": "Wikimedia Commons, File:Fish4436 - Flickr - NOAA Photo Library.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Fish4436_-_Flickr_-_NOAA_Photo_Library.jpg"
  },
  "spear": {
   "source": "https://commons.wikimedia.org/wiki/File:Longbill_spearfish_(Duane_Raver).png",
@@ -144,8 +158,33 @@
   "license": "Public domain"
  },
  "snook": {
-  "by": "Breakline, recoloured from Wikimedia Commons File:Centropomus undecimalis1.jpg",
-  "license": "Public domain source",
-  "src": "https://commons.wikimedia.org/wiki/File:Centropomus_undecimalis1.jpg"
+  "by": "Wikimedia Commons, File:Favorite fish and fishing (1908) (14596039587).jpg",
+  "license": "No restrictions",
+  "src": "https://commons.wikimedia.org/wiki/File:Favorite_fish_and_fishing_(1908)_(14596039587).jpg"
+ },
+ "bigeye": {
+  "by": "Wikimedia Commons, File:Thunnus obesus (bigeye tuna).jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Thunnus_obesus_(bigeye_tuna).jpg"
+ },
+ "mutton": {
+  "by": "Wikimedia Commons, File:American food and game fishes (Plate (52)) BHL8309049.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:American_food_and_game_fishes_(Plate_(52))_BHL8309049.jpg"
+ },
+ "wahoo": {
+  "by": "Wikimedia Commons, File:Obs wahoo3.jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Obs_wahoo3.jpg"
+ },
+ "yellowfin": {
+  "by": "Wikimedia Commons, File:Yellowfin-transp.png",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Yellowfin-transp.png"
+ },
+ "yellowtail": {
+  "by": "Wikimedia Commons, File:Histoire naturelle des poissons (Pl. 40) (7949929604).jpg",
+  "license": "Public domain",
+  "src": "https://commons.wikimedia.org/wiki/File:Histoire_naturelle_des_poissons_(Pl._40)_(7949929604).jpg"
  }
 }
