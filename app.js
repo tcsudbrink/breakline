@@ -5904,9 +5904,9 @@ async function nwOwn(s, n, w, e, st) {
   const none = hours.map(() => null);
   const pts = C.map((c, k) => {
     const lat = lats[Math.floor(k / lons.length)], lon = lons[k % lons.length];
-    if (!c) return { lat, lon, ws: none, wd: none, wg: none, rain: none, wh: null, wp: null, wdir: null };
+    if (!c) return { lat, lon, ws: none, wd: none, wg: none, rain: none, cloud: none, wh: null, wp: null, wdir: null };
     const u = hr(c.u), v = hr(c.v), sea = c.hs.some((x) => x != null);
-    return { lat, lon, ws: u.map((x, i) => (x == null ? null : Math.hypot(x, v[i]))), wd: u.map((x, i) => (x == null ? null : (Math.atan2(-x, -v[i]) * 180 / Math.PI + 360) % 360)), wg: hr(c.gust), rain: hr(c.rain),
+    return { lat, lon, ws: u.map((x, i) => (x == null ? null : Math.hypot(x, v[i]))), wd: u.map((x, i) => (x == null ? null : (Math.atan2(-x, -v[i]) * 180 / Math.PI + 360) % 360)), wg: hr(c.gust), rain: hr(c.rain), cloud: c.cloud ? hr(c.cloud) : none,
       wh: sea ? hr(c.hs) : null, wp: sea ? hr(c.tp) : null, wdir: sea ? hours.map((t) => c.dir[Math.min(T.length - 1, Math.round((t - T[0]) / (T[1] - T[0])))]) : null };
   });
   return { hours, lats, lons, nx: lons.length, ny: lats.length, pts };
@@ -7362,7 +7362,7 @@ async function applyForecast() {
     // colour drew in different shades from the same values
     const meta = Object.fromEntries(Object.entries(base).filter(([q, x]) => (x == null || typeof x !== 'object') && !['nx', 'ny', 'lat0', 'lon0', 'dlat', 'dlon', '__gid'].includes(q)));
     const sdr = chl ? null : seasonDrift(S.fc, c.lat, c.lng, Date.now() + S.fc * 36e5);
-    const t1 = Date.now() + S.fc * 36e5, tcr = chl ? null : tempChange(c.lat, c.lng, Date.now(), t1, await windKt(c.lat, c.lng, Date.now(), t1));
+    const t1 = Date.now() + S.fc * 36e5, tcr = chl ? null : tempChange(c.lat, c.lng, Date.now(), t1, await skyHours(c.lat, c.lng));
     S.data.drift = { ...meta, ...addF(shiftGrid(computeDrift(crop, frames, H, sdr ? 0 : k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360), S.prod === 'sst'), sdr), tcr), k, H, proj: true, sd: sdr, tc: tcr, t1 };
     if (!chl) buildSstGeo(S.data.drift);
     // v393: the color edge as the satellite saw it, dashed, held still while the projected color moves past it, so the
@@ -13576,47 +13576,82 @@ const SSTP = { st: null, wait: null,
 const sstpGet = (f) => fetch(`${ARCH_BASE.replace(/goes\/$/, '')}sstproj/${f}?t=${Math.floor(Date.now() / 36e5)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 // v390: lab.json = the break-line lab (uat/proj_lab.py): which current strength put the HARDEST temp and colour breaks
 // closest to where they really showed up, per study box (OBX, Ocean City, east Florida, Costa Rica) and hours ahead
-const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json'), sstpGet('seasondrift.json'), sstpGet('tempchange.json').catch(() => null)]).then(([a, b, c, d]) => { SSTP.st = a; SSTP.lab = b; SSTP.sd = c; SSTP.tc = d; });
+const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json'), sstpGet('seasondrift.json'), sstpGet('tempchange2.json').catch(() => null)]).then(([a, b, c, d]) => { SSTP.st = a; SSTP.lab = b; SSTP.sd = c; SSTP.tc = d; });
 // v408 (Tyler: "can you start adding how you think the temperature will go up or down too?"): three years of hourly passes
 // (the tchange study) give, for OBX, Ocean City, east Florida and Costa Rica, how much the same water warms or cools over the
 // next 3-24 h by season, hour of day and wind (calm sun warms the top of the water by afternoon, wind mixes it, night cools it).
 // On years it hadn't seen it halved the miss against "no change" and called up or down right 90-98% of the time out to 12 h.
 // sstproj/tempchange.json: d[box][season][lead]["utcHour|windBucket"] = change in F; wind buckets <8, 8-15, 15+ kt.
 const TC_LEADS = [3, 6, 9, 12, 18, 24];
-function tempChange(la, lo, t0, t1, kt) {
+// v409 (Tyler: "add whether it's going to be sunny, rainy, or cloudy"): on top of the season/hour/wind change, the sky over the
+// window: sun (kWh/m2, from the sun's height and the forecast cloud), cloud over the dark hours (cloud holds the heat in), rain,
+// and wind x sun (wind spreads the sun's warmth down). Each is taken as more or less than usual for that hour, season and wind,
+// times what it was worth on 3 years of passes (tsky2 study, every year held out in turn): never worse than v408, closer on the
+// big-swing days (a 1 F+ change: OBX 1.24 to 1.20 F off at 24 h). 8 years of NDBC buoys agree on the signs: sun warms
+// 0.2-0.35 F per kWh/m2 at 12 h, wind cuts the sun's warm-up. tempchange.json v2: t["utcHour|wind"] = [F, sun, nightCloud, rain, wind*sun]
+const sinSun = (la, lo, t) => {     // sine of the sun's height
+  const d = (t - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * d) * Math.PI / 180, L = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * Math.PI / 180;
+  const e = (23.439 - 3.6e-7 * d) * Math.PI / 180, dec = Math.asin(Math.sin(e) * Math.sin(L)), ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const ha = (((18.697374558 + 24.06570982441908 * d) % 24) * 15 + lo) * Math.PI / 180 - ra, f = la * Math.PI / 180;
+  return Math.sin(f) * Math.sin(dec) + Math.cos(f) * Math.cos(dec) * Math.cos(ha);
+};
+function skyFeats(W, la, lo, t0, L) {   // W: hourly {t, ws, cl, rn}; the same measures the table was built on
+  const q = W.filter((x) => x.t >= t0 - 18e5 && x.t <= t0 + L * 36e5 + 18e5); if (!q.length) return null;
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const ws = mean(q.map((x) => x.ws).filter((x) => x != null)); let sun = 0, clr = 0, nc = [], rn = 0, any = false;
+  for (const x of q) {
+    const sn = Math.max(0, sinSun(la, lo, x.t - 18e5)), c = x.cl == null ? null : x.cl / 100;
+    if (c != null) { any = true; if (sn > 0.005) { sun += 1100 * sn ** 1.15 * (1 - 0.6 * c ** 3.4) / 1000; clr += 1.1 * sn ** 1.15; } else nc.push(c); }
+    if (x.rn != null) rn += x.rn;
+  }
+  const sky = any ? [sun, nc.length ? mean(nc) : 0, Math.min(25, rn), (ws ?? 0) * sun] : null; if (sky) sky.clr = clr;
+  return { ws, sky };
+}
+function tempChange(la, lo, t0, t1, W) {
   const tc = SSTP.tc, sd = SSTP.sd; if (!tc?.d || !sd?.boxes) return null;
   const id = Object.entries(sd.boxes).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0]; const T = tc.d[id]; if (!T) return null;
   const L = (t1 - t0) / 36e5; if (!(L > 0.5)) return null;
-  const s = SEASON_OF(new Date(t1).getUTCMonth()), wb = kt == null ? null : kt < 8 ? 0 : kt < 15 ? 1 : 2;
-  const at = (lead, h) => {      // the table's change for this lead from this UTC hour (nearest hour with data; all winds if no wind)
-    const tab = T[s]?.[String(lead)]; if (!tab) return null;
+  const s = SEASON_OF(new Date(t1).getUTCMonth()), h0 = new Date(t0).getUTCHours(), v2 = tc.v >= 2;
+  let kt = null, skyUsed = null;
+  const at = (lead) => {            // change for this lead from this UTC hour, with this window's wind and sky
+    const e = T[s]?.[String(lead)], tab = v2 ? e?.t : e; if (!tab) return null;
+    const f = W ? skyFeats(W, la, lo, t0, lead) : null, wb = f?.ws == null ? null : f.ws < 8 ? 0 : f.ws < 15 ? 1 : 2;
+    if (lead >= L || kt == null) kt = f?.ws ?? null;
     for (const dh of [0, 1, -1, 2, -2]) {
-      const hh = (h + dh + 24) % 24;
-      if (wb != null && tab[`${hh}|${wb}`] != null) return tab[`${hh}|${wb}`];
-      const all = [0, 1, 2].map((w) => tab[`${hh}|${w}`]).filter((x) => x != null); if (all.length) return all.reduce((a, b) => a + b, 0) / all.length;
+      const hh = (h0 + dh + 24) % 24, row = wb != null ? tab[`${hh}|${wb}`] : null;
+      if (row != null) {
+        if (!v2) return row;
+        let d = row[0];
+        if (f?.sky && e.c) { d += e.c.reduce((a, c, i) => a + c * (f.sky[i] - row[i + 1]), 0); if (lead >= L || !skyUsed) skyUsed = f.sky; }
+        return d;
+      }
+      const all = [0, 1, 2].map((w) => tab[`${hh}|${w}`]).filter((x) => x != null).map((x) => (v2 ? x[0] : x)); if (all.length) return all.reduce((a, b) => a + b, 0) / all.length;
     }
     return null;
   };
-  const h0 = new Date(t0).getUTCHours();
-  const one = (Lh) => {          // change over Lh <= 24 h, straight between the measured leads, 0 at the start
+  const one = (Lh) => {
     let a = 0, va = 0;
-    for (const b of TC_LEADS) { const vb = at(b, h0); if (vb == null) return null; if (Lh <= b) return va + (vb - va) * (Lh - a) / (b - a); a = b; va = vb; }
+    for (const b of TC_LEADS) { const vb = at(b); if (vb == null) return null; if (Lh <= b) return va + (vb - va) * (Lh - a) / (b - a); a = b; va = vb; }
     return va;
   };
-  const d = L <= 24 ? one(L) : (one(24) ?? 0) + (one(Math.min(24, L - 24)) ?? 0);
-  return d == null ? null : { id, season: s, dF: d, kt, L };
+  const d = L <= 24 ? one(L) : (one(24) ?? 0);
+  return d == null ? null : { id, season: s, dF: d, kt, L, sky: skyUsed };
 }
-async function windKt(la, lo, t0, t1) {     // mean forecast wind (kt) over the window; null if it can't be had in 4 s
+async function skyHours(la, lo) {     // forecast wind, cloud and rain by hour; null if it can't be had in 4 s
   try {
     const P = await Promise.race([nwPoint(la, lo), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
-    const v = P.hours.map((t, i) => [+new Date(t), P.ws[i]]).filter(([t, w]) => t >= t0 - 18e5 && t <= t1 + 18e5 && w != null).map(([, w]) => w);
-    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    return P.hours.map((t, i) => ({ t: +new Date(t), ws: P.ws[i], cl: P.cloud?.[i] ?? null, rn: P.rain?.[i] ?? null }));
   } catch (e) { return null; }
 }
 const addF = (g, tc) => (tc && Math.abs(tc.dF) >= 0.05 ? { ...g, v: Float32Array.from(g.v, (x) => (x === x ? x + tc.dF : x)), dT: tc.dF } : g);
+const skyWord = (tc) => {      // what the sky adds, in words: sunny / cloudy / rain over the window
+  const k = tc?.sky; if (!k) return '';
+  const r = k.clr > 0.3 ? k[0] / k.clr : null;      // share of a clear day's sun that gets through
+  return k[2] >= 2 ? tx(' and rain') : r != null ? (r > 0.85 ? tx(' and sun') : r < 0.6 ? tx(' under cloud') : tx(' and some sun')) : k[1] > 0.6 ? tx(' under a cloudy night sky') : tx(' under a clear night sky');
+};
 const tcHr = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
 const tcTxt = (tc, t1) => (!tc ? '' : Math.abs(tc.dF) < 0.15 ? ` ${tx('Temps about steady by {t}.', { t: tcHr(t1) })}`
-  : ` ${tx('Water {w} about {d}°F by {t}: the usual {s} change at this hour{k}.', { w: tx(tc.dF > 0 ? 'warming' : 'cooling'), d: Math.abs(tc.dF).toFixed(1), t: tcHr(t1), s: tx(tc.season), k: tc.kt == null ? '' : tx(' with {n} kt of wind', { n: Math.round(tc.kt) }) })}`);
+  : ` ${tx('Water {w} about {d}°F by {t}: the usual {s} change at this hour{k}.', { w: tx(tc.dF > 0 ? 'warming' : 'cooling'), d: Math.abs(tc.dF).toFixed(1), t: tcHr(t1), s: tx(tc.season), k: (tc.kt == null ? '' : tx(' with {n} kt of wind', { n: Math.round(tc.kt) })) + skyWord(tc) })}`);
 // v405 (Tyler: "the forecasted ssts are the same as you progress into the future, they should play into the future based on the
 // projections we built for the edges moving"): three years of hourly passes (Dec 2023-Nov 2026, uat/break_hist.py and the season
 // study) give, for OBX, Ocean City, east Florida and Costa Rica, each season's usual drift of the hardest breaks 6 and 12 h on, and
@@ -13690,7 +13725,7 @@ async function fishWindows() {
         S.data.sst = shiftGrid(computeDrift(sstC, frames, Ls, ds ? 0 : ps.k, (now - fb) / 36e5, cells(sstC), true), ds);
         if (goes0) { const g = shiftGrid(computeDrift(goesC, frames, Lg, dg ? 0 : pg.k, (tg - fb) / 36e5, cells(goesC)), dg); if (pg.bias) g.v = g.v.map((x) => x + pg.bias); S.data.goes = { ...g, times: [new Date(mid).toISOString()] }; }
         info.sd = dg || ds; info.L = Lg;
-        { const kt = await windKt(c.lat, c.lng, now, mid), tcs = tempChange(c.lat, c.lng, now, mid, kt), tcg = tempChange(c.lat, c.lng, tg, mid, kt);
+        { const W = await skyHours(c.lat, c.lng), tcs = tempChange(c.lat, c.lng, now, mid, W), tcg = tempChange(c.lat, c.lng, tg, mid, W);
           S.data.sst = addF(S.data.sst, tcs); if (goes0 && S.data.goes) S.data.goes = addF(S.data.goes, tcg); info.tc = tcg || tcs; info.mid = mid; }
         // v390: the colour (chlorophyll) edges ride the same water: lab hindcasts of day-to-day colour passes put the
         // break lines closest with the currents at about a quarter strength (uat/proj_lab.py)

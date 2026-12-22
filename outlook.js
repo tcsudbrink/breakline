@@ -79,7 +79,7 @@
     const tx = Math.floor(gx / per), ty = Math.floor(gy / per), t = await wxTile(ix, z, tx, ty); if (!t) return null;
     const S = ix.side, n = ix.n, row = gy - ty * per + 1, col = gx - tx * per + 1, get = (vi, j, i) => Array.from(t.subarray((((vi * S + j) * S) + i) * n, (((vi * S + j) * S) + i + 1) * n), (x) => (x === -32768 ? null : x / ix.vars[vi][1]));
     const at = Object.fromEntries(ix.vars.map(([name], i) => [name, i])), o = { T: Array.from({ length: n }, (_, k) => ix.t0 + k * ix.step * 1000) };
-    for (const k of ['u', 'v', 'gust', 'rain', 'pres']) o[k] = get(at[k], row, col);
+    for (const k of ['u', 'v', 'gust', 'rain', 'pres', 'cloud']) o[k] = at[k] == null ? null : get(at[k], row, col);   // cloud: from v409's runs on
     let bj = row, bi = col, bd = 9; const c = Math.cos(lat * Math.PI / 180);
     for (const dj of [0, -1, 1]) for (const di of [0, -1, 1]) {
       if (!get(at.hs, row + dj, col + di).some((x) => x != null)) continue;

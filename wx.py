@@ -1,6 +1,6 @@
 # Our own copy of NOAA's wind and seas forecast (v239), for the whole ocean, four runs a day.
 #   python wx.py OUT [--force]
-# Wind, gusts, rain rate, sea-level pressure: NOAA GFS 0.5 deg, from NOAA's public cloud copy (s3://noaa-gfs-bdp-pds, made for
+# Wind, gusts, rain rate, sea-level pressure, total cloud (v409): NOAA GFS 0.5 deg, from NOAA's public cloud copy (s3://noaa-gfs-bdp-pds, made for
 #   bulk reading, not an ERDDAP server). Public domain.
 # Seas, peak period, direction: ECMWF's open wave forecast, 0.25 deg (s3://ecmwf-forecasts). (c) ECMWF, CC BY 4.0: credit it.
 #   Why not NOAA's waves: against 51 NDBC buoys for Nov 30 - Dec 10, 2026, 6-12 h ahead, GFS-Wave read 0.60 ft low on
@@ -25,6 +25,7 @@ BACK, AHEAD, STEP, KEEP, MAXZ, SIDE = 24, 168, 3, 4, 3, 23
 VARS = [  # name, file, field as it reads in the .idx, scale, unit
     ('u', 'atm', ':UGRD:10 m above ground:', 2, 'kt'), ('v', 'atm', ':VGRD:10 m above ground:', 2, 'kt'),
     ('gust', 'atm', ':GUST:surface:', 1, 'kt'), ('rain', 'atm', ':PRATE:surface:', 10, 'mm/h'), ('pres', 'atm', ':PRMSL:mean sea level:', 5, 'hPa'),
+    ('cloud', 'atm', ':TCDC:entire atmosphere:', 1, '%'),      # v409: sun and night cloud drive how much the water warms or cools
     ('hs', 'wave', 'swh', 20, 'm'), ('tp', 'wave', 'pp1d', 2, 's'), ('dir', 'wave', 'mwd', 0.1, 'deg')]
 MISS = -32768
 
