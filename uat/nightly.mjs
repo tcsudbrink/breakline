@@ -36,7 +36,9 @@ const mouse = (type, x, y, o = {}) => send('Input.dispatchMouseEvent', { type, x
 async function launch() {
   const port = 9400 + Math.floor(Math.random() * 400); prof = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-uat-'));
   chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--no-first-run', '--no-sandbox', '--disable-extensions', '--disable-dev-shm-usage', `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
-  for (let i = 0; i < 100 && !ws; i++) { try { const p = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page'); if (p) ws = new WebSocket(p.webSocketDebuggerUrl); } catch (e) { /* not up yet */ } if (!ws) await sleep(200); }
+  // Dec 22: Chrome took >20 s to come up at 4 AM and the run died (ws undefined), so wait up to 60 s, then retry once with a new Chrome
+  for (let i = 0; i < 300 && !ws; i++) { try { const p = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === 'page'); if (p) ws = new WebSocket(p.webSocketDebuggerUrl); } catch (e) { /* not up yet */ } if (!ws) await sleep(200); }
+  if (!ws) { try { chrome.kill(); } catch (e) { /* gone */ } if (!launch.retried) { launch.retried = true; console.log('Chrome did not start in 60 s, retrying'); return launch(); } throw new Error('Chrome did not start (twice)'); }
   await new Promise((r) => ws.addEventListener('open', r));
   const reqs = new Map();
   ws.addEventListener('message', async (m) => {
