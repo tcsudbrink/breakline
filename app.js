@@ -7358,7 +7358,8 @@ async function applyForecast() {
     // keep the map's own labels (source, how it was made): the drawing reads some of them, and without them the projected
     // colour drew in different shades from the same values
     const meta = Object.fromEntries(Object.entries(base).filter(([q, x]) => (x == null || typeof x !== 'object') && !['nx', 'ny', 'lat0', 'lon0', 'dlat', 'dlon', '__gid'].includes(q)));
-    S.data.drift = { ...meta, ...computeDrift(crop, frames, H, k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360), S.prod === 'sst'), k, H, proj: true };
+    const sdr = chl ? null : seasonDrift(S.fc, c.lat, c.lng, Date.now() + S.fc * 36e5);
+    S.data.drift = { ...meta, ...shiftGrid(computeDrift(crop, frames, H, sdr ? 0 : k, chl ? (tp - fb) / 36e5 : 0, Math.min(crop.nx, 360), S.prod === 'sst'), sdr), k, H, proj: true, sd: sdr };
     if (!chl) buildSstGeo(S.data.drift);
     // v393: the color edge as the satellite saw it, dashed, held still while the projected color moves past it, so the
     // move shows even when it's a mile or two. The edge = the middle of the color bar (where green turns to blue/yellow).
@@ -7369,7 +7370,7 @@ async function applyForecast() {
         CHL_GHOST.key = key; CHL_GHOST.lv = lv; CHL_GHOST.rings = contourRings(crop, meanFill(v), [Math.log10(lv)])[0]?.rings.map((rg) => rg.map(([la, lo2, e]) => [la, lo2, e || sample(crop, la, lo2) !== sample(crop, la, lo2)])) || [];
       }
     }
-    if (!PLAY?.chl) status('');
+    if (!PLAY?.chl) status(S.data.drift?.sd ? sdTxt(S.data.drift.sd, S.fc).trim() : '');
   }
 }
 
@@ -13562,7 +13563,27 @@ const SSTP = { st: null, wait: null,
 const sstpGet = (f) => fetch(`${ARCH_BASE.replace(/goes\/$/, '')}sstproj/${f}?t=${Math.floor(Date.now() / 36e5)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 // v390: lab.json = the break-line lab (uat/proj_lab.py): which current strength put the HARDEST temp and colour breaks
 // closest to where they really showed up, per study box (OBX, Ocean City, east Florida, Costa Rica) and hours ahead
-const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json')]).then(([a, b]) => { SSTP.st = a; SSTP.lab = b; });
+const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json'), sstpGet('seasondrift.json')]).then(([a, b, c]) => { SSTP.st = a; SSTP.lab = b; SSTP.sd = c; });
+// v405 (Tyler: "the forecasted ssts are the same as you progress into the future, they should play into the future based on the
+// projections we built for the edges moving"): three years of hourly passes (Dec 2023-Nov 2026, uat/break_hist.py and the season
+// study) give, for OBX, Ocean City, east Florida and Costa Rica, each season's usual drift of the hardest breaks 6 and 12 h on, and
+// whether sliding by it beat holding still on years it hadn't seen (sstproj/seasondrift.json). Where it did, the future temps slide
+// by it; where it didn't, the water holds still, and the label says how far breaks there usually wander.
+const SEASON_OF = (m) => ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'fall', 'fall', 'fall', 'winter'][m];
+function seasonDrift(L, la, lo, when) {
+  const sd = SSTP.sd; if (!sd?.d || !(L > 0)) return null;
+  const id = Object.entries(sd.boxes || {}).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0]; if (!id) return null;
+  const s = SEASON_OF(new Date(when).getUTCMonth()), d6 = sd.d[id]?.[s]?.['6'], d12 = sd.d[id]?.[s]?.['12']; if (!d6 && !d12) return null;
+  const v = (d) => (d?.use ? [d.e, d.n] : [0, 0]), a = v(d6), b = v(d12);
+  // to 6 h a straight share of the 6-hour drift, 6-12 h between the two, past 12 h the 12-hour drift (nothing measured beyond)
+  const m = L <= 6 ? [a[0] * L / 6, a[1] * L / 6] : L <= 12 ? [a[0] + (b[0] - a[0]) * (L - 6) / 6, a[1] + (b[1] - a[1]) * (L - 6) / 6] : b;
+  const ref = L <= 9 ? d6 || d12 : d12 || d6;
+  return { id, season: s, e: m[0], n: m[1], used: Math.hypot(...m) > 0.05, typ: ref.typ, p80: ref.p80, fade: ref.fade };
+}
+// slide a grid's picture e nm east and n nm north
+const shiftGrid = (g, sd) => (sd?.used ? { ...g, lat0: g.lat0 + sd.n / 60, lon0: g.lon0 + sd.e / (60 * Math.cos(((g.lat0 + (g.ny - 1) * g.dlat / 2) * Math.PI) / 180)) } : g);
+const sdTxt = (sd, L) => (!sd ? '' : sd.used ? ` ${tx('The temps slid {d} nm {c}: how far breaks here have usually moved in {s} over {h} h (tested on 3 years of passes).', { d: Math.hypot(sd.e, sd.n).toFixed(1), c: dir8((Math.atan2(sd.e, sd.n) * 180 / Math.PI + 360) % 360), s: tx(sd.season), h: Math.round(Math.min(L, 12)) })}`
+  : ` ${tx('In {s} breaks here usually wander about {t} nm (up to {p}) in {h} h with no steady direction, so they are held where the satellite saw them.', { s: tx(sd.season), t: sd.typ, p: sd.p80, h: L <= 9 ? 6 : 12 })}`);
 const labPick = (v, L, la, lo) => {
   const A = SSTP.lab?.app?.[v]; if (!A) return null;
   const id = Object.entries(SSTP.lab.boxes || {}).find(([, b]) => la >= b[0] && la <= b[1] && lo >= b[2] && lo <= b[3])?.[0];
@@ -13612,8 +13633,10 @@ async function fishWindows() {
       if (w) {
         const Lg = (mid - tg) / 36e5, Ls = (mid - now) / 36e5, pg = sstpFor(Lg, c.lat, c.lng, new Date(mid).getUTCHours()), ps = sstpFor(Ls, c.lat, c.lng, new Date(mid).getUTCHours());
         S.fc = Math.round(Ls); S.data.curfc = frames[clamp(Math.round(Ls / 6), 0, frames.length - 1)];
-        S.data.sst = computeDrift(sstC, frames, Ls, ps.k, (now - fb) / 36e5, cells(sstC), true);
-        if (goes0) { const g = computeDrift(goesC, frames, Lg, pg.k, (tg - fb) / 36e5, cells(goesC)); if (pg.bias) g.v = g.v.map((x) => x + pg.bias); S.data.goes = { ...g, times: [new Date(mid).toISOString()] }; }
+        const ds = seasonDrift(Ls, c.lat, c.lng, mid), dg = seasonDrift(Lg, c.lat, c.lng, mid);
+        S.data.sst = shiftGrid(computeDrift(sstC, frames, Ls, ds ? 0 : ps.k, (now - fb) / 36e5, cells(sstC), true), ds);
+        if (goes0) { const g = shiftGrid(computeDrift(goesC, frames, Lg, dg ? 0 : pg.k, (tg - fb) / 36e5, cells(goesC)), dg); if (pg.bias) g.v = g.v.map((x) => x + pg.bias); S.data.goes = { ...g, times: [new Date(mid).toISOString()] }; }
+        info.sd = dg || ds; info.L = Lg;
         // v390: the colour (chlorophyll) edges ride the same water: lab hindcasts of day-to-day colour passes put the
         // break lines closest with the currents at about a quarter strength (uat/proj_lab.py)
         if (chlC) { const kc = chlK(Ls, c.lat, c.lng); S.data.chl = { ...computeDrift(chlC, frames, Ls, kc, (now - fb) / 36e5, cells(chlC)), date: chl0.date, times: chl0.times }; info.kc = kc; }
@@ -13638,8 +13661,9 @@ function fishWinShow(i, again) {
   if (S.prod === 'ana') { const c0 = S.data.chl; if (st.chl) S.data.chl = st.chl; try { buildAnalysis(); } finally { S.data.chl = c0; } renderAnalysis(); }
   renderSpots(); renderRaster(); chart.draw(); updateDate(); drawLegend(); PN_HOOK.paint?.();
   const top = st.spots?.[0];
-  if (S.prod === 'ana') { status(i ? tx('{a}–{b}: the temps and color moved ahead with the forecast currents; breaks, edges and warm water re-read on them. A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b) }) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.')); return; }
-  status(i ? tx('{a}–{b}: the water moved ahead with the forecast currents and the picks re-scored on it.{t} A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b), t: top ? ` ${tx('Top pick {s}/100.', { s: top.score })}` : '' }) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.'));
+  if (S.prod === 'ana') { status(i ? tx(st.info?.sd ? '{a}–{b}: breaks, edges and warm water re-read on the projected temps and color. A projection, not a reading.' : '{a}–{b}: the temps and color moved ahead with the forecast currents; breaks, edges and warm water re-read on them. A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b) }) + sdTxt(st.info?.sd, st.info?.L) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.')); return; }
+  status(i ? (st.info?.sd ? tx('{a}–{b}: the picks re-scored on the projected water.{t} A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b), t: top ? ` ${tx('Top pick {s}/100.', { s: top.score })}` : '' })
+    : tx('{a}–{b}: the water moved ahead with the forecast currents and the picks re-scored on it.{t} A projection, not a reading.', { a: fwHr(st.a), b: fwHr(st.b), t: top ? ` ${tx('Top pick {s}/100.', { s: top.score })}` : '' })) + sdTxt(st.info?.sd, st.info?.L) : tx('Now. › steps ahead 3 hours at a time, out to 24 hours.'));
 }
 const fishWinStep = (dir) => fishWinGo(clamp(FWIN.i + dir, 0, 7));
 async function fishWinGo(want) {
