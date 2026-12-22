@@ -7374,7 +7374,7 @@ async function applyForecast() {
         CHL_GHOST.key = key; CHL_GHOST.lv = lv; CHL_GHOST.rings = contourRings(crop, meanFill(v), [Math.log10(lv)])[0]?.rings.map((rg) => rg.map(([la, lo2, e]) => [la, lo2, e || sample(crop, la, lo2) !== sample(crop, la, lo2)])) || [];
       }
     }
-    if (!PLAY?.chl) status(((base.med24 ? `${tx('Cloudy now, so this starts from the 24-hour composite (the middle of each spot\'s clear readings).')} ` : '') + (S.data.drift?.sd ? sdTxt(S.data.drift.sd, S.fc) : '') + tcTxt(S.data.drift?.tc, S.data.drift?.t1)).trim());
+    if (!PLAY?.chl) status(((base.med24 ? `${tx('Cloudy now, so this starts from the 24-hour composite (the middle of each spot\'s clear readings).')}` : '') + (S.data.drift?.sd ? sdTxt(S.data.drift.sd, S.fc) : '') + tcTxt(S.data.drift?.tc, S.data.drift?.t1)).trim());
   }
 }
 
@@ -7907,9 +7907,12 @@ async function projGoesBase(g) {
     await preReady; if (!PRE) return g;
     const z = preZoneAt(map.getCenter()), e = z && preEntry(`${z}/goesmed/latest`);
     if (!e?.file || e.hours?.[e.hours.length - 1] !== g.times?.[g.times.length - 1]) return g;
-    const m = await preGrid(e, SST_C);
-    if (m.nx !== g.nx || m.ny !== g.ny || Math.abs(m.lat0 - g.lat0) > 1e-6 || Math.abs(m.lon0 - g.lon0) > 1e-6) return g;
-    return { ...g, v: m.v, med24: e.looks || 24 };
+    const m = await preGrid(e, SST_C), v = new Float32Array(g.v.length); let n = 0;
+    // the chart shown can be a different grid (a window, stitched boxes), so sample the median at each of its cells; where
+    // the median has nothing (outside its box, or no clear look all day) keep the chart's own value
+    for (let j = 0; j < g.ny; j++) { const la = g.lat0 + j * g.dlat; for (let i = 0; i < g.nx; i++) { const q = j * g.nx + i, x = sample(m, la, g.lon0 + i * g.dlon); if (x === x) { v[q] = x; n++; } else v[q] = g.v[q]; } }
+    if (n < 100) return g;
+    return { ...g, v, med24: e.looks || 24 };
   } catch (err) { return g; }
 }
 // one saved box's hourly GOES: the prefetch's ready-made fill, or the newest clear pixel across its saved hours
