@@ -13576,7 +13576,7 @@ const SSTP = { st: null, wait: null,
 const sstpGet = (f) => fetch(`${ARCH_BASE.replace(/goes\/$/, '')}sstproj/${f}?t=${Math.floor(Date.now() / 36e5)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 // v390: lab.json = the break-line lab (uat/proj_lab.py): which current strength put the HARDEST temp and colour breaks
 // closest to where they really showed up, per study box (OBX, Ocean City, east Florida, Costa Rica) and hours ahead
-const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json'), sstpGet('seasondrift.json'), sstpGet('tempchange2.json').catch(() => null)]).then(([a, b, c, d]) => { SSTP.st = a; SSTP.lab = b; SSTP.sd = c; SSTP.tc = d; });
+const loadSstp = () => SSTP.wait ||= Promise.all([sstpGet('state.json'), sstpGet('lab.json'), sstpGet('seasondrift.json'), sstpGet('tempchange3.json').catch(() => null)]).then(([a, b, c, d]) => { SSTP.st = a; SSTP.lab = b; SSTP.sd = c; SSTP.tc = d; });
 // v408 (Tyler: "can you start adding how you think the temperature will go up or down too?"): three years of hourly passes
 // (the tchange study) give, for OBX, Ocean City, east Florida and Costa Rica, how much the same water warms or cools over the
 // next 3-24 h by season, hour of day and wind (calm sun warms the top of the water by afternoon, wind mixes it, night cools it).
@@ -13604,7 +13604,10 @@ function skyFeats(W, la, lo, t0, L) {   // W: hourly {t, ws, cl, rn}; the same m
     if (c != null) { any = true; if (sn > 0.005) { sun += 1100 * sn ** 1.15 * (1 - 0.6 * c ** 3.4) / 1000; clr += 1.1 * sn ** 1.15; } else nc.push(c); }
     if (x.rn != null) rn += x.rn;
   }
-  const sky = any ? [sun, nc.length ? mean(nc) : 0, Math.min(25, rn), (ws ?? 0) * sun] : null; if (sky) sky.clr = clr;
+  // v410: the forecast wind's direction over the window, as the push toward east and toward north (kt): south winds warm the
+  // water here, west (offshore) winds cool it (Ocean City summer: 10 kt more from the south than usual = +0.5 F in 24 h)
+  const vw = q.filter((x) => x.ws != null && x.wd != null), ue = mean(vw.map((x) => -x.ws * Math.sin(x.wd * Math.PI / 180))), un = mean(vw.map((x) => -x.ws * Math.cos(x.wd * Math.PI / 180)));
+  const sky = any && ue != null ? [sun, nc.length ? mean(nc) : 0, Math.min(25, rn), (ws ?? 0) * sun, ue, un] : null; if (sky) { sky.clr = clr; sky.ue = ue; sky.un = un; }
   return { ws, sky };
 }
 function tempChange(la, lo, t0, t1, W) {
@@ -13640,14 +13643,15 @@ function tempChange(la, lo, t0, t1, W) {
 async function skyHours(la, lo) {     // forecast wind, cloud and rain by hour; null if it can't be had in 4 s
   try {
     const P = await Promise.race([nwPoint(la, lo), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
-    return P.hours.map((t, i) => ({ t: +new Date(t), ws: P.ws[i], cl: P.cloud?.[i] ?? null, rn: P.rain?.[i] ?? null }));
+    return P.hours.map((t, i) => ({ t: +new Date(t), ws: P.ws[i], wd: P.wd?.[i] ?? null, cl: P.cloud?.[i] ?? null, rn: P.rain?.[i] ?? null }));
   } catch (e) { return null; }
 }
 const addF = (g, tc) => (tc && Math.abs(tc.dF) >= 0.05 ? { ...g, v: Float32Array.from(g.v, (x) => (x === x ? x + tc.dF : x)), dT: tc.dF } : g);
 const skyWord = (tc) => {      // what the sky adds, in words: sunny / cloudy / rain over the window
   const k = tc?.sky; if (!k) return '';
   const r = k.clr > 0.3 ? k[0] / k.clr : null;      // share of a clear day's sun that gets through
-  return k[2] >= 2 ? tx(' and rain') : r != null ? (r > 0.85 ? tx(' and sun') : r < 0.6 ? tx(' under cloud') : tx(' and some sun')) : k[1] > 0.6 ? tx(' under a cloudy night sky') : tx(' under a clear night sky');
+  const dir = Math.hypot(k.ue, k.un) >= 5 ? tx(' from the {d}', { d: tx(card((Math.atan2(-k.ue, -k.un) * 180 / Math.PI + 360) % 360)) }) : '';
+  return dir + (k[2] >= 2 ? tx(' and rain') : r != null ? (r > 0.85 ? tx(' and sun') : r < 0.6 ? tx(' under cloud') : tx(' and some sun')) : k[1] > 0.6 ? tx(' under a cloudy night sky') : tx(' under a clear night sky'));
 };
 const tcHr = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'America/New_York' });
 const tcTxt = (tc, t1) => (!tc ? '' : Math.abs(tc.dF) < 0.15 ? ` ${tx('Temps about steady by {t}.', { t: tcHr(t1) })}`
