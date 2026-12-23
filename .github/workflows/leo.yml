@@ -1,0 +1,77 @@
+# v426 study: past polar-orbiter (VIIRS/AVHRR) water temps for the four study boxes, to test adding them to the hourly GOES
+# picture the break predictor starts from (Tyler, Dec 23: "Let's add the satelites too"). Restarts itself until every month is in.
+# Files go to the release "leo-raw" as leo_<box>_<YYYY-MM>.npz (uat/leo_fill.py), so the archive branch the app reads stays small.
+name: leo
+
+on:
+  push:
+    paths: ['.github/workflows/leo.yml']
+  workflow_dispatch:
+    inputs:
+      round: { description: 'How many times it has restarted itself', default: '0' }
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: leo
+  cancel-in-progress: false
+
+env:
+  WANT: "2026-11 2026-10 2026-09 2026-08 2026-07 2026-06 2026-05 2026-04 2026-03 2026-02 2026-01 2025-12 2025-11 2025-10 2025-09 2025-08 2025-07 2025-06 2025-05 2025-04 2025-03 2025-02 2025-01 2024-12"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      left: ${{ steps.p.outputs.left }}
+    steps:
+      - id: p
+        run: |
+          gh release view leo-raw --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create leo-raw --repo "${{ github.repository }}" --title "Past polar-orbiter water temps (raw)" --notes "ACSPO L3S LEO passes (VIIRS/AVHRR, 0.02 deg, with per-pixel pass minute) cut to the four study boxes, for testing the break predictor. Not used by the app." --latest=false
+          gh release view leo-raw --repo "${{ github.repository }}" --json assets -q '.assets[].name' > have.txt
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          have = set(open("have.txt").read().split())
+          left = [m for m in os.environ["WANT"].split() if not all(f"leo_{b}_{m}.npz" in have for b in ("obx", "oc", "ecfl", "cr"))]
+          print("left=" + json.dumps(left[:250]))
+          PY
+
+  pull:
+    needs: plan
+    if: needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 8
+      fail-fast: false
+      matrix:
+        month: ${{ fromJSON(needs.plan.outputs.left) }}
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - name: Pull
+        run: mkdir -p out && python -W ignore main/uat/leo_fill.py --arch out --month "${{ matrix.month }}"
+      - name: Upload
+        if: always()   # a month short of passes still keeps what it got
+        run: |
+          ls out/hist/*.npz >/dev/null 2>&1 || { echo "nothing new"; exit 0; }
+          gh release upload leo-raw out/hist/*.npz --clobber --repo "${{ github.repository }}"
+
+  again:
+    needs: [plan, pull]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    env:
+      ROUND: ${{ inputs.round || '0' }}
+    steps:
+      - run: |
+          if [ "$ROUND" -ge 15 ]; then echo "::error::still missing months after 15 rounds"; exit 1; fi
+          sleep 60; gh workflow run leo.yml --repo "${{ github.repository }}" --ref main -f round=$((ROUND + 1))
