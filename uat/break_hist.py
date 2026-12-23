@@ -91,5 +91,5 @@ if __name__ == "__main__":
             by[(k[0], k[1], k[2] // 7 * 7 + 3)].append(m)
         S = {k: BT.add(v) for k, v in by.items()}; K = sorted(S)
         iu = np.triu_indices(len(BM.FEATS))
-        np.savez_compressed(a.out, feats=np.array(BM.FEATS), key=np.array(K, dtype="U10"), xx=np.stack([S[k][0][iu] for k in K]).astype(np.float32), xy=np.stack([S[k][1] for k in K]).astype(np.float32), n=np.array([S[k][2:] for k in K], np.float32))
+        np.savez_compressed(a.out, feats=np.array(BM.FEATS), tcap=np.float32(BM.TCAP), key=np.array(K, dtype="U10"), xx=np.stack([S[k][0][iu] for k in K]).astype(np.float32), xy=np.stack([S[k][1] for k in K]).astype(np.float32), n=np.array([S[k][2:] for k in K], np.float32))
         print("moments", len(K), os.path.getsize(a.out) // 1024, "KB")

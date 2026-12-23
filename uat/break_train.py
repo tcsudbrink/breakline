@@ -26,7 +26,8 @@ import break_report as BR  # noqa: E402
 import proj_lab as PL  # noqa: E402
 
 LEADS = (3, 6, 9, 12, 15)
-SETS = {"base": dict(lam=60, lbox=200, margin=0.6), "loose": dict(lam=20, lbox=60, margin=0.6), "tight": dict(lam=200, lbox=600, margin=0.6), "bold": dict(lam=60, lbox=200, margin=0.0)}
+# margin 0 since TCAP 3 (Dec 23): predicted misses are on a 0-3 nm scale, and a 0.6 nm margin left it holding nearly always
+SETS = {"base": dict(lam=60, lbox=200, margin=0.0), "loose": dict(lam=20, lbox=60, margin=0.0), "tight": dict(lam=200, lbox=600, margin=0.0), "careful": dict(lam=60, lbox=200, margin=0.15)}
 SEASON, YEAR = 20.0, 1.0   # (season study Dec 21, 2 years of unseen days: best of 36 settings) a pass counts by how close it is in the time of year (days, bell curve) and by this much per year back
 EVAL_DAYS = 21
 
@@ -66,7 +67,7 @@ def moments(D):
     for d in D:
         o = np.isfinite(d["y"])
         if o.any():
-            X = d["X"][o].astype(np.float64); y = np.minimum(d["y"][o], BM.CAP).astype(np.float64); w = 1 / o.sum()
+            X = d["X"][o].astype(np.float64); y = np.minimum(d["y"][o], BM.TCAP).astype(np.float64); w = 1 / o.sum()
             k = (d["b"], d["L"], d["T"].toordinal()); m = (w * X.T @ X, w * X.T @ y, 1.0, float(o.sum()))
             M[k] = add([M[k], m]) if k in M else m
     return M
@@ -85,6 +86,8 @@ def past(arch):
     f = np.load(p)
     if f["feats"].tolist() != BM.FEATS:
         print("past winters skipped: made for other features"); return {}
+    if (float(f["tcap"]) if "tcap" in f.files else 10.0) != BM.TCAP:
+        print("past winters skipped: made for another miss cap"); return {}
     n = len(BM.FEATS); iu = np.triu_indices(n); out = {}
     for (b, L, o), u, v, c in zip(f["key"], f["xx"], f["xy"], f["n"]):
         A = np.zeros((n, n)); A[iu] = u; out[(b, int(L), int(o))] = (A + np.triu(A, 1).T, v.astype(np.float64), float(c[0]), float(c[1]))

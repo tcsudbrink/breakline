@@ -24,6 +24,8 @@ import proj_lab as PL
 
 LEADS = (6, 12)
 CAP = 10.0          # nm: a miss is a miss, 40 off is no worse than 10
+TCAP = 3.0          # Dec 23 (Tyler: predict "still there"): the fit learns misses capped at 3 nm, so it ranks lines by whether a real
+                    # break is still on them, not by average distance. 2024-26 unseen days: within 1 nm 6 h 19.4 -> 20.8%, 12 h 11.7 -> 13.6%
 BOX = ("obx", "oc", "ecfl", "cr")
 SRC = ("hold", "cur.1", "cur.25", "flow12", "flow24", "mix", "med12", "med24", "med72", "yday")
 FEATS = ["one", "str", "str2", "len", "f6", "f24", "f72", "tod", "gnow", "g24", "g72", "clear", "agree", "agreeH", "depth", "shelf", "slope",
