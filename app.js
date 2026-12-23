@@ -11358,9 +11358,9 @@ function tripWatch() {
       if (kt !== kt && dt > 0) kt = d / dt;
       // v426 (Tyler: "make the tracking of the location on the boat more granular, looked pretty straight lineish"): this kept a point only
       // every 20 s, 250 m apart at 25 kt, so every turn was cut to a straight line. Now every fix 2 s+ apart that moved 8 m+ (or half the
-      // fix's error, if more) is kept, and at least one every 2 min; a point that sits on a straight line between its neighbours is merged
+      // fix's error, if more) is kept (v427, Tyler: "Can you do every second": every fix 1 s+ apart), and at least one every 2 min; a point that sits on a straight line between its neighbours is merged
       // away (up to a minute of straight run), so turns, drifts and zigzags keep their shape and a straight run doesn't fill the phone
-      if (!((t - last[0] >= 2e3 && d > Math.max(0.0043, p.coords.accuracy / 3704)) || t - last[0] > 120e3)) return;
+      if (!((t - last[0] >= 900 && d > Math.max(0.0043, p.coords.accuracy / 3704)) || t - last[0] > 120e3)) return;
     }
     const pt = [t, +la.toFixed(5), +lo.toFixed(5), kt === kt ? +kt.toFixed(1) : null], P = S.trip.pts;
     // TRIP.mid = the fixes already merged into the last point; every one must stay on the line too, or a long gentle curve gets cut
@@ -11369,7 +11369,7 @@ function tripWatch() {
     else { P.push(pt); TRIP.mid = []; }
     tripSave(); tripDraw(); tripUi();
     try { driftAuto(); } catch (e) { console.warn('next drift', e); }
-  }, (e) => { if (e.code === 1) { showLocHelp(); } }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 60000 });
+  }, (e) => { if (e.code === 1) { showLocHelp(); } }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 60000 });
 }
 function tripStopWatch() {
   if (TRIP.watch != null) navigator.geolocation.clearWatch(TRIP.watch);
