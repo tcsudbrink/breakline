@@ -11295,6 +11295,30 @@ const catchTxt = (c) => (isMiss(c) ? `${fishSvg(c.species, true, 'fish-ico sm')}
 const BITE = { raw: [], last: 0, open: null, timer: 0 };
 const LOG = { day: null, sp: '' };   // v318 logbook: the untracked day open on the chart, and the fish filter
 
+// v426: B is on the straight line from A to C (within 6 m, between them, and A to C under a minute), so it can go
+function trackStraight(A, B, C) {
+  if (C[0] - A[0] > 60e3) return false;
+  const k = Math.cos(A[1] * Math.PI / 180), bx = (B[2] - A[2]) * k, by = B[1] - A[1], cx = (C[2] - A[2]) * k, cy = C[1] - A[1], L2 = cx * cx + cy * cy;
+  if (!L2) return false;
+  const u = (bx * cx + by * cy) / L2; if (u < 0 || u > 1) return false;
+  return Math.hypot(bx - u * cx, by - u * cy) * 60 < 0.0032;   // degrees to nm; 0.0032 nm = 6 m
+}
+// v426: a day over 1,500 points is cut down to the points that hold its shape (Douglas-Peucker), not every other point, so turns survive
+function trackThin(P, max = 1500) {
+  if (P.length <= max) return P;
+  const xy = P.map((p) => [p[2] * 60 * Math.cos(p[1] * Math.PI / 180), p[1] * 60]);
+  const off = (i, a, b) => { const [ax, ay] = xy[a], [bx, by] = xy[b], [px, py] = xy[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    const u = L2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2)) : 0; return Math.hypot(px - ax - u * dx, py - ay - u * dy); };
+  // every point gets an importance (its offset when the line was split there); keep the max most important
+  const imp = new Float64Array(P.length).fill(-1); imp[0] = imp[P.length - 1] = Infinity;
+  const st = [[0, P.length - 1]];
+  while (st.length) { const [a, b] = st.pop(); if (b - a < 2) continue; let m = -1, w = -1; for (let i = a + 1; i < b; i++) { const o = off(i, a, b); if (o > m) { m = o; w = i; } } imp[w] = m; st.push([a, w], [w, b]); }
+  // GPS-pause ends always stay (tripGaps needs both sides)
+  for (const [i, j] of tripGaps(P)) imp[i] = imp[j] = Infinity;
+  const cut = [...imp].sort((x, y) => y - x)[max - 1];
+  return P.filter((p, i) => imp[i] >= cut);
+}
+
 function tripStart() {
   if (!navigator.geolocation) { status('This device has no location service.', true); return; }
   S.trip = { id: newId(), start: Date.now(), pts: [] }; tripSave();
@@ -11332,13 +11356,20 @@ function tripWatch() {
     if (last) {
       const d = nmBetween(last, [0, la, lo]), dt = (t - last[0]) / 3600e3;
       if (kt !== kt && dt > 0) kt = d / dt;
-      // keep a point every 20 s once you've moved 30 m, and at least every 2 min
-      if (!((t - last[0] > 20e3 && d > 0.016) || t - last[0] > 120e3)) return;
+      // v426 (Tyler: "make the tracking of the location on the boat more granular, looked pretty straight lineish"): this kept a point only
+      // every 20 s, 250 m apart at 25 kt, so every turn was cut to a straight line. Now every fix 2 s+ apart that moved 8 m+ (or half the
+      // fix's error, if more) is kept, and at least one every 2 min; a point that sits on a straight line between its neighbours is merged
+      // away (up to a minute of straight run), so turns, drifts and zigzags keep their shape and a straight run doesn't fill the phone
+      if (!((t - last[0] >= 2e3 && d > Math.max(0.0043, p.coords.accuracy / 3704)) || t - last[0] > 120e3)) return;
     }
-    S.trip.pts.push([t, +la.toFixed(5), +lo.toFixed(5), kt === kt ? +kt.toFixed(1) : null]);
+    const pt = [t, +la.toFixed(5), +lo.toFixed(5), kt === kt ? +kt.toFixed(1) : null], P = S.trip.pts;
+    // TRIP.mid = the fixes already merged into the last point; every one must stay on the line too, or a long gentle curve gets cut
+    const mid = TRIP.mid || [];
+    if (P.length >= 2 && [...mid, P[P.length - 1]].every((m) => trackStraight(P[P.length - 2], m, pt))) { mid.push(P[P.length - 1]); P[P.length - 1] = pt; TRIP.mid = mid; }
+    else { P.push(pt); TRIP.mid = []; }
     tripSave(); tripDraw(); tripUi();
     try { driftAuto(); } catch (e) { console.warn('next drift', e); }
-  }, (e) => { if (e.code === 1) { showLocHelp(); } }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 60000 });
+  }, (e) => { if (e.code === 1) { showLocHelp(); } }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 60000 });
 }
 function tripStopWatch() {
   if (TRIP.watch != null) navigator.geolocation.clearWatch(TRIP.watch);
@@ -11675,7 +11706,7 @@ async function tripSaveDay() {
   const rv = TRIP.review; if (!rv) return;
   rv.nm = +tripNm(rv.pts).toFixed(1);
   // keep the phone's copy small: at most ~1,500 points per day
-  if (rv.pts.length > 1500) { const k = Math.ceil(rv.pts.length / 1500); rv.pts = rv.pts.filter((p, i) => i % k === 0 || i === rv.pts.length - 1); }
+  rv.pts = trackThin(rv.pts);
   // the reasons given at a spot travel with the catches logged there (the model weighs them)
   for (const c of S.catches) if (c.trip_id === rv.id && c.ev != null && rv.events[c.ev]) { c.why = rv.events[c.ev].why; c.u = Date.now(); }
   const i = S.trips.findIndex((x) => x.id === rv.id), copy = { ...rv, u: Date.now() }; delete copy.saved; delete copy.dirty;
