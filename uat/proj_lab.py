@@ -205,6 +205,28 @@ def gapfill(f):
     return f[tuple(idx)]
 
 
+def edge_weight(t, g, km=6.0):
+    """0..1: 1 on and near the hardest tenth of the temp breaks, fading to 0 about km away (where colour is held)."""
+    if t is None or np.isfinite(t).mean() < 0.15:
+        return None
+    fs = gapfill(t)
+    if fs is None:
+        return None
+    gy, gx = np.gradient(ndimage.gaussian_filter(fs, 1.0)); m = np.hypot(gx / g.mi_x, gy / g.mi_y)
+    m[~np.isfinite(t)] = np.nan
+    if not np.isfinite(m).any():
+        return None
+    hard = (m >= np.nanpercentile(m, 90)).astype(np.float32)
+    r = km / 1.609 / g.mi_y
+    return np.clip(ndimage.gaussian_filter(ndimage.maximum_filter(hard, max(1, int(round(r)))), max(0.5, r / 2)) * 2, 0, 1)
+
+
+def blend(a, b, w):
+    """w*a + (1-w)*b where both are clear, else whichever is."""
+    out = np.where(np.isfinite(a) & np.isfinite(b), w * a + (1 - w) * b, np.where(np.isfinite(b), b, a))
+    return out.astype(np.float32)
+
+
 def advect(f, u_px, v_px):
     """Semi-Lagrangian: value at x comes from x - (u, v) (pixels; u east, v north). Rows run north->south."""
     ny, nx = f.shape
@@ -484,6 +506,14 @@ def run_chl(st, bid, g, rows):
                     preds[f"flow{a}"] = advect(base, a * fl[0] * L / 6, a * fl[1] * L / 6)
                 if u_px is not None:
                     preds["mix0.25"] = advect(base, 0.5 * (0.25 * u_px + fl[0] * L / 6), 0.5 * (0.25 * v_px + fl[1] * L / 6))
+                # v426 (Tyler, Dec 23: "do the chlorophyll change"): colour edges that sit on a temp break ride with the water the
+                # temps saw moving; colour away from temp breaks is held still (whole-picture motion does worst at 24 h).
+                w = edge_weight(a6, g)
+                if w is not None:
+                    for a in AS:
+                        preds[f"edge{a}"] = blend(advect(base, a * fl[0] * L / 6, a * fl[1] * L / 6), base, w)
+                    if u_px is not None:
+                        preds["edgecur"] = blend(advect(base, 0.25 * u_px, 0.25 * v_px), advect(base, 0.1 * u_px, 0.1 * v_px), w)
         valid = np.isfinite(truth)
         for name, p_ in preds.items():
             bv = valid & np.isfinite(p_)
