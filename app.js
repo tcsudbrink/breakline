@@ -4435,7 +4435,8 @@ const SPECIES = {
   bonita: { label: 'Bonita (little tunny)', ocean: 'atl', inshore: true, bait: true, t: [62, 67, 84, 89], ft: [40, 300], like: { reef: 1, drop: 0.95, wreck: 0.9, rock: 0.85, shoal: 0.5, inlet: 0.4, jetty: 0.4, pier: 0.3, beach: 0.2, bridge: 0.1 } },
 };
 // v207: nearshore fish had a minimum depth but no maximum, so cobia could score best in 1,000 fathoms 74 miles out
-for (const [k, m] of Object.entries({ cobia: 30, spanish: 15, kingmack: 40, falsealb: 40, bonito: 40, amberjack: 60, seabass: 75 })) SPECIES[k].fmMax = m;
+// v425: yellowtail had the same gap and picked 767 fm off New Zealand (42 F bottom); Reef Life Survey puts them at 1-150 m (80 fm), fished on reefs and pinnacles
+for (const [k, m] of Object.entries({ cobia: 30, spanish: 15, kingmack: 40, falsealb: 40, bonito: 40, amberjack: 60, seabass: 75, yellowtail: 80 })) SPECIES[k].fmMax = m;
 for (const v of Object.values(SPECIES)) if (v.inshore) { v.fm = 0; v.w = { brk: 0.2, chl: 0.2, bot: 0.6, eddy: 0 }; }
 // v203: tp = the temp window in the tropical Eastern Pacific (Costa Rica, Panama, Guatemala, Mexico's Pacific side).
 // Yellowfin and wahoo there feed in 84-88°F surface water (the Mid-Atlantic rule of thumb tops out at 84), so from
