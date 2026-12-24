@@ -6887,7 +6887,9 @@ function tempSegs() {
 }
 function seesBottom(la, lo) {
   const B = S.data.bathy; if (!B) return false;
-  const c = la < 28.6 && la > 10 && lo > -80.3 && lo < -59, z = c ? -40 : -20, o = c ? 0.09 : 0.045;
+  // v432: the 40 m rule is for the clear water of the Bahamas, the Keys and the Caribbean; Florida's east coast from Miami north reads
+  // the usual 20 m (it blanked every green line inside ~10 nm from Jupiter to the Cape)
+  const fl = lo < -79.75 && la > 25.6, c = la < 28.6 && la > 10 && lo > -80.3 && lo < -59 && !fl, z = c ? -40 : -20, o = c ? 0.09 : 0.045;
   return [[0, 0], [o, 0], [-o, 0], [0, o], [0, -o], [o / 2, o / 2], [-o / 2, -o / 2], [o / 2, -o / 2], [-o / 2, o / 2]].some(([a, b]) => sample(B, la + a, lo + b) > z);
 }
 // v366 (Tyler: "is there anywhere else you could get the plankton lines from?"): Copernicus also has a 300 m map (Sentinel-3), but only
@@ -9189,19 +9191,23 @@ function openReading(latlng, title, pick, spot) {
       if (val('Depth') && (val('Water temp') || val('Hourly temp')) && Date.now() - t0 > 6000) clearInterval(iv);
     }, 500);
   }
-  // tide predictions at the nearest NOAA station (within 20 nm), added when they arrive
+  // v432 (Tyler: "can you put the current tide above hot spot score and then along with that, say when the tide ends"): the tide
+  // now and when it turns sit in their own line at the top, above the score, instead of a row at the bottom of the readings
+  const tideBox = document.createElement('div'); tideBox.className = 'pp-tide'; tideBox.hidden = true;
+  (el.querySelector('.pp-why') || el.querySelector('table')).before(tideBox);
   tstaReady.then(() => {
     const st = tideStationFor(lat, lng); if (!st) return null;
     return hiloFor(st.id).then((pts) => {
       if (!pts || !pop.isOpen()) return;
-      // stage now, when it last turned (if that was in the last 1.5 h), then only the turns still to come
-      const now = Date.now(), nx = pts.filter((x) => x.t > now).slice(0, 4);
-      if (!nx.length) return;
-      const cur = pts.findIndex((x) => x.t > now), prev = cur > 0 ? pts[cur - 1] : null;
-      const stage = prev ? `${prev.k === 'high' ? 'Falling' : 'Rising'} now${now - prev.t < 5400e3 ? ` (${prev.k} was ${hmT(prev.t)})` : ''}. Next: ` : 'Next: ';
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td>Tide</td><td>${stage}${nx.map((x) => `${x.k === 'high' ? 'High' : 'Low'} ${dayT(x.t)}${hmT(x.t)} (${x.ft.toFixed(1)} ft)`).join(' · ')}<br><small class="dim">Predicted at NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small></td>`;
-      el.querySelector('table').append(tr); growPop(pop);   // v147: late rows grow the popup in place, never pan the map
+      const now = Date.now(), cur = pts.findIndex((x) => x.t > now); if (cur < 0) return;
+      const prev = cur > 0 ? pts[cur - 1] : null, nx = pts[cur], after = pts[cur + 1], left = nx.t - now;
+      const dur = left < 3600e3 ? `${Math.max(1, Math.round(left / 60e3))} min` : `${Math.floor(left / 3600e3)} h ${Math.round((left % 3600e3) / 60e3)} min`;
+      const stage = prev ? (prev.k === 'high' ? 'Falling' : 'Rising') : (nx.k === 'high' ? 'Rising' : 'Falling');
+      const slack = left < 30 * 60e3 ? ' <span class="dim">(near slack)</span>' : '';
+      tideBox.innerHTML = `<b>Tide: ${stage}</b>${slack}, ends ${dayT(nx.t)}${hmT(nx.t)} at ${nx.k} (${(Math.abs(nx.ft) < 0.05 ? 0 : nx.ft).toFixed(1)} ft), in ${dur}.`
+        + `${after ? ` Then ${after.k === 'high' ? 'rising' : 'falling'} until ${after.k} ${dayT(after.t)}${hmT(after.t)}.` : ''}`
+        + `<br><small class="dim">NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small>`;
+      tideBox.hidden = false; growPop(pop);   // v147: late rows grow the popup in place, never pan the map
     });
   }).catch(() => {});
   el.addEventListener('click', (e) => {

@@ -520,6 +520,7 @@ body.gated #rail, body.gated #topLeft, body.gated #datebar { visibility: hidden;
 .pp-why { margin: 2px 0 8px; padding: 7px 9px; background: rgba(251,227,106,.08); border-left: 3px solid #fbe36a; border-radius: 4px; font-size: 0.75rem; line-height: 1.4; max-width: 300px; }
 .pp-why ul { margin: 4px 0 5px; padding-left: 16px; }
 .pp-why li { margin: 2px 0; }
+.pp-tide { margin: 2px 0 6px; padding: 6px 9px; background: rgba(90,200,250,.10); border-left: 3px solid #5ac8fa; border-radius: 4px; font-size: 0.75rem; line-height: 1.4; max-width: 300px; }
 #wList li i { color: var(--muted); font-style: normal; font-size: 0.6875rem; }
 
 .layer-info .li-more { margin: 10px 0 0; font-size: 0.75rem; }
