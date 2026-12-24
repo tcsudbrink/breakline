@@ -11,7 +11,8 @@ Runs on every push that touches `mobile/`, or by hand (Actions > mobile > Run wo
   (allow "install unknown apps" once). For Google Play add these repo secrets and it also builds a signed `.aab`:
   `ANDROID_KEYSTORE_B64` (base64 of a .jks upload key), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 - **iOS:** artifact `breakline-ios-simulator-app` (proves it compiles; runs in the Xcode simulator on a Mac).
-  A real-iPhone / TestFlight build needs an Apple Developer account ($99/yr) and signing secrets; not wired yet.
+  Job `ios-release`: signed App Store build uploaded to App Store Connect / TestFlight. Needs secrets APPLE_TEAM_ID,
+  APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, APPLE_API_KEY_P8 (App Store Connect API key, Admin). Build number = 100 + run number.
 
 ## Store checklist
 - Google Play Console ($25 one-time), app id `com.breaklinefishing.app`, privacy policy URL, data-safety form (location: on device only).
