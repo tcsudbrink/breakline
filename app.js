@@ -14130,7 +14130,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species); e.hidden = !C && !one;
       if (C || one) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>`; e.querySelector('button').onclick = moreFish; } }
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
-    $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('List & filters');
+    $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('Fish & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
     if (fishy && p && PN.fit) {
       PN.fit = false;
