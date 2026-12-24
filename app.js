@@ -1704,6 +1704,24 @@ const INSHORE_FISH = {
       bridge: 'Jig a small pompano jig on the bottom along the bridge and the channel edge on a moving tide, and work the shadow lines.',
       drop: 'Bounce a pompano jig down the channel edge on the incoming tide.', def: 'A pompano jig or a sand flea on a double-dropper rig, worked in the trough on the incoming tide.' },
   },
+  pompanoB: {
+    about: 'From a boat, pompano are found where moving water funnels food past sand and shell: the bars and channel edges in the passes and inlets, bridge and causeway pilings, the deep flats and potholes next to the passes, and the shoal edges in the sound. They bite best on a moving tide in clean green water, and they school, so where you catch one, stay on it. Permit share some of the same pass and channel spots.',
+    kind: { inlet: 'In the pass, pompano hold along the sandbars and the channel edges where the current sweeps food over the bottom; the incoming tide brings clean ocean water and the fish.',
+      shoal: 'Pompano work the edges of the bars and shoals and the cuts through them, where the current washes crabs and shrimp off the sand.',
+      bridge: 'Pompano school around bridge and causeway pilings, where the tide funnels through: work the up-current side on the incoming and the down-current side on the outgoing.',
+      drop: 'Pompano cruise the channel edges where the sand or shell drops into deeper water, and they hold at one depth, so work it deep to shallow.',
+      flat: 'Pompano feed on the deeper flats next to the passes (4-10 ft), over shell, sparse grass and sand holes, and skip in the wake of a passing boat.',
+      jetty: 'Off the jetty point, pompano feed in the current seams just off the rocks, not tight to them.',
+      wreck: 'In the northern Gulf, pompano hold on the up-current side of nearshore platforms in 20-45 ft in winter and spring.',
+      reef: 'Pompano use hard bottom and shell close to the passes, mostly in the cooler months.', rock: 'Pompano feed in the sandy wash around rocks and points where the current breaks.',
+      pier: 'Pompano feed along pier pilings in the trough.', beach: 'From a boat, cast parallel along the shoulder of the outer bar off the beach.' },
+    how: { inlet: 'Anchor or drift (a drift sock slows it) on the bar or channel edge on a moving tide, cast up-current, let a small pompano jig (Goofy-style, 1/4-1/2 oz, tipped with shrimp or a Fishbites strip) hit bottom and hop it back. Move until you find the school.',
+      bridge: 'Hold off the pilings and drop a lead-head pompano jig straight down beside them, then drift the channel along the bridge. Heavier jig as the current and depth go up.',
+      flat: 'Drift the deep flat on the strongest current, watch for pompano skipping in the wake, and cast a small jig into the nearest sand hole or gut.',
+      drop: 'Drift the edge and bounce a jig down it from deep to shallow; once you hit them, anchor and work that depth.',
+      wreck: 'Cast small jigs or shad rigs tipped with shrimp to the up-current corners of the platform in clean green water.',
+      def: 'Bounce a small pompano jig on the bottom on a moving tide in clean water, and keep moving until you hit the school.' },
+  },
   goggle: {
     about: 'Goggle eyes (bigeye scad) are the top kite and live bait off Southeast Florida. They come up off the reef at night and are caught on sabiki rigs over the reef edges, mostly from late fall to spring.',
     kind: { reef: 'Goggle eyes school over the reef edges and come up off the bottom at night to feed.',
@@ -1769,8 +1787,13 @@ function inshoreWhy(s, spk, i, say, tip) {
     if (s.clr === s.clr) say(s.clr < 4 ? 'You can see about <b>{n} ft</b> down (satellite): murky. Pompano find food by sight and feel, and dirty water slows them; look for the cleaner stretch.' : s.clr > 20 ? 'You can see about <b>{n} ft</b> down (satellite): very clear. Pompano get spooky; fish lighter leader, early and late, and a little deeper.' : 'You can see about <b>{n} ft</b> down (satellite): clean green water, what pompano like.', { n: Math.round(s.clr) });
     if (s.kt === s.kt) say(s.kt > 1.2 ? '<b>{n} kt</b> of current along the beach: strong. Use a heavier pyramid sinker to hold the trough.' : s.kt < 0.15 ? '<b>{n} kt</b> of current: barely moving. Some side current carries the scent and food along the trough.' : '<b>{n} kt</b> of current along the beach: enough to carry food down the trough without dragging your bait.', { n: s.kt.toFixed(1) });
   }
+  if (sp.clean) {   // v429: pompano from a boat
+    if (s.clr === s.clr) say(s.clr < 4 ? 'You can see about <b>{n} ft</b> down (satellite): murky. Pompano find food by sight and feel; look for the cleaner water, often on the incoming tide.' : s.clr > 20 ? 'You can see about <b>{n} ft</b> down (satellite): very clear. Pompano get spooky; fish lighter leader and the deeper edge.' : 'You can see about <b>{n} ft</b> down (satellite): clean green water, what pompano like.', { n: Math.round(s.clr) });
+    if (s.kt === s.kt) say(s.kt > 1.2 ? '<b>{n} kt</b> of current: strong. Use a heavier jig to stay on the bottom.' : s.kt < 0.15 ? '<b>{n} kt</b> of current: barely moving. The bite picks up when the tide starts to run.' : '<b>{n} kt</b> of current: moving, which is when pompano feed.', { n: s.kt.toFixed(1) });
+  }
   if (F?.about) say(F.about);
   say(sp.surf ? 'Pompano spots are ranked on the water temperature, the surf, the water clarity and the current along the beach, plus the kind of spot. The best tide is in the Where to fish list.'
+    : sp.clean ? 'Boat pompano spots are ranked on the kind of spot, the depth, the water temperature, the water clarity and the current. The best tide is in the Where to fish list.'
     : sp.bait ? 'Bait spots are ranked on how much {f} use this kind of spot, the depth and the water temperature. The tides and best times are in the Where to fish list.'
     : 'Inshore spots are ranked on the kind of spot for {f}, the depth and the water temperature. The best tide for this one is in the Where to fish list.');
   tip(F?.how[k] || F?.how.def || 'Fish the edges on a moving tide.');
@@ -2088,6 +2111,11 @@ function inshoreSpots(sp) {
       sf = inside ? (0.35 + 0.65 * (0.55 * clearFit(clr) + 0.45 * curFit(kt))) * (inNm <= 1.5 ? 1 : inNm <= 8 ? 1 - 0.2 * (inNm - 1.5) / 6.5 : 0.75)
         : 0.35 + 0.65 * (0.4 * waveFit(wh) + 0.35 * clearFit(clr) + 0.25 * curFit(kt));
     }
+    if (sp.clean) {   // v429: pompano from a boat: clean water and a moving tide, no surf
+      clr = nearVal(S.data.fx_clr, c.lat, c.lon);
+      const cu = curAt(c.lat, c.lon); kt = cu ? Math.hypot(cu[0], cu[1]) * 1.94384 : NaN;
+      sf = 0.4 + 0.6 * (0.55 * clearFit(clr) + 0.45 * curFit(kt));
+    }
     const sc = Math.round(100 * tf * like * (0.4 + 0.6 * df) * sf);
     if (sc < 15) continue;
     const why = [], bt = bottomAt(c);
@@ -2102,6 +2130,7 @@ function inshoreSpots(sp) {
       if (inside) { const m = inNm <= 1.5 ? 1 : inNm <= 8 ? 1 - 0.2 * (inNm - 1.5) / 6.5 : 0.75, a = A2 - A2 * 0.65 * 0.55 * (1 - cf), b2 = a - A2 * 0.65 * 0.45 * (1 - uf); stp.push(['clr', a], ['cur', b2], ['mouth', b2 * m]); }
       else { const a = A2 - A2 * 0.65 * 0.4 * (1 - waveFit(wh)), b2 = a - A2 * 0.65 * 0.35 * (1 - cf); stp.push(['surf', a], ['clr', b2], ['cur', b2 - A2 * 0.65 * 0.25 * (1 - uf)]); }
     }
+    if (sp.clean) { const cf = clearFit(clr), uf = curFit(kt), a = A2 - A2 * 0.6 * 0.55 * (1 - cf); stp.push(['clr', a], ['cur', a - A2 * 0.6 * 0.45 * (1 - uf)]); }
     const nmF = tx(sp.label).replace(/ \(.*\)$/, '').toLowerCase(), [fa, fb] = sp.ft;
     txt.kind = `${c.name ? `${c.name}: ` : ''}${tx(INSHORE_LBL[c.kind]).toLowerCase()}. ${tx((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''))}.${c.moved ? ` ${tx('The pin is moved {n} nm off the charted spot, onto the water you fish.', { n: c.moved.toFixed(1) })}` : ''}`;
     txt.depth = c.kind === 'beach' ? tx('Fished from the sand, into the trough.') : ft === ft ? tx(df >= 1 ? '{n} ft: right in the {a}-{b} ft {f} use.' : '{n} ft: outside the {a}-{b} ft {f} use, so points come off.', { n: Math.round(ft), a: fa, b: fb, f: nmF }) : tx('No charted depth right here.');
@@ -2113,6 +2142,10 @@ function inshoreSpots(sp) {
       txt.cur = kt === kt ? tx(kt > 1.2 ? '{k} kt of current: strong, so points come off.' : '{k} kt of current: enough to move food along.', { k: kt.toFixed(1) }) : tx('No current reading here.');
       if (inside) txt.mouth = inNm <= 1.5 ? tx('Near the inlet mouth, where the incoming tide brings in clean ocean water and the fish.') : tx('{n} nm from the inlet, so a few points come off: the best of it is nearer the mouth. Fish a moving tide.', { n: inNm.toFixed(1) });
     }
+    if (sp.clean) {
+      txt.clr = clr === clr ? tx(clr < 4 ? 'You can see about {n} ft down: murky, so points come off.' : clr > 20 ? 'You can see about {n} ft down: very clear, which can make them shy.' : 'You can see about {n} ft down: clean green water, what they like.', { n: Math.round(clr) }) : tx('No clarity reading here (clouds).');
+      txt.cur = kt === kt ? tx(kt > 1.2 ? '{k} kt of current: strong, so points come off.' : kt < 0.15 ? '{k} kt of current: barely moving, and pompano bite when it moves.' : '{k} kt of current: enough to move food along.', { k: kt.toFixed(1) }) : tx('No current reading here.');
+    }
     const dIns = { ins: true, steps: stp, txt };
     if (c.kind === 'drop') { if (c.bot - c.top < 3) continue; why.push(`${Math.round(c.top)} → ${Math.round(c.bot)} ft`); } else if (ft === ft && c.kind !== 'beach') why.push(`${Math.round(ft)} ft`);
     if (surf) {
@@ -2121,6 +2154,7 @@ function inshoreSpots(sp) {
       if (clr === clr) why.push(`clarity ${Math.round(clr)} ft${clr < 4 ? ' (murky)' : clr > 20 ? ' (very clear)' : ' (clean)'}`);
       if (kt === kt) why.push(`${kt.toFixed(1)} kt current${kt > 1.2 ? ' (strong)' : ''}`);
     }
+    if (sp.clean) { if (clr === clr) why.push(`clarity ${Math.round(clr)} ft${clr < 4 ? ' (murky)' : clr > 20 ? ' (very clear)' : ' (clean)'}`); if (kt === kt) why.push(`${kt.toFixed(1)} kt current${kt > 1.2 ? ' (strong)' : kt < 0.15 ? ' (slack)' : ''}`); }
     if (t === t) why.push(`${t.toFixed(1)}°F${tf >= 1 ? '' : tf > 0 ? ` (${sp.t[1]}-${sp.t[2]}° is best)` : ' (outside their range)'}`);
     if (tb === tb) why.push(`${tb.toFixed(0)}°F on the bottom nearby (model)`);
     why.push((INSHORE_FISH[spK]?.kind[c.kind] || INSHORE_WHY[c.kind]).split('. ')[0].replace(/\.$/, ''));   // v322: this fish's reason, not the spot's
@@ -4424,6 +4458,13 @@ const SPECIES = {
   // clear the water is and how hard the current runs along the beach. Windows are anglers' and agency rules of thumb (FWC, Florida
   // Sportsman, NC Sea Grant): active about 66-80 F, gone south below about 60; 1-3 ft of surf and clean green water fish best.
   pompano: { label: 'Pompano (surf)', ocean: 'atl', inshore: true, surf: true, region: 'pmp', t: [60, 66, 80, 88], ft: [1, 12], like: { beach: 1, flat: 0.85, shoal: 0.75, pier: 0.75, jetty: 0.65, inlet: 0.6, bridge: 0.6, drop: 0.5, rock: 0.35, reef: 0.3 } },   // v384 (Tyler): inside the inlet too: the flats by the channel, bridges, channel edges (Sport Fishing, Florida Sportsman, Treasure Coast reports)
+  // v429 (Tyler: "we have the surf pompano but there should be other areas to catch pompano on flats ... locations to find pompano via
+  // boat not just in the surf or on the shore"): the same fish, fished from a boat. Ranks the passes and inlet bars, bridges and
+  // causeways, channel and shoal edges, deep flats (4-10 ft) next to passes, jetty points and nearshore platforms, on the water temp,
+  // the depth, the water clarity and the current (they bite when it moves, in clean green water). Windows from Sport Fishing,
+  // Florida Sportsman, Salt Water Sportsman, Game & Fish, Great Days Outdoors (Perdido Pass), Coastal Angler (Tampa Bay), Louisiana
+  // Sportsman (platforms), FWC: best 65-78 F, they leave below about 63-64 F; 4-10 ft on the flats, 6-15 ft in the passes, rigs 20-45 ft.
+  pompanoB: { label: 'Pompano (boat)', ocean: 'atl', inshore: true, clean: true, region: 'pmp', t: [61, 65, 79, 86], ft: [3, 30], like: { inlet: 1, shoal: 1, bridge: 0.95, drop: 0.9, flat: 0.85, jetty: 0.8, wreck: 0.35, reef: 0.4, rock: 0.45, pier: 0.35, beach: 0.25 } },
   // v379 (Steve: "a bait feature on where all the different offshore bait types should be most likely to be found ... Goggle Eye,
   // Threadfin, Greenies, Pilchards, Blue Runners, Bonita"): bait is ranked like an inshore fish, over the structure on screen
   // (reefs, wrecks, rigs, inlets, piers, bars and beaches), on the water temp, the depth and how much each bait uses that kind of spot.
@@ -5844,6 +5885,7 @@ function tidePlan(kind, sp, ft) {
   if (flats && (sp === 'reddrum' || sp === 'blackdrum' || sp === 'trout')) return { want: 'rising', why: 'rising water pushes fish up onto the flat and the oyster edges' };
   if (kind === 'drop') return { want: 'falling', why: 'falling water pulls bait off the shallows and over the edge' };
   if (kind === 'reef' && ft > 10) return { want: 'moving', why: 'either direction; the reef holds fish best when it runs, and slack is slow' };
+  if (sp === 'pompanoB') return kind === 'bridge' || kind === 'drop' || kind === 'wreck' ? { want: 'moving', why: 'pompano feed when the current runs past the pilings and down the edge; slack is slow' } : { want: 'rising', why: 'the incoming brings clean ocean water and the pompano in through the pass and onto the bars and flats' };
   if (sp === 'pompano') return { want: 'rising', why: 'the incoming fills the trough and brings pompano up the beach to feed' };
   if (SPECIES[sp]?.bait) return { want: 'moving', why: 'bait schools bunch up and feed when the tide runs; slack is slow' };
   if (sp === 'tarpon' || sp === 'snook') return { want: 'falling', why: 'the outgoing pulls bait out through the pass and past the structure' };
@@ -6098,7 +6140,7 @@ function renderSpots() {
   for (const id of ['maxRun', 'depMin']) $(id).closest('.row2').hidden = ins;
   document.querySelector('#fishPanel .hint.long').hidden = ins;
   if (ins) {
-    $('fishBasis').textContent = SPECIES[S.species].surf ? `Pompano picks: the ocean beaches, piers, bars and jetties on screen, scored on the water temp, the surf (wave forecast), the water clarity (satellite) and the current along the beach. Each pick lists the tides at the nearest NOAA station; the incoming fishes best.` : SPECIES[S.species].bait ? `Bait spots: reefs, wrecks, rigs, inlets, piers, bars${SPECIES[S.species].like.beach >= 0.5 ? ' and beaches' : ''} on screen, scored on how much ${SPECIES[S.species].label.toLowerCase()} use each kind of spot, the depth and the water temp. Each pick lists the tides and the wind. Bait moves fast: check the sounder and look for birds and flipping bait.` : `Inshore picks: the structure itself${map.getZoom() >= 10 ? ' (jetty tips, bridge spans, dock ends and rip rap from NOAA\'s charts)' : ''}, plus reefs, shoals${map.getZoom() >= 12 ? ' and drop-offs (NOAA high-res bottom)' : ''} on screen, scored on water temp and depth for ${SPECIES[S.species].label.toLowerCase()}.${map.getZoom() < 12 ? ' Zoom in closer to add drop-offs.' : ''} Each pick lists the tides at the nearest NOAA station and when to fish them, the solunar periods (★ = lines up with that tide), and the wind.`;
+    $('fishBasis').textContent = SPECIES[S.species].clean ? `Boat pompano picks: the passes and inlet bars, bridges and causeways, channel and shoal edges, deep flats next to the passes, jetty points${map.getZoom() >= 10 ? '' : ' (zoom in closer for the flats)'} and nearshore platforms on screen, scored on the water temp, the depth, the water clarity (satellite) and the current. Each pick lists the tides at the nearest NOAA station; fish a moving tide in clean water.` : SPECIES[S.species].surf ? `Pompano picks: the ocean beaches, piers, bars and jetties on screen, scored on the water temp, the surf (wave forecast), the water clarity (satellite) and the current along the beach. Each pick lists the tides at the nearest NOAA station; the incoming fishes best.` : SPECIES[S.species].bait ? `Bait spots: reefs, wrecks, rigs, inlets, piers, bars${SPECIES[S.species].like.beach >= 0.5 ? ' and beaches' : ''} on screen, scored on how much ${SPECIES[S.species].label.toLowerCase()} use each kind of spot, the depth and the water temp. Each pick lists the tides and the wind. Bait moves fast: check the sounder and look for birds and flipping bait.` : `Inshore picks: the structure itself${map.getZoom() >= 10 ? ' (jetty tips, bridge spans, dock ends and rip rap from NOAA\'s charts)' : ''}, plus reefs, shoals${map.getZoom() >= 12 ? ' and drop-offs (NOAA high-res bottom)' : ''} on screen, scored on water temp and depth for ${SPECIES[S.species].label.toLowerCase()}.${map.getZoom() < 12 ? ' Zoom in closer to add drop-offs.' : ''} Each pick lists the tides at the nearest NOAA station and when to fish them, the solunar periods (★ = lines up with that tide), and the wind.`;
   } else $('fishBasis').textContent = (learned(S.species) ? `Tuned to your ${learned(S.species).n} logged catches. ` : '') + (fi ? (SPECIES[S.species]?.surfW === 0 ? `${fi.bot ? 'Bottom temp from the ocean model.' : 'Bottom temp not loaded, so this is the wall and depth only.'} ${fi.cur ? `Current over ${SPECIES[S.species].curOk} kt counts against a spot.` : ''}` : `Water temp: hourly GOES${fi.hour ? ` (${niceHour(fi.hour)})` : ''} for ${fi.hourlyPct}% of the area, daily cloud-free for the rest. ${fi.cur ? (SPECIES[S.species]?.curOk ? `Current over ${SPECIES[S.species].curOk} kt counts against a spot.` : 'Strong current (over ~1.2 kt) counts against a spot.') : 'Currents not loaded.'}`) : '');
   PN_HOOK.paint?.();
   el.querySelectorAll('li[data-i]').forEach((li) => { li.onclick = () => { const s = S.fishSpots[+li.dataset.i]; if (innerWidth <= 1024) { setFishCollapsed(true); PN_HOOK.go?.(+li.dataset.i, true); return; } map.setView([s.lat, s.lon], Math.max(map.getZoom(), SPECIES[S.species]?.inshore ? 13 : 9)); openPick({ lat: s.lat, lon: s.lon, ...hotWhy(s, +li.dataset.i) }); }; });
@@ -10313,7 +10355,7 @@ if (SB_URL && SB_KEY) {
     if (!confirm('Sign out of Breakline on this device?')) return;
     // scope 'local' (UAT R7): supabase-js's default is 'global', which ends this account's session on EVERY device,
     // so signing out on one phone (or a tester switching accounts) logged out every other browser too.
-    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); localStorage.removeItem('bl-ask-chat'); paintAcct();
+    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); localStorage.removeItem('bl-ask-chat'); localStorage.removeItem('bl-ask-chats'); paintAcct();
   };
   $('acctSyncNow').onclick = () => syncAll();
   // Permanently delete the account (cancels any subscription first): required by the App Store
@@ -11268,7 +11310,7 @@ const FISH_OF = { yellowfin: 'tuna', bigeye: 'tuna', bluefin: 'tuna', blackfin: 
   mahi: 'mahi', dorado: 'mahi', wahoo: 'slim', kingmack: 'slim', spanish: 'slim', cobia: 'jack', amberjack: 'jack', yellowtail: 'jack', mako: 'shark',
   snapper: 'bottom', gag: 'bottom', redgrouper: 'bottom', trigger: 'bottom', mangrove: 'bottom', mutton: 'bottom', seabass: 'bottom', cod: 'bottom', haddock: 'bottom', pollock: 'bottom',
   blueline: 'bottom', golden: 'bottom', flounder: 'flat', striper: 'fish', reddrum: 'fish', blackdrum: 'fish', trout: 'slim', snook: 'slim', tarpon: 'jack',
-  pompano: 'jack', goggle: 'fish', threadfin: 'slim', greenie: 'slim', pilchard: 'slim', runner: 'jack', bonita: 'tuna' };
+  pompano: 'jack', pompanoB: 'jack', goggle: 'fish', threadfin: 'slim', greenie: 'slim', pilchard: 'slim', runner: 'jack', bonita: 'tuna' };
 const EYE = { tuna: 23.6, marlin: 23.4, sail: 23.4, sword: 22.8, mahi: 24.6, slim: 27, jack: 25, shark: 27, bottom: 23.8, flat: 24.6, fish: 24.6 };
 // one color per family so they tell apart at chart size: tuna gold, billfish blue, mahi green, mackerel/jacks silver, bottom fish red
 const FISH_COL = { tuna: '#ffd23f', marlin: '#4fc3ff', sail: '#4fc3ff', sword: '#8fa8ff', mahi: '#7fe05a', slim: '#d5e0ea', jack: '#d5e0ea', shark: '#a9b6c3', bottom: '#ff8a65', flat: '#e6c48a', fish: '#e6c48a' };
@@ -11276,7 +11318,7 @@ const FISH_COL = { tuna: '#ffd23f', marlin: '#4fc3ff', sail: '#4fc3ff', sword: '
 // pictures of the real fish (USFWS Duane Raver paintings, FDA Regulatory Fish Encyclopedia photos, NOAA and old public-domain
 // plates, via Wikimedia Commons; sources in img/fish/CREDITS.json), cut out and shrunk to 96x48. Species without one keep the shape.
 const FISH_PIC = new Set('amberjack bigeye black blackdrum blackfin blue blueline cobia cod falsealb flounder gag goggle golden haddock kingmack mahi mako mangrove mutton pilchard pollock pompano reddrum redgrouper runner sailA seabass snapper sheepshead snook spanish spear striper sword tarpon threadfin trigger trout wahoo white yellowfin yellowtail'.split(' '));
-const FISH_PIC_AS = { blueP: 'blue', sailP: 'sailA', dorado: 'mahi', bonita: 'falsealb', swordD: 'sword', swordN: 'sword' };
+const FISH_PIC_AS = { pompanoB: 'pompano', blueP: 'blue', sailP: 'sailA', dorado: 'mahi', bonita: 'falsealb', swordD: 'sword', swordN: 'sword' };
 // v416 (Tyler: "update my sheepshead picture and black drum picture"): a fish logged with "Other…" is saved as the name typed
 // ("Sheepshead", "black drum", "Redfish"), so typed names find their picture too
 const FISH_PIC_NAME = { sheepshead: 'sheepshead', sheephead: 'sheepshead', convictfish: 'sheepshead', blackdrum: 'blackdrum', drum: 'blackdrum', reddrum: 'reddrum',
@@ -13040,28 +13082,61 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   const dropChips = () => log.querySelectorAll('.ask-chips:not(.ask-spots)').forEach((x) => x.remove());
   // v428 (Tyler: "You should allow me to see my earlier ai message in there"): the chat lived only in memory, so leaving the app
-  // (WhatsApp, the camera) or reloading wiped it. It's now kept on this device for 30 days, per signed-in account, spot buttons
-  // included, and picks up where it left off (the assistant remembers it too). New chat clears it.
-  const CHAT_KEY = 'bl-ask-chat', CHAT_DAYS = 30;
+  // (WhatsApp, the camera) or reloading wiped it. v429 (Tyler: "you should be able to see your history of conversation with the ai"):
+  // every chat is kept on this device, per signed-in account (up to 30, 90 days), spot buttons included. The last one reopens where
+  // it left off (the assistant remembers it too); New chat starts another and the old one stays under History.
+  const CHATS_KEY = 'bl-ask-chats', CHAT_MAX = 30, CHAT_DAYS = 90;
+  const chatId = () => (ASK.id = ASK.id || `c${Date.now().toString(36)}`);
+  function chatsLoad() {
+    let r = null; try { r = JSON.parse(localStorage.getItem(CHATS_KEY) || 'null'); } catch (e) { /* bad copy */ }
+    const uid = ACCT.user?.id; if (!uid) return [];
+    let list = r && r.uid === uid && Array.isArray(r.list) ? r.list : [];
+    try { const old = JSON.parse(localStorage.getItem('bl-ask-chat') || 'null'); if (old?.uid === uid && old.html) list = [{ id: `c${old.t.toString(36)}`, title: '', ...old }, ...list]; localStorage.removeItem('bl-ask-chat'); } catch (e) { /* none */ }
+    return list.filter((c) => Date.now() - c.t < CHAT_DAYS * 864e5);
+  }
+  function chatsStore(list) {
+    const uid = ACCT.user?.id; if (!uid) return;
+    // the oldest chats give up the assistant's memory first (they still show), then go, until it fits
+    for (let keep = list.length, mem = list.length; keep > 0;) {
+      const out = list.slice(0, keep).map((c, i) => (i < mem ? c : { ...c, msgs: [] }));
+      try { localStorage.setItem(CHATS_KEY, JSON.stringify({ uid, list: out })); return; } catch (e) { if (mem > 1) mem = Math.floor(mem / 2); else keep--; }
+    }
+  }
   function chatSave() {
-    const uid = ACCT.user?.id; if (!uid || !log.querySelector('.ask-msg.me')) return;
+    if (!ACCT.user?.id || !log.querySelector('.ask-msg.me')) return;
     const spots = [...log.querySelectorAll('.ask-spots')].map((el) => (el.spots || []).map((x) => { let o = null; try { o = x.open?.() || null; } catch (e) { /* no readout */ }
       const { open: _o, ...rest } = x; return { ...rest, o }; }));
     const html = log.innerHTML.replace(/<div class="ask-step">[\s\S]*?<\/div>/g, '');
-    const rec = { uid, t: Date.now(), html, spots, notes: ASK.notes, msgs: ASK.msgs };
-    try { localStorage.setItem(CHAT_KEY, JSON.stringify(rec)); }
-    catch (e) { try { localStorage.setItem(CHAT_KEY, JSON.stringify({ ...rec, msgs: [] })); } catch (e2) { /* storage full: keep it in memory only */ } }
+    const title = (log.querySelector('.ask-msg.me')?.textContent || '').trim().slice(0, 90);
+    const rec = { id: chatId(), t: Date.now(), title, html, spots, notes: ASK.notes, msgs: ASK.msgs };
+    chatsStore([rec, ...chatsLoad().filter((c) => c.id !== rec.id)].slice(0, CHAT_MAX));
   }
-  function chatRestore() {
-    let r = null; try { r = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) { /* bad copy */ }
-    if (!r || r.uid !== ACCT.user?.id || Date.now() - r.t > CHAT_DAYS * 864e5 || !r.html) return false;
-    log.innerHTML = r.html; ASK.msgs = Array.isArray(r.msgs) ? r.msgs : []; if (ASK.msgs.length) ASK.notes = r.notes; ASK.guide = null;
+  function chatShow(c) {
+    log.innerHTML = c.html; ASK.id = c.id; ASK.msgs = Array.isArray(c.msgs) ? c.msgs : []; ASK.notes = ASK.msgs.length ? c.notes : undefined; ASK.guide = null; ASK.turn = [];
     log.querySelectorAll('.ask-chips:not(.ask-spots)').forEach((x) => x.remove());
-    [...log.querySelectorAll('.ask-spots')].forEach((el, i) => { el.spots = (r.spots?.[i] || []).map(({ o, ...x }) => ({ ...x, open: () => o })); });
+    [...log.querySelectorAll('.ask-spots')].forEach((el, i) => { el.spots = (c.spots?.[i] || []).map(({ o, ...x }) => ({ ...x, open: () => o })); });
+    if (!ASK.msgs.length) add('ask-msg bot', sx(tx('This is an older chat, so I no longer have the details of it. Ask again and I will look at the water fresh.')));
     input.placeholder = tx('Ask about the water, a spot or a trip…'); log.scrollTop = log.scrollHeight;
-    return true;
   }
-  const chatClear = () => { try { localStorage.removeItem(CHAT_KEY); } catch (e) { /* nothing kept */ } };
+  function chatRestore() { const c = chatsLoad()[0]; if (!c || Date.now() - c.t > 30 * 864e5 || !c.html) return false; chatShow(c); return true; }
+  const chatClear = () => { ASK.id = null; };
+  const ago = (t) => { const d = new Date(t), today = new Date(); return d.toDateString() === today.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) }); };
+  function chatHistory() {
+    if (ASK.busy) return;
+    chatSave(); const list = chatsLoad();
+    ASK.guide = null; log.innerHTML = '';
+    const d = document.createElement('div'); d.className = 'ask-hist';
+    d.innerHTML = `<div class="ask-msg bot">${sx(tx(list.length ? 'Your chats on this device. Tap one to open it.' : 'No saved chats yet. Ask something and it will be kept here.'))}</div>`
+      + list.map((c) => `<div class="ask-hrow" data-id="${sx(c.id)}"><button type="button" class="ask-hopen"><b>${sx(c.title || tx('Chat'))}</b><small>${sx(ago(c.t))}</small></button><button type="button" class="ask-hdel" aria-label="${sx(tx('Delete this chat'))}">&times;</button></div>`).join('');
+    log.append(d); log.scrollTop = 0;
+  }
+  log.addEventListener('click', (e) => {
+    const row = e.target.closest('.ask-hrow'); if (!row) return;
+    e.stopPropagation();
+    const list = chatsLoad(), c = list.find((x) => x.id === row.dataset.id);
+    if (e.target.closest('.ask-hdel')) { chatsStore(list.filter((x) => x.id !== row.dataset.id)); if (ASK.id === row.dataset.id) { ASK.id = null; ASK.msgs = []; } row.remove(); return; }
+    if (c) chatShow(c);
+  }, true);
   const botAsk = (txt, chips) => { add('ask-msg bot', sx(txt)); add('ask-chips', chips); };
   function gFish(k) {
     const l = fishList().find((x) => x[0] === k)?.[1]; if (!l) return;
@@ -13113,7 +13188,8 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     else if (/\d|sun|mon|tue|wed|thu|fri|sat|week|lun|mar|mie|jue|vie|sab|dom|seg|ter|qua|qui|sex|semana/.test(w)) gDay(null, q.trim()); else return false;
     return true;
   }
-  $('askNew').onclick = () => { if (ASK.busy) return; chatClear(); ASK.msgs = []; ASK.turn = []; PN.clearAsk(); PN.paint(); hello(); };
+  $('askHist').onclick = chatHistory;
+  $('askNew').onclick = () => { if (ASK.busy) return; chatSave(); chatClear(); ASK.msgs = []; ASK.turn = []; PN.clearAsk(); PN.paint(); hello(); };
   // a spot from an answer: show it on the chart (on a phone the chat steps aside; Back to chat brings it back)
   function jump(list, i) {
     PN.setAsk(list, i);
@@ -13216,7 +13292,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   $('askForm').addEventListener('submit', (e) => { e.preventDefault(); if (!ASK.busy && guided(input.value)) { input.value = ''; return; } ask(input.value); });
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, chatSave, chatRestore, as(u) { ACCT.user = u; }, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, chatSave, chatRestore, chatHistory, chatsLoad, as(u) { ACCT.user = u; }, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
 })();
 // ---------- Outlook (v99): inlet go/no-go, best times to cross the inlet, a score for each fishing day, your fish
 // patterns, and the good-day alert + daily/weekly/monthly/quarterly report settings. Scoring lives in outlook.js,

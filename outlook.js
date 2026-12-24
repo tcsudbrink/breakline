@@ -636,6 +636,8 @@
     ['striper', 41.2, 47.5, -71.2, -60.0, [5, 11]],    // New England: spring arrival, fall run gone by late November
     ['pompano', 36.5, 38.6, -77.5, -74.5, [6, 10]],    // v379: Virginia Beach and the Eastern Shore surf, summer into fall
     ['pompano', 33.8, 36.5, -79.0, -74.5, [4, 11]],    // the Outer Banks and NC beaches, spring to late fall; Florida all year (peak winter-spring)
+    ['pompanoB', 36.5, 38.6, -77.5, -74.5, [6, 10]],   // v429: pompano from a boat, same seasons
+    ['pompanoB', 33.8, 36.5, -79.0, -74.5, [4, 11]],
   ];
   function offSeason(k, la, lo, ymd) {
     const box = INSEASON.find(([f, s, n, w, e]) => f === k && la >= s && la < n && lo >= w && lo < e);
