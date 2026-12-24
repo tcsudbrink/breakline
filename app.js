@@ -5879,6 +5879,65 @@ function hiloFor(id) {
 }
 const hmT = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const dayT = (t) => { const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? '' : d.toLocaleDateString('en-US', { weekday: 'short' }) + ' '; };
+// v434: a day's tide curve, drawn from NOAA's highs and lows (cosine between turns, the way NOAA's own plots read), with
+// night shaded, a "now" line and each turn labeled. Arrows step through the ~8 days NOAA gave; no extra NOAA calls.
+function tideLevel(pts, t) {
+  const i = pts.findIndex((x) => x.t > t); if (i <= 0) return null;
+  const a = pts[i - 1], b = pts[i], f = (t - a.t) / (b.t - a.t);
+  return a.ft + (b.ft - a.ft) * (1 - Math.cos(Math.PI * f)) / 2;
+}
+function openTideChart(st, pts, lat, lon) {
+  document.getElementById('tideSheet')?.remove();
+  const wrap = document.createElement('div'); wrap.id = 'tideSheet'; wrap.className = 'tide-sheet';
+  wrap.innerHTML = '<div class="tide-card" role="dialog" aria-label="Tide chart"><div class="tide-head"><button class="tide-nav" data-d="-1" aria-label="Previous day">&#8249;</button>'
+    + '<div class="tide-title"></div><button class="tide-nav" data-d="1" aria-label="Next day">&#8250;</button><button class="tide-x" aria-label="Close">&times;</button></div>'
+    + '<div class="tide-plot"></div><div class="tide-list"></div>'
+    + `<small class="dim">NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away. Predicted, feet above MLLW. Shaded = night.</small></div>`;
+  document.body.appendChild(wrap);
+  const m0 = new Date(); m0.setHours(0, 0, 0, 0);
+  const first = pts[0].t, last = pts[pts.length - 1].t;
+  let day = 0;
+  const draw = () => {
+    const t0 = new Date(m0); t0.setDate(t0.getDate() + day); const a = +t0, t1 = new Date(t0); t1.setDate(t1.getDate() + 1); const b = +t1;
+    wrap.querySelector('.tide-title').innerHTML = `<b>${day === 0 ? 'Today' : day === 1 ? 'Tomorrow' : t0.toLocaleDateString('en-US', { weekday: 'long' })}</b> <span class="dim">${t0.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
+    wrap.querySelector('[data-d="-1"]').disabled = a - 864e5 < first - 12 * 3600e3 || day <= 0;
+    wrap.querySelector('[data-d="1"]').disabled = b + 864e5 > last + 6 * 3600e3;
+    const W = 340, H = 170, L = 30, R = 8, T = 14, B = 22, n = 145, xs = [];
+    for (let k = 0; k < n; k++) { const t = a + (b - a) * k / (n - 1), v = tideLevel(pts, t); if (v != null) xs.push([t, v]); }
+    const turns = pts.filter((x) => x.t >= a && x.t <= b);
+    const vals = xs.map((x) => x[1]).concat(turns.map((x) => x.ft));
+    if (!vals.length) { wrap.querySelector('.tide-plot').innerHTML = '<p class="dim">No tide data for this day.</p>'; wrap.querySelector('.tide-list').innerHTML = ''; return; }
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max(0.3, (hi - lo) * 0.12); lo = Math.floor((lo - pad) * 2) / 2; hi = Math.ceil((hi + pad) * 2) / 2;
+    const X = (t) => L + (t - a) / (b - a) * (W - L - R), Y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+    let night = '';
+    try {
+      const ev = Solunar.summary(a, lat, lon, []).events, rise = ev.find((x) => x.k === 'sunrise')?.t, set = ev.find((x) => x.k === 'sunset')?.t;
+      if (rise > a && rise < b) night += `<rect x="${L}" y="${T}" width="${X(rise) - L}" height="${H - T - B}" class="tc-night"/>`;
+      if (set > a && set < b) night += `<rect x="${X(set)}" y="${T}" width="${W - R - X(set)}" height="${H - T - B}" class="tc-night"/>`;
+    } catch (_) { /* no sun times: no shading */ }
+    let grid = '';
+    const step = hi - lo > 6 ? 2 : 1;
+    for (let v = Math.ceil(lo); v <= hi; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="tc-grid"/><text x="${L - 4}" y="${Y(v) + 3}" class="tc-ax" text-anchor="end">${v}</text>`;
+    for (let h = 0; h <= 24; h += 6) { const t = a + h * 3600e3, x = X(t); grid += `<text x="${x}" y="${H - 6}" class="tc-ax" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}">${h === 0 || h === 24 ? '12a' : h === 12 ? '12p' : h < 12 ? h + 'a' : (h - 12) + 'p'}</text>`; }
+    const line = xs.map((p, k) => `${k ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+    const area = xs.length ? `${line}L${X(xs[xs.length - 1][0]).toFixed(1)},${H - B}L${X(xs[0][0]).toFixed(1)},${H - B}Z` : '';
+    let marks = '';
+    for (const p of turns) {
+      const x = X(p.t), y = Y(p.ft), up = p.k === 'high', anc = x < L + 30 ? 'start' : x > W - R - 30 ? 'end' : 'middle';
+      marks += `<circle cx="${x}" cy="${y}" r="3.5" class="tc-dot"/><text x="${x}" y="${up ? y - 7 : y + 13}" class="tc-lab" text-anchor="${anc}">${hmT(p.t).replace(' ', '').toLowerCase()} ${(Math.abs(p.ft) < 0.05 ? 0 : p.ft).toFixed(1)}</text>`;
+    }
+    const now = Date.now();
+    if (now > a && now < b) { const v = tideLevel(pts, now), x = X(now); marks += `<line x1="${x}" x2="${x}" y1="${T}" y2="${H - B}" class="tc-now"/>` + (v != null ? `<circle cx="${x}" cy="${Y(v)}" r="5" class="tc-nowdot"/>` : ''); }
+    wrap.querySelector('.tide-plot').innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" class="tc-svg">${night}${grid}<path d="${area}" class="tc-area"/><path d="${line}" class="tc-line"/>${marks}</svg>`;
+    wrap.querySelector('.tide-list').innerHTML = turns.map((p) => `<span><b>${p.k === 'high' ? 'High' : 'Low'}</b> ${hmT(p.t)}, ${(Math.abs(p.ft) < 0.05 ? 0 : p.ft).toFixed(1)} ft</span>`).join('');
+  };
+  wrap.addEventListener('click', (e) => {
+    const nav = e.target.closest('.tide-nav'); if (nav) { if (!nav.disabled) { day += +nav.dataset.d; draw(); } return; }
+    if (e.target === wrap || e.target.closest('.tide-x')) wrap.remove();
+  });
+  const esc2 = (e) => { if (e.key === 'Escape') { wrap.remove(); removeEventListener('keydown', esc2); } }; addEventListener('keydown', esc2);
+  draw();
+}
 // Which stage of the tide to fish, by spot type and species
 function tidePlan(kind, sp, ft) {
   const flats = (kind === 'shoal' || kind === 'reef') && !(ft > 10);
@@ -9206,8 +9265,11 @@ function openReading(latlng, title, pick, spot) {
       const slack = left < 30 * 60e3 ? ' <span class="dim">(near slack)</span>' : '';
       tideBox.innerHTML = `<b>Tide: ${stage}</b>${slack}, ends ${dayT(nx.t)}${hmT(nx.t)} at ${nx.k} (${(Math.abs(nx.ft) < 0.05 ? 0 : nx.ft).toFixed(1)} ft), in ${dur}.`
         + `${after ? ` Then ${after.k === 'high' ? 'rising' : 'falling'} until ${after.k} ${dayT(after.t)}${hmT(after.t)}.` : ''}`
-        + `<br><small class="dim">NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small>`;
+        + `<br><small class="dim">NOAA ${esc(tideName(st.name))}, ${st.d.toFixed(0)} nm away</small>`
+        + `<small class="pp-tide-more">Tap for tide chart &#8250;</small>`;
       tideBox.hidden = false; growPop(pop);   // v147: late rows grow the popup in place, never pan the map
+      // v434 (Tyler: "Can you tap into the tide thing and have it bring up a tide chart please")
+      tideBox.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openTideChart(st, pts, lat, lng); };
     });
   }).catch(() => {});
   el.addEventListener('click', (e) => {

@@ -520,7 +520,27 @@ body.gated #rail, body.gated #topLeft, body.gated #datebar { visibility: hidden;
 .pp-why { margin: 2px 0 8px; padding: 7px 9px; background: rgba(251,227,106,.08); border-left: 3px solid #fbe36a; border-radius: 4px; font-size: 0.75rem; line-height: 1.4; max-width: 300px; }
 .pp-why ul { margin: 4px 0 5px; padding-left: 16px; }
 .pp-why li { margin: 2px 0; }
-.pp-tide { margin: 2px 0 6px; padding: 6px 9px; background: rgba(90,200,250,.10); border-left: 3px solid #5ac8fa; border-radius: 4px; font-size: 0.75rem; line-height: 1.4; max-width: 300px; }
+.pp-tide { margin: 2px 0 6px; padding: 6px 9px; background: rgba(90,200,250,.10); border-left: 3px solid #5ac8fa; border-radius: 4px; font-size: 0.75rem; line-height: 1.4; max-width: 300px; cursor: pointer; }
+.pp-tide:hover { background: rgba(90,200,250,.18); }
+.pp-tide-more { display: block; margin-top: 2px; color: #5ac8fa; font-weight: 600; }
+.tide-sheet { position: fixed; inset: 0; z-index: 3000; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.tide-card { background: #0f1b2b; color: #e8eef5; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; width: 100%; max-width: 520px; padding: 12px 14px 10px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.tide-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.tide-title { flex: 1; text-align: center; font-size: 1rem; }
+.tide-nav, .tide-x { background: rgba(255,255,255,.08); color: inherit; border: 0; border-radius: 8px; min-width: 38px; height: 38px; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.tide-nav:disabled { opacity: .3; cursor: default; }
+.tide-x { font-size: 1.3rem; }
+.tc-svg { display: block; }
+.tc-night { fill: rgba(0,0,0,.5); }
+.tc-grid { stroke: rgba(255,255,255,.08); stroke-width: 1; }
+.tc-ax { fill: #8fa3b8; font-size: 9px; }
+.tc-area { fill: rgba(90,200,250,.18); }
+.tc-line { fill: none; stroke: #5ac8fa; stroke-width: 2; }
+.tc-dot { fill: #5ac8fa; stroke: #0f1b2b; stroke-width: 2; }
+.tc-lab { fill: #e8eef5; font-size: 9.5px; font-weight: 600; }
+.tc-now { stroke: #ffcc00; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.tc-nowdot { fill: #ffcc00; stroke: #0f1b2b; stroke-width: 2; }
+.tide-list { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; margin: 6px 0; font-size: .85rem; }
 #wList li i { color: var(--muted); font-style: normal; font-size: 0.6875rem; }
 
 .layer-info .li-more { margin: 10px 0 0; font-size: 0.75rem; }
