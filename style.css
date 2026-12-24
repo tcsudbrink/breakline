@@ -1323,3 +1323,8 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 .ais svg { width: 18px; height: 18px; fill: currentColor; stroke: #0b1722; stroke-width: 1.1; paint-order: stroke; overflow: visible; }
 .ais.old { opacity: .5; }
 .ais.fish { color: #ff9f43; } .ais.tug { color: #4dd0c8; } .ais.pass { color: #64b5f6; } .ais.cargo { color: #7ed957; } .ais.tank { color: #ff6b6b; } .ais.pleas { color: #e58cff; }
+
+/* v431: Get it on Google Play, in Settings on the web (never inside the store apps) */
+.play-get { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
+.play-get[hidden] { display: none; }
+.play-get img { height: 48px; width: auto; display: block; }

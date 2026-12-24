@@ -30,7 +30,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=430">
+<link rel="stylesheet" href="style.css?v=431">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -186,6 +186,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="pinx"><button class="x" data-close="settings" aria-label="Close settings" title="Close">&times;</button></div>
   <h3>How to use Breakline</h3>
   <div class="row set-how"><button id="tourGo" type="button">Show me around</button><a class="btnlike ghost" href="/guide" target="_blank" rel="noopener">Full guide</a></div>
+  <p id="playGet" class="hint play-get" hidden><a href="https://play.google.com/store/apps/details?id=com.breaklinefishing.app" target="_blank" rel="noopener"><img src="img/google-play-badge.png" alt="Get it on Google Play" width="646" height="250"></a><span>Breakline for Android, with alerts on your phone.</span></p>
 
   <h3>Home inlet</h3>
   <select id="homePort"></select>
@@ -545,12 +546,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=430"></script>
+<script src="i18n.js?v=431"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=430"></script>
+<script src="outlook.js?v=431"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=430"></script>
+<script src="app.js?v=431"></script>
 </body>
 </html>

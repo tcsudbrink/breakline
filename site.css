@@ -173,3 +173,8 @@ footer .brand { font-size: 16px; }
 .pick-why { color: #c4d1de; font-size: 15px; }
 .hero-shot.tall { max-width: 400px; width: 100%; justify-self: center; transform: none; border-radius: 26px; }
 .landing .plans .btn.ghost { margin-top: auto; }
+
+/* Google Play badge (Google's own artwork; its clear space is built into the image) */
+.stores { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 0; }
+.stores.center { justify-content: center; margin: 4px 0 14px; }
+.play-badge img { height: 64px; width: auto; display: block; }

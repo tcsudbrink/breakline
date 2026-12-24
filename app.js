@@ -14297,6 +14297,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     addEventListener('resize', show); addEventListener('keydown', key); show();
   }
   $('tourGo').onclick = start;
+  // v431: the Android app is on Google Play. Shown on the website only (store apps never link out to a store), and not on iPhones/iPads.
+  { const pg = $('playGet'); if (pg) pg.hidden = REAL_NATIVE || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__tour = start;
   // new account (first 7 days), signed in, chart drawn, nothing else open
   let tries = 0;
