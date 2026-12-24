@@ -26,6 +26,12 @@ BOXES = {   # s, n, w, e and the saved zone they come from
     "oc": (37.0, 39.5, -75.5, -72.5, "east"),
     "ecfl": (25.5, 30.0, -81.0, -79.0, "east"),
     "cr": (8.0, 11.5, -87.5, -84.5, "cr"),
+    # v430 (Tyler, Dec 24: "can you please do that for Bermuda, California, the DR, Isla Mujeres, Guatemala as well?")
+    "bda": (30.8, 33.8, -66.2, -63.2, "east"),
+    "cal": (31.5, 34.5, -120.5, -117.0, "cal"),
+    "dr": (17.5, 20.3, -70.5, -67.5, "puntacana"),
+    "imu": (20.0, 23.0, -87.5, -85.0, "cancun"),
+    "gua": (11.8, 14.6, -93.0, -90.0, "chiapas"),
 }
 KINDS = {"goes": None, "chl/n20": None, "chl/n21": None, "chl/s3a": None, "chl/s3b": None,
          "sst/pmday": None, "sst/amday": None, "sst/pmnight": None, "sst/amnight": None, "sst/mur": None, "cur/cmu": None, "cur/cmv": None}

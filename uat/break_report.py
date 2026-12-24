@@ -2,7 +2,8 @@
 and night".
 
 Runs in .github/workflows/breaks.yml (started by prefetch.yml about 5 AM and 7 PM Eastern), right after lab_archive.py has
-saved the newest full-detail passes. For each study box (OBX, Ocean City, east Florida, Costa Rica Pacific) it:
+saved the newest full-detail passes. For each study box (OBX, Ocean City, east Florida, Costa Rica Pacific; from v430 also Bermuda,
+Southern California, the DR, Isla Mujeres and Guatemala) it:
   - finds the hardest temp breaks in the newest clear hours (2 km hourly GOES-19, cloud-filled from the last 3 hours),
   - projects them to four times of day (morning edition: 9 AM, noon, 3 PM, 6 PM ET; evening: midnight, 3 AM, 6 AM, 9 AM)
     with the trained break mover (uat/break_model.py, retrained by break_train.py) in the areas and leads where it has been
@@ -32,7 +33,9 @@ import break_check as BC  # noqa: E402
 import break_model as BM  # noqa: E402
 
 ET = ZoneInfo("America/New_York")
-NAMES = {"obx": "OBX (Oregon and Hatteras inlets)", "oc": "Ocean City and the canyons", "ecfl": "East Florida (Miami to Ponce)", "cr": "Costa Rica Pacific"}
+NAMES = {"obx": "OBX (Oregon and Hatteras inlets)", "oc": "Ocean City and the canyons", "ecfl": "East Florida (Miami to Ponce)", "cr": "Costa Rica Pacific",
+         "bda": "Bermuda", "cal": "Southern California (San Diego to the Channel Islands)", "dr": "Dominican Republic (Punta Cana and Cap Cana)",
+         "imu": "Isla Mujeres and Cancun", "gua": "Guatemala Pacific"}
 RAW = "https://raw.githubusercontent.com/tcsudbrink/breakline/archive/breaks/"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -41,7 +44,8 @@ def ports():
     s = open(os.path.join(REPO, "app.js"), encoding="utf-8").read()
     i = s.index("const PORTS")
     blk = s[i:i + 40000]
-    return [(n, float(a), float(b)) for n, a, b in re.findall(r"\['([^']+)', (-?\d+\.\d+), (-?\d+\.\d+)", blk)]
+    # names in single or double quotes ("St. George's" is the only port off Bermuda)
+    return [(n1 or n2, float(a), float(b)) for n1, n2, a, b in re.findall(r"""\[(?:'([^']+)'|"([^"]+)"), (-?\d+\.\d+), (-?\d+\.\d+)""", blk)]
 
 
 def spots():
@@ -53,11 +57,12 @@ def spots():
 
 
 _BATHY = {}
+BATHY = {"cr": "cr", "cal": "cal", "dr": "puntacana", "imu": "cancun", "gua": "chiapas"}   # the rest are on the East Coast file
 
 
 def depth_grid(bid, g):
     """Depth in metres (negative = water) on g, from the app's own ETOPO files (data/bathy_2m = East Coast, bathy_cr)."""
-    n = "cr" if bid == "cr" else "2m"
+    n = BATHY.get(bid, "2m")
     if n not in _BATHY:
         m = json.load(open(os.path.join(REPO, "data", f"bathy_{n}.json")))
         z = np.fromfile(os.path.join(REPO, "data", f"bathy_{n}.bin"), dtype="<i2").reshape(m["ny"], m["nx"])
@@ -203,7 +208,7 @@ def draw_map(g, field, now_segs, proj_segs, chl_segs, P_, path):
 def check_section(rec):
     hr = lambda t: f"{t:%a} {t:%I %p}".replace(" 0", " ")
     rows, text = [], ["", "HOW THE LAST PROJECTIONS DID"]
-    for bid in ("obx", "oc", "ecfl", "cr"):
+    for bid in NAMES:
         cells = []
         for L in BC.GRADE_LEADS:
             r = BC.newest(rec, bid, L); t = BC.tally(rec, bid, L)
@@ -262,7 +267,7 @@ def main():
         html.append(ch); text += ct
     except Exception as e:  # noqa: BLE001
         print("check failed:", e)
-    for bid in ("obx", "oc", "ecfl", "cr"):
+    for bid in NAMES:
         g = PL.Grid(PL.BOXES[bid], 0.02)
         hours = st.hours(bid)
         # water = anywhere a pass saw in the last 2 days (so land does not count as cloud); newest hour with a quarter of
@@ -314,7 +319,7 @@ def main():
         else:
             what = (f"a 24-hour composite (at each spot, the middle reading of the clear looks in the last {nlooks} satellite hours)" if mode == "comp24"
                     else "the newest clear reading at each spot from the last 48 hours")
-            msg = f"Cloudy now, so these breaks come from {what}, up to {t0s} ET." + ("" if bid == "cr" else " In past cloudy spells here this put breaks about a quarter closer than the last clear hour did.")
+            msg = f"Cloudy now, so these breaks come from {what}, up to {t0s} ET." + ("" if bid not in ("obx", "oc", "ecfl") else " In past cloudy spells here this put breaks about a quarter closer than the last clear hour did.")
             html.append(f"<p style='color:#a15c00;margin:0 0 6px'><b>{msg}</b> {clear:.0%} of the water covered.</p>"); text.append(msg)
         Z2 = depth_grid(bid, g)
         now_segs = segments(base, g, "temp", z=Z2)
@@ -327,7 +332,7 @@ def main():
         def moved(L):
             if L not in memo:
                 try:
-                    memo[L] = BM.lines(M, H, t0, L, segments) if M and M.get("feats") == BM.FEATS and L <= 15.5 else None
+                    memo[L] = BM.lines(M, H, t0, L, segments) if M and M.get("feats") == BM.FEATS and L <= 15.5 and bid in BM.BOX else None
                 except Exception as e:  # noqa: BLE001
                     print("model failed:", bid, L, e); memo[L] = None
             return memo[L]
