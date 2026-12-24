@@ -10224,7 +10224,7 @@ async function syncAll(first) {
   if (!ACCT.user || ACCT.busy) { ACCT.again = true; return; }
   ACCT.busy = true; $('acctSync').textContent = 'Syncing…';
   try {
-    await syncSettings(first); await syncSpots(); await tripSync(); await checkAccess().catch(() => {});
+    await syncSettings(first); await syncSpots(); await tripSync(); ACCT.chatSync?.(); await checkAccess().catch(() => {});
     $('acctSync').textContent = `Synced ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
     if (!ACCT.again) ACCT.onSynced?.(true);
   } catch (e) {
@@ -10355,7 +10355,7 @@ if (SB_URL && SB_KEY) {
     if (!confirm('Sign out of Breakline on this device?')) return;
     // scope 'local' (UAT R7): supabase-js's default is 'global', which ends this account's session on EVERY device,
     // so signing out on one phone (or a tester switching accounts) logged out every other browser too.
-    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); localStorage.removeItem('bl-ask-chat'); localStorage.removeItem('bl-ask-chats'); paintAcct();
+    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); localStorage.removeItem('bl-ask-chat'); localStorage.removeItem('bl-ask-chats'); localStorage.removeItem('bl-ask-chatsync'); paintAcct();
   };
   $('acctSyncNow').onclick = () => syncAll();
   // Permanently delete the account (cancels any subscription first): required by the App Store
@@ -13056,7 +13056,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   ups.addEventListener('click', (e) => { if (e.target.closest('[data-recheck]')) { e.preventDefault(); ups.textContent = 'Checking…'; checkAccess().then(() => paintUpsell(), () => paintUpsell()); return; } const b = e.target.closest('button[data-plan]'); if (b) ACCT_HOOK.checkout?.(b, (t, bad) => { if (bad) add('ask-msg err', sx(t)); }, b.dataset.plan); });
   function open(on = panel.hidden) {
     panel.hidden = !on; $('btnAsk').classList.toggle('active', on);
-    if (on) { if ((log.querySelector('.ask-hello') || !log.children.length) && !chatRestore()) hello(); paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
+    if (on) { if ((log.querySelector('.ask-hello') || !log.children.length) && !chatRestore()) hello(); chatSync(); paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
   }
   $('btnAsk').onclick = () => open();
   const shut = () => { open(false); if (PN.ask?.length > 1 && innerWidth <= 1024) PN.fitAll(false); };   // the chart was framed for the strip above the chat
@@ -13108,9 +13108,76 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       const { open: _o, ...rest } = x; return { ...rest, o }; }));
     const html = log.innerHTML.replace(/<div class="ask-step">[\s\S]*?<\/div>/g, '');
     const title = (log.querySelector('.ask-msg.me')?.textContent || '').trim().slice(0, 90);
-    const rec = { id: chatId(), t: Date.now(), title, html, spots, notes: ASK.notes, msgs: ASK.msgs };
-    chatsStore([rec, ...chatsLoad().filter((c) => c.id !== rec.id)].slice(0, CHAT_MAX));
+    const list = chatsLoad(), id = chatId(), prev = list.find((c) => c.id === id);
+    const same = prev && prev.html === html && (prev.msgs || []).length === (ASK.msgs || []).length;
+    const rec = { id, t: same ? prev.t : Date.now(), title, html, spots, notes: ASK.notes, msgs: ASK.msgs };
+    chatsStore([rec, ...list.filter((c) => c.id !== rec.id)].sort((a, b) => b.t - a.t).slice(0, CHAT_MAX));
+    if (!same) { clearTimeout(csTimer); csTimer = setTimeout(chatSync, 1500); }
   }
+  // v430 (Tyler: "Yes, sync it"): History follows the account to every device it signs in on (public.ask_chats, own rows only).
+  // Last change wins per chat; a delete is a tombstone so every device drops it. All of it runs in the background: Ask never waits.
+  const CS_KEY = 'bl-ask-chatsync';
+  let csTimer = 0, csRun = Promise.resolve();
+  function csGet() { const uid = ACCT.user?.id; let r = null; try { r = JSON.parse(localStorage.getItem(CS_KEY) || 'null'); } catch (e) { /* bad copy */ }
+    return r && r.uid === uid ? { sent: 0, del: {}, clean: 0, ...r } : { uid, sent: 0, del: {}, clean: 0 }; }
+  const csSet = (r) => { try { localStorage.setItem(CS_KEY, JSON.stringify(r)); } catch (e) { /* full */ } };
+  function chatSync() {
+    const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid) return Promise.resolve(false);
+    return (csRun = csRun.then(() => chatSyncNow(sb, uid)).catch((e) => { console.warn('chat sync:', e?.message || e); return false; }));
+  }
+  async function chatSyncNow(sb, uid) {
+    if (ACCT.user?.id !== uid) return false;
+    const now = Date.now(), old = new Date(now - CHAT_DAYS * 864e5).toISOString();
+    let st = csGet();
+    // 1. send what changed here, one chat per request (a chat with its spot readouts can be a few hundred KB)
+    const ups = chatsLoad().filter((c) => c.t > st.sent && c.html), dels = Object.entries(st.del);
+    let sent = st.sent;
+    for (const c of ups) {
+      const { error } = await sb.from('ask_chats').upsert({ user_id: uid, id: c.id, title: c.title || '', data: { html: c.html, spots: c.spots || [], notes: c.notes ?? null, msgs: c.msgs || [] },
+        deleted_at: null, updated_at: new Date(c.t).toISOString() }, { onConflict: 'user_id,id' });
+      if (error) throw error; sent = Math.max(sent, c.t);
+    }
+    if (dels.length) {
+      const { error } = await sb.from('ask_chats').upsert(dels.map(([id, t]) => ({ user_id: uid, id, title: '', data: null, deleted_at: new Date(t).toISOString(), updated_at: new Date(t).toISOString() })), { onConflict: 'user_id,id' });
+      if (error) throw error;
+    }
+    st = csGet(); st.sent = sent; dels.forEach(([id]) => delete st.del[id]);
+    if (now - st.clean > 864e5) { await sb.from('ask_chats').delete().lt('updated_at', old); st.clean = now; }
+    csSet(st);
+    // 2. take what other devices changed: the list first, then only the chats that are newer than the copy here
+    const { data: idx, error: e1 } = await sb.from('ask_chats').select('id,title,updated_at,deleted_at').gt('updated_at', old).order('updated_at', { ascending: false }).limit(CHAT_MAX * 2);
+    if (e1) throw e1;
+    if (ACCT.user?.id !== uid) return false;
+    let list = chatsLoad(), changed = false;
+    const need = [];
+    for (const r of idx || []) {
+      const ru = Date.parse(r.updated_at), l = list.find((c) => c.id === r.id);
+      if (r.deleted_at) { if (l && l.t <= ru) { list = list.filter((c) => c.id !== r.id); changed = true; if (ASK.id === r.id) ASK.id = null; } continue; }
+      if (st.del[r.id]) continue;
+      if (!l || l.t < ru) need.push(r.id);
+    }
+    for (let i = 0; i < need.length; i += 5) {
+      const { data: rows, error: e2 } = await sb.from('ask_chats').select('id,title,updated_at,data').in('id', need.slice(i, i + 5));
+      if (e2) throw e2;
+      for (const r of rows || []) {
+        if (!r.data?.html) continue;
+        const rec = { id: r.id, t: Date.parse(r.updated_at), title: r.title || '', html: r.data.html, spots: r.data.spots || [], notes: r.data.notes ?? undefined, msgs: r.data.msgs || [] };
+        list = [rec, ...list.filter((c) => c.id !== r.id)]; changed = true;
+      }
+    }
+    if (!changed || ACCT.user?.id !== uid) return false;
+    list.sort((a, b) => b.t - a.t);
+    chatsStore(list.slice(0, CHAT_MAX));
+    // never mark chats we just took as needing to go back up
+    st = csGet(); st.sent = Math.max(st.sent, list[0]?.t || 0); csSet(st);
+    if (!ASK.busy) {
+      if (log.querySelector('.ask-hist')) chatHistory();
+      else if (log.querySelector('.ask-hello')) chatRestore();
+      else if (ASK.id && !list.some((c) => c.id === ASK.id) && !log.querySelector('.ask-msg.me')) hello();
+    }
+    return true;
+  }
+  ACCT.chatSync = chatSync;
   function chatShow(c) {
     log.innerHTML = c.html; ASK.id = c.id; ASK.msgs = Array.isArray(c.msgs) ? c.msgs : []; ASK.notes = ASK.msgs.length ? c.notes : undefined; ASK.guide = null; ASK.turn = [];
     log.querySelectorAll('.ask-chips:not(.ask-spots)').forEach((x) => x.remove());
@@ -13126,7 +13193,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     chatSave(); const list = chatsLoad();
     ASK.guide = null; log.innerHTML = '';
     const d = document.createElement('div'); d.className = 'ask-hist';
-    d.innerHTML = `<div class="ask-msg bot">${sx(tx(list.length ? 'Your chats on this device. Tap one to open it.' : 'No saved chats yet. Ask something and it will be kept here.'))}</div>`
+    d.innerHTML = `<div class="ask-msg bot">${sx(tx(list.length ? 'Your chats, on every device you sign in on. Tap one to open it.' : 'No saved chats yet. Ask something and it will be kept here.'))}</div>`
       + list.map((c) => `<div class="ask-hrow" data-id="${sx(c.id)}"><button type="button" class="ask-hopen"><b>${sx(c.title || tx('Chat'))}</b><small>${sx(ago(c.t))}</small></button><button type="button" class="ask-hdel" aria-label="${sx(tx('Delete this chat'))}">&times;</button></div>`).join('');
     log.append(d); log.scrollTop = 0;
   }
@@ -13134,7 +13201,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     const row = e.target.closest('.ask-hrow'); if (!row) return;
     e.stopPropagation();
     const list = chatsLoad(), c = list.find((x) => x.id === row.dataset.id);
-    if (e.target.closest('.ask-hdel')) { chatsStore(list.filter((x) => x.id !== row.dataset.id)); if (ASK.id === row.dataset.id) { ASK.id = null; ASK.msgs = []; } row.remove(); return; }
+    if (e.target.closest('.ask-hdel')) { chatsStore(list.filter((x) => x.id !== row.dataset.id)); const st = csGet(); st.del[row.dataset.id] = Date.now(); csSet(st); chatSync(); if (ASK.id === row.dataset.id) { ASK.id = null; ASK.msgs = []; } row.remove(); return; }
     if (c) chatShow(c);
   }, true);
   const botAsk = (txt, chips) => { add('ask-msg bot', sx(txt)); add('ask-chips', chips); };
@@ -13292,7 +13359,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   }
   $('askForm').addEventListener('submit', (e) => { e.preventDefault(); if (!ASK.busy && guided(input.value)) { input.value = ''; return; } ask(input.value); });
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, chatSave, chatRestore, chatHistory, chatsLoad, as(u) { ACCT.user = u; }, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, chatSave, chatRestore, chatHistory, chatsLoad, chatSync, csGet, as(u, sb) { ACCT.user = u; if (sb !== undefined) ACCT.sb = sb; }, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
 })();
 // ---------- Outlook (v99): inlet go/no-go, best times to cross the inlet, a score for each fishing day, your fish
 // patterns, and the good-day alert + daily/weekly/monthly/quarterly report settings. Scoring lives in outlook.js,

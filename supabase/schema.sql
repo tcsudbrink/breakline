@@ -617,3 +617,20 @@ begin
     execute new;
   end loop;
 end $mig$;
+-- ---------- v430: Ask Breakline chat history follows the account across devices (app.js chatSync).
+-- One row per chat: the page as shown (html, spot buttons) and the assistant's memory (msgs, notes). Deletes are
+-- tombstones so every device drops the chat; the app clears its own rows older than 90 days. ----------
+create table if not exists public.ask_chats (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  id text not null check (length(id) between 2 and 40),
+  title text not null default '',
+  data jsonb,
+  deleted_at timestamptz,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id),
+  check (data is null or pg_column_size(data) < 2000000)
+);
+create index if not exists ask_chats_user_upd on public.ask_chats (user_id, updated_at desc);
+alter table public.ask_chats enable row level security;
+drop policy if exists "own chats" on public.ask_chats;
+create policy "own chats" on public.ask_chats for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
