@@ -10313,7 +10313,7 @@ if (SB_URL && SB_KEY) {
     if (!confirm('Sign out of Breakline on this device?')) return;
     // scope 'local' (UAT R7): supabase-js's default is 'global', which ends this account's session on EVERY device,
     // so signing out on one phone (or a tester switching accounts) logged out every other browser too.
-    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); paintAcct();
+    await ACCT.sb.auth.signOut({ scope: 'local' }); ACCT.plan = 'free'; ACCT.access = null; localStorage.removeItem('breakline.access'); localStorage.removeItem('bl-ask-chat'); paintAcct();
   };
   $('acctSyncNow').onclick = () => syncAll();
   // Permanently delete the account (cancels any subscription first): required by the App Store
@@ -13014,7 +13014,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   ups.addEventListener('click', (e) => { if (e.target.closest('[data-recheck]')) { e.preventDefault(); ups.textContent = 'Checking…'; checkAccess().then(() => paintUpsell(), () => paintUpsell()); return; } const b = e.target.closest('button[data-plan]'); if (b) ACCT_HOOK.checkout?.(b, (t, bad) => { if (bad) add('ask-msg err', sx(t)); }, b.dataset.plan); });
   function open(on = panel.hidden) {
     panel.hidden = !on; $('btnAsk').classList.toggle('active', on);
-    if (on) { if (log.querySelector('.ask-hello') || !log.children.length) hello(); paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
+    if (on) { if ((log.querySelector('.ask-hello') || !log.children.length) && !chatRestore()) hello(); paintLeft(); paintUpsell(); if (!matchMedia('(hover: none)').matches) setTimeout(() => input.focus(), 50); }
   }
   $('btnAsk').onclick = () => open();
   const shut = () => { open(false); if (PN.ask?.length > 1 && innerWidth <= 1024) PN.fitAll(false); };   // the chart was framed for the strip above the chat
@@ -13039,6 +13039,29 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     log.append(d); log.scrollTop = 0; input.placeholder = tx('Type a fish, or ask anything…');
   }
   const dropChips = () => log.querySelectorAll('.ask-chips:not(.ask-spots)').forEach((x) => x.remove());
+  // v428 (Tyler: "You should allow me to see my earlier ai message in there"): the chat lived only in memory, so leaving the app
+  // (WhatsApp, the camera) or reloading wiped it. It's now kept on this device for 30 days, per signed-in account, spot buttons
+  // included, and picks up where it left off (the assistant remembers it too). New chat clears it.
+  const CHAT_KEY = 'bl-ask-chat', CHAT_DAYS = 30;
+  function chatSave() {
+    const uid = ACCT.user?.id; if (!uid || !log.querySelector('.ask-msg.me')) return;
+    const spots = [...log.querySelectorAll('.ask-spots')].map((el) => (el.spots || []).map((x) => { let o = null; try { o = x.open?.() || null; } catch (e) { /* no readout */ }
+      const { open: _o, ...rest } = x; return { ...rest, o }; }));
+    const html = log.innerHTML.replace(/<div class="ask-step">[\s\S]*?<\/div>/g, '');
+    const rec = { uid, t: Date.now(), html, spots, notes: ASK.notes, msgs: ASK.msgs };
+    try { localStorage.setItem(CHAT_KEY, JSON.stringify(rec)); }
+    catch (e) { try { localStorage.setItem(CHAT_KEY, JSON.stringify({ ...rec, msgs: [] })); } catch (e2) { /* storage full: keep it in memory only */ } }
+  }
+  function chatRestore() {
+    let r = null; try { r = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null'); } catch (e) { /* bad copy */ }
+    if (!r || r.uid !== ACCT.user?.id || Date.now() - r.t > CHAT_DAYS * 864e5 || !r.html) return false;
+    log.innerHTML = r.html; ASK.msgs = Array.isArray(r.msgs) ? r.msgs : []; if (ASK.msgs.length) ASK.notes = r.notes; ASK.guide = null;
+    log.querySelectorAll('.ask-chips:not(.ask-spots)').forEach((x) => x.remove());
+    [...log.querySelectorAll('.ask-spots')].forEach((el, i) => { el.spots = (r.spots?.[i] || []).map(({ o, ...x }) => ({ ...x, open: () => o })); });
+    input.placeholder = tx('Ask about the water, a spot or a trip…'); log.scrollTop = log.scrollHeight;
+    return true;
+  }
+  const chatClear = () => { try { localStorage.removeItem(CHAT_KEY); } catch (e) { /* nothing kept */ } };
   const botAsk = (txt, chips) => { add('ask-msg bot', sx(txt)); add('ask-chips', chips); };
   function gFish(k) {
     const l = fishList().find((x) => x[0] === k)?.[1]; if (!l) return;
@@ -13090,7 +13113,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     else if (/\d|sun|mon|tue|wed|thu|fri|sat|week|lun|mar|mie|jue|vie|sab|dom|seg|ter|qua|qui|sex|semana/.test(w)) gDay(null, q.trim()); else return false;
     return true;
   }
-  $('askNew').onclick = () => { if (ASK.busy) return; ASK.msgs = []; ASK.turn = []; PN.clearAsk(); PN.paint(); hello(); };
+  $('askNew').onclick = () => { if (ASK.busy) return; chatClear(); ASK.msgs = []; ASK.turn = []; PN.clearAsk(); PN.paint(); hello(); };
   // a spot from an answer: show it on the chart (on a phone the chat steps aside; Back to chat brings it back)
   function jump(list, i) {
     PN.setAsk(list, i);
@@ -13188,12 +13211,12 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       console.warn('ask', e);
       add('ask-msg err', !netOff() ? 'Something went wrong. Try again.' : "You're offline. Ask Breakline needs a connection.");
     } finally {
-      step?.remove(); spotRow(); ASK.busy = PN.busy = false; paintUpsell();
+      step?.remove(); spotRow(); ASK.busy = PN.busy = false; paintUpsell(); chatSave();
     }
   }
   $('askForm').addEventListener('submit', (e) => { e.preventDefault(); if (!ASK.busy && guided(input.value)) { input.value = ''; return; } ask(input.value); });
   ACCT_HOOK.askPaint = () => { if (!panel.hidden) { paintLeft(); paintUpsell(); } };
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { window.__askTools = TOOLS; window.__ask = { ASK, hello, jump, spotRow, add, md, chatSave, chatRestore, as(u) { ACCT.user = u; }, unlock() { ups.hidden = true; input.disabled = go.disabled = false; panel.classList.remove('locked'); } }; }   // local testing only
 })();
 // ---------- Outlook (v99): inlet go/no-go, best times to cross the inlet, a score for each fishing day, your fish
 // patterns, and the good-day alert + daily/weekly/monthly/quarterly report settings. Scoring lives in outlook.js,
