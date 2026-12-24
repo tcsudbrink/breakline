@@ -1,0 +1,82 @@
+# v430: hourly water temps for the five new break areas (Tyler, 2026-12-24: "can you please do that for Bermuda, California,
+# the DR, Isla Mujeres, Guatemala as well?"). eYYYY-MM = Bermuda, the DR, Isla Mujeres and Guatemala from GOES-East (Dec 2017 on);
+# wYYYY-MM = Southern California from GOES-West (GOES-17 Dec 2019 - Nov 2022, GOES-18 after). Files go to the release "hist-new"
+# as <box>_<YYYY-MM>.npz (uat/winter_fill.py), so the archive branch the app reads stays small. Restarts itself while any are missing.
+name: histnew
+
+on:
+  push:
+    paths: ['.github/workflows/histnew.yml']
+  workflow_dispatch:
+    inputs:
+      round: { description: 'How many times it has restarted itself', default: '0' }
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: histnew
+  cancel-in-progress: false
+
+env:
+  WANT: "e2026-11 e2026-10 e2026-09 e2026-08 e2026-07 e2026-06 e2026-05 e2026-04 e2026-03 e2026-02 e2026-01 e2025-12 e2025-11 e2025-10 e2025-09 e2025-08 e2025-07 e2025-06 e2025-05 e2025-04 e2025-03 e2025-02 e2025-01 e2024-12 e2024-11 e2024-10 e2024-09 e2024-08 e2024-07 e2024-06 e2024-05 e2024-04 e2024-03 e2024-02 e2024-01 e2023-12 w2026-11 w2026-10 w2026-09 w2026-08 w2026-07 w2026-06 w2026-05 w2026-04 w2026-03 w2026-02 w2026-01 w2025-12 w2025-11 w2025-10 w2025-09 w2025-08 w2025-07 w2025-06 w2025-05 w2025-04 w2025-03 w2025-02 w2025-01 w2024-12 w2024-11 w2024-10 w2024-09 w2024-08 w2024-07 w2024-06 w2024-05 w2024-04 w2024-03 w2024-02 w2024-01 w2023-12 e2023-11 e2023-10 e2023-09 e2023-08 e2023-07 e2023-06 e2023-05 e2023-04 e2023-03 e2023-02 e2023-01 e2022-12 e2022-11 e2022-10 e2022-09 e2022-08 e2022-07 e2022-06 e2022-05 e2022-04 e2022-03 e2022-02 e2022-01 e2021-12 e2021-11 e2021-10 e2021-09 e2021-08 e2021-07 e2021-06 e2021-05 e2021-04 e2021-03 e2021-02 e2021-01 e2020-12 e2020-11 e2020-10 e2020-09 e2020-08 e2020-07 e2020-06 e2020-05 e2020-04 e2020-03 e2020-02 e2020-01 e2019-12 e2019-11 e2019-10 e2019-09 e2019-08 e2019-07 e2019-06 e2019-05 e2019-04 e2019-03 e2019-02 e2019-01 e2018-12 e2018-11 e2018-10 e2018-09 e2018-08 e2018-07 e2018-06 e2018-05 e2018-04 e2018-03 e2018-02 e2018-01 e2017-12 w2023-11 w2023-10 w2023-09 w2023-08 w2023-07 w2023-06 w2023-05 w2023-04 w2023-03 w2023-02 w2023-01 w2022-12 w2022-11 w2022-10 w2022-09 w2022-08 w2022-07 w2022-06 w2022-05 w2022-04 w2022-03 w2022-02 w2022-01 w2021-12 w2021-11 w2021-10 w2021-09 w2021-08 w2021-07 w2021-06 w2021-05 w2021-04 w2021-03 w2021-02 w2021-01 w2020-12 w2020-11 w2020-10 w2020-09 w2020-08 w2020-07 w2020-06 w2020-05 w2020-04 w2020-03 w2020-02 w2020-01 w2019-12"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      left: ${{ steps.p.outputs.left }}
+    steps:
+      - id: p
+        run: |
+          gh release view hist-new --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create hist-new --repo "${{ github.repository }}" --title "Past hourly water temps, new break areas (raw)" --notes "ACSPO hourly GOES L3C (0.02 deg) cut to the Bermuda, Southern California, DR, Isla Mujeres and Guatemala study boxes, for training the break mover. Not used by the app." --latest=false
+          gh release view hist-new --repo "${{ github.repository }}" --json assets -q '.assets[].name' > have.txt
+          python3 - <<'PY2' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          have = set(open("have.txt").read().split())
+          need = lambda p: ("cal",) if p[0] == "w" else ("bda", "dr", "imu", "gua")
+          left = [p for p in os.environ["WANT"].split() if not any(f"{b}_{p[1:]}.npz" in have for b in need(p))]
+          print("left=" + json.dumps(left[:250]))
+          PY2
+
+  pull:
+    needs: plan
+    if: needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 8
+      fail-fast: false
+      matrix:
+        plan: ${{ fromJSON(needs.plan.outputs.left) }}
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - name: Pull
+        run: |
+          p="${{ matrix.plan }}"; m="${p:1}"; mkdir -p out
+          if [ "${p:0:1}" = w ]; then python -W ignore main/uat/winter_fill.py --arch out --month "$m" --boxes cal --west
+          else python -W ignore main/uat/winter_fill.py --arch out --month "$m" --boxes bda,dr,imu,gua; fi
+      - name: Upload
+        if: always()
+        run: |
+          ls out/hist/*.npz >/dev/null 2>&1 || { echo "nothing new"; exit 0; }
+          gh release upload hist-new out/hist/*.npz --clobber --repo "${{ github.repository }}"
+
+  again:
+    needs: [plan, pull]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    env:
+      ROUND: ${{ inputs.round || '0' }}
+    steps:
+      - run: |
+          if [ "$ROUND" -ge 20 ]; then echo "::error::still missing months after 20 rounds"; exit 1; fi
+          sleep 60; gh workflow run histnew.yml --repo "${{ github.repository }}" --ref main -f round=$((ROUND + 1))

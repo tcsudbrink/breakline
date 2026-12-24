@@ -32,6 +32,10 @@ UA = "Breakline-archive/1.0"
 # EUMETSAT OSI SAF's GOES-13 L3C (Jan 2010 - Dec 2017, 0.05 deg, night only: GOES-13 has no 12 um channel, so no daytime temps).
 # Its folders are not named by the file's own day, so the file list comes from NASA's public search (CMR) instead of a pattern.
 G13 = "GOES13-OSISAF-L3C-v1.0"
+# v430 (Tyler, Dec 24: Bermuda, California, the DR, Isla Mujeres, Guatemala too): Southern California is GOES-West's. GOES-17
+# from its first full winter (Dec 2019) to Nov 2022, GOES-18 after (on NASA from June 2022; GOES-17 ends Jan 2023).
+G17 = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/ABI_G17-STAR-L3C-v2.71/{:%Y%m%d%H}0000-STAR-L3C_GHRSST-SSTsubskin-ABI_G17-ACSPO_V2.71-v02.0-fv01.0.nc"
+G18 = "https://archive.podaac.earthdata.nasa.gov/podaac-ops-cumulus-protected/G18-ABI-L3C-ACSPO-v2.90/{:%Y%m%d%H}0000-STAR-L3C_GHRSST-SSTsubskin-ABI_G18-ACSPO_V2.90-v02.0-fv01.0.nc"
 
 
 def g13_urls(m):
@@ -305,5 +309,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--arch", required=True); ap.add_argument("--probe", action="store_true"); ap.add_argument("--month"); ap.add_argument("--overlap", action="store_true")
     ap.add_argument("--q", type=int, default=5); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--debias", action="store_true")
     ap.add_argument("--g13", action="store_true"); ap.add_argument("--probe13", action="store_true")
+    ap.add_argument("--boxes", help="only these study boxes, e.g. bda,dr,imu,gua"); ap.add_argument("--west", action="store_true", help="GOES-West (17, then 18) for every hour")
     a = ap.parse_args()
+    if a.boxes:
+        PL.BOXES = {b: PL.BOXES[b] for b in a.boxes.split(",")}
+    if a.west:
+        WURL = G18 if a.month and a.month >= "2022-12" else G17
+        URL = OLD = WURL
     probe13(a.arch) if a.probe13 else probe(a.arch) if a.probe else overlap(a.arch) if a.overlap else month(a.arch, a.month, a.q, a.workers, a.debias, a.g13)
