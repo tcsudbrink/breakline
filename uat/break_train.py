@@ -125,6 +125,18 @@ def weight(day, now, season=SEASON, year=YEAR):
     return year ** k * math.exp(-0.5 * ((ago - k * 365.25) / season) ** 2)
 
 
+def solve(S, by, lam, lbox, boxes):
+    """Ridge on the pooled sums, then each area shrunk toward it."""
+    A, c, n, _ = add(list(S.values())); mu = A[0] / n; var = np.diag(A) / n - mu ** 2          # column 0 is the constant 1
+    sd = np.sqrt(np.maximum(var, 0)) + 1e-6; mu[0], sd[0] = 0, 1
+    T = np.diag(1 / sd); T[0, 1:] = -mu[1:] / sd[1:]                                             # Z = X T
+    pen = np.full(len(mu), float(lam)); pen[0] = 1e-3
+    b0 = np.linalg.solve(T.T @ A @ T + np.diag(pen), T.T @ c); per = {}
+    for q in boxes:
+        per[q] = np.linalg.solve(T.T @ S[q][0] @ T + lbox * np.eye(len(mu)), T.T @ S[q][1] + lbox * b0) if q in S and sum(m[3] for m, _ in by[q]) > 50 else b0
+    return mu, sd, per
+
+
 def fit(M, L, now, lam, lbox, season=SEASON, year=YEAR, **_):
     """Only sums from before day `now` (an ordinal)."""
     by = collections.defaultdict(list)
@@ -134,13 +146,16 @@ def fit(M, L, now, lam, lbox, season=SEASON, year=YEAR, **_):
     S = {b: add([m for m, _ in v], [w for _, w in v]) for b, v in by.items()}
     if sum(len(v) for v in by.values()) == 0 or sum(m[2] for v in by.values() for m, _ in v) < 60:
         return None
-    A, c, n, _ = add(list(S.values())); mu = A[0] / n; var = np.diag(A) / n - mu ** 2          # column 0 is the constant 1
-    sd = np.sqrt(np.maximum(var, 0)) + 1e-6; mu[0], sd[0] = 0, 1
-    T = np.diag(1 / sd); T[0, 1:] = -mu[1:] / sd[1:]                                             # Z = X T
-    pen = np.full(len(mu), float(lam)); pen[0] = 1e-3
-    b0 = np.linalg.solve(T.T @ A @ T + np.diag(pen), T.T @ c); per = {}
-    for q in BM.BOX:
-        per[q] = np.linalg.solve(T.T @ S[q][0] @ T + lbox * np.eye(len(mu)), T.T @ S[q][1] + lbox * b0) if q in S and sum(m[3] for m, _ in by[q]) > 50 else b0
+    mu, sd, per = solve(S, by, lam, lbox, BM.BOX)
+    if set(S) - set(BM.OLD) and set(S) & set(BM.OLD):
+        # the first four areas keep their own pool: pooled with the new ones, 2024-26 walk-forward got worse at OBX, OC and
+        # east Florida 12 h (Dec 25). Same fit as before, carried over to the shared mu/sd (exact: the model is linear).
+        o = {b: v for b, v in S.items() if b in BM.OLD}
+        if sum(m[2] for b in o for m, _ in by[b]) >= 60:
+            mo, so, po = solve(o, by, lam, lbox, BM.OLD)
+            for q, bo in po.items():
+                bn = bo.copy(); bn[1:] = bo[1:] * sd[1:] / so[1:]
+                bn[0] = bo[0] + float(bn[1:] @ (mu[1:] / sd[1:])) - float(bo[1:] @ (mo[1:] / so[1:])); per[q] = bn
     return {"mu": mu.round(6).tolist(), "sd": sd.round(6).tolist(), "b": {k: v.round(5).tolist() for k, v in per.items()}}
 
 
