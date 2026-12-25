@@ -74,7 +74,7 @@ jobs:
   # exist: APPLE_TEAM_ID, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, APPLE_API_KEY_P8 (the whole .p8 file text, an
   # App Store Connect "Admin" team key). Xcode's automatic signing makes the certificate and profile itself.
   ios-release:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 50
     env: { TEAM: "${{ secrets.APPLE_TEAM_ID }}", KID: "${{ secrets.APPLE_API_KEY_ID }}", ISS: "${{ secrets.APPLE_API_ISSUER_ID }}", P8: "${{ secrets.APPLE_API_KEY_P8 }}" }
     defaults: { run: { working-directory: mobile } }
