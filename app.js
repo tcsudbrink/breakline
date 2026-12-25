@@ -10495,7 +10495,7 @@ if (SB_URL && SB_KEY) {
       try { await ACCT.sb.auth.signOut({ scope: 'local' }); } catch (err) { /* the user is already gone */ }
       try { localStorage.clear(); } catch (err) { /* private mode */ }
       alert('Your Breakline account has been deleted.');
-      location.href = '/';
+      location.href = REAL_NATIVE ? '/app' : '/';   // v444: in the apps, back to sign-in, never the website (Apple: no Google Play badge)
     } catch (err) { acctMsg(err.message, true); }
   };
   $('acctSubscribe').onclick = () => startCheckout($('acctSubscribe'), acctMsg, 'pro');
