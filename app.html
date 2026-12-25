@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=445">
+<link rel="stylesheet" href="style.css?v=446">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -293,18 +293,6 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   </div>
   <h3>Routes <span id="rCount"></span></h3>
   <ol id="rList"></ol>
-  <h3>Crew</h3>
-  <p id="crewSignin" class="hint">Sign in to share spots and boat positions with the people you fish with.</p>
-  <div id="crewBox" hidden>
-    <div id="crewHave" hidden>
-      <select id="crewSel"></select>
-      <p id="crewInfo" class="hint"></p>
-      <label><input type="checkbox" id="crewShareCb"> Share my boat position with this crew</label>
-      <p class="hint">Tap &#8599; on any of your spots to send it to the crew. Crew spots show as green diamonds, crew boats as green arrows.</p>
-    </div>
-    <div class="row"><button id="crewCreate" class="ghost">Make a crew</button><button id="crewJoin" class="ghost">Join with a code</button><button id="crewLeave" class="ghost">Leave</button></div>
-    <p id="crewMsg" class="hint"></p>
-  </div>
 </section>
 
 <!-- Ask Breakline: the Claude assistant (Pro + AI) -->
@@ -463,6 +451,20 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <div class="row"><button id="offGo">Download for offshore</button></div>
     <p id="offMsg" class="hint"></p>
     </div>
+    <div id="crewWrap">
+    <h3>Crew</h3>
+    <p id="crewSignin" class="hint">Sign in to share spots and boat positions with the people you fish with.</p>
+    <div id="crewBox" hidden>
+      <div id="crewHave" hidden>
+        <select id="crewSel"></select>
+        <p id="crewInfo" class="hint"></p>
+        <label><input type="checkbox" id="crewShareCb"> Share my boat position with this crew</label>
+        <p class="hint">Tap &#8599; on any of your spots to send it to the crew. Crew spots show as green diamonds, crew boats as green arrows.</p>
+      </div>
+      <div class="row"><button id="crewCreate" class="ghost">Make a crew</button><button id="crewJoin" class="ghost">Join with a code</button><button id="crewLeave" class="ghost">Leave</button></div>
+      <p id="crewMsg" class="hint"></p>
+    </div>
+    </div>
     <h3>Logbook</h3><select id="logSp" aria-label="Show days with this fish" hidden></select><div id="logBook"></div><div id="logDay" hidden></div>
     <p class="hint">Didn't track it? Pick the day, then tap where you got bit.</p>
     <div class="row"><input id="tripDay" type="date" aria-label="Day fished"><button class="ghost tripPin">Add a bite on the map</button></div>
@@ -558,12 +560,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=445"></script>
+<script src="i18n.js?v=446"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=445"></script>
+<script src="outlook.js?v=446"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=445"></script>
+<script src="app.js?v=446"></script>
 </body>
 </html>
