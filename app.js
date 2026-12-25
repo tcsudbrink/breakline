@@ -10198,10 +10198,11 @@ window.__paywall = (iso, live, status) => {
   } finally { Date.now = now; ACCT.access = a; ACCT.payLive = l; gateMode(m); showGate(!hid); }
 };
 // ---------- v348: subscriptions inside the iPhone and Android apps (App Store / Google Play billing, through RevenueCat) ----------
+// v435: iPhone key added 2026-12-24 (Apple subscription group Breakline: breakline_pro_ai_yearly level 1, breakline_pro_yearly level 2).
 // The two keys are RevenueCat's PUBLIC app keys (Project settings > API keys: appl_... and goog_...), safe to publish. While one
 // is blank, or in an app build without the Purchases plugin, that app sells nothing and says nothing about prices, as before.
 // Products: breakline_pro_yearly and breakline_pro_ai_yearly, in RevenueCat's current offering. Prices shown come from the store.
-const RC_KEY = { ios: '', android: 'goog_dtZVmPFZSsOKDIxwANjcwtCtOnt' };
+const RC_KEY = { ios: 'appl_OnXxjWsTFvXBajEPASkUwzeilZw', android: 'goog_dtZVmPFZSsOKDIxwANjcwtCtOnt' };
 const IAP = { uid: null, pk: null, wait: null };
 const iapOS = () => (REAL_NATIVE ? window.Capacitor.getPlatform?.() : '');
 const iapPlug = () => (REAL_NATIVE && RC_KEY[iapOS()] && window.Capacitor.Plugins?.Purchases) || null;

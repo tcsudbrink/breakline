@@ -48,3 +48,8 @@ Submit the two Apple subscriptions together with the first app version that has 
 ## Checks
 - `node uat/store.test.mjs` (server rules, everything faked)
 - Database change: `supabase/store-purchases.sql` (adds `subscriptions.store`). It must run BEFORE this code goes live.
+
+## iPhone (done 2026-12-24)
+- App Store Connect subscription group "Breakline": Pro + AI Yearly (`breakline_pro_ai_yearly`, level 1, $200) and Pro Yearly (`breakline_pro_yearly`, level 2, $100). Both still need a purchase-screen review screenshot and must go to review with an app version.
+- RevenueCat app "Breakline (App Store)", bundle com.breaklinefishing.app, In-App Purchase key uploaded. Products added by hand (no App Store Connect API key, so no import) and attached to the `default` offering packages `pro_ai_yearly` and `pro_yearly`.
+- `RC_KEY.ios` set in app.js (v435). No new app build needed: the iOS app loads the live site and build 126 has the Purchases plugin.
