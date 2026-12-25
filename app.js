@@ -14021,7 +14021,7 @@ function seasonDrift(L, la, lo, when) {
 }
 // slide a grid's picture e nm east and n nm north
 const shiftGrid = (g, sd) => (sd?.used ? { ...g, lat0: g.lat0 + sd.n / 60, lon0: g.lon0 + sd.e / (60 * Math.cos(((g.lat0 + (g.ny - 1) * g.dlat / 2) * Math.PI) / 180)) } : g);
-const sdTxt = (sd, L) => (!sd ? '' : sd.used ? ` ${tx('The temps slid {d} nm {c}: how far breaks here have usually moved in {s} over {h} h (tested on 3 years of passes).', { d: Math.hypot(sd.e, sd.n).toFixed(1), c: dir8((Math.atan2(sd.e, sd.n) * 180 / Math.PI + 360) % 360), s: tx(sd.season), h: Math.round(Math.min(L, 12)) })}`
+const sdTxt = (sd, L) => (!sd ? '' : sd.used ? ` ${tx('The temps slid {d} nm {c}: how far breaks here have usually moved in {s} over {h} h (tested on past years of passes).', { d: Math.hypot(sd.e, sd.n).toFixed(1), c: dir8((Math.atan2(sd.e, sd.n) * 180 / Math.PI + 360) % 360), s: tx(sd.season), h: Math.round(Math.min(L, 12)) })}`
   : ` ${tx('In {s} breaks here usually wander about {t} nm (up to {p}) in {h} h with no steady direction, so they are held where the satellite saw them.', { s: tx(sd.season), t: sd.typ, p: sd.p80, h: L <= 9 ? 6 : 12 })}`);
 const labPick = (v, L, la, lo) => {
   const A = SSTP.lab?.app?.[v]; if (!A) return null;
