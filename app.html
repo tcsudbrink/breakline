@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1622">
+<script>/* v437 (Tyler: "do not zoom in ever when you fill out a text box"): on iPhones and iPads, text boxes use 16px type (iOS zooms in
+   on anything smaller), and inside the phone app the page can't be pinched or zoomed at all (the chart has its own pinch zoom) */
+if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+  document.documentElement.classList.add('ios');
+  if (window.Capacitor) { document.documentElement.classList.add('ios-app'); document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover'; }
+}</script>
 <title>Breakline · Chart</title>
 <script>/* v352: the one-time link in a confirm or reset email lands on /confirm. Take its code out of the address before anything else loads */
 if (location.pathname === '/confirm') { window.BL_LINK = location.href; history.replaceState(null, '', '/app'); }</script>
@@ -30,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=436">
+<link rel="stylesheet" href="style.css?v=437">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -546,12 +552,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=436"></script>
+<script src="i18n.js?v=437"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=436"></script>
+<script src="outlook.js?v=437"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=436"></script>
+<script src="app.js?v=437"></script>
 </body>
 </html>
