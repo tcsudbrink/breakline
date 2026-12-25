@@ -93,7 +93,7 @@ function sources(url, sig) {
 }
 
 let IDX = null;
-const index = () => { IDX ||= fetch('data/bluetopo.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((d) => d.rows).catch((e) => { IDX = null; throw e; }); return IDX; };
+const index = () => { IDX ||= fetch('data/bluetopo.json', { signal: within(null, 12000) }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((d) => d.rows).catch((e) => { IDX = null; throw e; }); return IDX; };
 const urlOf = (r) => `${S3}BlueTopo/${r[0]}/BlueTopo_${r[0]}_${r[1]}.tiff`;
 // a tile that was re-issued since the list was made has a new date in its name: ask for the current one
 async function openTile(r, sig) {
@@ -369,6 +369,12 @@ function open(o) {
     el.querySelectorAll('[data-nm]').forEach((b) => { const on = +b.dataset.nm === nm; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     $('.msg').hidden = false; $('.msg').textContent = tx('Loading the bottom…'); $('.src').textContent = ''; kick();
     let base = null, fine = null; const soft = (what) => (e) => { if (live()) console.warn(`3-D bottom, ${what}`, e.message); return null; };
+    // v437 (Tyler, iPhone: "doesn't load at all in some places, just shows loading"): never wait on a slow survey. Rough depth
+    // shows by 10 s, and by 20 s it says it couldn't load (a width button tries again) instead of "Loading" with no end
+    const fail = (e) => { if (!live()) return; $('.msg').hidden = false; $('.msg').textContent = tx("Couldn't load the bottom here. Check your signal, then tap a width to try again."); if (e) setTimeout(() => { throw new Error(`3-D bottom: ${e.message || e}`); }); };
+    const dog1 = setTimeout(() => { if (live() && !Z && base) { setZ(base.slice(), new Uint8Array(N * N), null); $('.src').textContent = tx('Rough depth only for now. The detailed survey is slow to load here.'); } }, 10000);
+    const dog2 = setTimeout(() => { if (live() && !Z) { V.ac.abort(); fail(); } }, 20000);
+    try {
     const rough = fromNcei(DEM, B, sig).then((z) => { base = z; if (live() && !fine) { setZ(z.slice(), new Uint8Array(N * N), null); $('.src').textContent = tx('Rough depth first. Loading the detailed survey…'); } }).catch(soft('rough'));
     const sonar = [BAG, MB].map((q) => fromNcei(q, B, sig).catch(soft(q))), boats = fromCsb(B, sig).catch(soft('boats'));
     const b = typeof DecompressionStream === 'undefined' ? null : await fromBlue(B, sig).catch(soft('NOAA')); if (!live()) return;
@@ -380,8 +386,9 @@ function open(o) {
     if (fine) { const [g1, g2] = await Promise.all(sonar); if (!live()) return; if (g1) lay(fine, g1, -3); if (g2) lay(fine, g2, -60); const c = await boats; if (!live()) return; info.vol = c ? nudge(fine, c, B.cell) : 0; }   // raw multibeam is too rough to trust on the shallow shelf
     if (!fine || fine.z.some((v) => v !== v)) { await rough; if (!live()) return; if (fine && base) for (let k = 0; k < base.length; k++) if (fine.z[k] !== fine.z[k]) fine.z[k] = base[k]; }
     if (fine) setZ(fine.z, fine.ok, fine.yr || null);
-    if (!Z) { $('.msg').hidden = false; $('.msg').textContent = tx("Couldn't load the bottom. Check your signal and try again."); return; }
+    if (!Z) { fail(); return; }
     $('.src').textContent = srcText(); el.dataset.ready = `${nm} ${info.kind}`;
+    } catch (e) { if (!Z || e.name !== 'AbortError') fail(e.name === 'AbortError' ? null : e); } finally { clearTimeout(dog1); clearTimeout(dog2); }
   }
 
   // ---------- drawing ----------
