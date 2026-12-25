@@ -1354,3 +1354,6 @@ button.x::after, .wr-x::after, .leaflet-container a.leaflet-popup-close-button::
 html.ios input:not([type=checkbox]):not([type=radio]):not([type=range]), html.ios textarea, html.ios select { font-size: 16px !important; }
 /* v437: in the iPhone app the page is pinned to the screen, so it can never pan or show side-to-side scrolling */
 html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; }
+/* v441 */
+#tripGoRow { margin-bottom: 22px; }
+#wFind { width: 100%; box-sizing: border-box; margin: 0 0 8px; }

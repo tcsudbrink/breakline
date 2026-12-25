@@ -4081,7 +4081,7 @@ async function gtDepth(win) {
 }
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
-if (/^(localhost|127\.)/.test(location.hostname)) window.__lines = () => ({ tl: tempSegs(), pl: plankSegs(), shown: SHOWN });   // v437 local testing
+if (/^(localhost|127\.)/.test(location.hostname)) window.__lines = () => ({ tl: tempSegs(), pl: plankSegs(), shown: SHOWN, amt: LINE_AMT });   // v437 local testing
 if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
 async function fillDepth(g, win) {
   const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
@@ -7068,18 +7068,26 @@ function lineSmooth(g) {
 // swung with the day's data and which source loaded first. Now each color fills about the same amount of the screen: on a busy
 // day only the strongest edges show (up to about 6 screen-widths of line), and on a quiet day the softer edges, down to a quarter of the
 // threshold, come in until there are about 2.5 (Tyler: "the red and the green lines just need to be consistently visible"). Worked out again when the view zooms or moves a fifth of a screen.
-const SHOWN = { tl: {}, pl: {} };
+const SHOWN = { tl: {}, pl: {} }, LINE_AMT = { tl: 1, pl: 1, ...store.get('lineAmt', {}) };
+document.querySelectorAll('.lineAmt').forEach((g) => {
+  const k = g.dataset.k, paint = () => g.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === LINE_AMT[k]));
+  g.querySelectorAll('button').forEach((b) => { b.onclick = () => { LINE_AMT[k] = +b.dataset.v; store.set('lineAmt', LINE_AMT); paint(); if (!S.ov[k]) { S.ov[k] = true; store.set('ov', S.ov); const cb = document.querySelector(`#layers [data-ov="${k}"]`); if (cb) { cb.checked = true; cb.dispatchEvent(new Event('change')); } } else chart.draw(); }; });
+  paint();
+});
 function linesShown(k, segs) {
   const b = map.getBounds(), z = map.getZoom(), s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast(), C = SHOWN[k];
-  if (C.segs === segs && C.z === z && Math.abs((s + n) / 2 - C.cy) < (n - s) * 0.2 && Math.abs((w + e) / 2 - C.cx) < (e - w) * 0.2) return C.out;
-  const cos = Math.cos((s + n) / 2 * Math.PI / 180), span = (e - w) * 60 * cos + (n - s) * 60, MAX = 3 * span, MIN = 1.2 * span;
+  // v441 (Tyler: "give the option to show more or less temp break lines in red. Same with plankton edge lines"): Fewer / Normal / More
+  // in Layers scales how much line fills the screen, and More also keeps more of the close-packed lines on a strong edge
+  const f = LINE_AMT[k] || 1;
+  if (C.segs === segs && C.z === z && C.f === f && Math.abs((s + n) / 2 - C.cy) < (n - s) * 0.2 && Math.abs((w + e) / 2 - C.cx) < (e - w) * 0.2) return C.out;
+  const cos = Math.cos((s + n) / 2 * Math.PI / 180), span = (e - w) * 60 * cos + (n - s) * 60, MAX = 3 * span * f, MIN = 1.2 * span * f;
   // a strong edge (the Gulf Stream wall) is a stack of 1-degree lines a few pixels apart. Where they would be under ~12 px apart only
   // every 2nd, 4th or 8th one stays (like the index lines on a contour map), so the ones kept run on unbroken
-  const nmPx = (n - s) * 60 / map.getSize().y, keep = segs.filter((q) => { const g = 12 * q.m * nmPx / q.st, k = g <= 1 ? 1 : 2 ** Math.ceil(Math.log2(g)); return q.t % k === 0; }).sort((x, y) => y.m - x.m);
+  const nmPx = (n - s) * 60 / map.getSize().y, keep = segs.filter((q) => { const g = 12 * q.m * nmPx / q.st / f, k = g <= 1 ? 1 : 2 ** Math.ceil(Math.log2(g)); return q.t % k === 0; }).sort((x, y) => y.m - x.m);
   const inView = (q) => { const la = (q.a[0] + q.b[0]) / 2, lo = (q.a[1] + q.b[1]) / 2; return la >= s && la <= n && lo >= w && lo <= e; };
   let L = 0, cut = Infinity;
   for (const q of keep) { if (!inView(q)) continue; if (q.k ? L >= MAX : L >= MIN) break; L += Math.hypot((q.a[0] - q.b[0]) * 60, (q.a[1] - q.b[1]) * 60 * cos); cut = q.m; }
-  Object.assign(C, { segs, z, cy: (s + n) / 2, cx: (w + e) / 2, cut, out: keep.filter((q) => q.m >= cut) });
+  Object.assign(C, { segs, z, f, cy: (s + n) / 2, cx: (w + e) / 2, cut, out: keep.filter((q) => q.m >= cut) });
   return C.out;
 }
 function drawLines(ctx) {
@@ -9952,10 +9960,13 @@ function drawWptMap() {
 var wMoveT = 0;
 map.on('moveend', () => { if (S.wpts.length <= WMAX) return; clearTimeout(wMoveT); wMoveT = setTimeout(() => { drawWptMap(); if (!$('wpts').hidden) drawWptList(); }, 150); });
 function drawWpts() { drawWptMap(); drawWptList(); }
+$('wFind').addEventListener('input', () => drawWptList());
 function drawWptList() {
   const list = $('wList'); list.innerHTML = '';
   $('wCount').textContent = S.wpts.length ? `(${S.wpts.length})` : '';
   let rows = S.wpts;
+  const q = ($('wFind')?.value || '').trim().toLowerCase();     // v441: search by name or note
+  if (q) { rows = rows.filter((w) => `${w.name} ${w.note || ''}`.toLowerCase().includes(q)); if (!rows.length) { const li = document.createElement('li'); li.innerHTML = '<small>No spots match that.</small>'; list.appendChild(li); } }
   if (rows.length > WLIST) {
     const c = map.getCenter(), k = Math.cos(c.lat * Math.PI / 180);
     rows = rows.map((w) => [(w.lat - c.lat) ** 2 + ((w.lon - c.lng) * k) ** 2, w]).sort((a, b) => a[0] - b[0]).slice(0, WLIST).map((x) => x[1]);
@@ -14675,8 +14686,8 @@ const WHYP = { on: false };
   document.addEventListener('keydown', (e) => { if (!WHYP.on) return; if (e.key === 'Escape') stop(); else if (e.key === 'ArrowRight') hold(WHYP.i + 1); else if (e.key === 'ArrowLeft') hold(WHYP.i - 1); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && WHYP.on && WHYP.play) { WHYP.play = false; clearTimeout(WHYP.t); button(); } });
 }
+setTimeout(() => autoLocate(), 1200);   // v440
 })();
 
 // v166: set only when every line above ran; a startup error anywhere leaves it unset (checked by the usage log)
 window.BL_READY = true;
-setTimeout(() => autoLocate(), 1200);

@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=440">
+<link rel="stylesheet" href="style.css?v=441">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -153,7 +153,9 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <label><input type="checkbox" data-ov="breaks"> <span><b>Temperature breaks</b>: where the water temp changes fast (shows on Temp or Hourly)</span></label>
   <div class="row2 indent"><span class="lbl">Sensitivity</span><input id="brkThr" type="range" min="0.1" max="1.5" step="0.05" title="Right = more breaks"><span id="brkVal" class="val"></span></div>
   <label><input type="checkbox" data-ov="tl"> <span><b>Temp break lines</b>, in red, on any chart</span></label>
+  <div class="row2 indent"><span class="lbl">How many</span><span class="seg row2 lineAmt" data-k="tl" style="flex:1;margin:0"><button data-v="0.5">Fewer</button><button data-v="1">Normal</button><button data-v="2">More</button></span></div>
   <label><input type="checkbox" data-ov="pl"> <span><b>Plankton edge lines</b>, in green, on any chart</span></label>
+  <div class="row2 indent"><span class="lbl">How many</span><span class="seg row2 lineAmt" data-k="pl" style="flex:1;margin:0"><button data-v="0.5">Fewer</button><button data-v="1">Normal</button><button data-v="2">More</button></span></div>
   <p class="hint indent">Thicker line = stronger edge. Turn on both and look where red and green cross.</p>
   <label><input type="checkbox" data-ov="weed"> Weedlines: gold dots = weed seen by satellite (last 7 days, brighter = last day); gold dashes = temp breaks the current is pushing water onto</label>
   <label><input type="checkbox" data-ov="iso"> Isotherms (every 1°F)</label>
@@ -282,6 +284,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="pinx"><button class="x" data-close="wpts" aria-label="Close spots" title="Close">&times;</button></div>
   <h3>Spots <span id="wCount"></span></h3>
   <p class="hint">Tap the chart to read the water and save a spot.</p>
+  <input id="wFind" type="search" placeholder="Search spots by name or note" aria-label="Search spots" autocomplete="off" enterkeyhint="search">
   <ol id="wList"></ol>
   <div class="row">
     <button id="wGpx">Export GPX</button>
@@ -346,13 +349,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="row2"><span class="lbl">Fishing for</span><select id="species"></select></div>
   <button id="rankBtn" type="button" aria-expanded="false" aria-controls="rankBox">Rank the fish</button>
   <div id="rankBox" hidden></div>
+  <div class="row2"><span class="lbl">Max run</span><input id="maxRun" type="range" min="20" max="200" step="5"><span id="maxRunVal" class="val"></span></div>
   <div id="comboRow" class="combo" hidden></div>
   <button id="fishSkip" type="button">Leave out fish I don't want</button>
   <label class="row2 meat" id="usRow" hidden><input type="checkbox"><span>Stay in US water</span></label>
   <label class="row2 meat" id="meatRow" hidden><input type="checkbox"><span>Near mahi, tuna or wahoo too</span></label>
   <p id="meatNote" class="hint" hidden></p>
   <div class="row2"><span class="lbl">Leaving from</span><button type="button" class="port-btn" title="Change home port"></button></div>
-  <div class="row2"><span class="lbl">Max run</span><input id="maxRun" type="range" min="20" max="200" step="5"><span id="maxRunVal" class="val"></span></div>
   <div class="row2"><span class="lbl">Depth</span><input id="depMin" type="number" min="0" step="10" placeholder="min fm"><span class="lbl">to</span><input id="depMax" type="number" min="0" step="50" placeholder="any"><span class="lbl depU">fm</span></div>
   <p class="hint dep-note">Saved separately for each fish.</p>
   <p class="hint long" id="fishHow">Scores every spot on water temp for the species, then temp breaks, color edges, fronts, salinity edges, eddy edges and steep bottom. Murky water and strong current take points off, oxygen counts where it runs low, and a shallow mixed layer adds points. For mahi, floating weed the satellite saw this week adds points too, and so does the reef edge for sailfish from Sebastian to Key West. Tap a spot, then Play why, to watch how it adds up or save it as a video. A starting point, not a promise.</p>
@@ -456,7 +459,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div id="tripIdle">
     <div class="row"><button class="ghost day-open">Plan my day</button></div>
     <p class="hint">Start when you leave the dock. Breakline draws your track. If you turn a full circle or back down hard, it asks if that was a fish, and at the end of the day it asks why you turned where you did and where you got bit. Your bites and catches then tune Where to fish and Find your water to the water you actually catch fish in. We can't get better if we don't know where you got a bite.</p>
-    <div class="row"><button id="tripGo">Start tracking</button></div>
+    <div class="row" id="tripGoRow"><button id="tripGo">Start tracking</button></div>
     <h3>Logbook</h3><select id="logSp" aria-label="Show days with this fish" hidden></select><div id="logBook"></div><div id="logDay" hidden></div>
     <p class="hint">Didn't track it? Pick the day, then tap where you got bit.</p>
     <div class="row"><input id="tripDay" type="date" aria-label="Day fished"><button class="ghost tripPin">Add a bite on the map</button></div>
@@ -552,12 +555,12 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=440"></script>
+<script src="i18n.js?v=441"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=440"></script>
+<script src="outlook.js?v=441"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=440"></script>
+<script src="app.js?v=441"></script>
 </body>
 </html>
