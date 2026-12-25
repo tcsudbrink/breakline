@@ -10055,6 +10055,7 @@ function sbInit() {
     if (u && ev !== 'PASSWORD_RECOVERY') checkAccess();
     if (!u && ev === 'SIGNED_OUT') { gateMode('signin'); showGate(true); }
     if (u && u.id !== was) setTimeout(() => { claimDevice(u.id); syncAll(true); ACCT_HOOK.alerts?.(); }, 0);
+    if ((u?.id || null) !== (was || null)) setTimeout(() => ACCT_HOOK.crew?.(), 0);   // v444: Crew showed "Sign in" to anyone who signed in after the app opened
   });
   return ACCT.sb;
 }
@@ -11120,6 +11121,7 @@ async function crewTick() {
 }
 CREW.timer = setInterval(crewTick, 60e3);
 setTimeout(crewLoad, 2500);
+ACCT_HOOK.crew = crewLoad;
 // a tapped reading's popup sits in front of the bottom readout + legend (on phones they cover its Save row)
 map.on('popupopen', () => document.body.classList.add('pp-open'));
 map.on('popupclose', () => document.body.classList.remove('pp-open'));
