@@ -75,7 +75,7 @@ jobs:
   # App Store Connect "Admin" team key). Xcode's automatic signing makes the certificate and profile itself.
   ios-release:
     runs-on: xcode-27   # GitHub's Xcode 27 image (GA Oct 2026). Apple warns on anything older than the iOS 27 SDK (Dec 2026: 26.2 flagged)
-    timeout-minutes: 50   # Dec 25: run 31 sat 15 min with no xcode-27 machine and was cancelled; a push of this file starts it again
+    timeout-minutes: 50   # Dec 25: run 31 sat 15 min with no xcode-27 machine and was cancelled; a push of this file starts it again (run 33 too)
     env: { TEAM: "${{ secrets.APPLE_TEAM_ID }}", KID: "${{ secrets.APPLE_API_KEY_ID }}", ISS: "${{ secrets.APPLE_API_ISSUER_ID }}", P8: "${{ secrets.APPLE_API_KEY_P8 }}" }
     defaults: { run: { working-directory: mobile } }
     steps:
