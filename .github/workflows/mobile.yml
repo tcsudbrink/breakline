@@ -97,7 +97,18 @@ jobs:
         run: |
           mkdir -p ~/.appstoreconnect/private_keys
           KEY=~/.appstoreconnect/private_keys/AuthKey_$KID.p8
-          printf '%s\n' "$P8" > "$KEY"
+          # Rebuild a clean PEM whatever the paste did to it (CRLF, lost line breaks, spaces, or a base64 of the file)
+          python3 - "$KEY" <<'PY'
+          import os, re, sys, base64, textwrap
+          raw = os.environ['P8'].replace('\r', '')
+          if 'BEGIN' not in raw:
+              try: raw = base64.b64decode(re.sub(r'\s', '', raw)).decode()
+              except Exception: pass
+          body = re.sub(r'-----(BEGIN|END)[A-Z ]*-----', '', raw)
+          body = re.sub(r'[^A-Za-z0-9+/=]', '', body)
+          print('key body chars:', len(body), 'starts MIG:', body.startswith('MIG'))
+          open(sys.argv[1], 'w').write('-----BEGIN PRIVATE KEY-----\n' + '\n'.join(textwrap.wrap(body, 64)) + '\n-----END PRIVATE KEY-----\n')
+          PY
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $KID -authenticationKeyIssuerID $ISS"
           BUILD=$((100 + GITHUB_RUN_NUMBER))
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
