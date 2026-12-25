@@ -9082,9 +9082,9 @@ const LocateCtl = L.Control.extend({
     b.title = 'Show my location'; b.setAttribute('aria-label', 'Show my location'); b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M3.5 10.8 20.5 3.5 13.2 20.5 11.2 12.8Z" stroke-width="2" stroke-linejoin="round"/></svg>';
     L.DomEvent.disableClickPropagation(b);
     b.onclick = () => {
-      if (ME.watch == null) startLocate();
-      else if (!ME.follow) { ME.follow = true; if (ME.pos) map.setView(ME.pos, Math.max(map.getZoom(), 9)); }
-      else stopLocate();
+      if (ME.watch == null) { startLocate(); store.set('locOff', false); }
+      else if (!ME.follow) { ME.follow = true; ME.quiet = false; if (ME.pos) map.setView(ME.pos, Math.max(map.getZoom(), 9)); }
+      else { stopLocate(); store.set('locOff', true); }        // v440: turned off by hand stays off on the next open
       paintLocate();
     };
     ME.btn = b; return b;
@@ -9108,10 +9108,11 @@ function destPoint(a, brg, nm) {
   return [p2 / r, ((l2 / r + 540) % 360) - 180];
 }
 function paintLocate() { if (ME.mob) ME.mob.hidden = ME.watch == null; if (!ME.btn) return; ME.btn.classList.toggle('on', ME.watch != null); ME.btn.classList.toggle('follow', ME.follow); ME.btn.title = ME.watch == null ? 'Show my location' : ME.follow ? 'Stop tracking' : 'Center on me'; }
-function startLocate() {
-  if (!navigator.geolocation) { status('This device has no location service.', true); return; }
-  ME.follow = true; status('Finding your location…');
+function startLocate(quiet) {
+  if (!navigator.geolocation) { if (!quiet) status('This device has no location service.', true); return; }
+  ME.follow = !quiet; ME.quiet = !!quiet; if (!quiet) status('Finding your location…');
   ME.watch = navigator.geolocation.watchPosition(onFix, (e) => {
+    if (ME.quiet) { if (e.code === 1) stopLocate(); return; }      // turned on by itself: no messages, the chart stays put
     if (e.code === 1) { status(''); stopLocate(); showLocHelp(); return; }
     status(e.code === 3 ? 'Still looking for a GPS fix… (works best outside, away from cover)' : 'Can\'t get a location fix right now.', true);
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
@@ -9136,6 +9137,19 @@ function showLocHelp() {
 }
 $('locClose').onclick = () => { $('locHelp').hidden = true; };
 $('locRetry').onclick = () => { $('locHelp').hidden = true; startLocate(); paintLocate(); };
+// v440 (Tyler: "auto turn on my location when I open the app if I tell it to always track where i am or only when using the app"):
+// when the phone already allows location for Breakline (Always or While Using), the boat shows as soon as the app opens. The chart
+// isn't moved and no messages show; the locate button then centers on you. Turning location off with the button keeps it off.
+async function autoLocate() {
+  if (store.get('locOff', false) || ME.watch != null || !navigator.geolocation) return;
+  let ok = false;
+  try {
+    const G = REAL_NATIVE && window.Capacitor.Plugins?.Geolocation;
+    if (G?.checkPermissions) { const p = await G.checkPermissions(); ok = p.location === 'granted' || p.coarseLocation === 'granted'; }
+    else if (navigator.permissions?.query) ok = (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted';
+  } catch (e) { ok = false; }
+  if (ok && ME.watch == null) { startLocate(true); paintLocate(); }
+}
 function stopLocate() {
   if (ME.watch != null) navigator.geolocation.clearWatch(ME.watch);
   ME.watch = null; ME.follow = false; ME.pos = null; ME.prev = null; ME.layer.clearLayers(); ME.dot = ME.ring = ME.vec = null; paintLocate(); navUpdate();
@@ -9167,7 +9181,7 @@ function onFix(p) {
   } else if (ME.vec) { ME.layer.removeLayer(ME.vec); ME.vec = null; }
   navUpdate();
   if (ME.follow) map.setView(ME.pos, first ? Math.max(map.getZoom(), 9) : map.getZoom(), { animate: !first });
-  if (first) { // v264 (round 18): inland, the map jumped to blank land with no word why
+  if (first && !ME.quiet) { // v264 (round 18): inland, the map jumped to blank land with no word why
     status('');
     let np = null, nd = 1e9; for (const x of PORTS) { const d = rangeBearing(ME.pos, [x[1], x[2]])[0]; if (d < nd) { nd = d; np = x; } }
     // only when the fix is on land (the depth for the new view lands a moment later): far offshore is not "inland"
@@ -9766,7 +9780,7 @@ function startNav(pts, name) {
   if (pts.length > 1 && ME.pos && rangeBearing(ME.pos, [pts[0].lat, pts[0].lon])[0] > 1) { NAV.i = 0; NAV.from = ME.pos.slice(); }
   map.closePopup();
   document.body.classList.add('navigating'); $('navPanel').hidden = false;
-  if (ME.watch == null) { startLocate(); } else { ME.follow = true; }
+  if (ME.watch == null) { startLocate(); } else { ME.follow = true; ME.quiet = false; }
   paintLocate(); navLock(); navUpdate();
   const ll = pts.map((p) => [p.lat, p.lon]).concat(ME.pos ? [ME.pos] : []);
   if (ll.length > 1) map.fitBounds(L.latLngBounds(ll).pad(0.15)); else map.setView(ll[0], Math.max(map.getZoom(), 10));
@@ -14665,3 +14679,4 @@ const WHYP = { on: false };
 
 // v166: set only when every line above ran; a startup error anywhere leaves it unset (checked by the usage log)
 window.BL_READY = true;
+setTimeout(() => autoLocate(), 1200);
