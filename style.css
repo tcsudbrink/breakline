@@ -1361,3 +1361,10 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 #offBox { margin-bottom: 18px; }
 
 #crewWrap { margin-bottom: 18px; }
+#pushAsk { position: absolute; left: calc(var(--rail) + 50%); transform: translateX(-50%); bottom: 84px; z-index: 1250; width: min(400px, calc(100% - 24px)); background: #0c1622; color: var(--text); border: 1px solid #35c2ff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px #000a; }
+#pushAsk .pa-t { margin: 0 0 4px; font-weight: 700; }
+#pushAsk .pa-s { margin: 0 0 10px; font-size: 0.85rem; opacity: 0.85; }
+#pushAsk .row { display: flex; gap: 8px; }
+#pushAsk button { background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 16px; min-height: 42px; font: inherit; cursor: pointer; }
+#pushAsk button:not(.ghost) { background: var(--accent); color: #04121d; font-weight: 700; border-color: var(--accent); }
+@media (max-width: 700px) { #pushAsk { left: 50%; bottom: 72px; } }

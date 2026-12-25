@@ -10215,6 +10215,7 @@ function applyAccess() {
   if (st === 'expired' && paywallOn()) { gateMode('paywall'); showGate(true); }
   else showGate(false);
   if (ACCT.user && st && store.get('giftCode', '')) giftOpen();
+  if (ACCT.user && st && st !== 'expired') setTimeout(() => ACCT_HOOK.pushAsk?.(), 12000);   // v450
 }
 // ---------- v255: a gift code (breaklinefishing.com/gift). The card's link brings it in as ?gift=CODE; it waits here through sign-up ----------
 const readGift = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
@@ -13726,6 +13727,23 @@ async function pushToggle(p) {
   b.disabled = false; pushUi('st'); pushUi('ol');
 }
 for (const p of ['st', 'ol']) $(p + 'Push').onclick = () => pushToggle(p);
+// v450 (Tyler: most people never find Turn on): once someone is in, ask once on this device, then again two weeks after a
+// "Not now", and never after the second no. A tap is needed anyway: browsers only show the permission box after one.
+ACCT_HOOK.pushAsk = async () => {
+  const k = store.get('pushAsk', { n: 0, t: 0 });
+  if (!ACCT.user || k.n >= 2 || Date.now() - k.t < 14 * 864e5 || !$('gate').hidden || !$('biteCard').hidden || $('pushAsk')) return;
+  if ((await pushState()) !== 'off') return;
+  const d = document.createElement('div'); d.id = 'pushAsk'; d.setAttribute('role', 'dialog');
+  d.innerHTML = `<p class="pa-t">${esc(tx('Get Breakline alerts on this phone?'))}</p><p class="pa-s">${esc(tx('Good weather days out of your port, your water coming back inside your run, and your reports. You can change it any time in Settings.'))}</p>
+    <div class="row"><button type="button" data-a="on">${esc(tx('Turn on'))}</button><button type="button" class="ghost" data-a="no">${esc(tx('Not now'))}</button></div>`;
+  document.body.appendChild(d);
+  d.onclick = async (e) => {
+    const a = e.target.closest('button')?.dataset.a; if (!a) return;
+    store.set('pushAsk', { n: k.n + 1, t: Date.now() });
+    if (a === 'on') { d.querySelectorAll('button').forEach((x) => { x.disabled = true; }); await pushToggle('st'); if ((await pushState()) === 'on') store.set('pushAsk', { n: 9, t: Date.now() }); }
+    d.remove();
+  };
+};
 // a tapped notification in the store apps opens its link (the web app's service worker does this itself)
 try { pushNat()?.addListener('pushNotificationActionPerformed', (a) => { const u = a?.notification?.data?.url; if (u && /^\/app/.test(u)) location.href = u; }); } catch {}
 // past reports (made by the server, kept in user_reports)
