@@ -704,6 +704,10 @@ const REAL_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && 
 try { const q = (location.search.match(/[?&]asApp=([01])/) || [])[1]; if (q) sessionStorage.setItem('breakline.asApp', q); } catch {}
 const AS_APP = !REAL_NATIVE && (() => { try { return sessionStorage.getItem('breakline.asApp') === '1'; } catch { return false; } })();
 const NATIVE = REAL_NATIVE || AS_APP;
+// v436 (Tyler, iPhone 14 TestFlight: "the app is too big and i can scroll left / right up / down"): iOS zooms in on a text box
+// with type under 16px and leaves the page zoomed and panned after the keyboard closes. maximum-scale=1 in app.html stops the zoom;
+// this puts the page back at the top-left whenever a box loses focus (the page itself is exactly the screen size).
+if (REAL_NATIVE && window.Capacitor.getPlatform?.() === 'ios') addEventListener('focusout', () => setTimeout(() => { if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) window.scrollTo(0, 0); }, 60));
 if (NATIVE) {
   document.documentElement.classList.add('native');
   // v310 (round 22): Terms, Privacy and Feedback open without the site menu, sign-up buttons or price lines (?app=1)
