@@ -7013,7 +7013,7 @@ function fineSegs(g) {
     let run = [], nm = 0; const flush = () => { if (nm >= 8) for (const s of run) out.push(s); run = []; nm = 0; };
     for (let i = 1; i < r.length; i++) {
       const p = r[i - 1], q = r[i], la = (p[0] + q[0]) / 2, ln = (p[1] + q[1]) / 2, x = p[2] || q[2] || nearest(g, la, ln, m) !== 1 || seesBottom(la, ln) ? 0 : sample(gr, la, ln);
-      if (!(x >= LINE_PL / 2)) { flush(); continue; }
+      if (!(x >= LINE_PL / 4)) { flush(); continue; }
       run.push({ a: p, b: q, k: cls(x), m: x, t, st: 0.1 }); nm += Math.hypot((p[0] - q[0]) * 60, (p[1] - q[1]) * 60 * Math.cos(la * Math.PI / 180));
     }
     flush();
@@ -7043,11 +7043,11 @@ function lineSegs(k, g = lineGrid(k)) {
   // thinnest line at a third of the Layers sensitivity, so a smooth day still shows its edges; the thickest is a full temp break and more
   const thr = k === 'pl' ? LINE_PL : S.brk / 3;
   if (C.thr !== thr) {
-    // v437: edges down to half the threshold are kept too (k 0, strength m), for linesShown to use on a quiet day
+    // v437: edges down to a quarter of the threshold are kept too (k 0, strength m), for linesShown to use on a quiet day
     C.thr = thr; const segs = [], gr = C.gr, cls = (m) => (m >= thr * 3 ? 3 : m >= thr * 1.8 ? 2 : m >= thr ? 1 : 0);
     for (const r of C.rings) for (let i = 1; i < r.length; i++) {
       const p = r[i - 1], q = r[i]; if (p[2] || q[2]) continue;
-      const m = sample(gr, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); if (m >= thr / 2) segs.push({ a: p, b: q, k: cls(m), m, t: r.t, st: k === 'pl' ? 0.1 : 1 });
+      const m = sample(gr, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); if (m >= thr / 4) segs.push({ a: p, b: q, k: cls(m), m, t: r.t, st: k === 'pl' ? 0.1 : 1 });
     }
     C.segs = segs;
   }
@@ -7066,13 +7066,13 @@ function lineSmooth(g) {
 // v437 (Tyler: "sometimes I get way too many red lines when I open the app and no green lines, other times way too many green
 // lines and no red lines. Can we try to be more consistent"): the edges are measured against fixed strengths, so how many show
 // swung with the day's data and which source loaded first. Now each color fills about the same amount of the screen: on a busy
-// day only the strongest edges show (up to about 6 screen-widths of line), and on a quiet day the softer edges, down to half the
-// threshold, come in until there are about 1.5. Worked out again when the view zooms or moves a fifth of a screen.
+// day only the strongest edges show (up to about 6 screen-widths of line), and on a quiet day the softer edges, down to a quarter of the
+// threshold, come in until there are about 2.5 (Tyler: "the red and the green lines just need to be consistently visible"). Worked out again when the view zooms or moves a fifth of a screen.
 const SHOWN = { tl: {}, pl: {} };
 function linesShown(k, segs) {
   const b = map.getBounds(), z = map.getZoom(), s = b.getSouth(), n = b.getNorth(), w = b.getWest(), e = b.getEast(), C = SHOWN[k];
   if (C.segs === segs && C.z === z && Math.abs((s + n) / 2 - C.cy) < (n - s) * 0.2 && Math.abs((w + e) / 2 - C.cx) < (e - w) * 0.2) return C.out;
-  const cos = Math.cos((s + n) / 2 * Math.PI / 180), span = (e - w) * 60 * cos + (n - s) * 60, MAX = 3 * span, MIN = 0.75 * span;
+  const cos = Math.cos((s + n) / 2 * Math.PI / 180), span = (e - w) * 60 * cos + (n - s) * 60, MAX = 3 * span, MIN = 1.2 * span;
   // a strong edge (the Gulf Stream wall) is a stack of 1-degree lines a few pixels apart. Where they would be under ~12 px apart only
   // every 2nd, 4th or 8th one stays (like the index lines on a contour map), so the ones kept run on unbroken
   const nmPx = (n - s) * 60 / map.getSize().y, keep = segs.filter((q) => { const g = 12 * q.m * nmPx / q.st, k = g <= 1 ? 1 : 2 ** Math.ceil(Math.log2(g)); return q.t % k === 0; }).sort((x, y) => y.m - x.m);
