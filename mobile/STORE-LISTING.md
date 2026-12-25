@@ -56,21 +56,59 @@ Data from NOAA, NASA and Copernicus Marine. Breakline is a fishing planning tool
 Questions or ideas: info@breaklinefishing.com
 
 ## App Store
+(Rewritten 2026-12-24 to lead with where to fish, Tyler's ask. Live in App Store Connect.)
 
 **Name** (30 max)
 Breakline: Fishing Charts
 
 **Subtitle** (30 max)
-SST charts & tomorrow's water
+Tells You Where to Fish
 
 **Promotional text** (170 max, can be changed without a new review)
-New: see where the water will be tomorrow. Breakline carries today's temp breaks 24 hours forward with the current forecast so you can plan the run the night before.
+Pick your species and Breakline tells you where to fish: ranked spots inside your run, scored on temp breaks, color, bottom and eddies, plus tomorrow's water.
 
 **Keywords** (100 max, commas, no spaces)
-offshore,inshore,tuna,marlin,mahi,wahoo,swordfish,canyon,loran,chlorophyll,currents,solunar,weedline
+offshore,inshore,spots,tuna,marlin,mahi,wahoo,swordfish,canyon,chlorophyll,currents,solunar,sst
 
 **Description** (4000 max)
-Same text as the Google Play full description above.
+Stop guessing where to fish.
+
+Pick your species and Breakline tells you where to go. Every spot inside your run is scored on water temperature, temp breaks, color, bottom and eddy edges, and the best ones come back ranked, with range and bearing from your inlet and a plain-English reason for each. Offshore and inshore. Built by a fisherman, for the run out of your inlet.
+
+WHERE TO FISH TODAY
+• Choose tuna, marlin, sailfish, mahi, wahoo, swordfish, snapper, grouper and more, and get your best spots ranked by score
+• Every pick tells you why it's there: the break it sits on, the color edge, the depth and the bottom
+• Tap a spot for the tide now and when it turns, wind, seas and the best bite times
+• Steer to it with your GPS, or export it to your chartplotter as GPX
+• Inshore picks for flounder, striped bass, red drum, speckled trout, snook, tarpon and pompano, with the tide stage to fish
+
+WHERE TO FISH TOMORROW
+Breaks and edges don't sit still overnight. Breakline carries today's water 24 hours forward with the ocean-current forecast, so the night before you know where the good water is headed and where to start in the morning.
+• Tomorrow's temp breaks drawn as purple dashed lines next to today's, so you can see which way each edge is sliding
+• A written plan for your species: where today's best water drifts, with range and bearing from your inlet
+
+FIND YOUR OWN WATER
+• Find your water: set the depth, temp, color, current and breaks you want and Breakline marks every patch that matches
+• Ask Breakline: ask in plain English ("where should I go tomorrow?") and the AI assistant answers from today's charts and shows you on the map. Available on Pro + AI accounts
+• Track my day: log the run and your catches, and the picks learn the water you catch fish in
+
+READ THE WATER
+• Water temperature: hourly GOES scans, single polar passes, and 1-day and 3-day composites that stack every look so clouds don't leave you blind
+• Chlorophyll (color): blue water against green water
+• Altimetry: warm and cold eddies, even under clouds
+• Currents, fronts, salinity and mixed layer depth
+• Temp breaks, color edges and eddy rings drawn on the chart automatically
+
+RUN IT
+• Save spots in lat/long or Loran TDs, synced to every device
+• Water alerts by email and phone notification when your water shows up
+• Recent charts saved on your phone, so the last look is there when signal drops offshore
+
+Coverage on the US East and Gulf coasts, California, Oregon and Washington, and Hawaii; Bermuda, the Bahamas and the Caribbean; Pacific Mexico, Central America and South America from Colombia to Chile and Brazil; the Azores, Madeira, the Canaries, Cape Verde and Spain; southern and East Africa, the Seychelles and Mauritius; Australia including Tasmania, New Zealand, and Fiji, Tonga and Samoa.
+
+Data from NOAA, NASA and Copernicus Marine. Breakline is a fishing planning tool and is not for navigation. Always navigate with proper charts and your own electronics.
+
+Questions or ideas: info@breaklinefishing.com
 
 **Support URL:** https://www.breaklinefishing.com/feedback
 **Marketing URL:** https://www.breaklinefishing.com
