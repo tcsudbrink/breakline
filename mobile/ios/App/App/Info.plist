@@ -72,5 +72,11 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>www.breaklinefishing.com</string>
+		<string>breaklinefishing.com</string>
+		<string>uydsbqqjuxhbhhujhsgd.supabase.co</string>
+	</array>
 </dict>
 </plist>

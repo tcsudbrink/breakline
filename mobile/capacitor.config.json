@@ -15,7 +15,7 @@
   "backgroundColor": "#0b1622",
   "ios": {
     "contentInset": "never",
-    "limitsNavigationsToAppBoundDomains": false,
+    "limitsNavigationsToAppBoundDomains": true,
     "scrollEnabled": false
   },
   "android": {

@@ -12315,6 +12315,8 @@ function offFiles(zones) {
 }
 async function offlinePack() {
   const btn = $('offGo'), msg = (t, err) => { $('offMsg').innerHTML = t; $('offMsg').classList.toggle('err', !!err); };
+  // v442: iPhone builds before 131 don't list breaklinefishing.com as an app-bound domain, so iOS gives the app no offline storage
+  if (REAL_NATIVE && window.Capacitor.getPlatform?.() === 'ios' && !('serviceWorker' in navigator)) { msg('This version of the app can\'t save charts for offline use. Update Breakline, then try again.', true); return; }
   if (!('caches' in window)) { msg('This browser can\'t save charts for offline use.', true); return; }
   btn.disabled = true;
   try {

@@ -1357,3 +1357,4 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 /* v441 */
 #tripGoRow { margin-bottom: 22px; }
 #wFind { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+#offBox { margin-bottom: 18px; }
