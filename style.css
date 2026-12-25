@@ -279,6 +279,7 @@ button.ghost { background: transparent !important; }
   #datebar { left: 10px; transform: none; max-width: calc(100vw - 64px); }   /* v145: lines up with Jump to, clears the map key */
   #dLabel { min-width: 0; font-size: 0.75rem; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
   #datebar button { flex-shrink: 0; }   /* v146: only the date label gives way on a narrow phone */
+  #dLabel { flex: 1 1 auto; min-width: 70px; white-space: normal; line-height: 1.12; font-size: 0.6875rem; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }   /* v448: two short lines instead of 'Sun, Dec 2...' */
   #datebar button.rad6 { font-size: 0; padding: 0 7px; margin: 0 2px; }
   #datebar button.rad6::after { content: "+6 h"; font-size: 0.6875rem; }
   #dPick { padding: 0 6px; font-size: 0.7188rem; }
