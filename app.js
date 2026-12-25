@@ -10424,6 +10424,16 @@ const gErr = (e) => {
 // Ad attribution (track.js, shared with the website): where this person first came from, and conversion pings
 const adSource = () => { try { return window.blSource ? window.blSource() : null; } catch (e) { return null; } };
 const adConversion = (name, extra) => { try { window.blTrack?.(name, extra); } catch (e) { /* never block sign-up */ } };
+// v449: after sign-up, the confirm link often opens in the phone's browser (Gmail on iPhone opens Chrome), which confirms the
+// email but leaves the app on the sign-in screen. Keep the new sign-in in memory only (never stored) for an hour, and when
+// they come back to the app, sign them in by themselves.
+let PEND = null;
+function pendTry() {
+  if (!PEND || ACCT.user || Date.now() - PEND.t > 36e5 || !ACCT.sb) return;
+  const { email, password } = PEND;
+  ACCT.sb.auth.signInWithPassword({ email, password }).then(({ error }) => { if (!error) { PEND = null; gMsg(''); } }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && PEND) { pendTry(); setTimeout(pendTry, 4000); } });
 async function gateSubmit(ev) {
   ev.preventDefault();
   if (G.mode === 'paywall') { startCheckout($('gGo'), gMsg, 'pro'); return; }
@@ -10452,7 +10462,7 @@ async function gateSubmit(ev) {
         // Supabase answers a sign-up for an existing email with a fake success and sends nothing
         gateMode('signin'); $('gEmail').value = email;
         gMsg('That email already has a Breakline account. Sign in, or tap <b>Forgot password?</b> if you never set one.', true);
-      } else { gateMode('signin'); $('gEmail').value = email; gMsg(`Almost there. We sent a confirmation link to <b data-noi18n>${email.replace(/</g, '&lt;')}</b><br><b class="g-spam">Don't see it? Look in your spam or junk folder.</b><br><span>Open the link, then sign in here.</span> <span>Still nothing after a few minutes?</span> <a href="#" id="gResend">Send it again</a><br><span>If that address has a typo, create the account again with the right one.</span>`); }
+      } else { PEND = { email, password, t: Date.now() }; gateMode('signin'); $('gEmail').value = email; gMsg(`Almost there. We sent a confirmation link to <b data-noi18n>${email.replace(/</g, '&lt;')}</b><br><b class="g-spam">Don't see it? Look in your spam or junk folder.</b><br><span>Open the link, then sign in here.</span> <span>Still nothing after a few minutes?</span> <a href="#" id="gResend">Send it again</a><br><span>If that address has a typo, create the account again with the right one.</span>`); }
     } else if (G.mode === 'forgot') {
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: back }); if (error) throw error;
       gMsg(`If ${email.replace(/</g, '&lt;')} has an account, a reset link is on its way.`);
@@ -10520,6 +10530,7 @@ if (SB_URL && SB_KEY) {
   else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
   if (window.BL_LINK) { const l = window.BL_LINK; window.BL_LINK = null; emailLink(l); }
   if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => emailLink(e?.url || '')); } catch (e) { console.warn('app links', e); }
+  if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appStateChange', (st) => { if (st?.isActive && PEND) { pendTry(); setTimeout(pendTry, 4000); } }); } catch (e) { /* older shell */ }   // v449
   paintAcct();
 } else showGate(false);
 

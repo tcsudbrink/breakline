@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["4KMV59JRFV.com.breaklinefishing.app"],
+        "appID": "4KMV59JRFV.com.breaklinefishing.app",
+        "components": [{ "/": "/confirm", "comment": "Email confirm and password reset links open the app" }],
+        "paths": ["/confirm", "/confirm?*"]
+      }
+    ]
+  }
+}
