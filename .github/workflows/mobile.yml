@@ -74,7 +74,7 @@ jobs:
   # exist: APPLE_TEAM_ID, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID, APPLE_API_KEY_P8 (the whole .p8 file text, an
   # App Store Connect "Admin" team key). Xcode's automatic signing makes the certificate and profile itself.
   ios-release:
-    runs-on: macos-15-intel
+    runs-on: macos-15   # Apple silicon: GitHub ships Xcode 26 (iOS 26 SDK, which App Store uploads need) only on arm64 images
     timeout-minutes: 50
     env: { TEAM: "${{ secrets.APPLE_TEAM_ID }}", KID: "${{ secrets.APPLE_API_KEY_ID }}", ISS: "${{ secrets.APPLE_API_ISSUER_ID }}", P8: "${{ secrets.APPLE_API_KEY_P8 }}" }
     defaults: { run: { working-directory: mobile } }
@@ -98,6 +98,8 @@ jobs:
           set -o pipefail
           # App Store uploads need the iOS 26 SDK or later (Xcode 26+); use the newest Xcode on the runner
           X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1); echo "Using $X"; sudo xcode-select -s "$X"; xcodebuild -version
+          SDKV=$(xcrun --sdk iphoneos --show-sdk-version); echo "iOS SDK $SDKV"
+          if [ "${SDKV%%.*}" -lt 26 ]; then echo "::error::iOS SDK $SDKV is older than 26; Apple rejects it. Not uploading."; exit 1; fi
           mkdir -p ~/.appstoreconnect/private_keys
           KEY=~/.appstoreconnect/private_keys/AuthKey_$KID.p8
           # Rebuild a clean PEM whatever the paste did to it (CRLF, lost line breaks, spaces, or a base64 of the file)
