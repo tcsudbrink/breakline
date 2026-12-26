@@ -81,6 +81,8 @@ async function launch() {
     else if (d.method === 'Fetch.requestPaused') {
       try {                                                // open a door into app.js so the test can ask it questions
         const b = await send('Fetch.getResponseBody', { requestId: p.requestId }); let s = arg('app', '') ? fs.readFileSync(arg('app', ''), 'utf8') : Buffer.from(b.result.body, b.result.base64Encoded ? 'base64' : 'utf8').toString('utf8');   // --app=app.js: unreleased code on the live site's data
+        // --hg (hindcast): let a past day's scoring read the hourly fill the test puts in S.data.goes (window.__HG)
+        if (arg('hg', '')) { const k0 = 'const h = S.date ? NaN : goesAt(la, lo);'; if (s.includes(k0)) s = s.replace(k0, 'const h = S.date && !window.__HG ? NaN : goesAt(la, lo);'); else console.log('hg: scorer line not found'); }
         const at = s.lastIndexOf('})();'); if (at > 0) s = `${s.slice(0, at)}window.__x = (c) => eval(c);\n${s.slice(at)}`; else console.log('end of app.js not found');
         const fr = await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/javascript; charset=utf-8' }], body: Buffer.from(s, 'utf8').toString('base64') }); if (fr.error) console.log('hook refused:', fr.error.message);
       } catch (e) { console.log('hook failed:', e.message); send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); }
@@ -554,6 +556,11 @@ if (MODE === 'forecast') {
   await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(12000);
   if (DIRECT) { await directQuiet(); await js(`(()=>{const s=document.getElementById('species');s.value='blueP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(4000); await directQuiet();
     await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(6000); await directQuiet(); }
+  // --hg=<file> (hindcast): the hourly water a 4 AM run had that morning (qa/hindcast/goes_fill.py), newest clear pixel over 24 h
+  if (arg('hg', '')) { const G = JSON.parse(fs.readFileSync(arg('hg', ''), 'utf8'));
+    await app(`(()=>{const G=${JSON.stringify(G)};const v=Float32Array.from(G.v,(x)=>x==null?NaN:x);
+      S.data.goes={lat0:G.lat0,dlat:G.dlat,lon0:G.lon0,dlon:G.dlon,nx:G.nx,ny:G.ny,v,raw:v,times:G.times,clearPct:G.clearPct,anyPct:G.anyPct,win:{s:G.lat0+(G.ny-1)*G.dlat,n:G.lat0,w:G.lon0,e:G.lon0+(G.nx-1)*G.dlon,pre:true,stride:1}};
+      window.__HG=1;FISH_OUT.clear();return 1})()`, 60000); }
   const F = await app(`(()=>{DEPBY={};S.maxRun=${RUN};const P=${JSON.stringify(PORTS2)}.map(n=>PORTS.find(p=>p[0]===n)).filter(Boolean);
     const one=(k,n)=>(scoreFish(k,true)?.fishSpots||[]).slice(0,n).map((s,i)=>({fish:k==='sailP'?'Sailfish':'Blue marlin',n:i+1,score:s.score,lat:+s.lat.toFixed(4),lon:+s.lon.toFixed(4),fm:Math.round(s.d?.fm||0),
       from:P.map(p=>{const[d,b]=rangeBearing([p[1],p[2]],[s.lat,s.lon]);return [p[0],Math.round(d),Math.round(b)]})}));
@@ -563,7 +570,7 @@ if (MODE === 'forecast') {
   // --keep: picks already saved for that day (made at 4 AM ET; 1 AM before Dec 15) are kept; only the picture is redrawn
   const old = arg('keep', false) && fs.existsSync(`${pre}.json`) ? JSON.parse(fs.readFileSync(`${pre}.json`, 'utf8')) : null;
   if (old) { F.picks = old.picks.map((p) => ({ ...p, n: p.n })); }
-  const C = { date: arg('asof', '') || arg('date', day), made: old?.made || (arg('water', '') ? `4 AM hindcast (rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) on the day before's water` : arg('asof', '') ? `Rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} from that day's water` : '') || `${new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET forecast`, home: HOME, run: RUN, zone: ZONE, water: F.water, ports: F.ports, picks: F.picks, catches: old?.catches || [], extent: arg('extent', '8.75,-85.1,9.75,-84.0').split(',').map(Number) };
+  const C = { date: arg('asof', '') || arg('date', day), made: old?.made || (arg('hg', '') ? `4 AM hindcast (rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) on the hourly satellite to 2 AM ET, daily map elsewhere` : arg('water', '') ? `4 AM hindcast (rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) on the day before's water` : arg('asof', '') ? `Rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} from that day's water` : '') || `${new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET forecast`, home: HOME, run: RUN, zone: ZONE, water: F.water, ports: F.ports, picks: F.picks, catches: old?.catches || [], extent: arg('extent', '8.75,-85.1,9.75,-84.0').split(',').map(Number) };
   const draw = (C) => { const g = L.layerGroup().addTo(map), all = [];
     try { setFishCollapsed(true); } catch (e) {}
     Object.defineProperty(S, 'fishSpots', { get: () => [], set: () => {}, configurable: true });   // only the saved tags on the picture
