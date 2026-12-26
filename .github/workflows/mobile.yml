@@ -120,7 +120,14 @@ jobs:
             -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
             DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$BUILD \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= archive | tail -40
-          # unsigned archive (a team with no test iPhones can't get a development profile); export signs for the App Store
+          # unsigned archive (a team with no test iPhones can't get a development profile); export signs for the App Store.
+          # Dec 26 (Tyler: "no valid aps-environment" turning on notifications): an unsigned archive carries no entitlements,
+          # so the export signed it without push or the associated domains. Sign it ad hoc with App.entitlements first:
+          # the export keeps the entitlements it finds and re-signs with the App Store profile.
+          APPB=build/App.xcarchive/Products/Applications/App.app
+          codesign --force --deep --sign - "$APPB"
+          codesign --force --sign - --entitlements ios/App/App/App.entitlements "$APPB"
+          echo "Entitlements in the archive:"; codesign -d --entitlements :- "$APPB" 2>/dev/null | grep -A1 -E "aps-environment|associated-domains" || { echo "::error::entitlements missing"; exit 1; }
           cat > build/export.plist <<PL
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
