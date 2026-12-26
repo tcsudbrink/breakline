@@ -1,0 +1,81 @@
+# Hourly water temps east of 84.5 W (the Quepos side of Costa Rica) for the Dec-Mar 4 AM pick hindcast (Tyler, 2026-12-26:
+# "Don't you get water shots every 2 hours? why not use something that's 2 hours before?"). The break-mover pull (winter.yml)
+# has hist/cr_<month>.npz only west of 84.5 W. Same source and quality as winter.yml (NASA PO.DAAC ACSPO hourly 2 km).
+# Runs when this file changes; pulls the months in WANT not on the archive branch yet, then starts itself again for any missing.
+name: hindcast-hourly
+
+on:
+  push:
+    paths: ['.github/workflows/hindcast-hourly.yml']
+  workflow_dispatch:
+    inputs:
+      round: { description: 'How many times it has restarted itself', default: '0' }
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: hindcast-hourly
+  cancel-in-progress: false
+
+env:
+  WANT: "2025-12 2026-01 2026-02 2026-03 2024-12 2025-01 2025-02 2025-03 2023-12 2024-01 2024-02 2024-03"
+  BOX: "cre:8.0,10.0,-84.6,-82.9"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      left: ${{ steps.p.outputs.left }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: archive }
+      - id: p
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os
+          print("left=" + json.dumps([m for m in os.environ["WANT"].split() if not os.path.exists(f"hist/cre_{m}.npz")]))
+          PY
+
+  pull:
+    needs: plan
+    if: needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 4
+      fail-fast: false
+      matrix:
+        month: ${{ fromJSON(needs.plan.outputs.left) }}
+    env:
+      EARTHDATA_TOKEN: ${{ secrets.EARTHDATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: git clone --depth 1 --branch archive "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" arch
+      - run: pip install -q numpy scipy pillow opencv-python-headless h5py
+      - run: python -W ignore main/uat/winter_fill.py --arch arch --month "${{ matrix.month }}" --extra "$BOX" --boxes cre
+      - name: Commit and push
+        working-directory: arch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A hist
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -q -m "Past temps, Quepos side, ${{ matrix.month }}"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin archive && git push -q origin archive && break; sleep 7; done
+
+  again:
+    needs: [plan, pull]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.left != '[]'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ROUND: ${{ inputs.round || '0' }}
+    steps:
+      - run: |
+          if [ "$ROUND" -ge 10 ]; then echo "::error::still missing months after 10 rounds"; exit 1; fi
+          sleep 60; gh workflow run hindcast-hourly.yml --repo "${{ github.repository }}" --ref main -f round=$((ROUND + 1))

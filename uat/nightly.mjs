@@ -26,6 +26,35 @@ const rep = { mode: MODE, started: new Date().toISOString(), version: null, zone
 const bad = (zone, what, detail = '', level = 'fix') => { rep.problems.push({ level, zone, what, detail }); console.log(`  ! [${level}] ${zone}: ${what} ${detail}`); };
 const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
+// --pccache=<dir> (hindcasts; not --direct: arg() would read it as --dir): NOAA requests go from this PC straight to NOAA, one at a time with a pause, and every answer is
+// kept on disk, so a long rebuild never loads NOAA through the live site's server (Vercel was blacklisted once, Dec 7) and
+// the seafloor and a day's water are fetched once. A refusal stops the run (exit 3).
+const DIRECT = arg('pccache', ''), NOAA_HOSTS = { pfeg: 'https://coastwatch.pfeg.noaa.gov/erddap/', cw: 'https://coastwatch.noaa.gov/erddap/', upwell: 'https://upwell.pfeg.noaa.gov/erddap/', aoml: 'https://cwcgom.aoml.noaa.gov/erddap/', ndbc: 'https://www.ndbc.noaa.gov/', pacioos: 'https://pae-paha.pacioos.hawaii.edu/erddap/' };
+let directQ = Promise.resolve(), directLive = 0, directWait = 0, directLast = 0;
+// wait until the page has had every NOAA answer it asked for and nothing new for 6 s (the queue is slow on purpose)
+const directQuiet = async (max = 600000) => { const t0 = Date.now(); while (DIRECT && Date.now() - t0 < max && (directWait > 0 || Date.now() - directLast < 6000)) await sleep(1000); };
+async function direct(p) {
+  const u = new URL(p.request.url), m = u.pathname.match(/^\/erddap\/(\w+)\/(.*)$/), host = m && NOAA_HOSTS[m[1]];
+  const done = (status, body, type = 'text/plain') => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'content-type', value: type }, { name: 'access-control-allow-origin', value: '*' }], body: Buffer.from(body).toString('base64') }).catch(() => {});
+  if (!host) return done(404, 'unknown source');
+  const pinned = !/last|latest_obs/.test(decodeURIComponent(u.search + m[2]));
+  const key = (await import('node:crypto')).createHash('sha1').update(m[1] + '/' + m[2] + u.search).digest('hex'), f = path.join(DIRECT, key.slice(0, 2), key);
+  if (pinned && fs.existsSync(f)) { rep.cached = (rep.cached || 0) + 1; return done(200, fs.readFileSync(f)); }
+  directWait++; directLast = Date.now();
+  const go = directQ.then(async () => {
+    await sleep(1200); rep.noaa++; directLive++; if (arg('logq', '')) console.log('Q', pinned ? 'pin' : 'LAST', m[1], decodeURIComponent(m[2] + u.search).slice(0, 160));
+    try {
+      const r = await fetch(host + m[2] + u.search, { headers: { 'User-Agent': 'Breakline-hindcast/1.0' }, signal: AbortSignal.timeout(60000) });
+      const t = Buffer.from(await r.arrayBuffer());
+      if (r.status === 429 || (r.status === 403 && /blacklist|too many/i.test(t.toString()))) { console.log('NOAA REFUSED', m[1], r.status); fs.writeFileSync(path.join(DIRECT, 'REFUSED'), `${new Date().toISOString()} ${m[1]} ${r.status}`); process.exit(3); }
+      if (r.ok && pinned) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }
+      return [r.status, t, r.headers.get('content-type') || 'text/plain'];
+    } catch (e) { return [504, 'NOAA not responding']; } finally { directLive--; }
+  });
+  directQ = go.catch(() => {});
+  const [st, body, ty] = await go; directWait--; directLast = Date.now(); return done(st, body, ty);
+}
+
 // ---------- Chrome ----------
 let ws, chrome, id = 0, prof; const pend = new Map();
 const send = (method, params = {}, ms = 60000) => new Promise((r, j) => { const i = ++id; const t = setTimeout(() => { pend.delete(i); j(new Error(`${method} timed out`)); }, ms); pend.set(i, (d) => { clearTimeout(t); r(d); }); ws.send(JSON.stringify({ id: i, method, params })); });
@@ -48,6 +77,7 @@ async function launch() {
     else if (d.method === 'Network.requestWillBeSent') { reqs.set(p.requestId, p.request.url); if (/\/erddap\//.test(p.request.url)) { if (rep.noaa < CAP) rep.noaa++; if (CAP && rep.noaa === CAP && !rep.capped) { rep.capped = true; block(true); bad('all', `NOAA cap of ${CAP} requests reached, the rest were blocked`, '', 'note'); } } }
     else if (d.method === 'Network.responseReceived' && p.response.status >= 400) bump(rep.failed, `${p.response.status} ${short(p.response.url)}`);
     else if (d.method === 'Network.loadingFailed' && !p.canceled && !p.blockedReason) bump(rep.failed, `${p.errorText} ${short(reqs.get(p.requestId) || '')}`);
+    else if (d.method === 'Fetch.requestPaused' && DIRECT && /\/erddap\//.test(p.request.url)) direct(p);
     else if (d.method === 'Fetch.requestPaused') {
       try {                                                // open a door into app.js so the test can ask it questions
         const b = await send('Fetch.getResponseBody', { requestId: p.requestId }); let s = arg('app', '') ? fs.readFileSync(arg('app', ''), 'utf8') : Buffer.from(b.result.body, b.result.base64Encoded ? 'base64' : 'utf8').toString('utf8');   // --app=app.js: unreleased code on the live site's data
@@ -58,7 +88,7 @@ async function launch() {
   });
   await send('Runtime.enable'); await send('Page.enable'); await send('Network.enable'); await send('Network.setBypassServiceWorker', { bypass: true });
   await block(CAP === 0);                                   // --cap=0 is also the "what if NOAA is down" test
-  { const f = await send('Fetch.enable', { patterns: [{ urlPattern: '*/app.js*', requestStage: 'Response' }] }); if (f.error) console.log('Fetch.enable:', f.error.message); }
+  { const f = await send('Fetch.enable', { patterns: [{ urlPattern: '*/app.js*', requestStage: 'Response' }, ...(DIRECT ? [{ urlPattern: '*/erddap/*', requestStage: 'Request' }] : [])] }); if (f.error) console.log('Fetch.enable:', f.error.message); }
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: PHONE ? 2 : 1, mobile: PHONE });
   if (PHONE) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 }
@@ -518,8 +548,12 @@ if (MODE === 'forecast') {
   await app(`(setHome(${JSON.stringify(HOME)},{remember:false}),1)`); await sleep(4000);
   await js(`(()=>{const b=document.querySelector('.prod[data-prod="fish"]');if(b&&!b.classList.contains('active'))b.click();return 1})()`); await sleep(5000);
   // --asof=YYYY-MM-DD rebuilds a past day's picks from that day's daily water (the hourly satellite is only kept ~5 days)
-  if (arg('asof', '')) { await app(`(S.prod='fish',S.hour=null,S.date='${arg('asof', '')}',invalidateTimeData(),refresh(),1)`); await sleep(15000); }
+  // --water=YYYY-MM-DD (with --asof): the water that was out by 4 AM that morning (the day before), so a hindcast never sees the day itself
+  const WDAY = arg('water', '') || arg('asof', '');
+  if (WDAY) { await app(`(S.prod='fish',S.hour=null,S.date='${WDAY}',invalidateTimeData(),refresh(),1)`); await sleep(15000); }
   await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(12000);
+  if (DIRECT) { await directQuiet(); await js(`(()=>{const s=document.getElementById('species');s.value='blueP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(4000); await directQuiet();
+    await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(6000); await directQuiet(); }
   const F = await app(`(()=>{DEPBY={};S.maxRun=${RUN};const P=${JSON.stringify(PORTS2)}.map(n=>PORTS.find(p=>p[0]===n)).filter(Boolean);
     const one=(k,n)=>(scoreFish(k,true)?.fishSpots||[]).slice(0,n).map((s,i)=>({fish:k==='sailP'?'Sailfish':'Blue marlin',n:i+1,score:s.score,lat:+s.lat.toFixed(4),lon:+s.lon.toFixed(4),fm:Math.round(s.d?.fm||0),
       from:P.map(p=>{const[d,b]=rangeBearing([p[1],p[2]],[s.lat,s.lon]);return [p[0],Math.round(d),Math.round(b)]})}));
@@ -529,7 +563,7 @@ if (MODE === 'forecast') {
   // --keep: picks already saved for that day (made at 4 AM ET; 1 AM before Dec 15) are kept; only the picture is redrawn
   const old = arg('keep', false) && fs.existsSync(`${pre}.json`) ? JSON.parse(fs.readFileSync(`${pre}.json`, 'utf8')) : null;
   if (old) { F.picks = old.picks.map((p) => ({ ...p, n: p.n })); }
-  const C = { date: arg('asof', '') || arg('date', day), made: old?.made || (arg('asof', '') ? `Rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} from that day's water` : '') || `${new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET forecast`, home: HOME, run: RUN, zone: ZONE, water: F.water, ports: F.ports, picks: F.picks, catches: old?.catches || [], extent: arg('extent', '8.75,-85.1,9.75,-84.0').split(',').map(Number) };
+  const C = { date: arg('asof', '') || arg('date', day), made: old?.made || (arg('water', '') ? `4 AM hindcast (rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}) on the day before's water` : arg('asof', '') ? `Rebuilt ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} from that day's water` : '') || `${new Date().toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} ET forecast`, home: HOME, run: RUN, zone: ZONE, water: F.water, ports: F.ports, picks: F.picks, catches: old?.catches || [], extent: arg('extent', '8.75,-85.1,9.75,-84.0').split(',').map(Number) };
   const draw = (C) => { const g = L.layerGroup().addTo(map), all = [];
     try { setFishCollapsed(true); } catch (e) {}
     Object.defineProperty(S, 'fishSpots', { get: () => [], set: () => {}, configurable: true });   // only the saved tags on the picture
@@ -562,7 +596,7 @@ if (MODE === 'forecast') {
   await app(`(${draw.toString()})(${JSON.stringify(C)})`); await sleep(7000);
   C.view = await app(`(()=>{const b=map.getBounds(),r=map.getContainer().getBoundingClientRect();return {n:b.getNorth(),s:b.getSouth(),w:b.getWest(),e:b.getEast(),x:r.left,y:r.top,w_px:r.width,h_px:r.height}})()`);
   const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`${pre}-am.png`, Buffer.from(r.result.data, 'base64'));
-  fs.writeFileSync(`${pre}.json`, JSON.stringify(C, null, 1)); console.log('saved', `${pre}.json`, `${pre}-am.png`, C.picks.length, 'picks');
+  fs.writeFileSync(`${pre}.json`, JSON.stringify(C, null, 1)); console.log('saved', `${pre}.json`, `${pre}-am.png`, C.picks.length, 'picks', 'noaa', rep.noaa, 'cached', rep.cached || 0);
   ws.close(); chrome.kill(); process.exit(0);
 }
 // v322 (Tyler: "show me where you thought the fishing should be and then overlay the bites on the map"): --mode=compare

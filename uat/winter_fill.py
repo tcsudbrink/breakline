@@ -310,7 +310,10 @@ if __name__ == "__main__":
     ap.add_argument("--q", type=int, default=5); ap.add_argument("--workers", type=int, default=4); ap.add_argument("--debias", action="store_true")
     ap.add_argument("--g13", action="store_true"); ap.add_argument("--probe13", action="store_true")
     ap.add_argument("--boxes", help="only these study boxes, e.g. bda,dr,imu,gua"); ap.add_argument("--west", action="store_true", help="GOES-West (17, then 18) for every hour")
+    ap.add_argument("--extra", help="add a box for this run only, name:s,n,w,e (e.g. the Quepos side of Costa Rica for the hindcast)")
     a = ap.parse_args()
+    if a.extra:
+        nm, c = a.extra.split(":"); s0, n0, w0, e0 = map(float, c.split(",")); PL.BOXES[nm] = (s0, n0, w0, e0, "cr")
     if a.boxes:
         PL.BOXES = {b: PL.BOXES[b] for b in a.boxes.split(",")}
     if a.west:
