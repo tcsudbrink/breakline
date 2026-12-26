@@ -11889,6 +11889,7 @@ async function tripSaveDay() {
   if (i >= 0) S.trips[i] = copy; else S.trips.push(copy);
   store.set('trips', S.trips); store.set('catches', S.catches);
   const again = rv.saved; TRIP.review = null; tripUi(); tripDraw(); tripSync();
+  if (!again) setTimeout(() => dwOffer(S.trips.find((x) => x.id === copy.id)), 1200);   // v451: your day, wrapped
   status(again ? 'Changes saved.' : 'Day saved. Your catches now help pick where to fish.'); setTimeout(() => { if (/^(Changes saved|Day saved)/.test($('status').textContent)) status(''); }, 5000);
   if (S.prod === 'fish') buildFish(), chart.draw();
 }
@@ -12048,7 +12049,7 @@ function logRender() {
     const dt = new Date(d.start), m = dt.toLocaleDateString(logLoc(), { month: 'long', year: 'numeric' });
     if (m !== mon) { html += `${mon ? '</ul>' : ''}<h4 class="log-mon">${m}</h4><ul class="log-list">`; mon = m; }
     const meta = [logNear(d), d.nm ? `${Math.round(d.nm)} nm` : '', d.end ? hhmm(d.end - d.start) : '', d.id ? '' : 'not tracked'].filter(Boolean).join(' · ');
-    html += `<li><button class="log-row${LOG.day === d.k ? ' on' : ''}" data-k="${d.k}"><b>${dt.toLocaleDateString(logLoc(), { weekday: 'short', month: 'short', day: 'numeric' })}</b>${meta ? `<small>${esc(meta)}</small>` : ''}<span class="log-fish">${logFish(d.cs)}</span></button></li>`;
+    html += `<li${d.pts?.length > 2 ? ' class="has-play"' : ''}>${d.pts?.length > 2 ? `<button class="log-play" data-id="${d.id}" aria-label="Watch this day" title="Watch this day">&#9654;</button>` : ''}<button class="log-row${LOG.day === d.k ? ' on' : ''}" data-k="${d.k}"><b>${dt.toLocaleDateString(logLoc(), { weekday: 'short', month: 'short', day: 'numeric' })}</b>${meta ? `<small>${esc(meta)}</small>` : ''}<span class="log-fish">${logFish(d.cs)}</span></button></li>`;
   }
   box.innerHTML = html + '</ul>';
   if (LOG.day && !$('logDay').hidden) logOpen(LOG.day, false);   // a bite added or removed on the open day
@@ -12059,20 +12060,294 @@ function logOpen(k, fit = true) {
   const dt = new Date(`${k.slice(2)}T12:00:00`).toLocaleDateString(logLoc(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   $('logDay').innerHTML = `<h4 class="log-mon">${dt}</h4><p class="hint">Not tracked. These are the bites you added for this day.</p>
     ${cs.map((c) => `<div class="tc-row">${catchTxt(c)} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
-    <div class="row"><button class="ghost" id="logAdd">Add a bite to this day</button><button class="ghost" id="logBack">Back to logbook</button></div>`;
+    <div class="row"><button class="ghost" id="logAdd">Add a bite to this day</button><button class="ghost" id="logBack">Back to logbook</button></div>
+    <div class="row"><button class="ghost" id="logTalk">Tell Breakline about this day</button></div>`;
   $('logDay').hidden = false; $('logBook').hidden = true; $('logSp').hidden = true;
   tripDraw();
   if (fit && cs.length) map.fitBounds(L.latLngBounds(cs.map((c) => [c.lat, c.lon])).pad(0.4), { maxZoom: 11 });
 }
 function logClose() { LOG.day = null; $('logDay').hidden = true; $('logBook').hidden = false; tripDraw(); logRender(); }
-$('logBook').addEventListener('click', (e) => { const b = e.target.closest('.log-row'); if (b) logOpen(b.dataset.k); });
+$('logBook').addEventListener('click', (e) => { const pl = e.target.closest('.log-play'); if (pl) { dwPlay(S.trips.find((t) => t.id === pl.dataset.id)); return; } const b = e.target.closest('.log-row'); if (b) logOpen(b.dataset.k); });
 $('logSp').onchange = () => { LOG.sp = $('logSp').value; logRender(); };
 $('logDay').addEventListener('click', (e) => {
   if (e.target.id === 'logBack') logClose();
+  if (e.target.id === 'logTalk') rcOpen({ ymd: LOG.day.slice(2) });
   if (e.target.id === 'logAdd') { $('tripDay').value = LOG.day.slice(2); TRIP.pinning = true; status('Tap the chart where you got the bite.'); }
   if (e.target.classList.contains('tc-del')) { tripDelCatch(e.target.dataset.id); if (logDayCatches(LOG.day).length) logOpen(LOG.day); else logClose(); }
 });
 logRender();
+
+// ---------- v451 Your day, wrapped, and the end-of-day recap (Tyler 2026-12-25) ----------
+// "Spotify Wrapped for every day": after a tracked day, a popup offers to play it back as story cards (the run drawn out
+// on a clock, miles, top speed, a driving style, turns, patience against other Breakline anglers, the bites and the water
+// they came out of), ending on a picture to post. Not now / Don't show this again; any tracked day plays again from the
+// logbook (the ▶) or its review (Watch my day). The numbers come from daystats.js, shared with the server's cohort.
+// "Have a day recap with the AI ... if you didn't fill out tracking": Talk it through opens a short chat (api/_recap.js)
+// that asks what bit, when and where, and turns the answers into bites on that day: at the stop they named, their saved
+// spot, or where the track was at that time; anything it can't place, they tap on the chart.
+const DW = { t: null, cards: [], i: 0, timer: 0, raf: 0, on: false, cohort: null };
+const dwDate = (ms, o = { weekday: 'long', month: 'long', day: 'numeric' }) => new Date(ms).toLocaleDateString(logLoc(), o);
+const dwTime = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const dwFish = (t) => S.catches.filter((c) => !c.deleted && c.trip_id === t.id);
+async function dwCohort() {
+  if (DW.cohort) return DW.cohort;
+  try { DW.cohort = await (await fetch('/api/trial-followup?job=daycohort')).json(); } catch (e) { DW.cohort = { n: 0 }; }
+  return DW.cohort;
+}
+// where the boat was at a time (ms) on a tracked day
+function dwAt(t, ms) {
+  const P = t.pts; if (!P.length) return null; let k = 0;
+  while (k + 1 < P.length && P[k + 1][0] <= ms) k++;
+  return k + 1 < P.length && ms - P[k][0] > P[k + 1][0] - ms ? P[k + 1] : P[k];
+}
+// what made the bites: the water saved with each catch, and the reasons given
+function dwWhy(cs) {
+  const by = {};
+  for (const c of cs) (by[isMiss(c) ? `${c.species}|off` : c.species] ||= []).push(c);
+  return Object.values(by).sort((a, b) => b.reduce((s, c) => s + c.n, 0) - a.reduce((s, c) => s + c.n, 0)).slice(0, 2).map((g) => {
+    const n = g.reduce((s, c) => s + c.n, 0), miss = isMiss(g[0]), name = spLabel(g[0].species);
+    const T = g.map((c) => c.c?.T).filter((x) => x != null), fm = g.map((c) => c.c?.fm).filter((x) => x != null), brk = g.filter((c) => c.c?.brk >= 0.27).length;
+    const why = {}; for (const c of g) for (const w of c.why || []) if (w !== MISS && w !== 'Just searching') why[w] = (why[w] || 0) + 1;
+    const SAW = { 'Temp break': 'on a temp break', 'Color change': 'on a color change', 'Weed line': 'along a weed line', Birds: 'under birds', Bait: 'around bait', 'Marks on the sounder': 'on marks on the sounder', 'Current edge': 'on a current edge', 'Bottom / structure': 'over structure', 'Other boats': 'near other boats' };
+    const water = [T.length && `in ${(T.reduce((s, x) => s + x, 0) / T.length).toFixed(1)}°F water`, fm.length && `${T.length ? '' : 'in '}${fmTxt(Math.round(fm.reduce((s, x) => s + x, 0) / fm.length))}`].filter(Boolean).join(' in ');
+    const saw = [...new Set([brk && !why['Temp break'] ? 'right on a temp break' : '', ...Object.keys(why).sort((a, b) => why[b] - why[a]).map((w) => SAW[w] || '')].filter(Boolean))].slice(0, 2);
+    const times = g.map((c) => Date.parse(c.t)).sort((a, b) => a - b);
+    const head = miss ? `${n} ${g[0].species === 'unknown' ? 'bite' : `${name.toLowerCase()} bite`}${n === 1 ? '' : 's'} that got off` : `${n} ${name.toLowerCase()}`;
+    const where = [water, ...saw].filter(Boolean).join(', ');
+    return { head, line: `${head[0].toUpperCase()}${head.slice(1)} came${where ? ` ${where},` : ''} ${times.length > 1 ? `from ${dwTime(times[0])} to ${dwTime(times[times.length - 1])}` : `at ${dwTime(times[0])}`}.` };
+  });
+}
+async function dwBuild(t) {
+  const s = BLDay.stats(t.pts), st = BLDay.style(s), cs = dwFish(t), co = await dwCohort();
+  const kept = cs.filter((c) => !isMiss(c)), nF = kept.reduce((a, c) => a + c.n, 0), nOff = cs.filter(isMiss).length;
+  const where = logNear({ pts: t.pts, cs }), dur = hhmm((t.end || t.pts[t.pts.length - 1][0]) - t.start);
+  const C = [{ k: 'Your day, wrapped', big: dwDate(t.start), line: `${where ? `${where[0].toUpperCase()}${where.slice(1)}. ` : ''}Here's how it went.` }];
+  C.push({ k: 'Your run', big: `${s.nm} nm`, line: `${s.mi} miles while we tracked you, ${dur} on the water.`, replay: true, ms: 8000 });
+  C.push({ k: 'Top speed', big: `${s.top} kt`, line: s.cruise ? `You cruised at ${s.cruise} kt when you were running.` : 'You took it easy out there.' });
+  C.push({ k: 'Your driving style', big: st.name, line: st.line });
+  const pT = BLDay.pct(co.turns, s.turns);
+  C.push({ k: 'Turns', big: `You turned ${s.turns} time${s.turns === 1 ? '' : 's'}`, line: pT != null ? `More than ${pT}% of Breakline days.` : s.turns ? `About ${s.turnsHr} an hour. Every one of them was you chasing something.` : 'Straight lines all day. You knew where you were going.' });
+  const pS = BLDay.pct(co.sit, s.sit);
+  C.push({ k: 'Patience', big: pS != null ? `More patient than ${pS}% of Breakline anglers` : s.longest ? `${s.longest.min} minutes on one spot` : 'Always on the move',
+    line: s.stops ? `You stopped ${s.stops} time${s.stops === 1 ? '' : 's'} and sat ${s.sit} minutes on average${s.longest ? `. The longest sit started at ${dwTime(s.longest.t)}` : ''}.` : 'You never sat still long enough to count as a stop.' });
+  if (cs.length) {
+    C.push({ k: 'Your bites', big: nF ? `${nF} fish` : `${nOff} bite${nOff === 1 ? '' : 's'}`, line: [logFishTxt(kept), nOff && nF ? `plus ${nOff} that got off` : ''].filter(Boolean).join(', ') + '.' });
+    for (const w of dwWhy(cs)) C.push({ k: 'Why they bit', big: w.head[0].toUpperCase() + w.head.slice(1), line: w.line });
+  } else C.push({ k: 'Your bites', big: 'No fish logged yet', line: 'Tell us where you got bit (or where you looked) and Breakline learns your water.', act: ['Tell us about it', () => { dwClose(); rcOpen({ t }); }] });
+  C.push({ k: 'Post your day', big: st.name, line: `${s.nm} nm${nF ? `, ${nF} fish` : ''}, ${s.top} kt top end. Share the picture to your story.`, share: true });
+  return { s, st, C, nF, nOff };
+}
+async function dwPlay(t) {
+  if (!t?.pts || t.pts.length < 3) { status('That day has no track to play.', true); return; }
+  dwHideAsk(); store.set('dwSeen', [...store.get('dwSeen', []), t.id].slice(-60));
+  const v = $('wrView'); DW.on = true; DW.t = t; DW.i = 0; v.hidden = false; v.classList.add('dw');
+  wrShow(['Your day, wrapped', 'Putting your day together…', '']);
+  try { DW.d = await dwBuild(t); } catch (e) { console.warn('day wrapped', e); wrShow(['Your day, wrapped', "Couldn't build it", String(e.message || e)]); return; }
+  DW.cards = DW.d.C; dwPaint();
+}
+function dwPaint() {
+  const v = $('wrView'), c = DW.cards, i = DW.i = clamp(DW.i, 0, c.length - 1), card = c[i];
+  clearTimeout(DW.timer); cancelAnimationFrame(DW.raf);
+  wrShow([card.k, card.big, card.line]); v.dataset.n = String(i % 6);
+  v.querySelector('.wr-bars').innerHTML = c.map((_, k) => `<i class="${k < i ? 'on' : ''}${k === i ? ' now' : ''}"><b style="animation-duration:${card.ms || 5500}ms"></b></i>`).join('');
+  v.querySelector('.wr-prev').disabled = i === 0; v.querySelector('.wr-next').hidden = i === c.length - 1; v.querySelector('.wr-share').hidden = !card.share;
+  v.querySelector('.wr-share').textContent = 'Share my day';
+  const act = v.querySelector('.wr-act'); act.hidden = !card.act; if (card.act) { act.textContent = card.act[0]; act.onclick = (e) => { e.stopPropagation(); card.act[1](); }; }
+  const cv = v.querySelector('.wr-cv'); cv.hidden = !card.replay;
+  if (card.replay) dwReplay(cv, card.ms);
+  if (i < c.length - 1) DW.timer = setTimeout(() => { if (DW.on && !v.hidden) { DW.i++; dwPaint(); } }, card.ms || 5500);
+}
+// the day played back: the run draws out against a clock, and each bite pops up where and when it happened
+function dwReplay(cv, ms) {
+  const t = DW.t, P = t.pts, W = cv.clientWidth || 320, H = cv.clientHeight || 300, dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const geo = dwGeo(P, W, H, 18), t0 = P[0][0], t1 = P[P.length - 1][0], fish = dwFish(t).map((c) => ({ c, at: Date.parse(c.t) })).sort((a, b) => a.at - b.at);
+  const start = performance.now(), run = ms - 1200;
+  const frame = (now) => {
+    const f = Math.min(1, (now - start) / run), tm = t0 + (t1 - t0) * f;
+    g.clearRect(0, 0, W, H);
+    dwTrack(g, P, geo, tm, 3, 'rgba(255,255,255,.9)');
+    const here = dwAt(t, tm); if (here) { const [x, y] = geo(here[1], here[2]); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+    for (const { c, at } of fish) if (at <= tm) dwFishDot(g, geo, c, Math.min(1, (tm - at) / ((t1 - t0) * 0.05 || 1)));
+    g.fillStyle = '#fff'; g.font = '700 15px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText(dwTime(tm), W - 6, 18); g.textAlign = 'left';
+    if (f < 1 && DW.on) DW.raf = requestAnimationFrame(frame);
+  };
+  DW.raf = requestAnimationFrame(frame);
+}
+// lat/lon to a box w x h, the track centered with a margin
+function dwGeo(P, w, h, pad, x0 = 0, y0 = 0) {
+  const la = P.map((p) => p[1]), lo = P.map((p) => p[2]), s = Math.min(...la), n = Math.max(...la), we = Math.min(...lo), e = Math.max(...lo), kx = Math.cos((s + n) / 2 * Math.PI / 180);
+  const sc = Math.min((w - 2 * pad) / Math.max((e - we) * kx, 1e-4), (h - 2 * pad) / Math.max(n - s, 1e-4)), cx = (we + e) / 2, cy = (s + n) / 2;
+  return (a, b) => [x0 + w / 2 + (b - cx) * kx * sc, y0 + h / 2 - (a - cy) * sc];
+}
+function dwTrack(g, P, geo, upto, lw, col) {
+  g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = g.lineCap = 'round'; g.beginPath(); let on = false;
+  for (let i = 0; i < P.length && P[i][0] <= upto; i++) { const [x, y] = geo(P[i][1], P[i][2]); if (on && P[i][0] - P[i - 1][0] <= GAP_MS) g.lineTo(x, y); else g.moveTo(x, y); on = true; }
+  g.stroke();
+}
+function dwFishDot(g, geo, c, k, r = 7) {
+  const [x, y] = geo(c.lat, c.lon), col = FISH_COL[FISH_OF[c.species] || 'fish'] || '#ffd23f';
+  g.globalAlpha = Math.max(0.2, k); g.fillStyle = isMiss(c) ? 'transparent' : col; g.strokeStyle = col; g.lineWidth = 2.5;
+  g.beginPath(); g.arc(x, y, r * (0.6 + 0.4 * k), 0, 7); if (!isMiss(c)) g.fill(); g.stroke(); g.globalAlpha = 1;
+}
+const logFishTxt = (cs) => { const by = {}; for (const c of cs) by[spLabel(c.species)] = (by[spLabel(c.species)] || 0) + c.n; return Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', '); };
+function dwStep(d) { if (!DW.cards.length) return; DW.i += d; dwPaint(); }
+function dwClose() { DW.on = false; clearTimeout(DW.timer); cancelAnimationFrame(DW.raf); const v = $('wrView'); v.hidden = true; v.classList.remove('dw'); v.querySelector('.wr-cv').hidden = true; v.querySelector('.wr-act').hidden = true; }
+// the picture to post: story size (1080 x 1920), the run, the numbers, the driving style
+async function dwShare() {
+  const t = DW.t, D = DW.d; if (!t || !D) return;
+  const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1920; const g = cv.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 1080, 1920); grd.addColorStop(0, '#062238'); grd.addColorStop(0.55, '#0e4f73'); grd.addColorStop(1, '#12636b'); g.fillStyle = grd; g.fillRect(0, 0, 1080, 1920);
+  const tx2 = (s, x, y, size, w = '800', col = '#fff') => { g.fillStyle = col; g.font = `${w} ${size}px system-ui, -apple-system, Segoe UI, sans-serif`; g.fillText(s, x, y); };
+  tx2('BREAKLINE', 90, 150, 40, '800', '#35c2ff'); tx2(dwDate(t.start), 90, 240, 66); const near = logNear({ pts: t.pts, cs: [] }); if (near) tx2(near[0].toUpperCase() + near.slice(1), 90, 300, 38, '500', '#cfe9f7');
+  g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(90, 360, 900, 760);
+  const geo = dwGeo(t.pts, 900, 760, 60, 90, 360); dwTrack(g, t.pts, geo, Infinity, 7, '#ffffff');
+  for (const c of dwFish(t)) dwFishDot(g, geo, c, 1, 18);
+  const [sx, sy] = geo(t.pts[0][1], t.pts[0][2]); g.fillStyle = '#7dffb0'; g.beginPath(); g.arc(sx, sy, 14, 0, 7); g.fill();
+  const s = D.s, rows = [[`${s.nm} nm`, `${s.mi} miles tracked`], [`${s.top} kt`, 'top speed'], D.nF ? [`${D.nF} fish`, logFishTxt(dwFish(t).filter((c) => !isMiss(c))).split(", ")[0].slice(0, 18)] : [`${s.turns}`, 'turns']];
+  rows.forEach(([a, b], k) => { const x = 90 + k * 320; let f = 72; g.font = `800 ${f}px system-ui, sans-serif`; while (f > 40 && g.measureText(a).width > 290) { f -= 4; g.font = `800 ${f}px system-ui, sans-serif`; } tx2(a, x, 1260, f); tx2(b, x, 1315, 30, '500', '#cfe9f7'); });
+  tx2('My driving style', 90, 1470, 40, '500', '#cfe9f7'); tx2(D.st.name, 90, 1555, 72);
+  tx2(s.stops ? `${s.stops} stops, ${s.sit} min average sit` : `${s.turns} turns`, 90, 1625, 40, '500', '#cfe9f7');
+  tx2('breaklinefishing.com', 90, 1830, 38, '700', '#35c2ff');
+  const blob = await new Promise((r) => cv.toBlob(r, 'image/png')); if (!blob) return;
+  const file = new File([blob], `breakline-day-${isoDate(new Date(t.start))}.png`, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: 'My day on the water' }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+// ---- the popup: once per tracked day, within 18 hours of the end; never again if they say so ----
+function dwOffer(t, force) {
+  if (!t?.pts || t.pts.length < 3 || (!force && (store.get('dwNever', false) || store.get('dwSeen', []).includes(t.id)))) return;
+  if (!$('wrView').hidden || !$('rcPanel').hidden) return;
+  const s = BLDay.stats(t.pts); if (!s || (s.hrs < 0.5 && s.nm < 2)) return;
+  const cs = dwFish(t), nF = cs.filter((c) => !isMiss(c)).reduce((a, c) => a + c.n, 0);
+  DW.ask = t; $('dwAskBig').textContent = dwDate(t.start);
+  $('dwAskLine').textContent = `${s.nm} nm, ${hhmm((t.end || t.pts[t.pts.length - 1][0]) - t.start)} on the water${nF ? `, ${nF} fish` : ''}. Watch it back, then post it.`;
+  $('dwTalk').hidden = !!cs.length; $('dwTalk').textContent = 'Tell us where you got bit';
+  $('dwAsk').hidden = false;
+}
+function dwHideAsk() { $('dwAsk').hidden = true; }
+function dwOfferRecent() {
+  const now = Date.now(), t = [...S.trips].reverse().find((x) => x.end && now - x.end < 18 * 3600e3 && x.pts?.length > 2);
+  if (t && !TRIP.review && !S.trip) dwOffer(t);
+}
+$('dwPlay').onclick = () => { const t = DW.ask; dwHideAsk(); dwPlay(t); };
+$('dwTalk').onclick = () => { const t = DW.ask; dwHideAsk(); store.set('dwSeen', [...store.get('dwSeen', []), t.id].slice(-60)); rcOpen({ t }); };
+$('dwLater').onclick = () => { store.set('dwSeen', [...store.get('dwSeen', []), DW.ask?.id].slice(-60)); dwHideAsk(); };
+$('dwNever').onclick = () => { store.set('dwNever', true); dwHideAsk(); status('Got it. You can still play any day from the logbook (the ▶).'); setTimeout(() => status(''), 5000); };
+$('tripWatch').onclick = () => { if (TRIP.review) dwPlay(TRIP.review); };
+setTimeout(dwOfferRecent, 4000);
+
+// ---- the recap chat ----
+const RC = { t: null, ymd: null, chat: [], got: [], busy: false, pins: [] };
+function rcCtx() {
+  const t = RC.t, P = t?.pts || [], first = P[0] || (S.catches.find((c) => !c.deleted && localYmd(new Date(c.t)) === RC.ymd) ? [0, S.catches.find((c) => localYmd(new Date(c.t)) === RC.ymd).lat, S.catches.find((c) => localYmd(new Date(c.t)) === RC.ymd).lon] : null);
+  const home = PORTS.find((p) => p[0] === S.home), la = first ? first[1] : home?.[1], lo = first ? first[2] : home?.[2];
+  const ev = t?.events || [], logged = t ? dwFish(t) : logDayCatches(`d:${RC.ymd}`);
+  return {
+    day: t ? dwDate(t.start, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : dwDate(new Date(`${RC.ymd}T12:00:00`).getTime(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+    port: (t ? logNear({ pts: P, cs: [] }) : '').replace(/^out of /, '') || S.home || '', name: (ACCT.user?.user_metadata?.first_name || '').slice(0, 40),
+    tracked: !!t, from: t ? dwTime(t.start) : '', to: t ? dwTime(t.end || P[P.length - 1][0]) : '', nm: t ? tripNm(P).toFixed(1) : '',
+    stops: ev.map((e, i) => ({ i: i + 1, txt: `${e.type === 'stop' ? `Stopped ${hhmm(e.t1 - e.t)}` : e.type === 'circle' ? 'Turned a full circle' : e.type === 'back' ? 'Backed down hard' : `Turned ${e.turn}° ${e.dir}`} at ${dwTime(e.t)}${e.c && condTxt(e.c) ? `, ${condTxt(e.c)}` : ''}` })),
+    spots: S.wpts.map((w) => w.name).filter(Boolean),
+    species: la != null ? biteOrder(la, lo).slice(0, 30).map((k) => [k, spLabel(k)]) : [],
+    logged: logged.map((c) => `${isMiss(c) ? 'bite that got off: ' : `${c.n} `}${spLabel(c.species)} at ${dwTime(Date.parse(c.t))}`),
+  };
+}
+function rcOpen({ t, ymd }) {
+  dwHideAsk(); dwClose();
+  RC.t = t || null; RC.ymd = t ? localYmd(new Date(t.start)) : ymd; RC.chat = []; RC.got = []; RC.pins = [];
+  if (!ACCT.user || !ACCT.sb) { status('Sign in to use the day recap.', true); return; }
+  $('rcTitle').textContent = `Your day: ${dwDate(t ? t.start : new Date(`${RC.ymd}T12:00:00`).getTime(), { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  ['tripPanel', 'askPanel', 'fishPanel', 'fwPanel'].forEach((x) => { if ($(x)) $(x).hidden = true; });
+  $('rcPanel').hidden = false; $('rcForm').hidden = false; $('rcMsg').textContent = ''; rcRender(); rcSend(null);
+}
+function rcRender() {
+  $('rcChat').innerHTML = RC.chat.map((m) => `<div class="rc-m ${m.who}">${esc(m.text)}</div>`).join('') + (RC.busy ? '<div class="rc-m ai rc-dots"><i></i><i></i><i></i></div>' : '');
+  $('rcChat').scrollTop = 1e6;
+  $('rcGot').hidden = !RC.got.length;
+  $('rcList').innerHTML = RC.got.map((c) => { const p = rcPlace(c); return `<div class="tc-row">${fishSvg(rcSpecies(c.species), c.got_off, 'fish-ico sm')} ${c.got_off ? `${esc(rcLabel(c))} bite, got off` : `${c.n} ${esc(rcLabel(c))}`}${c.time ? ` · ${esc(dwTime(rcWhen(c)))}` : ''}<br><small>${p ? esc(p.how) : 'You\'ll tap where on the chart'}${c.where ? ` · ${esc(c.where)}` : ''}</small></div>`; }).join('');
+  $('rcSend').disabled = RC.busy;
+}
+async function rcSend(text) {
+  if (RC.busy) return;
+  if (text) RC.chat.push({ who: 'me', text });
+  RC.busy = true; rcRender();
+  try {
+    const { data } = await ACCT.sb.auth.getSession();
+    const r = await fetch('/api/ask', { method: 'POST', headers: { Authorization: `Bearer ${data.session?.access_token || ''}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'recap', ctx: rcCtx(), chat: RC.chat }) });
+    const j = await r.json(); if (!r.ok || !j.say) throw new Error(j.error || 'no answer');
+    RC.chat.push({ who: 'ai', text: j.say }); RC.got = (j.catches || []).filter((c) => c && c.species);
+    if (j.done) { $('rcForm').hidden = true; $('rcMsg').textContent = RC.got.length ? 'Check the list, then tap Add these to my day.' : ''; }
+  } catch (e) { $('rcMsg').textContent = String(e.message || e); if (text) { RC.chat.pop(); $('rcIn').value = text; } }
+  RC.busy = false; rcRender();
+}
+// the species key for what they said: a key from the list, a name that matches one, or their own words
+function rcSpecies(s) {
+  if (SPECIES[s] || s === 'unknown') return s;
+  const n = String(s).toLowerCase().replace(/[^a-z]/g, '');
+  const k = Object.keys(SPECIES).find((x) => SPECIES[x].label.toLowerCase().replace(/[^a-z]/g, '') === n) || FISH_PIC_NAME[n];
+  return k && SPECIES[k] ? k : String(s).trim().slice(0, 40);
+}
+const rcLabel = (c) => spLabel(rcSpecies(c.species));
+function rcWhen(c) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(c.time || ''); if (!m) return null;
+  const d = new Date(`${RC.ymd}T00:00:00`); d.setHours(+m[1], +m[2], 0, 0); return d.getTime();
+}
+// where a bite goes: the stop they named, their saved spot, a position they gave, or where the track was at that time
+function rcPlace(c) {
+  const t = RC.t, ev = t?.events || [];
+  if (c.stop && ev[c.stop - 1]) { const e = ev[c.stop - 1]; return { lat: e.lat, lon: e.lon, ev: c.stop - 1, e, how: `At stop ${c.stop}` }; }
+  const w = c.spot && S.wpts.find((x) => (x.name || '').toLowerCase() === String(c.spot).toLowerCase());
+  if (w) return { lat: w.lat, lon: w.lon, how: `At your spot ${w.name}` };
+  if (c.lat != null && c.lon != null && Math.abs(c.lat) <= 90 && Math.abs(c.lon) <= 180 && (c.lat || c.lon)) return { lat: c.lat, lon: c.lon, how: posTxt(c.lat, c.lon) };
+  const at = rcWhen(c);
+  if (t && at && at >= t.start - 30 * 60e3 && at <= (t.end || Infinity) + 30 * 60e3) { const p = dwAt(t, at); if (p) return { lat: p[1], lon: p[2], how: `Where your track was at ${dwTime(at)}` }; }
+  return null;
+}
+async function rcAdd() {
+  const t = RC.t, today = RC.ymd === localYmd(new Date()), rv = TRIP.review && t && TRIP.review.id === t.id ? TRIP.review : null;
+  const placed = [], later = [];
+  for (const c of RC.got) { const p = rcPlace(c); (p ? placed : later).push([c, p]); }
+  const conds = today ? await tripConditions(placed.filter(([, p]) => !p.e?.c).map(([, p]) => [p.lat, p.lon])) : [];
+  let k = 0;
+  for (const [c, p] of placed) {
+    let cond = p.e?.c || (today ? conds[k++] : null);
+    if (!today && !p.e?.c) { const [d] = await tripConditions([[p.lat, p.lon]]); cond = d?.fm != null ? { fm: d.fm } : null; }
+    rcPush(c, p.lat, p.lon, p.ev ?? null, cond, rv);
+    if (p.e && c.why?.length) for (const w of c.why) if (WHY.includes(w) && !p.e.why.includes(w)) p.e.why.push(w);
+  }
+  RC.pins = later.map(([c]) => c);
+  $('rcGot').hidden = true; RC.got = [];
+  if (rv) { rv.dirty = true; } else if (t) { const i = S.trips.findIndex((x) => x.id === t.id); if (i >= 0) { S.trips[i].u = Date.now(); store.set('trips', S.trips); } }
+  store.set('catches', S.catches); tripUi(); tripDraw(); tripSync();
+  if (RC.pins.length) rcNextPin();
+  else { $('rcPanel').hidden = true; status(rv ? 'Added to your day. Tap Save my day to keep them.' : 'Added. Your bites now help pick where to fish.'); setTimeout(() => status(''), 6000); if (rv) $('tripPanel').hidden = false; }
+}
+function rcPush(c, la, lo, ev, cond, rv) {
+  const at = rcWhen(c) || (ev != null && RC.t?.events?.[ev]?.t) || (RC.t ? RC.t.start : new Date(`${RC.ymd}T12:00:00`).getTime());
+  S.catches.push({ id: newId(), trip_id: RC.t?.id || null, ev: rv ? ev : null, species: rcSpecies(c.got_off && !c.species ? 'unknown' : c.species), n: Math.max(1, Math.min(500, c.got_off ? 1 : (c.n | 0) || 1)),
+    lat: +(+la).toFixed(5), lon: +(+lo).toFixed(5), t: new Date(at).toISOString(), why: [...(c.why || []).filter((w) => WHY.includes(w)), ...(c.got_off ? [MISS] : [])], c: cond || null,
+    note: c.where ? String(c.where).slice(0, 200) : null, u: Date.now() });
+}
+function rcNextPin() {
+  const c = RC.pins[0]; if (!c) { status('All added. Your bites now help pick where to fish.'); setTimeout(() => status(''), 5000); return; }
+  $('rcPanel').hidden = true; RC.pinning = true;
+  status(`Tap the chart where the ${c.got_off ? `${rcLabel(c).toLowerCase()} bite` : rcLabel(c).toLowerCase()} was${c.where ? ` (${c.where})` : ''}.`);
+}
+map.on('click', async (e) => {
+  if (!RC.pinning) return; RC.pinning = false;
+  const c = RC.pins.shift(), today = RC.ymd === localYmd(new Date()), [d] = await tripConditions([[e.latlng.lat, e.latlng.lng]]);
+  const rv = TRIP.review && RC.t && TRIP.review.id === RC.t.id ? TRIP.review : null;
+  rcPush(c, e.latlng.lat, e.latlng.lng, null, today ? d : d?.fm != null ? { fm: d.fm } : null, rv);
+  if (rv) rv.dirty = true;
+  store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); rcNextPin();
+});
+$('rcForm').onsubmit = (e) => { e.preventDefault(); const v = $('rcIn').value.trim(); if (!v) return; $('rcIn').value = ''; rcSend(v); };
+$('rcAdd').onclick = rcAdd;
+$('rcClose').onclick = () => { if (RC.got.length && !confirm('Close without adding what you told us? Cancel goes back so you can tap Add these to my day.')) return; $('rcPanel').hidden = true; RC.got = []; };
+$('tripTalk').onclick = () => { if (TRIP.review) rcOpen({ t: TRIP.review }); };
+$('tripTalkDay').onclick = () => { const d = $('tripDay').value || localYmd(new Date()); const t = S.trips.find((x) => localYmd(new Date(x.start)) === d); rcOpen(t ? { t } : { ymd: d }); };
 
 // ---------- v317 Fish on: ask about a bite while you're out (Tyler 2026-12-12) ----------
 // While Track my day runs, every GPS fix (about one a second) goes in a 10-minute buffer. Two boat moves mean a fish:
@@ -13810,7 +14085,7 @@ function wrPaint() {
   v.querySelector('.wr-bars').innerHTML = c.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('');
   v.querySelector('.wr-prev').disabled = i === 0; v.querySelector('.wr-next').hidden = i === c.length - 1; v.querySelector('.wr-share').hidden = i !== c.length - 1;
 }
-const wrStep = (d) => { if (WR.data) { WR.i += d; wrPaint(); } };
+const wrStep = (d) => { if (DW.on) { dwStep(d); return; } if (WR.data) { WR.i += d; wrPaint(); } };
 // one shareable picture of the year (1080 x 1920, story size)
 function wrImage() {
   const W = WR.data, cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1920;
@@ -13838,12 +14113,12 @@ async function wrShare() {
 }
 {
   const v = $('wrView');
-  v.querySelector('.wr-x').onclick = () => { v.hidden = true; };
+  v.querySelector('.wr-x').onclick = () => { if (DW.on) dwClose(); else v.hidden = true; };
   v.querySelector('.wr-prev').onclick = (e) => { e.stopPropagation(); wrStep(-1); };
   v.querySelector('.wr-next').onclick = (e) => { e.stopPropagation(); wrStep(1); };
-  v.querySelector('.wr-share').onclick = (e) => { e.stopPropagation(); wrShare(); };
+  v.querySelector('.wr-share').onclick = (e) => { e.stopPropagation(); if (DW.on) dwShare(); else wrShare(); };
   v.querySelector('.wr-card').onclick = (e) => { const r = v.getBoundingClientRect(); wrStep(e.clientX - r.left < r.width / 3 ? -1 : 1); };
-  document.addEventListener('keydown', (e) => { if (v.hidden) return; if (e.key === 'Escape') v.hidden = true; else if (e.key === 'ArrowRight') wrStep(1); else if (e.key === 'ArrowLeft') wrStep(-1); });
+  document.addEventListener('keydown', (e) => { if (v.hidden) return; if (e.key === 'Escape') { if (DW.on) dwClose(); else v.hidden = true; } else if (e.key === 'ArrowRight') wrStep(1); else if (e.key === 'ArrowLeft') wrStep(-1); });
   $('olWrapped').onclick = () => wrOpen(WR.year || wrYear());
   const qy = new URLSearchParams(location.search).get('wrapped');
   if (qy != null) { WR.year = +qy || wrYear() || new Date().getFullYear(); const go = (n) => (ACCT.user ? wrOpen(WR.year) : n > 0 && setTimeout(() => go(n - 1), 1000)); setTimeout(() => go(8), 1500); }

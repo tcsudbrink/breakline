@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=450">
+<link rel="stylesheet" href="style.css?v=451">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -423,8 +423,27 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <div id="wrView" hidden role="dialog" aria-modal="true" aria-label="Breakline Wrapped">
   <div class="wr-bars"></div>
   <button class="wr-x" aria-label="Close Wrapped">&times;</button>
-  <div class="wr-card"><div class="wr-k"></div><div class="wr-big"></div><div class="wr-line"></div></div>
+  <div class="wr-card"><canvas class="wr-cv" hidden></canvas><div class="wr-k"></div><div class="wr-big"></div><div class="wr-line"></div><button class="wr-act" hidden></button></div>
   <div class="wr-nav"><button class="wr-prev" aria-label="Back">&lsaquo;</button><button class="wr-share" hidden>Share my Wrapped</button><button class="wr-next" aria-label="Next">&rsaquo;</button></div>
+</div>
+
+<!-- v451 the end-of-day recap: a few questions, and the answers become bites on the chart -->
+<section id="rcPanel" class="panel side" hidden>
+  <h3><span id="rcTitle">Your day recap</span> <button id="rcClose" class="x" aria-label="Close">&times;</button></h3>
+  <div id="rcChat" class="rc-chat" aria-live="polite"></div>
+  <form id="rcForm" class="rc-form"><input id="rcIn" placeholder="Type, or tap the mic on your keyboard" autocomplete="off" enterkeyhint="send" maxlength="1500"><button id="rcSend">Send</button></form>
+  <div id="rcGot" hidden><h3>What we heard</h3><div id="rcList"></div>
+    <div class="row"><button id="rcAdd" class="trip-save">Add these to my day</button></div></div>
+  <p id="rcMsg" class="hint" role="status"></p>
+</section>
+
+<!-- v451 your day, wrapped: offered once after a tracked day -->
+<div id="dwAsk" class="dw-ask" hidden role="dialog" aria-label="Your day, wrapped">
+  <div class="dw-k">Your day, wrapped</div>
+  <div id="dwAskBig" class="dw-big"></div>
+  <p id="dwAskLine" class="dw-line"></p>
+  <div class="dw-btns"><button id="dwPlay" class="dw-main">&#9654; Play my day</button><button id="dwTalk" class="dw-alt">Tell us where you got bit</button></div>
+  <div class="dw-btns"><button id="dwLater" class="dw-link">Not now</button><button id="dwNever" class="dw-link">Don't show this again</button></div>
 </div>
 
 <!-- Plan my day (dayplan.js) -->
@@ -468,6 +487,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <h3>Logbook</h3><select id="logSp" aria-label="Show days with this fish" hidden></select><div id="logBook"></div><div id="logDay" hidden></div>
     <p class="hint">Didn't track it? Pick the day, then tap where you got bit.</p>
     <div class="row"><input id="tripDay" type="date" aria-label="Day fished"><button class="ghost tripPin">Add a bite on the map</button></div>
+    <div class="row"><button class="ghost" id="tripTalkDay">Or tell Breakline about that day</button></div>
     <label class="row2"><input id="tripAsk" type="checkbox"> Ask to track my day when I head out</label>
     <p class="hint">Phones pause web GPS when the screen locks, so keep Breakline open (it keeps the screen on while tracking) and plugged in.</p>
   </div>
@@ -478,12 +498,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   </div>
   <div id="tripReview" hidden>
     <p id="tripSum" class="trip-stats"></p>
-    <p class="hint">For each stop, circle or hard turn, tap why, and add what bit there (a fish that got off counts too).</p>
+    <p class="hint">For each stop, circle or hard turn, tap why, and add what bit there (a fish that got off counts too). Rather just say it? Tap <b>Talk it through</b> and answer a few quick questions.</p>
     <ol id="tripEvents" class="trip-events"></ol>
     <div id="tripOther"></div>
     <div class="row"><button class="ghost tripPin">Add a bite on the map</button></div>
     <p id="tripDirty" class="trip-dirty" role="status" hidden></p>
     <div class="row"><button id="tripSave" class="trip-save">Save my day</button></div>
+    <div class="row"><button id="tripWatch" class="ghost">&#9654; Watch my day</button><button id="tripTalk" class="ghost">Talk it through</button></div>
     <div class="row"><button id="tripShare" class="ghost">Share picture</button><button id="tripDiscard" class="ghost">Close</button></div>
   </div>
   <p id="tripLearn" class="hint"></p>
@@ -560,12 +581,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=450"></script>
+<script src="i18n.js?v=451"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=450"></script>
+<script src="outlook.js?v=451"></script>
+<script src="daystats.js?v=451"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=450"></script>
+<script src="app.js?v=451"></script>
 </body>
 </html>

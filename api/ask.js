@@ -7,6 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { env, json, userFrom, sbAdmin } from './_lib.js';
 import { pick as captainNotes } from './_captains.js';
+import { recap } from './_recap.js';     // v451: the end-of-day recap rides along here (Vercel's function cap)
 
 const MODEL = 'claude-sonnet-5-5';          // Tyler's choice for cost (2026-12-02); don't change without asking him
 const MAX_QUESTIONS = 15;                   // per conversation; the app starts a fresh chat after that
@@ -168,8 +169,9 @@ export async function POST(request) {
   if (!user) return json({ error: 'Sign in first.' }, 401);
   const raw = await request.text();
   if (raw.length > MAX_BYTES) return json({ error: 'This chat is too long. Start a new one.', code: 'too_long' }, 413);
-  let messages, notes;
-  try { ({ messages, notes } = JSON.parse(raw)); } catch { return json({ error: 'bad request' }, 400); }
+  let messages, notes, body;
+  try { body = JSON.parse(raw); ({ messages, notes } = body); } catch { return json({ error: 'bad request' }, 400); }
+  if (body?.kind === 'recap') return recap(user, body);
   if (!Array.isArray(messages) || !messages.length || messages[0].role !== 'user') return json({ error: 'bad request' }, 400);
   const questions = messages.filter(isQuestion).length;
   if (questions > MAX_QUESTIONS) return json({ error: 'This chat is full. Start a new one.', code: 'too_long' }, 413);

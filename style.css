@@ -1368,3 +1368,35 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 #pushAsk button { background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 0 16px; min-height: 42px; font: inherit; cursor: pointer; }
 #pushAsk button:not(.ghost) { background: var(--accent); color: #04121d; font-weight: 700; border-color: var(--accent); }
 @media (max-width: 700px) { #pushAsk { left: 50%; bottom: 72px; } }
+
+/* v451 your day, wrapped (the story player reuses #wrView) and the end-of-day recap */
+#wrView.dw .wr-bars i { position: relative; overflow: hidden; }
+#wrView.dw .wr-bars i.now b { position: absolute; inset: 0; background: #fff; transform-origin: left; animation: dwFill linear forwards; }
+@keyframes dwFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.wr-cv { width: 100%; height: min(42vh, 380px); margin-bottom: 18px; border-radius: 14px; background: rgba(255,255,255,.07); }
+.wr-act { margin-top: 22px; align-self: flex-start; padding: 12px 20px; border: 0; border-radius: 24px; background: #fff; color: #062238; font-weight: 800; font-size: 1rem; cursor: pointer; }
+.dw-ask { position: fixed; z-index: 3900; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 380px); box-sizing: border-box;
+  padding: 18px 18px 12px; border-radius: 18px; color: #fff; background: linear-gradient(160deg, #0b2b4a, #14628f 60%, #1f8a9e); box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.dw-ask[hidden] { display: none; }
+.dw-k { font-size: 0.75rem; letter-spacing: 2px; text-transform: uppercase; opacity: .85; }
+.dw-big { font-size: 1.5rem; font-weight: 800; margin: 6px 0 4px; }
+.dw-line { margin: 0 0 12px; opacity: .93; line-height: 1.4; }
+.dw-btns { display: flex; gap: 8px; margin-top: 8px; }
+.dw-btns button { flex: 1; padding: 11px 10px; border-radius: 22px; border: 0; font-weight: 700; cursor: pointer; font-size: 0.9375rem; }
+.dw-main { background: #fff; color: #062238; }
+.dw-alt { background: rgba(255,255,255,.18); color: #fff; }
+.dw-link { background: none; color: #cfe9f7; font-weight: 500 !important; }
+.log-list li.has-play { display: flex; gap: 6px; align-items: stretch; }
+.log-list li.has-play .log-row { flex: 1; min-width: 0; }
+.log-play { flex: none; width: 40px; border-radius: 10px; border: 1px solid var(--line); background: #13243a; color: var(--accent); cursor: pointer; font-size: 0.875rem; }
+#rcPanel { width: 330px; }
+.rc-chat { max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 0 8px; }
+.rc-m { max-width: 86%; padding: 9px 12px; border-radius: 14px; line-height: 1.4; font-size: 0.9375rem; white-space: pre-wrap; }
+.rc-m.ai { align-self: flex-start; background: #13243a; border: 1px solid var(--line); }
+.rc-m.me { align-self: flex-end; background: var(--accent); color: #062238; }
+.rc-dots i { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%; background: var(--muted); animation: rcDot 1s infinite; }
+.rc-dots i:nth-child(2) { animation-delay: .15s; } .rc-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes rcDot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.rc-form { display: flex; gap: 6px; }
+.rc-form[hidden] { display: none; }
+.rc-form input { flex: 1; min-width: 0; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }

@@ -9,6 +9,7 @@ import { runOutlook, unsubscribe, unsubPage, wrappedOpen } from './_outlook.js';
 import { fishWater } from './_fishwater.js';   // the water half of the fishing score (GET ?job=water)
 import { wrappedFor, wrappedCards } from './_wrapped.js';     // Breakline Wrapped, the year in review (GET ?job=wrapped, signed in)
 import { userFrom } from './_lib.js';
+import '../daystats.js';     // v451 day wrapped: GET ?job=daycohort compares a day with everyone's
 import { runLapse, lapsePreview } from './_lapse.js';   // v340: trial ended, didn't subscribe (replaces the single "Quick question" email)
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -117,6 +118,21 @@ export async function GET(request) {
     const r = await fishWater({ port: qs.get('port'), sp: qs.get('sp'), run: qs.get('run'), lo: qs.get('lo'), hi: qs.get('hi') })
       .catch((e) => ({ none: 'error', err: String(e).slice(0, 120) }));
     return new Response(JSON.stringify(r), { headers: { 'Content-Type': 'application/json', 'Cache-Control': r.err ? 'no-store' : 'public, max-age=600, s-maxage=1800, stale-while-revalidate=3600' } });
+  }
+  // GET ?job=daycohort (v451): how patient and how fast everyone's tracked days were, as two sorted lists of numbers and
+  // nothing else (no ids, places or dates), so the day wrapped can say "more patient than 70% of Breakline anglers".
+  // Empty until there are 10+ days from 5+ anglers. Cached at the CDN for 6 hours.
+  if (qs.get('job') === 'daycohort') {
+    let out = { n: 0 };
+    try {
+      const rows = await sbAdmin('trips?select=user_id,track&ended_at=not.is.null&order=started_at.desc&limit=400');
+      const S = rows.map((r) => ({ u: r.user_id, s: globalThis.BLDay.stats((r.track || []).map((p) => [p[0] * 1000, p[1], p[2], p[3]])) })).filter((x) => x.s && x.s.hrs >= 1);
+      if (S.length >= 10 && new Set(S.map((x) => x.u)).size >= 5) {
+        const col = (k) => S.map((x) => x.s[k]).filter((v) => v != null).sort((a, b) => a - b);
+        out = { n: S.length, sit: col('sit'), top: col('top'), nm: col('nm'), turns: col('turns') };
+      } else out = { n: S.length };
+    } catch (e) { console.error('daycohort', String(e).slice(0, 200)); }
+    return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600, s-maxage=21600' } });
   }
   if (qs.get('job') === 'wrapped') {
     const user = await userFrom(request);
