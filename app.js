@@ -2414,11 +2414,23 @@ function drawGrid(ctx, size, z) {
   const eLon = Math.max(1, Math.ceil(78 / pxLon)), eLat = Math.max(1, Math.ceil(24 / pxLat));
   const nth = (v, e) => Math.round(v / st) % e === 0;
   const fmt = (v, h) => { const a = Math.abs(v), d = Math.floor(a + 1e-9), m = Math.round((a - d) * 60); return `${d}°${String(m).padStart(2, '0')}'${h}`; };
+  // v453 (Tyler, Dec 27: on a phone the longitude numbers sat under the date bar and the Jump to row): put them just below whatever is on top of the chart
+  const yTop = gridTop();
   for (const [k, v, p] of lab) {
-    if (k === 'lat' && nth(v, eLat) && p > 60 && p < size.y - 110) tag(ctx, fmt(v, v >= 0 ? 'N' : 'S'), 4, p, 'left');
-    if (k === 'lon' && nth(v, eLon) && p > 90 && p < size.x - 60) { const wv = wrapLon(v); tag(ctx, fmt(wv, wv >= 0 && wv < 180 ? 'E' : 'W'), p, 60, 'center'); }
+    if (k === 'lat' && nth(v, eLat) && p > yTop + 4 && p < size.y - 110) tag(ctx, fmt(v, v >= 0 ? 'N' : 'S'), 4, p, 'left');
+    if (k === 'lon' && nth(v, eLon) && p > 90 && p < size.x - 60) { const wv = wrapLon(v); tag(ctx, fmt(wv, wv >= 0 && wv < 180 ? 'E' : 'W'), p, yTop, 'center'); }
   }
   ctx.restore();
+}
+// the first clear row of chart below the bars along the top (date bar, home + Jump to, status and trip chips), in chart pixels
+function gridTop() {
+  const m = map.getContainer().getBoundingClientRect(); let y = 0;
+  for (const id of ['datebar', 'topLeft', 'status', 'tripChip', 'wxMode']) {
+    const e = $(id); if (!e || e.hidden) continue;
+    const r = e.getBoundingClientRect(); if (!r.height || r.top - m.top > m.height / 3) continue;
+    y = Math.max(y, r.bottom - m.top);
+  }
+  return Math.max(60, Math.round(y + 14));
 }
 function tag(ctx, txt, x, y, align, bg = 'rgba(8,17,27,.85)', fg = '#fff') {
   const w = ctx.measureText(txt).width + 10, h = 17, bx = align === 'left' ? x : x - w / 2;
