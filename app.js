@@ -4869,13 +4869,26 @@ function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } f
 // weights ship here, no report data. Same inputs, measured the same way as the offline grader (uat/nightly.mjs --mode=cond), each
 // one standardized and clipped to 3 SD, then a logistic score. The live water runs outside the training range (Dec 2026: chlorophyll
 // and sea height well above), so a cell's score is its rank: better than that % of the water within 50 nm of either port.
-const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.1197, R: 50,
+// v462 (Tyler: "It's definitely biased by where the fleet fishes, let's get rid of that bias"; "it's recommending areas with really
+// green water rather than the 40-40"): retrained with no distance from port, the comparison water weighted to the same spread of
+// distances the boats ran (so where the fleet goes teaches nothing), chlorophyll on a log scale (so very green water keeps losing
+// instead of capping out), and scored out to 70 nm so the far marks (40-40 is ~59 nm) count. Tested on whole weeks held out: 0.78.
+const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.7636, R: 70,
   ports: [[9.645, -84.67], [9.42, -84.17]],
-  v: [['temp', 85.3169, 1.3543, 0.0461], ['breakF', 0.1059, 0.0597, -0.0904], ['chl', 0.3254, 0.4059, -0.6107], ['depthFm', 5.7498, 1.3423, 0.706], ['curKt', 0.4492, 0.2581, -0.0882],
-    ['shear', 0.0378, 0.0151, -0.0893], ['ssh', 10.9698, 15.4563, -0.6573], ['plk', 3.6305, 1.8793, 0.0853], ['plkEdge', 0.0902, 0.0785, 0.2537], ['sal', 32.7784, 0.591, -0.6072],
-    ['salEdge', 0.0272, 0.0218, 0.1222], ['o2', 2.1034, 1.1596, -0.269], ['portNm', 30.6499, 10.9079, -0.5685]],
-  up: { temp: 'warmer', breakF: 'a stronger temp break', chl: 'greener water', depthFm: 'deeper', curKt: 'more current', shear: 'more current shear', ssh: 'higher sea height', plk: 'more plankton', plkEdge: 'a plankton edge', sal: 'saltier', salEdge: 'a salinity edge', o2: 'more oxygen', portNm: 'farther out' },
-  dn: { temp: 'cooler', breakF: 'a weaker temp break', chl: 'cleaner, bluer water', depthFm: 'shallower', curKt: 'less current', shear: 'less current shear', ssh: 'lower sea height', plk: 'less plankton', plkEdge: 'no plankton edge', sal: 'fresher', salEdge: 'no salinity edge', o2: 'less oxygen', portNm: 'closer in' } };
+  v: [['temp', 84.9629, 1.3543, 0.0579],
+    ['breakF', 0.1106, 0.0597, -0.0419],
+    ['chl', -0.6760, 0.2580, -0.5966],
+    ['depth', 6.0065, 1.3423, 0.3300],
+    ['curKt', 0.4175, 0.2581, -0.0829],
+    ['shear', 0.0370, 0.0151, -0.0466],
+    ['ssh', 5.3502, 15.4563, -0.9391],
+    ['plk', 4.0543, 1.8793, 0.0371],
+    ['plkEdge', 0.1113, 0.0785, 0.2523],
+    ['sal', 32.7980, 0.5910, -0.6352],
+    ['salEdge', 0.0291, 0.0218, 0.1283],
+    ['o2', 1.6721, 1.1596, -0.0206]],
+  up: { temp: 'warmer', breakF: 'a stronger temp break', chl: 'greener water', depth: 'deeper', curKt: 'more current', shear: 'more current shear', ssh: 'higher sea height', plk: 'more plankton', plkEdge: 'a plankton edge', sal: 'saltier', salEdge: 'a salinity edge', o2: 'more oxygen', portNm: 'farther out' },
+  dn: { temp: 'cooler', breakF: 'a weaker temp break', chl: 'cleaner, bluer water', depth: 'shallower', curKt: 'less current', shear: 'less current shear', ssh: 'lower sea height', plk: 'less plankton', plkEdge: 'no plankton edge', sal: 'fresher', salEdge: 'no salinity edge', o2: 'less oxygen', portNm: 'closer in' } };
 const rptPortNm = (la, lo) => Math.min(...RPT.ports.map(([a, b]) => Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(la * Math.PI / 180))));
 // shown for sailfish with Los Sueños or Quepos as home, or with the chart over that water
 const rptHere = () => S.species === 'sailP' && !S.mix && (/^(Los Sueños|Quepos)/.test(S.home || '') || (() => { const c = map.getCenter(); return rptPortNm(c.lat, c.lng) < 70; })());
@@ -4896,8 +4909,8 @@ function reportsFish(o) {
     const k = j * nx + i, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, d = dep ? dep[k] : sample(D.bathy, la, lo);
     if (!(d < 0)) continue;
     const pn = rptPortNm(la, lo); if (pn > RPT.R || pn < 8 || -d / FATHOM < 100) continue;   // offshore water only: the reports are offshore boats
-    inR[k] = 1; F.portNm[k] = pn; F.temp[k] = T[k]; F.depthFm[k] = Math.log1p(Math.round(-d / FATHOM)); if (cur[k] === cur[k]) F.curKt[k] = cur[k];
-    if (D.chl) F.chl[k] = sample(D.chl, la, lo); if (D.ssh) F.ssh[k] = sample(D.ssh, la, lo);
+    inR[k] = 1; F.temp[k] = T[k]; F.depth[k] = Math.log1p(Math.round(-d / FATHOM)); if (cur[k] === cur[k]) F.curKt[k] = cur[k];
+    if (D.chl) { const c = sample(D.chl, la, lo); F.chl[k] = c > 0 ? Math.log10(c) : NaN; } if (D.ssh) F.ssh[k] = sample(D.ssh, la, lo);
     if (D.fx_plk) { F.plk[k] = sample(D.fx_plk, la, lo); pe0[k] = edge(D.fx_plk, la, lo, 0.25); }
     if (D.fx_sal) { F.sal[k] = sample(D.fx_sal, la, lo); se0[k] = edge(D.fx_sal, la, lo, 0.083); }
     if (D.fx_ox) F.o2[k] = sample(D.fx_ox, la, lo);
@@ -4924,9 +4937,9 @@ function reportsFish(o) {
     if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 5)) continue;
     const parts = RPT.v.map(([key, mu, sd, w]) => { const x = F[key][k]; return [key, x === x ? w * clamp((x - mu) / sd, -3, 3) : 0, w]; }).filter((t) => t[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
     const words = parts.map(([key]) => (F[key][k] > RPT.v.find((t) => t[0] === key)[1] ? RPT.up[key] : RPT.dn[key]));
-    const fm = Math.round(Math.expm1(F.depthFm[k]));
+    const fm = Math.round(Math.expm1(F.depth[k]));
     spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true,
-      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 50 nm of Los Sueños and Quepos'] });
+      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 70 nm of Los Sueños and Quepos'] });
   }
   const out = { ...o, fishGrid: { ...g, v }, fishSpots: spots };
   RPT.cache.set(o, out); return out;
