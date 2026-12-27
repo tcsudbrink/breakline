@@ -4749,6 +4749,21 @@ const REGION_OK = { rdr: (la, lo) => USEST(la, lo, 39.0) || (la >= 21 && la < 26
   gt: (la) => la < 42, sword: (la, lo) => !(lo < -115 && lo > -150 && la > 42),   // v249: golden tile aren't normally in the Gulf of Maine (NOAA longline survey, 2026); West Coast swords are a California fishery, with no record we could find of a rod fishery off Oregon or Washington
   cod: (la, lo) => la > 39.2 && la < 47.5 && lo < -60, had: (la, lo) => la > 40.3 && la < 47.5 && lo > -71 && lo < -60, pol: (la, lo) => la > 40.3 && la < 47.5 && lo > -72.3 && lo < -60 };   // v233
 // Which ocean a point is in. The Central American isthmus divide, roughly, from Mexico to Panama.
+// v460 (Tyler: "Don't tell it to look for weed in the pacific, the pacific doesn't have weed"): sargassum is an Atlantic, Gulf and
+// Caribbean thing (v308 already keeps the weed layer to those waters). Every tip, reason and chart note that talks about weed is
+// reworded without it when the chart is over any other ocean. Most text goes through tx(), the rest is wrapped where it is shown.
+const WEED_PAC = [
+  [/Look for a weedline or foam and work along it\./g, 'Look for a foam line or debris and work along it.'],
+  [/Expect weed lines, debris, foam and bait collected along the line\./g, 'Expect debris, foam and bait collected along the line.'],
+  [/currents pull water, weed and bait together/g, 'currents pull water and bait together'],
+  [/, and watch for bait, birds and weed lines/g, ', and watch for bait and birds'],
+  [/, and look for weed lines and birds/g, ', and look for birds'],
+  [/ lines up weed and pushes/g, ' pushes'],
+  [/weed, debris, foam and bait/g, 'debris, foam and bait'], [/weed, foam and bait/g, 'foam and bait'], [/bait, weed and foam/g, 'bait and foam'],
+  [/bait, weed and mahi/g, 'bait and mahi'], [/gathers weed, bait and mahi/g, 'gathers bait and mahi'],
+  [/birds, bait and weed( lines)?/g, 'birds and bait'], [/bait, birds and weed( lines)?/g, 'bait and birds']];
+const weedSea = () => { try { const c = map.getCenter(); return oceanAt(c.lat, c.lng) === 'atl'; } catch (e) { return true; } };
+const deWeed = (t) => (typeof t !== 'string' || !/weed/i.test(t) || weedSea() ? t : WEED_PAC.reduce((x, [re, to]) => x.replace(re, to), t));
 function oceanAt(lat, lon) {
   if (lat > 10 && lon > -35 && lon < 45) return 'eatl';   // Azores, Canaries, Cape Verde, Spain, the Mediterranean
   if (lon > 100) return 'aus';                      // Australia (east, south and west coasts)
@@ -8962,7 +8977,7 @@ function spread(g, lat, lon, d, ratio) {
   }
   return m;
 }
-const P3 = (what, means, expect) => `<b>What it is:</b> ${what}<br><b>What this reading means:</b> ${means}${expect ? `<br><b>What to expect here:</b> ${expect}` : ''}`;
+const P3 = (what, means, expect) => deWeed(`<b>What it is:</b> ${what}<br><b>What this reading means:</b> ${means}${expect ? `<br><b>What to expect here:</b> ${expect}` : ''}`);
 const INFO = {
   temp(v, sp) {
     const s = SPECIES[S.species], nm = s?.label.toLowerCase();
@@ -11331,7 +11346,7 @@ function guideHtml(k) {
   const p = PRODUCTS[k] || { name: k === 'weed' ? 'Weedlines' : k }, g = LAYER_GUIDE[k]; if (!g) return '';
   return `<div class="li-hd"><b>${p.name}</b><button class="ghost li-x" aria-label="Close">✕</button></div>`
     + `<h4>What you're looking at</h4><p>${g.what}</p>`
-    + `<h4>What's best for fishing</h4><ul>${g.good.map((x) => `<li>${x}</li>`).join('')}</ul>`
+    + `<h4>What's best for fishing</h4><ul>${g.good.map((x) => `<li>${deWeed(x)}</li>`).join('')}</ul>`
     + (g.watch ? `<h4>Keep in mind</h4><p>${g.watch}</p>` : '')
     + `<p class="li-more"><a href="/guide#${k === 'weed' ? 'ftle' : k}" target="_blank" rel="noopener">Full tutorial &rarr;</a></p>`;
 }
@@ -11954,7 +11969,7 @@ function tripUi() {
       <b>${i + 1}. ${e.type === 'stop' ? `Stopped ${hhmm(e.t1 - e.t)}` : e.type === 'circle' ? 'Turned a full circle' : e.type === 'back' ? 'Backed down hard' : `Turned ${e.turn}° ${e.dir}`}</b>
       <small>${new Date(e.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ${posTxt(e.lat, e.lon)}${e.c && condTxt(e.c) ? `<br>${condTxt(e.c)}` : ''}</small>
       <div class="why">${e.type === 'stop' ? 'What was here?' : e.type === 'circle' || e.type === 'back' ? 'Was that a fish? Add it below, or tap why.' : 'Why did you turn?'}</div>
-      <div class="chips">${WHY.map((w) => `<button class="chip${e.why.includes(w) ? ' on' : ''}" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>
+      <div class="chips">${WHY.filter((w) => w !== 'Weed line' || oceanAt(e.lat, e.lon) === 'atl' || e.why.includes(w)).map((w) => `<button class="chip${e.why.includes(w) ? ' on' : ''}" data-w="${esc(w)}">${esc(w)}</button>`).join('')}</div>
       <input class="tc-note" placeholder="Anything else? (optional)" value="${esc(e.note || '')}">
       ${mine.filter((c) => c.ev === i).map((c) => `<div class="tc-row">${catchTxt(c)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
       ${catchForm(e, i)}</li>`).join('') || '<li><small>No stops or hard turns found. Add your catches on the map below.</small></li>';
@@ -14626,7 +14641,7 @@ async function playFish() {
 // ---------- v205: step through recommended spots (Where to fish, or the spots Ask Breakline just gave) ----------
 // v300: Portuguese writes 1,0 for 1.0 (UAT: "1.0 nós")
 const txNum = (x) => (window.BL_I18N?.lang === 'pt' && /^-?\d+\.\d+$/.test(String(x)) ? String(x).replace('.', ',') : x);
-const tx = (s, v = {}) => Object.entries(v).reduce((t, [k, x]) => t.replace(`{${k}}`, txNum(x)), window.BL_I18N ? BL_I18N.t(s) : s);
+const tx = (s, v = {}) => deWeed(Object.entries(v).reduce((t, [k, x]) => t.replace(`{${k}}`, txNum(x)), window.BL_I18N ? BL_I18N.t(s) : s));
 // the part of the chart not covered by a bar or a panel, in map-container pixels
 function freeBox() {
   const m = map.getContainer().getBoundingClientRect(), phone = innerWidth <= 640;
@@ -14737,7 +14752,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
       $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : '', p.near && S.meat ? `+ ${tx(p.near[0]).toLowerCase()}` : ''].filter(Boolean).join(' · ');
     }
     { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species), R = fishy && S.prod === 'fish' && rptHere(); e.hidden = !C && !one && !R;
-      if (C || one || R) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}${C || one ? `<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>` : ''}${R ? `<button type="button" class="cb-more cb-rpt${RPT.on ? ' on' : ''}" aria-pressed="${RPT.on}">${tx(RPT.on ? 'Reports on' : 'Include reports')}</button>` : ''}`;
+      if (C || one || R) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}${C || one ? `<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>` : ''}${R ? `<button type="button" class="cb-more cb-rpt${RPT.on ? ' on' : ''}" aria-pressed="${RPT.on}">${tx('Based on Historical Reports')}</button>` : ''}`;
         e.querySelector('.cb-more:not(.cb-rpt)')?.addEventListener('click', moreFish); e.querySelector('.cb-rpt')?.addEventListener('click', () => rptSet(!RPT.on)); } }   // v459: the reports model, Los Sueños and Quepos only
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('Fish & filters');
