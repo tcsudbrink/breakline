@@ -519,6 +519,20 @@ if (MODE === 'cond') {
   const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
   if (C.date < today) { await app(`(S.prod='fish',S.hour=null,S.date='${C.date}',invalidateTimeData(),refresh(),1)`); await sleep(15000); }
   await js(`(()=>{const s=document.getElementById('species');s.value='sailP';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(12000);
+  // --convonly (Tyler 2026-12-27: "you want either where the current is converging or going away from each other ... Remeasure please"):
+  // adds only the current's convergence to each point's existing cond, nothing else touched. div = du/dx + dv/dy (kt per nm) over
+  // 0.083 deg (5 nm), the same spacing as shear. conv = -div at the point (+ = water pushing together, - = spreading apart);
+  // convMax / divMax = the strongest pushing-together / spreading-apart within 0.05 deg (3 nm), like the break and the edges.
+  if (arg('convonly', false)) {
+    const cv = await app(`(()=>{const n=(v,d)=>v===v&&v!=null?+v.toFixed(d):null;
+      return ${JSON.stringify(C.catches.map((c) => [c.lat, c.lon]))}.map(([la,lo])=>{
+        const q=(x,y)=>{const c=curAt(x,y);return c?[c[0]*1.944,c[1]*1.944]:null;};
+        const dv=(x,y)=>{const dd=0.083,a1=q(x-dd,y),a2=q(x+dd,y),b1=q(x,y-dd),b2=q(x,y+dd);if(!a1||!a2||!b1||!b2)return NaN;const k=2*dd*60;return (b2[0]-b1[0])/(k*Math.cos(x*Math.PI/180))+(a2[1]-a1[1])/k;};
+        let cmx=NaN,dmx=NaN;for(let r=0;r<=0.05;r+=0.01)for(let a=0;a<(r?8:1);a++){const v=dv(la+r*Math.sin(a*Math.PI/4),lo+r*Math.cos(a*Math.PI/4));if(v===v){if(!(cmx>=-v))cmx=-v;if(!(dmx>=v))dmx=v;}}
+        const d0=dv(la,lo);return {conv:n(-d0,4),convMax:n(cmx,4),divMax:n(dmx,4)};});})()`, 60000);
+    C.catches.forEach((c, i) => { c.cond = { ...(c.cond || {}), ...cv[i] }; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
+    console.log(JSON.stringify(cv)); ws.close(); chrome.kill(); process.exit(0);
+  }
   const out = await app(`(()=>{const g=S.fishT||S.data.sst, n=(v,d)=>v===v&&v!=null?+v.toFixed(d):null;
     return ${JSON.stringify(C.catches.map((c) => [c.lat, c.lon]))}.map(([la,lo])=>{
       let br=0; for(let r=0.01;r<=0.05;r+=0.01) for(let a=0;a<8;a++){const x=la+r*Math.sin(a*Math.PI/4),y=lo+r*Math.cos(a*Math.PI/4);

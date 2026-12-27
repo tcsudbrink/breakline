@@ -19,4 +19,6 @@ node uat\nightly.mjs --mode=forecast >> qa\compare\forecast.log 2>&1
 rem email the picture (the sender lives in qa\, which is not in the public repo)
 rem v343: that morning's 4 AM Outlook fishing score for each port, to set against the day's bites per boat
 if exist qa\compare\%DAY%.json node uat\outlook_day.mjs qa\compare\%DAY%.json >> qa\compare\forecast.log 2>&1
+rem Tyler 2026-12-27: "spots from the trained model in the emails" (Los Suenos and Quepos only, de-biased model)
+if exist qa\lschat\trained_picks.py if exist qa\compare\%DAY%.json python qa\lschat\trained_picks.py qa\compare\%DAY%.json >> qa\compare\forecast.log 2>&1
 if exist qa\compare\send_compare.py if exist qa\compare\%DAY%.json python qa\compare\send_compare.py qa\compare\%DAY%.json >> qa\compare\forecast.log 2>&1
