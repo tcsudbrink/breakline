@@ -1403,3 +1403,12 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 
 /* v454 share a spot */
 .ppShOut { margin-top: 6px; } .ppShOut .pp-btns a.btn { flex: 1; display: grid; place-items: center; text-decoration: none; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; font-weight: 600; }
+
+/* v457 bite or catch, then caught / lost */
+#biteCard .bc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+#biteCard .bc-big { display: grid; gap: 2px; min-height: 62px !important; font-size: 1.15rem !important; font-weight: 800; background: var(--accent) !important; color: #04121d !important; border-color: var(--accent) !important; border-radius: 10px; }
+#biteCard .bc-big.bite { background: #ff5a5f !important; color: #fff !important; border-color: #ff5a5f !important; }
+#biteCard .bc-big small { font-size: 0.72rem; font-weight: 600; opacity: 0.85; }
+#biteOpen { position: absolute; top: 172px; left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 1001; background: #0c1622; color: #fff; font-weight: 700; border: 2px solid #ff5a5f; border-radius: 16px; padding: 5px 14px; box-shadow: 0 2px 8px #0008; cursor: pointer; }
+@media (max-width: 700px) { #biteOpen { top: 180px; left: 50%; } }
+@media print { #biteOpen { display: none !important; } }

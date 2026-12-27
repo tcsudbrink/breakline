@@ -11488,7 +11488,10 @@ function tripNm(pts) { let d = 0; for (let i = 1; i < pts.length; i++) d += nmBe
 const hhmm = (ms) => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 const spLabel = (k) => (k === 'unknown' ? 'Not sure what' : SPECIES[k]?.label || k);
 // v317: a bite that got off is logged like a catch (it shows where fish were) with this tag in why
-const MISS = 'Bite, no hookup', isMiss = (c) => (c.why || []).includes(MISS);
+// v457 (Tyler: "you can do bite or catch logging and then the bite can either become a catch or lose it"): a Bite logged on the water
+// stays open (BITE_OPEN in why) until you say how it ended: Caught it turns it into that catch, same time and place; Lost it makes it a
+// bite that got off. Until then it counts as a bite, never a catch.
+const MISS = 'Bite, no hookup', BITE_OPEN = 'Bite, outcome open', isOpenBite = (c) => !c.deleted && (c.why || []).includes(BITE_OPEN), isMiss = (c) => (c.why || []).includes(MISS) || (c.why || []).includes(BITE_OPEN);
 const localYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 // v318: each bite on the chart is drawn as its fish (side view, head right): solid for a fish caught, an outline for one that got off
 const FISH_SHAPE = {
@@ -11532,7 +11535,7 @@ const fishSvg = (k, miss, cls = 'fish-ico') => {
   const pic = fishPic(k);
   if (pic) return `<img class="${cls} fish-pic${miss ? ' miss' : ''}" src="img/fish/${pic}.webp" alt="" decoding="async" draggable="false">`;
   const f = FISH_OF[k] || 'fish', col = FISH_COL[f]; return `<svg class="${cls}${miss ? ' miss' : ''}" viewBox="0 0 32 16" aria-hidden="true"><path d="${FISH_SHAPE[f]}" style="${miss ? `stroke:${col}` : `fill:${col}`}"/><circle cx="${EYE[f]}" cy="${f === 'bottom' ? 7.4 : 7.3}" r="0.9"${miss ? ` style="fill:${col}"` : ''}/></svg>`; };
-const catchTxt = (c) => (isMiss(c) ? `${fishSvg(c.species, true, 'fish-ico sm')} ${c.species === 'unknown' ? 'Bite' : `${esc(spLabel(c.species))} bite`}, got off` : `${fishSvg(c.species, false, 'fish-ico sm')} ${c.n} ${esc(spLabel(c.species))}`);
+const catchTxt = (c) => (isOpenBite(c) ? `${fishSvg(c.species, true, 'fish-ico sm')} Bite, still deciding` : isMiss(c) ? `${fishSvg(c.species, true, 'fish-ico sm')} ${c.species === 'unknown' ? 'Bite' : `${esc(spLabel(c.species))} bite`}, got off` : `${fishSvg(c.species, false, 'fish-ico sm')} ${c.n} ${esc(spLabel(c.species))}`);
 const BITE = { raw: [], last: 0, open: null, timer: 0 };
 const LOG = { day: null, sp: '' };   // v318 logbook: the untracked day open on the chart, and the fish filter
 
@@ -11864,7 +11867,7 @@ function catchForm(ev, idx) {
 function tripUi() {
   const live = !!S.trip, rv = TRIP.review;
   $('tripIdle').hidden = live || !!rv; $('tripLive').hidden = !live; $('tripReview').hidden = !rv;
-  $('tripChip').hidden = !live; $('fishOnBtn').hidden = !live;
+  $('tripChip').hidden = !live; $('fishOnBtn').hidden = !live; biteOpenPaint();
   $('btnTrip').classList.toggle('rec', live);
   if (live) {
     const p = S.trip.pts, el = Date.now() - Math.min(S.trip.start, p[0]?.[0] ?? S.trip.start), nm = tripNm(p);
@@ -11918,7 +11921,7 @@ function tripDraw() {
     const cur = !open || open.has(c.id);
     L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: `<div class="catch-pin${cur ? '' : ' dim'}${open && cur ? ' cur' : ''}">${fishSvg(c.species, isMiss(c))}${c.n > 1 && !isMiss(c) ? `<b>${c.n}</b>` : ''}</div>`, iconSize: [40, 20], iconAnchor: [20, 10] }),
       zIndexOffset: cur ? 500 : 0, keyboard: false })
-      .bindPopup(() => `<b>${isMiss(c) ? (c.species === 'unknown' ? 'A bite that got off' : `${esc(spLabel(c.species))} bite, got off`) : `${c.n} ${esc(spLabel(c.species))}`}</b><br><small>${new Date(c.t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${posTxt(c.lat, c.lon)}${c.c && condTxt(c.c) ? `<br>${condTxt(c.c)}` : ''}</small>`)
+      .bindPopup(() => `<b>${isOpenBite(c) ? 'A bite: caught or lost?' : isMiss(c) ? (c.species === 'unknown' ? 'A bite that got off' : `${esc(spLabel(c.species))} bite, got off`) : `${c.n} ${esc(spLabel(c.species))}`}</b><br><small>${new Date(c.t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${posTxt(c.lat, c.lon)}${c.c && condTxt(c.c) ? `<br>${condTxt(c.c)}` : ''}</small>${isOpenBite(c) ? `<div class="pp-btns"><button type="button" data-bres="caught" data-id="${c.id}">Caught it</button><button type="button" data-bres="lost" data-id="${c.id}">Lost it</button></div>` : ''}`)
       .addTo(TRIP.layer);
   }
 }
@@ -12483,13 +12486,11 @@ function biteBack(R) {
 // The card. On the water: "Was that a fish?" with the likely species. After the fact (a tap on the chart): the same card for that spot.
 function biteAsk(ev) {
   BITE.open = ev; BITE.logged = null;
-  const keys = biteOrder(ev.lat, ev.lon), inside = keys.every(insideOk) || surfWater(ev.lat, ev.lon), first = [inside && !insideOk(S.species) ? null : S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
-  const live = ev.type !== 'pin', title = { circle: 'You turned a full circle. Get a bite?', back: 'You backed down hard. Was that a fish?', mark: 'Fish on? What was it?', pin: 'What happened here?' }[ev.type];
+  const live = ev.type !== 'pin', title = { circle: 'You turned a full circle. Get a bite?', back: 'You backed down hard. Was that a fish?', mark: 'Fish on!', pin: 'What happened here?' }[ev.type];
   const card = $('biteCard');
   card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>
-    <div class="chips">${first.map((k) => `<button class="chip" data-sp="${k}">${esc(spLabel(k))}</button>`).join('')}<button class="chip" data-sp="__other">Other…</button></div>
-    ${live ? '' : '<label class="bc-n">How many <input id="biteN" type="number" min="1" max="500" value="1"></label>'}
-    <div class="row"><button class="ghost" data-a="miss">Bite, didn't see it</button><button class="ghost" data-a="no">${live ? 'No, just turning' : 'Cancel'}</button></div>`;
+    <div class="bc-two"><button class="bc-big bite" data-a="bite">Bite<small>${live ? 'Log it now, say caught or lost later' : 'A bite that got off'}</small></button><button class="bc-big" data-a="catch">Catch<small>Fish in the boat</small></button></div>
+    <div class="row"><button class="ghost" data-a="no">${live ? (ev.type === 'mark' ? 'Cancel' : 'No, just turning') : 'Cancel'}</button></div>`;
   card.hidden = false;
   if (live) {
     try { navigator.vibrate?.([250, 120, 250]); } catch (e) { /* no vibration */ }
@@ -12497,6 +12498,41 @@ function biteAsk(ev) {
       navigator.serviceWorker?.ready.then((r) => r.showNotification('Breakline: was that a fish?', { body: title, tag: 'bl-bite', renotify: true })).catch(() => {});
     clearTimeout(BITE.timer); BITE.timer = setTimeout(() => { if (BITE.open === ev) biteClose(ev, null); }, 3 * 60e3);
   }
+}
+// the species step: for a catch, for a bite that turned into a catch (conv), or what a lost bite was (lost)
+function biteSpecies(lat, lon, { conv, lost, pin, title } = {}) {
+  const keys = biteOrder(lat, lon), inside = keys.every(insideOk) || surfWater(lat, lon), first = [inside && !insideOk(S.species) ? null : S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
+  const at = conv ? ` data-conv="${conv}"` : lost ? ` data-lostsp="${lost}"` : '';
+  $('biteCard').innerHTML = `<p class="bc-t">${esc(title || 'What was it?')}</p><div class="chips">${first.map((k) => `<button class="chip" data-sp="${k}"${at}>${esc(spLabel(k))}</button>`).join('')}<button class="chip" data-sp="__other"${at}>Other…</button></div>
+    ${pin ? '<label class="bc-n">How many <input id="biteN" type="number" min="1" max="500" value="1"></label>' : ''}
+    <div class="row">${lost ? `<button class="ghost" data-sp="unknown"${at}>Didn't see it</button>` : ''}${conv || lost ? '<button class="ghost" data-close="1">Later</button>' : '<button class="ghost" data-a="back">Back</button>'}</div>`;
+  $('biteCard').hidden = false;
+}
+// an open bite: how did it end?
+function biteResolve(id, just) {
+  const c = S.catches.find((x) => x.id === id); if (!c || !isOpenBite(c)) return;
+  $('biteCard').innerHTML = `<p class="bc-t">${just ? 'Bite logged. How did it end?' : `Bite at ${new Date(c.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}: how did it end?`}</p>
+    <p class="bc-s">Tap when you know. It stays open until then.</p>
+    <div class="bc-two"><button class="bc-big" data-res="caught" data-id="${id}">Caught it</button><button class="bc-big bite" data-res="lost" data-id="${id}">Lost it</button></div>
+    <div class="row">${just ? `<button class="ghost" data-undo="${id}">Undo</button>` : ''}<button class="ghost" data-close="1">Later</button></div>`;
+  $('biteCard').hidden = false; clearTimeout(BITE.timer);
+}
+function biteSet(id, sp, outcome) {
+  const c = S.catches.find((x) => x.id === id); if (!c) return;
+  c.why = (c.why || []).filter((w) => w !== BITE_OPEN && w !== MISS);
+  if (outcome === 'lost') c.why.push(MISS); else if (!c.why.includes('Bite / hookup')) c.why.push('Bite / hookup');
+  if (sp) c.species = sp; c.u = Date.now();
+  store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); biteOpenPaint();
+  status(outcome === 'lost' ? 'Logged as a bite that got off.' : `Logged: ${spLabel(c.species)}, from the bite at ${new Date(c.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`);
+  setTimeout(() => { if (/^Logged/.test($('status').textContent)) status(''); }, 5000);
+}
+// the pill under Fish on while a bite is still open
+function biteOpenPaint() {
+  const el = $('biteOpen'); if (!el) return;
+  const open = S.trip ? S.catches.filter((c) => isOpenBite(c) && c.trip_id === S.trip.id) : [];
+  el.hidden = !open.length; if (!open.length) return;
+  el.textContent = open.length === 1 ? 'Bite open: caught or lost?' : `${open.length} bites open: caught or lost?`;
+  el.dataset.id = open[open.length - 1].id;
 }
 function biteClose(ev, ans) {
   clearTimeout(BITE.timer); BITE.open = null; $('biteCard').hidden = true;
@@ -12509,25 +12545,39 @@ function biteClose(ev, ans) {
 }
 $('biteCard').addEventListener('click', async (e) => {
   const ev = BITE.open, b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.undo) { const c = S.catches.find((x) => x.id === b.dataset.undo); if (c) { c.deleted = true; c.u = Date.now(); store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); } $('biteCard').hidden = true; return; }
+  if (b.dataset.undo) { const c = S.catches.find((x) => x.id === b.dataset.undo); if (c) { c.deleted = true; c.u = Date.now(); store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); biteOpenPaint(); } $('biteCard').hidden = true; return; }
   if (b.dataset.off) { const c = S.catches.find((x) => x.id === b.dataset.off); if (c && !isMiss(c)) { c.why = [...(c.why || []), MISS]; c.u = Date.now(); store.set('catches', S.catches); tripUi(); tripDraw(); tripSync(); } $('biteCard').hidden = true; return; }
-  if (b.dataset.close) { $('biteCard').hidden = true; return; }
-  if (!ev) return;
-  let sp = b.dataset.sp, miss = b.dataset.a === 'miss';
-  if (b.dataset.a === 'no') { biteClose(ev, 'no'); return; }
+  if (b.dataset.close) { $('biteCard').hidden = true; biteOpenPaint(); return; }
+  if (b.dataset.res) { const c = S.catches.find((x) => x.id === b.dataset.id); if (!c) return;
+    biteSpecies(c.lat, c.lon, b.dataset.res === 'caught' ? { conv: c.id, title: 'Nice. What did you catch?' } : { lost: c.id, title: 'What was it? (if you saw it)' }); return; }
+  let sp = b.dataset.sp;
   if (sp === '__other') { sp = (prompt('What species?') || '').trim().slice(0, 40); if (!sp) return; }
-  if (miss) sp = 'unknown';
+  if (b.dataset.conv) { biteSet(b.dataset.conv, sp, 'caught'); $('biteCard').hidden = true; return; }
+  if (b.dataset.lostsp) { biteSet(b.dataset.lostsp, sp === 'unknown' ? null : sp, 'lost'); $('biteCard').hidden = true; return; }
+  if (!ev) return;
+  if (b.dataset.a === 'no') { biteClose(ev, 'no'); return; }
+  if (b.dataset.a === 'back') { biteAsk(ev); return; }
+  if (b.dataset.a === 'catch') { biteSpecies(ev.lat, ev.lon, { pin: ev.type === 'pin', title: 'What did you catch?' }); return; }
   const why = ev.type === 'circle' || ev.type === 'back' ? ['Bite / hookup'] : [];
-  let id;
-  if (ev.type === 'pin') { const n = +($('biteN')?.value || 1); biteClose(ev, 'pin'); await addCatch(sp, n, ev.lat, ev.lon, null, miss); status(miss ? 'Bite logged.' : `Logged: ${spLabel(sp)}.`); return; }
-  biteClose(ev, miss ? 'bite' : sp);
-  id = await addCatchLive(sp, [ev.t, ev.lat, ev.lon], miss, why);
+  if (b.dataset.a === 'bite') {
+    if (ev.type === 'pin') { biteClose(ev, 'pin'); await addCatch('unknown', 1, ev.lat, ev.lon, null, true); status('Bite logged.'); return; }
+    biteClose(ev, 'bite');
+    const id = await addCatchLive('unknown', [ev.t, ev.lat, ev.lon], false, [...why, BITE_OPEN]);
+    tripSync(); biteOpenPaint(); biteResolve(id, true); return;
+  }
+  if (!sp) return;
+  if (ev.type === 'pin') { const n = +($('biteN')?.value || 1); biteClose(ev, 'pin'); await addCatch(sp, n, ev.lat, ev.lon, null, false); status(`Logged: ${spLabel(sp)}.`); return; }
+  biteClose(ev, sp);
+  const id = await addCatchLive(sp, [ev.t, ev.lat, ev.lon], false, why);
   tripSync();
   // a few seconds to fix it: the fish came off, or it was a mistake
   const card = $('biteCard');
-  card.innerHTML = `<p class="bc-t">${miss ? 'Bite logged.' : `Logged: ${esc(spLabel(sp))}.`}</p><div class="row">${miss ? '' : `<button class="ghost" data-off="${id}">It got off</button>`}<button class="ghost" data-undo="${id}">Undo</button><button class="ghost" data-close="1">OK</button></div>`;
+  card.innerHTML = `<p class="bc-t">Logged: ${esc(spLabel(sp))}.</p><div class="row"><button class="ghost" data-off="${id}">It got off</button><button class="ghost" data-undo="${id}">Undo</button><button class="ghost" data-close="1">OK</button></div>`;
   card.hidden = false; clearTimeout(BITE.timer); BITE.timer = setTimeout(() => { if (!BITE.open) card.hidden = true; }, 12e3);
 });
+$('biteOpen')?.addEventListener('click', () => biteResolve($('biteOpen').dataset.id));
+// Caught it / Lost it on an open bite's pin on the chart
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-bres]'); if (!b || b.closest('#biteCard')) return; map.closePopup(); const c = S.catches.find((x) => x.id === b.dataset.id); if (c) biteSpecies(c.lat, c.lon, b.dataset.bres === 'caught' ? { conv: c.id, title: 'Nice. What did you catch?' } : { lost: c.id, title: 'What was it? (if you saw it)' }); });
 // "Fish on" while tracking: the same card, for right where the boat is now
 $('tripFishOn').onclick = $('fishOnBtn').onclick = () => { const last = BITE.raw[BITE.raw.length - 1] || S.trip?.pts[S.trip.pts.length - 1]; if (S.trip && last) biteAsk({ type: 'mark', t: last[0], lat: last[1], lon: last[2] }); else status('Waiting for a GPS fix…'); };
 // the picked day for catches added after the fact starts on today

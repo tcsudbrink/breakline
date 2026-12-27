@@ -80,7 +80,7 @@ function fishingHtml(trips, catches, label) {
   if (!trips.length && !catches.length) return `<p style="${P}">No trips or catches logged ${label}. Next time you head out, tap Trip in the app and it tracks your day.</p>`;
   const nm = trips.reduce((s, t) => s + (t.nm || 0), 0);
   // v317: a bite that got off is logged with 'Bite, no hookup' in why; it counts as a bite, not a fish
-  const miss = (c) => (c.why || []).includes('Bite, no hookup'), bites = catches.filter(miss).length;
+  const miss = (c) => (c.why || []).includes('Bite, no hookup') || (c.why || []).includes('Bite, outcome open'),   // v457: a bite not yet called caught or lost is a bite bites = catches.filter(miss).length;
   catches = catches.filter((c) => !miss(c));
   const by = {}; for (const c of catches) by[c.species] = (by[c.species] || 0) + (c.n || 1);
   const sp = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${esc(O.spName(k).toLowerCase())}`);

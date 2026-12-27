@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=456">
+<link rel="stylesheet" href="style.css?v=457">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -389,6 +389,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <!-- Track my day -->
 <button id="tripChip" hidden></button>
 <button id="fishOnBtn" hidden>Fish on</button>
+<button id="biteOpen" type="button" hidden></button>
 <div id="biteCard" hidden role="dialog" aria-live="assertive"></div>
 <!-- Outlook: inlet go/no-go, best times to cross, fishing-day scores, your fish patterns, alerts and reports (outlook.js) -->
 <section id="olPanel" class="panel side" hidden>
@@ -581,13 +582,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=456"></script>
+<script src="i18n.js?v=457"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
-<script src="outlook.js?v=456"></script>
-<script src="daystats.js?v=456"></script>
+<script src="outlook.js?v=457"></script>
+<script src="daystats.js?v=457"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=456"></script>
+<script src="app.js?v=457"></script>
 </body>
 </html>
