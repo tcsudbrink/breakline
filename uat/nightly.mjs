@@ -535,7 +535,8 @@ if (MODE === 'cond') {
   // v343 (Tyler: "add the wind, barometric pressure, wind direction, current direction"): the morning's weather at each catch
   // (6 AM-noon local, Open-Meteo's archived model hours): mean wind and its direction (from), top gust, pressure at 9 AM and its
   // change over the 24 h before. curDir (above) is where the current is flowing to.
-  for (const [i, c] of C.catches.entries()) { try { Object.assign(out[i], await wxAt(c.lat, c.lon, C.date)); } catch (e) { console.warn('weather', c.label, e.message); } }
+  // --nowx: water only (the morning trained-model grid: weather is the same everywhere that day and the model leaves it out)
+  if (!arg('nowx', false)) for (const [i, c] of C.catches.entries()) { try { Object.assign(out[i], await wxAt(c.lat, c.lon, C.date)); } catch (e) { console.warn('weather', c.label, e.message); } }
   C.catches.forEach((c, i) => { c.cond = out[i]; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
   console.log(JSON.stringify(out)); ws.close(); chrome.kill(); process.exit(0);
 }

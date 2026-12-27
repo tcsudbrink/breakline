@@ -106,6 +106,18 @@ GROUPS = [
                               "salty offshore", "terrafin", "siriusxm fish mapping"]]),
 ]
 
+# Added 2026-12-14 (Tyler: "yes, update it"): Brand group (Facebook posts say "search Breakline Fishing") and more
+# competitor names. Uploaded on their own as 4-brand.csv so the 9 groups above are not duplicated.
+BRAND = ("Brand", "Enabled", "1.00", "", "Breakline", "Fishing",
+         ["Breakline Fishing Official", "Breakline: Where to Fish", "Breakline Fishing Charts", "Breakline Fishing App",
+          "Try Breakline Free"],
+         ["Breakline tells you where to go: ranked offshore spots with miles, bearing and depth.",
+          "Pick your fish and your inlet. Tap #1 and see exactly why it scores. Free trial."],
+         [(k, m) for k in ["breakline fishing", "breakline fishing app", "breakline fishing charts", "breakline app",
+                           "breakline charts", "breaklinefishing", "breakline offshore"] for m in ("Phrase", "Exact")])
+MORE_COMPETITORS = ["breakpoint maps", "breakpoint fishing app", "breakpoint fishing maps", "sofs charts",
+                    "salty offshore charts", "fishtrack charts", "sirius fish mapping", "sirius marine fish mapping"]
+
 NEG = """jobs job salary career hiring navionics "nautical chart" navigation "depth chart" nfl football fantasy
 lake lakes river pond creek freshwater bass crappie walleye trout catfish carp "ice fishing" "fly fishing" pier kayak
 license regulations "fishing report" charter charters rental rent "for sale" used rod reel lure lures tackle
@@ -164,6 +176,26 @@ def main():
             w = csv.DictWriter(f, fieldnames=COLS); w.writeheader(); w.writerows(part)
         print(fname, len(part), "rows")
     open(os.path.join(here, "3-negatives.txt"), "w", encoding="utf-8").write("\n".join(negs) + "\n")
+    brows = []
+    name, st, cpc, slug, p1, p2, own_h, own_d, kws = BRAND
+    heads = list(dict.fromkeys(own_h + COMMON_H)); descs = own_d + COMMON_D
+    assert len(heads) == 15 and all(len(h) <= 30 for h in heads), [h for h in heads if len(h) > 30]
+    assert all(len(d) <= 90 for d in descs), [(d, len(d)) for d in descs if len(d) > 90]
+    brows.append(row(Campaign=CAMP, Ad_Group=name, Ad_Group_Status=st, Max_CPC=cpc))
+    brows += [row(Campaign=CAMP, Ad_Group=name, Keyword=k, Criterion_Type=m, Status="Enabled") for k, m in kws]
+    r = row(Campaign=CAMP, Ad_Group=name, Ad_type="Responsive search ad", Final_URL=f"{SITE}/{P}brand",
+            Path_1=p1, Path_2=p2, Status="Enabled")
+    for i, h in enumerate(heads, 1): r[f"Headline {i}"] = h
+    for i, d in enumerate(descs, 1): r[f"Description {i}"] = d
+    brows.append(r)
+    for k in MORE_COMPETITORS:
+        assert (k, "Phrase") not in allk, k
+        brows.append(row(Campaign=CAMP, Ad_Group="Competitors", Keyword=k, Criterion_Type="Phrase", Status="Enabled"))
+    for k, _ in kws + [(k, 0) for k in MORE_COMPETITORS]:
+        hit = [n for n in negs if f" {n} " in f" {k} "]; assert not hit, (k, hit)
+    with open(os.path.join(here, "4-brand.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=COLS); w.writeheader(); w.writerows(brows)
+    print("4-brand.csv", len(brows), "rows")
     print("3-negatives.txt", len(negs), "negatives;", len(allk), "keywords in", len(GROUPS), "ad groups")
 
 

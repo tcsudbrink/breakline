@@ -85,4 +85,6 @@ Use the same post with Northeast examples: the Hudson, Block and the Mid-Atlanti
 
 ### Local offshore Facebook groups
 
+**Full playbook: `facebook-groups.md` + tracker `facebook-groups.csv` (34 groups checked 2026-12-12).**
+
 Don't lead with a pitch. Post the weekly water report carousel (`water-reports/<date>/<area>/`) with its caption as a free read of the water. When people ask what it is, reply with the link.

@@ -2,6 +2,7 @@
 
 Account 628-399-7701. Campaign **Breakline - Search - Winter South**: PAUSED, $20/day, Manual CPC, Search only.
 Locations: FL, AL, MS, LA, TX, PR, plus NC, SC and GA (added 2026-12-12; most early sign-ups are Hatteras and Oregon Inlet).
+**Launch gate (Tyler 2026-12-14): stays paused until the app is live in the App Store / Play Store.** The $500 credit needs $500 spent by 2027-01-29, so if launch lands after about Jan 4, raise the daily budget to finish $500 in time (or accept losing the credit).
 Built from `marketing/google-ads/make_bulk.py` (bulk upload) and `landing/build.py` (pages).
 
 ## What changed and why
@@ -26,6 +27,11 @@ Built from `marketing/google-ads/make_bulk.py` (bulk upload) and `landing/build.
 | SST & Satellite | $2.00 | /sst-charts | "sst map" 1K-10K, "sst charts" 100-1K |
 | Gulf Stream | $1.50 | /gulf-stream-chart | "gulf stream map" 1K-10K |
 | Competitors | $2.50, **PAUSED** | /where-to-fish-offshore | roffs 1K-10K; ripcharts and hilton's cost $7-38 a click |
+| Brand (added 2026-12-14) | $1.00 | / (home) | "breakline fishing", app, charts; FB posts say "search Breakline Fishing" |
+
+Competitors also got 8 more names on 2026-12-14 (breakpoint maps, sofs/salty offshore charts, fishtrack charts, sirius fish mapping), via 4-brand.csv.
+
+Conversion tracking checked 2026-12-14: Sign-up and Purchase actions exist (Primary, "Awaiting conversions"), and the live track.js carries AW-18605254684 + the sign_up label.
 
 The old 4 ad groups (SST charts, Offshore charts, Tuna, Billfish) are paused, not deleted.
 

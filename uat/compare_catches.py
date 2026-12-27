@@ -15,6 +15,8 @@ dots = []; placed = []
 for q in C['picks']:                     # the forecast's own tags, about this size on the picture
     X, Y = px(q['lat'], q['lon']); Y += 9 if q['fish'] != 'Sailfish' else 0
     placed.append((X - 40, Y - 12, X + 40, Y + 12))
+for q in C.get('trained') or []:          # the trained-model T tags (qa/lschat/trained_picks.py), above or below their dot
+    X, Y = px(q['lat'], q['lon']); placed.append((X - 45, Y - 34, X + 45, Y + 34))
 for c in C['catches']:
     if c.get('path'):                       # a boat's run with bites along it: a dashed red line
         P = [px(a, b) for a, b in c['path']]
@@ -29,7 +31,7 @@ for c in C['catches']:
 W, H = img.size; key_top = V['y'] + V['h_px'] - 170
 def hit(b, boxes): return any(not (b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3]) for o in boxes)
 for (x, y), c in zip(dots, C['catches']):
-    t = c['label'] + (f" ({c['by']})" if c.get('by') else ''); w = d.textlength(t, font=F) + 14; h = 22
+    t = c['label'] + (f" ({c['by']})" if str(c.get('by') or '').startswith('Boat ') else ''); w = d.textlength(t, font=F) + 14; h = 22   # reporters stay anonymous on the picture
     best = None
     for dx, dy in [(13, -11), (-13 - w, -11), (-w / 2, 13), (-w / 2, -13 - h), (13, 14), (13, -36), (-13 - w, 14), (-13 - w, -36), (-w / 2, 40), (-w / 2, -40 - h)]:
         b = (x + dx, y + dy, x + dx + w, y + dy + h)

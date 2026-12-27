@@ -13,6 +13,12 @@ Tyler approved on 2026-12-02: 4 tutorial reels, AI voiceover, one per week (Tues
   Water temp layer: use the HOURLY one (prod "goes"), Tyler's rule; fall back to "sst" only if clouds blank it.
   Pick an area with clear, interesting water that day (Florida/Gulf Stream in winter usually; check a capture first).
 - 5-8 scenes. Each scene: one capture with a slow push-in or pan (ffmpeg zoompan), plus a big on-screen caption (white bold Segoe UI, dark rounded box, upper third, max ~8 words) matching the voice line. Optional: a highlight ring/arrow drawn with PIL on the thing being explained.
+- CURSOR CHANGE (Tyler, 2026-12-03, overrides the still-capture + zoompan scenes above): footage is a live screen recording
+  with a visible mouse cursor, click ripples and the caption bar, made with mobile/store/tools/record.mjs (read its header;
+  template plan marketing/shorts/2026-12-03-demo/plan.json). Write the voice script first, generate the voiceover, then
+  size each scene's waits/moves to its voice line so the click lands as the line names it. Show the actual taps the
+  tutorial teaches (layer buttons, tapping a spot for the readout, hovering across a break, the picks). Lay the voiceover
+  over the recording with ffmpeg (replace the recorder's silent track). Check a contact sheet before sending to Tyler.
 - First 2 seconds = the hook (caption + voice). Last scene = "Try Breakline free at breaklinefishing.com" card with the logo (icon-512.png).
 - ffmpeg: %LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin\ffmpeg.exe
 
