@@ -4847,6 +4847,75 @@ const fwOn = () => S.prod === 'fish' || S.prod === 'ana';   // v395: Analysis st
 var FWIN = { i: 0, states: null, key: '', t: 0, busy: false, box: null };   // v389: the 3-hour Where to fish windows (see fishWindows)
 let FISH_BOX = null, fishBox = null;                               // FISH_BOX: the pinned view, or null for the chart as it is; fishBox: the view of the picks shown
 function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } finally { FISH_BOX = o; } }
+// ---------- v459 Include reports (Tyler: "under where to fish, add a button like the classic where it says include reports on it
+// and then it changes the where to fish score based on that algorithm"; "just for Los Sueños and Quepos ... We don't want to use
+// this model in other locations"). The model trained on a year of Los Sueños and Quepos chat reports (qa/lschat/weights.py,
+// model B: where boats caught sailfish vs the water around them, 1,474 boat reports on 186 days, leave-days-out AUC 0.81). Only its
+// weights ship here, no report data. Same inputs, measured the same way as the offline grader (uat/nightly.mjs --mode=cond), each
+// one standardized and clipped to 3 SD, then a logistic score. The live water runs outside the training range (Dec 2026: chlorophyll
+// and sea height well above), so a cell's score is its rank: better than that % of the water within 50 nm of either port.
+const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.1197, R: 50,
+  ports: [[9.645, -84.67], [9.42, -84.17]],
+  v: [['temp', 85.3169, 1.3543, 0.0461], ['breakF', 0.1059, 0.0597, -0.0904], ['chl', 0.3254, 0.4059, -0.6107], ['depthFm', 5.7498, 1.3423, 0.706], ['curKt', 0.4492, 0.2581, -0.0882],
+    ['shear', 0.0378, 0.0151, -0.0893], ['ssh', 10.9698, 15.4563, -0.6573], ['plk', 3.6305, 1.8793, 0.0853], ['plkEdge', 0.0902, 0.0785, 0.2537], ['sal', 32.7784, 0.591, -0.6072],
+    ['salEdge', 0.0272, 0.0218, 0.1222], ['o2', 2.1034, 1.1596, -0.269], ['portNm', 30.6499, 10.9079, -0.5685]],
+  up: { temp: 'warmer', breakF: 'a stronger temp break', chl: 'greener water', depthFm: 'deeper', curKt: 'more current', shear: 'more current shear', ssh: 'higher sea height', plk: 'more plankton', plkEdge: 'a plankton edge', sal: 'saltier', salEdge: 'a salinity edge', o2: 'more oxygen', portNm: 'farther out' },
+  dn: { temp: 'cooler', breakF: 'a weaker temp break', chl: 'cleaner, bluer water', depthFm: 'shallower', curKt: 'less current', shear: 'less current shear', ssh: 'lower sea height', plk: 'less plankton', plkEdge: 'no plankton edge', sal: 'fresher', salEdge: 'no salinity edge', o2: 'less oxygen', portNm: 'closer in' } };
+const rptPortNm = (la, lo) => Math.min(...RPT.ports.map(([a, b]) => Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(la * Math.PI / 180))));
+// shown for sailfish with Los Sueños or Quepos as home, or with the chart over that water
+const rptHere = () => S.species === 'sailP' && !S.mix && (/^(Los Sueños|Quepos)/.test(S.home || '') || (() => { const c = map.getCenter(); return rptPortNm(c.lat, c.lng) < 70; })());
+const rptOn = () => RPT.on && S.prod === 'fish' && rptHere();
+function rptSet(on) {   // the checkbox in Fish & filters and the button in the spot bar
+  RPT.on = !!on; store.set('rptModel', RPT.on); map.closePopup(); MIX.key = ALT.key = MEAT.key = ''; PN.i = 0;
+  buildFish(); autoRange(true); renderRaster(); drawLegend(); chart.draw();
+}
+function reportsFish(o) {
+  const hit = RPT.cache.get(o); if (hit) return hit;
+  const g = o.fishGrid, T = o.fishT.v, cur = o.fishCur.v, dep = o.fishX?.dep, nx = g.nx, ny = g.ny, n = nx * ny, D = S.data;
+  const inR = new Uint8Array(n), F = Object.fromEntries(RPT.v.map(([k]) => [k, new Float32Array(n).fill(NaN)]));
+  const kt = (la, lo) => { const c = curAt(la, lo); return c ? [c[0] * 1.944, c[1] * 1.944] : null; };
+  const edge = (gr, la, lo, dd) => { const a1 = sample(gr, la - dd, lo), a2 = sample(gr, la + dd, lo), b1 = sample(gr, la, lo - dd), b2 = sample(gr, la, lo + dd); return Math.hypot(a2 - a1, b2 - b1) / (2 * dd * 60); };
+  const br0 = new Float32Array(n).fill(NaN), sh0 = new Float32Array(n).fill(NaN), pe0 = new Float32Array(n).fill(NaN), se0 = new Float32Array(n).fill(NaN);
+  const dyNm = Math.abs(g.dlat) * 60;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, d = dep ? dep[k] : sample(D.bathy, la, lo);
+    if (!(d < 0)) continue;
+    const pn = rptPortNm(la, lo); if (pn > RPT.R || pn < 8 || -d / FATHOM < 100) continue;   // offshore water only: the reports are offshore boats
+    inR[k] = 1; F.portNm[k] = pn; F.temp[k] = T[k]; F.depthFm[k] = Math.log1p(Math.round(-d / FATHOM)); if (cur[k] === cur[k]) F.curKt[k] = cur[k];
+    if (D.chl) F.chl[k] = sample(D.chl, la, lo); if (D.ssh) F.ssh[k] = sample(D.ssh, la, lo);
+    if (D.fx_plk) { F.plk[k] = sample(D.fx_plk, la, lo); pe0[k] = edge(D.fx_plk, la, lo, 0.25); }
+    if (D.fx_sal) { F.sal[k] = sample(D.fx_sal, la, lo); se0[k] = edge(D.fx_sal, la, lo, 0.083); }
+    if (D.fx_ox) F.o2[k] = sample(D.fx_ox, la, lo);
+    const dxNm = Math.abs(g.dlon) * 60 * Math.cos(la * Math.PI / 180);
+    if (i > 0 && i < nx - 1 && j > 0 && j < ny - 1) { const gx = Math.abs(T[k + 1] - T[k - 1]) / (2 * dxNm), gy = Math.abs(T[k + nx] - T[k - nx]) / (2 * dyNm); const b = Math.max(gx === gx ? gx : 0, gy === gy ? gy : 0); if (gx === gx || gy === gy) br0[k] = b; }
+    const dd = 0.083, a1 = kt(la - dd, lo), a2 = kt(la + dd, lo), b1 = kt(la, lo - dd), b2 = kt(la, lo + dd), q = 2 * dd * 60;
+    if (a1 && a2 && b1 && b2) sh0[k] = Math.hypot((a2[0] - a1[0]) / q, (b2[0] - b1[0]) / q, (a2[1] - a1[1]) / q, (b2[1] - b1[1]) / q);
+  }
+  // the offline grader takes the strongest break, rip and edge within 0.05 deg (3 nm) of the point
+  const r = Math.max(1, Math.round(0.05 / Math.abs(g.dlat)));
+  for (const [src, key] of [[br0, 'breakF'], [sh0, 'shear'], [pe0, 'plkEdge'], [se0, 'salEdge']]) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i; if (!inR[k]) continue; let b = NaN;
+    for (let y = Math.max(0, j - r); y <= Math.min(ny - 1, j + r); y++) for (let x = Math.max(0, i - r); x <= Math.min(nx - 1, i + r); x++) { if ((x - i) ** 2 + (y - j) ** 2 > r * r) continue; const v = src[y * nx + x]; if (v === v && !(b >= v)) b = v; }
+    F[key][k] = b;
+  }
+  const lg = new Float32Array(n).fill(NaN), idx = [];
+  for (let k = 0; k < n; k++) if (inR[k]) { let z = RPT.w0; for (const [key, mu, sd, w] of RPT.v) { const x = F[key][k]; if (x === x) z += w * clamp((x - mu) / sd, -3, 3); } lg[k] = z; idx.push(k); }
+  if (idx.length < 20) { RPT.cache.set(o, o); return o; }
+  idx.sort((a, b) => lg[a] - lg[b]);
+  const v = new Float32Array(n).fill(NaN); idx.forEach((k, m) => { v[k] = Math.round(100 * m / (idx.length - 1)); });
+  const spots = [];
+  for (let m = idx.length - 1; m >= 0 && spots.length < 6; m--) {
+    const k = idx[m], la = g.lat0 + Math.floor(k / nx) * g.dlat, lo = g.lon0 + (k % nx) * g.dlon;
+    if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 5)) continue;
+    const parts = RPT.v.map(([key, mu, sd, w]) => { const x = F[key][k]; return [key, x === x ? w * clamp((x - mu) / sd, -3, 3) : 0, w]; }).filter((t) => t[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const words = parts.map(([key]) => (F[key][k] > RPT.v.find((t) => t[0] === key)[1] ? RPT.up[key] : RPT.dn[key]));
+    const fm = Math.round(Math.expm1(F.depthFm[k]));
+    spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true,
+      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 50 nm of Los Sueños and Quepos'] });
+  }
+  const out = { ...o, fishGrid: { ...g, v }, fishSpots: spots };
+  RPT.cache.set(o, out); return out;
+}
 function buildFish() {
   // v389: new temps or a pan while on a projected window: work the windows out again and stay on it. v390: but not for the
   // chart's own move right after a window is shown (the pick bar brings spot 1 into view), which looped: show, move, rebuild
@@ -4857,6 +4926,7 @@ function buildFish() {
   fishBox = FISH_BOX || map.getBounds();
   const o = scoreFish(S.species); if (!o) return;
   S.fishOff = offNow();
+  if (rptOn() && !S.fishOff) { putFish(reportsFish(o)); renderSpots(); return; }   // v459: the reports model, Los Sueños and Quepos only
   putFish(S.fishOff ? { ...o, fishSpots: [], fishGrid: { ...o.fishGrid, v: new Float32Array(o.fishGrid.v.length).fill(NaN) } } : o);
   if (mixOn()) (S.mix === 'set' ? comboFish : mixFish)(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
@@ -6206,6 +6276,8 @@ function renderSpots() {
       }; });
     } }
   if ($('fishAny')) $('fishAny').onclick = scoreAnyway;
+  { const e = $('rptRow'); if (e) { const c = e.querySelector('input'); e.hidden = !rptHere(); c.checked = RPT.on; c.onchange = () => rptSet(c.checked); }
+    const nt = $('rptNote'); if (nt) nt.hidden = !rptOn(); }
   for (const id of ['meatRow', 'pbMeatRow']) { const e = $(id); e.hidden = !meatable(); e.querySelector('input').checked = S.meat; e.querySelector('input').onchange = (ev) => setMeat(ev.target.checked); }
   { const e = $('usRow'), c = e.querySelector('input'); e.hidden = !nearLine(); c.checked = !!S.usOnly; c.onchange = () => { S.usOnly = c.checked; store.set('usOnly', S.usOnly); map.closePopup(); MIX.key = ALT.key = MEAT.key = ''; buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); chart.draw(); }; }
   { const n = $('meatNote'), on = meatable() && S.meat && !!S.fishSpots?.length; n.hidden = !on;
@@ -14664,8 +14736,9 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
       $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
       $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : '', p.near && S.meat ? `+ ${tx(p.near[0]).toLowerCase()}` : ''].filter(Boolean).join(' · ');
     }
-    { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species); e.hidden = !C && !one;
-      if (C || one) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>`; e.querySelector('button').onclick = moreFish; } }
+    { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species), R = fishy && S.prod === 'fish' && rptHere(); e.hidden = !C && !one && !R;
+      if (C || one || R) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}${C || one ? `<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>` : ''}${R ? `<button type="button" class="cb-more cb-rpt${RPT.on ? ' on' : ''}" aria-pressed="${RPT.on}">${tx(RPT.on ? 'Reports on' : 'Include reports')}</button>` : ''}`;
+        e.querySelector('.cb-more:not(.cb-rpt)')?.addEventListener('click', moreFish); e.querySelector('.cb-rpt')?.addEventListener('click', () => rptSet(!RPT.on)); } }   // v459: the reports model, Los Sueños and Quepos only
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('Fish & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart

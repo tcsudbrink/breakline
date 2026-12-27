@@ -1412,3 +1412,4 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 #biteOpen { position: absolute; top: 172px; left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 1001; background: #0c1622; color: #fff; font-weight: 700; border: 2px solid #ff5a5f; border-radius: 16px; padding: 5px 14px; box-shadow: 0 2px 8px #0008; cursor: pointer; }
 @media (max-width: 700px) { #biteOpen { top: 180px; left: 50%; } }
 @media print { #biteOpen { display: none !important; } }
+#pickBar button.cb-rpt { margin-left: 6px; border-color: #5fd48a; color: #9be8b5; } #pickBar button.cb-rpt.on { background: #5fd48a; color: #062312; }
