@@ -11432,6 +11432,12 @@ function spotLink(lat, lon, name) {
 async function shareSpot(lat, lon, name, out, grow) {
   const url = spotLink(lat, lon, name), td = inLoran(lat, lon) ? ` · TD ${fmtTd(lat, lon)}` : '';
   const text = `${name ? `${name}: ` : ''}${fmtLL(lat, lon)}${td}`;
+  // the phone's own share menu (Messages, WhatsApp, email, AirDrop...): the apps' Share plugin (Android's app view has no
+  // navigator.share; added in Android 1.0.3), then the browser's, then copy / text / email below
+  const SH = REAL_NATIVE && window.Capacitor.Plugins?.Share;
+  if (SH) {
+    try { await SH.share({ title: name || tx('Fishing spot'), text, url, dialogTitle: tx('Share this spot') }); return; } catch (e) { if (/cancel/i.test(e?.message || '')) return; }
+  }
   if (navigator.share) {
     try { await navigator.share({ title: name || tx('Fishing spot'), text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
