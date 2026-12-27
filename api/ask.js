@@ -8,6 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { env, json, userFrom, sbAdmin } from './_lib.js';
 import { pick as captainNotes } from './_captains.js';
 import { recap } from './_recap.js';     // v451: the end-of-day recap rides along here (Vercel's function cap)
+import { reportsBlock } from './_reports.js';   // v452: the captains' catch reports, general areas only
 
 const MODEL = 'claude-sonnet-5-5';          // Tyler's choice for cost (2026-12-02); don't change without asking him
 const MAX_QUESTIONS = 15;                   // per conversation; the app starts a fresh chat after that
@@ -161,6 +162,15 @@ const withNotes = (messages) => messages.map((m) => {
   const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
   return { ...m, content: [...content, { type: 'text', text: `${NOTE_HEAD}\n${n.map((t) => `- ${t}`).join('\n')}` }] };
 });
+// v452: Costa Rica questions also get the last week's catch reports (blinded: general areas, boat counts, bites), always on.
+const etDay = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+const withReports = (messages, today = etDay()) => messages.map((m) => {
+  if (!isQuestion(m)) return m;
+  const [q, ctx] = split(txt(m)), b = reportsBlock(q, ctx, today);
+  if (!b) return m;
+  const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+  return { ...m, content: [...content, { type: 'text', text: b }] };
+});
 const rpc = (fn, uid) => sbAdmin(`rpc/${fn}`, { method: 'POST', body: JSON.stringify({ uid }) });
 
 export async function POST(request) {
@@ -207,7 +217,7 @@ export async function POST(request) {
       cache_control: { type: 'ephemeral' },     // the system prompt, tools and earlier turns are cached between rounds
       system: SYSTEM,
       tools: TOOLS,
-      messages: notes === true ? withNotes(messages) : messages,
+      messages: withReports(notes === true ? withNotes(messages) : messages),
     });
     const tokens = { in: r.usage?.input_tokens, cached: r.usage?.cache_read_input_tokens, out: r.usage?.output_tokens };
     console.log('ask', user.id, r.stop_reason, JSON.stringify(tokens));
