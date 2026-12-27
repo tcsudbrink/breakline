@@ -3,10 +3,26 @@
     "apps": [],
     "details": [
       {
-        "appIDs": ["4KMV59JRFV.com.breaklinefishing.app"],
+        "appIDs": [
+          "4KMV59JRFV.com.breaklinefishing.app"
+        ],
         "appID": "4KMV59JRFV.com.breaklinefishing.app",
-        "components": [{ "/": "/confirm", "comment": "Email confirm and password reset links open the app" }],
-        "paths": ["/confirm", "/confirm?*"]
+        "components": [
+          {
+            "/": "/confirm",
+            "comment": "Email confirm and password reset links open the app"
+          },
+          {
+            "/": "/spot",
+            "comment": "Shared spot links open the app at the spot"
+          }
+        ],
+        "paths": [
+          "/confirm",
+          "/confirm?*",
+          "/spot",
+          "/spot?*"
+        ]
       }
     ]
   }

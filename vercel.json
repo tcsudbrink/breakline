@@ -65,6 +65,10 @@
       "destination": "/app.html"
     },
     {
+      "source": "/spot",
+      "destination": "/app.html"
+    },
+    {
       "source": "/guide",
       "destination": "/guide.html"
     },

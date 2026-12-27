@@ -9249,7 +9249,7 @@ function openReading(latlng, title, pick, spot) {
   const el = document.createElement('div'); el.className = 'pp';
   el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
-    <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
+    <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppShare" title="Send this spot to someone">Share this spot</button><div class="ppShOut" hidden></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
   // Now the four you check first sit in one row at the top, and a real button under them opens the full list in place.
   let tile = () => {};
@@ -9376,6 +9376,7 @@ function openReading(latlng, title, pick, spot) {
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   mountDrift(el, lat, lng, pop, showOut);
   el.querySelector('.pp3d').onclick = () => open3D(lat, lng, spot ? spot.name : pick ? pick.name : '');
+  el.querySelector('.ppShare').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '').trim() : ''); shareSpot(lat, lng, n, el.querySelector('.ppShOut'), () => growPop(pop)); };
   el.querySelector('.ppGo').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '') : 'Spot'); map.closePopup(pop); startNav([{ lat, lon: lng, name: n }], n); };
   if (spot) {
     const box = el.querySelector('.ppIcons'), ib = el.querySelector('.ppIcon'), db = el.querySelector('.ppDel');
@@ -10542,7 +10543,7 @@ if (SB_URL && SB_KEY) {
   if (!sbInit()) { gMsg('Could not load sign-in. Check your connection and reload.', true); showGate(true); }
   else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
   if (window.BL_LINK) { const l = window.BL_LINK; window.BL_LINK = null; emailLink(l); }
-  if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => emailLink(e?.url || '')); } catch (e) { console.warn('app links', e); }
+  if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => { emailLink(e?.url || ''); if (pinLink(e?.url || '')) goPin(); }); } catch (e) { console.warn('app links', e); }
   if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appStateChange', (st) => { if (st?.isActive && PEND) { pendTry(); setTimeout(pendTry, 4000); } }); } catch (e) { /* older shell */ }   // v449
   paintAcct();
 } else showGate(false);
@@ -11419,6 +11420,50 @@ function goAt() {
 }
 setTimeout(goAt, 300);
 new MutationObserver(goAt).observe($('gate'), { attributes: true, attributeFilter: ['hidden'] });   // fires when sign-in closes the gate
+
+// v454 (Tyler, Dec 27: "share a spot or place on the map with someone"): Share this spot in any reading sends a link,
+// breaklinefishing.com/spot?pin=<lat>,<lon>&n=<name>, plus the position written out (lat/long, and Loran where it reaches) so
+// it's useful even to someone without Breakline. Opening the link centers the chart there with the spot's reading open and
+// Save as spot ready. Like ?at=, it waits in sessionStorage through sign-in. On iPhone the link opens the app (apple-app-site-association).
+const PIN_RE = /^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/;
+function spotLink(lat, lon, name) {
+  return `https://www.breaklinefishing.com/spot?pin=${lat.toFixed(5)},${wrapLon(lon).toFixed(5)}${name ? `&n=${encodeURIComponent(name.slice(0, 80))}` : ''}`;
+}
+async function shareSpot(lat, lon, name, out, grow) {
+  const url = spotLink(lat, lon, name), td = inLoran(lat, lon) ? ` · TD ${fmtTd(lat, lon)}` : '';
+  const text = `${name ? `${name}: ` : ''}${fmtLL(lat, lon)}${td}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: name || tx('Fishing spot'), text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  // no share sheet (desktop browsers, the Android app): copy it, and offer text and email
+  let copied = false; try { await navigator.clipboard.writeText(`${text}\n${url}`); copied = true; } catch (e) { /* no clipboard */ }
+  if (!out) return;
+  const body = encodeURIComponent(`${text}\n${url}`);
+  out.innerHTML = `<p class="hint">${copied ? tx('Link copied. Paste it anywhere, or:') : esc(url)}</p><div class="pp-btns"><a class="btn" href="sms:?&body=${body}">${tx('Text')}</a><a class="btn" href="mailto:?subject=${encodeURIComponent(name || tx('Fishing spot'))}&body=${body}">${tx('Email')}</a><button type="button" class="ppShCopy">${tx('Copy')}</button></div>`;
+  out.querySelector('.ppShCopy').onclick = async (e) => { try { await navigator.clipboard.writeText(`${text}\n${url}`); e.target.textContent = tx('Copied'); } catch (x) { e.target.textContent = tx('Copy failed'); } };
+  out.hidden = false; grow?.();
+}
+function pinLink(href) {
+  let u; try { u = new URL(href, location.href); } catch (e) { return false; }
+  const m = (u.searchParams.get('pin') || '').match(PIN_RE); if (!m) return false;
+  const lat = +m[1], lon = +m[2]; if (Math.abs(lat) > 85 || Math.abs(lon) > 180) return false;
+  sessionStorage.setItem('bl-pin', JSON.stringify({ lat, lon, n: (u.searchParams.get('n') || '').slice(0, 80) }));
+  return true;
+}
+if (pinLink(location.href)) history.replaceState(null, '', location.pathname === '/spot' ? '/app' : location.pathname);
+function goPin() {
+  const v = sessionStorage.getItem('bl-pin'); if (!v || !$('gate').hidden) return;   // still behind sign-in: wait
+  sessionStorage.removeItem('bl-pin'); ACCT.atLink = true; ACCT.place = false;
+  let p; try { p = JSON.parse(v); } catch (e) { return; }
+  setTimeout(() => {
+    map.invalidateSize({ pan: false });
+    map.setView([p.lat, p.lon], Math.max(map.getZoom(), 10), { animate: false });
+    const n = p.n || tx('Shared spot');
+    openReading(L.latLng(p.lat, p.lon), null, { name: p.n || '', html: `<b>${esc(n)}</b><br>${tx('Shared with you. Tap Save as spot to keep it.')}` });
+  }, 600);
+}
+setTimeout(goPin, 350);
+new MutationObserver(goPin).observe($('gate'), { attributes: true, attributeFilter: ['hidden'] });
 
 // ---------- Track my day: record the run, then at the end ask why you turned and what you caught where ----------
 // The track and catches stay on the phone and sync to the account (trips / catches tables). Every catch keeps the

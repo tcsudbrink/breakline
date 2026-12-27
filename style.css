@@ -423,7 +423,7 @@ body:has(:is(.panel, .ask-panel, #picker):not([hidden])) #dayChip, body.navigati
 .fw-alerts li { border-top: 1px solid var(--line); padding: 7px 0; display: flex; flex-direction: column; gap: 3px; }
 .fw-alerts small { color: var(--muted); } .fw-alerts .ok { color: #5fe0a0; }
 .fw-alerts .row { margin: 2px 0 0; } .fw-alerts .row button { padding: 3px 9px; font-size: 0.75rem; }
-.pp3d, .ppDrift { min-height: 40px; } .pp3d, .ppMatch, .ppDrift { width: 100%; margin-top: 6px; background: #13243a !important; color: var(--accent) !important; border: 1px solid var(--line) !important; font-weight: 700; }
+.pp3d, .ppDrift, .ppShare { min-height: 40px; } .pp3d, .ppMatch, .ppDrift, .ppShare { width: 100%; margin-top: 6px; background: #13243a !important; color: var(--accent) !important; border: 1px solid var(--line) !important; font-weight: 700; }
 #anaBody h4 { margin: 12px 0 4px; font-size: 0.7812rem; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
 #anaBody p { margin: 4px 0; font-size: 0.8125rem; line-height: 1.45; }
 #anaBody ul { list-style: none; padding: 0; margin: 4px 0; }
@@ -1400,3 +1400,6 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 .rc-form { display: flex; gap: 6px; }
 .rc-form[hidden] { display: none; }
 .rc-form input { flex: 1; min-width: 0; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+
+/* v454 share a spot */
+.ppShOut { margin-top: 6px; } .ppShOut .pp-btns a.btn { flex: 1; display: grid; place-items: center; text-decoration: none; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; font-weight: 600; }

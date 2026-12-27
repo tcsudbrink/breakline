@@ -55,7 +55,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Location", "https://breakline-tiles.tcsudbrink.workers.dev/" + self.path[4:])
             self.end_headers()
             return
-        if self.path.split("?")[0].rstrip("/") in ("/app", "/confirm"):     # same as the vercel.json rewrite
+        if self.path.split("?")[0].rstrip("/") in ("/app", "/confirm", "/spot"):     # same as the vercel.json rewrite
             self.path = "/app.html" + (self.path[len(self.path.split("?")[0]):])
         return super().do_GET()
 
