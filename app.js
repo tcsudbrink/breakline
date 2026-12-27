@@ -7833,6 +7833,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) stac
 window.visualViewport?.addEventListener('resize', stackSoon);
 function updateDate() {
   $('dLabel').classList.remove('stale');
+  if (typeof tripDraw === 'function' && (S.ov?.catchDay || S.ov?.tracks !== false)) setTimeout(() => { try { tripDraw(); } catch (e) { /* not started yet */ } }, 0);   // v463: the day's tracks and marks follow the date
   if (S.ov?.radar && typeof syncRadar === 'function') setTimeout(syncRadar, 0);   // forecast radar follows the date
   const p = PRODUCTS[S.prod], g = S.data[S.prod];
   $('datebar').classList.toggle('static', S.prod === 'bottom');
@@ -8638,10 +8639,14 @@ $('fbSendBtn').onclick = async () => {
   $('fbSendBtn').disabled = false;
 };
 
+// v463 (Tyler: "add the trip to the layers or something to make it easier to add / remove the fish marks and the track from the
+// day"): My fish marks and My trip tracks are on unless turned off; marks can be just the chart's day
+const OV_ON = new Set(['catches', 'tracks']);
 document.querySelectorAll('[data-ov]').forEach((cb) => {
-  cb.checked = !!S.ov[cb.dataset.ov];
+  cb.checked = OV_ON.has(cb.dataset.ov) ? S.ov[cb.dataset.ov] !== false : !!S.ov[cb.dataset.ov];
   cb.onchange = () => {
     S.ov[cb.dataset.ov] = cb.checked; if (!S.weedOnly) store.set('ov', S.ov);
+    if (['catches', 'catchDay', 'tracks'].includes(cb.dataset.ov)) tripDraw();
     if (['cur', 'rings', 'weed', 'drift'].includes(cb.dataset.ov) && cb.checked) refresh();
     if (['tl', 'pl'].includes(cb.dataset.ov)) { if (cb.checked) lineLoad(); drawLegend(); if (!$('keyPanel').hidden) openKey(); }
     if (cb.dataset.ov === 'relief') renderRelief();
@@ -12017,8 +12022,17 @@ function tripDraw() {
   if (TRIP.review) TRIP.review.events.forEach((e, i) => L.marker([e.lat, e.lon], { icon: L.divIcon({ className: '', html: `<div class="trip-ev ${e.type}">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }) })
     .on('click', () => { $('tripPanel').hidden = false; $('tripEvents').querySelector(`li[data-i="${i}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }).addTo(TRIP.layer));
   const open = LOG.day ? new Set(logDayCatches(LOG.day).map((c) => c.id)) : TRIP.review ? new Set(S.catches.filter((c) => c.trip_id === TRIP.review.id).map((c) => c.id)) : S.trip ? new Set(S.catches.filter((c) => c.trip_id === S.trip.id).map((c) => c.id)) : null;
+  // v463: the day's other tracks (finished trips on the chart's day), and marks for just that day when asked
+  const day = S.date || localYmd(new Date()), onDay = (ms) => localYmd(new Date(ms)) === day;
+  if (S.ov.tracks !== false) for (const tr of S.trips) {
+    if (tr === t || tr.id === t?.id || !tr.pts?.length || !onDay(tr.start)) continue;
+    const P = tr.pts, line = P.map((p) => [p[1], p[2]]), tt = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    L.polyline(line, { color: '#000', weight: 6, opacity: 0.35, interactive: false }).addTo(TRIP.layer);
+    L.polyline(line, { color: '#3fe0ff', weight: 3, opacity: 0.95 }).bindTooltip(`Your trip ${tt(tr.start)} to ${tt(tr.end || P[P.length - 1][0])}${tr.nm ? ` · ${(+tr.nm).toFixed(1)} nm` : ''}`, { sticky: true }).addTo(TRIP.layer);
+  }
   if (S.ov.catches !== false || open) for (const c of S.catches) {
     if (c.deleted || (S.ov.catches === false && !open.has(c.id))) continue;
+    if (S.ov.catchDay && !open?.has(c.id) && !onDay(Date.parse(c.t))) continue;
     const cur = !open || open.has(c.id);
     L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: `<div class="catch-pin${cur ? '' : ' dim'}${open && cur ? ' cur' : ''}">${fishSvg(c.species, isMiss(c))}${c.n > 1 && !isMiss(c) ? `<b>${c.n}</b>` : ''}</div>`, iconSize: [40, 20], iconAnchor: [20, 10] }),
       zIndexOffset: cur ? 500 : 0, keyboard: false })
