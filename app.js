@@ -3259,7 +3259,7 @@ function drawLegend() {
   if (S.prod === 'cur' && S.data.curb?.model) when = niceHour(S.data.curb.time);
   const bk = g?.met ? '' : g?.backup ? ' · <b title="NOAA is not answering right now, so this is the Breakline saved copy (checked all day)">saved copy</b>' : '';
   const wn = S.weedOnly ? weedNote() : null;
-  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? `<button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic look: sharp pixels, solid colors outside your range">${tx('Classic')}</button>` : ''}${when}${via}${bk}</span>`;
+  $('lgTitle').innerHTML = `<span>${S.weedOnly ? `Weedlines <small class="dim">${wn || 'over water temp (gray)'}</small>` : `${g?.met ? 'Water temp · UK Met Office' : p.name}${p.unit ? ` (${p.unit})` : ''}`}${LAYER_GUIDE[S.prod] ? ' <button class="lg-i" title="What am I looking at?" aria-label="About this layer">i</button>' : ''}</span><span>${(S.prod === 'goes' || S.prod === 'sst') && !(S.fc > 0) ? `<button class="lg-cls${S.classic ? ' on' : ''}" type="button" title="Classic look: sharp pixels, solid colors outside your range">${tx('Classic')}</button>` : ''}${S.prod === 'fish' && rptHere() ? `<button class="lg-cls lg-rpt${RPT.on ? ' on' : ''}" type="button" title="Score the water with the model trained on a year of Los Sueños and Quepos catch reports">${tx('Based on Historical Reports')}</button>` : ''}${when}${via}${bk}</span>`;
   if (!$('layerInfo').hidden) guideSync();
   // v209: Analysis says what its lines are right under the color bar; tap for the full map key
   const lk = $('lgKey'), TL = lineOn('tl'), PL = lineOn('pl'), WD = (a) => (WEED?.g1s?.[a]?.date ? `${tx('Seen')} ${weedDay(a).replace(/^on /, '')}` : ['Newest pass', 'A day older', 'Two days older'][a]);
@@ -4882,7 +4882,7 @@ const rptHere = () => S.species === 'sailP' && !S.mix && (/^(Los Sueños|Quepos)
 const rptOn = () => RPT.on && S.prod === 'fish' && rptHere();
 function rptSet(on) {   // the checkbox in Fish & filters and the button in the spot bar
   RPT.on = !!on; store.set('rptModel', RPT.on); map.closePopup(); MIX.key = ALT.key = MEAT.key = ''; PN.i = 0;
-  buildFish(); autoRange(true); renderRaster(); drawLegend(); chart.draw();
+  buildFish(); autoRange(true); renderRaster(); drawLegend(); chart.draw(); renderSpots();
 }
 function reportsFish(o) {
   const hit = RPT.cache.get(o); if (hit) return hit;
@@ -11358,6 +11358,7 @@ function guideShow(open) {
 }
 $('lgTitle').addEventListener('click', (ev) => {
   if (ev.target.closest('.lg-i')) { ev.stopPropagation(); guideShow(); return; }
+  if (ev.target.closest('.lg-rpt')) { ev.stopPropagation(); rptSet(!RPT.on); status(RPT.on ? tx('Based on Historical Reports: scored by a year of Los Sueños and Quepos catch reports.') : tx('Back to the regular Where to fish score.')); return; }   // v461
   if (ev.target.closest('.lg-cls')) {
     ev.stopPropagation(); S.classic = !S.classic; store.set('classic', S.classic);
     const g = S.data.goes;
