@@ -523,6 +523,118 @@ if (MODE === 'cond') {
   // adds only the current's convergence to each point's existing cond, nothing else touched. div = du/dx + dv/dy (kt per nm) over
   // 0.083 deg (5 nm), the same spacing as shear. conv = -div at the point (+ = water pushing together, - = spreading apart);
   // convMax / divMax = the strongest pushing-together / spreading-apart within 0.05 deg (3 nm), like the break and the edges.
+  // --deep (Tyler 2026-12-27 "do all the recommendations"): the water below the surface from Copernicus (temp at 8 depths, 1/12 deg;
+  // oxygen at 8 depths, 1/4 deg): depth of the 68/75/79 F water, thermocline strength, how deep the low-oxygen water starts, and
+  // the thickness of the warm, oxygenated surface layer; plus the Costa Rica Dome (shallowest 68 F water in the region).
+  // --hist: the days before: chlorophyll 1-30 days back, where the water came from over 7 days (and how green that was), how long
+  // temp breaks have held (model temp, 3 days), and 3-day temp change. Both Copernicus only (not NOAA); merged into cond.
+  // --shape (Tyler 2026-12-27 "stable edge for a few days, bluer water near the drop off, acute angles of current edges, fingers of
+  // blue water through green water, warmest subsurface temperatures especially when they come in over the edge"). Copernicus only.
+  //  edgeT5/edgeC5 = share of the last 6 days (today + 5) with a temp (0.08+ F/nm) / color (0.012+ log10/nm) edge within 3 nm; *Mean = how strong on average
+  //  tBend5/cBend5 = how much the edges within 5 nm turn (0 = one straight edge, 1 = edges meeting at sharp angles / corners)
+  //  curCross = how squarely the current runs across the strongest temp edge (1 = straight across, 0 = along it); curCrossKt = that x speed
+  //  finger = how much greener the water is on both sides than along the best line through the spot (a tongue of blue in green);
+  //  greenFrac6 = share of the 6 nm ring greener than the spot; relChl = spot vs the 3-15 nm median (log10, - = bluer)
+  //  dropNm = nm to the nearest steep bottom (30+ fm per nm); blueDrop = bluer-than-around x nearness to the drop
+  //  t47/t66/t92 = temp at 47/66/92 m (F); t66rel = vs the 3-15 nm median; t66max5 = warmest 66 m within 5 nm, vs the spot's median ring
+  //  upKt = current pushing up the slope (kt, + = toward shallower); warmOver = upKt x t66rel (warm water below riding up over the edge)
+  if (arg('shape', false)) {
+    const PTS = JSON.stringify(C.catches.map((c) => [c.lat, c.lon]));
+    const r = await app(`(async()=>{const iso=(d)=>d.toISOString().slice(0,10),b0=new Date((S.date||iso(new Date(Date.now()-5*3600e3)))+'T12:00:00Z'),dm=(k)=>iso(new Date(b0-k*864e5)),n=(v,d)=>v===v&&v!=null&&isFinite(v)?+v.toFixed(d):null,NM=1/60;
+      const W1=windowFor(0.083,360),Wc=windowFor(CM.chl_l4.res,360),Wg=windowFor(CM.ugos.res,300),TS=[],CH=[];
+      for(let k=0;k<=5;k++){TS.push(await loadCmems(CM.thetao,W1,dm(k)).catch(()=>null));CH.push(await loadCmems(CM.chl_l4,Wc,dm(k)).catch(()=>null));}
+      const TL={};for(const l of [3,4,5]) TL[l]=await loadCmems({...CM.thetao,elev:ZLEV[l].e},W1,dm(0)).catch(()=>null);
+      const U=await loadCmems(CM.ugos,Wg,dm(0)).catch(()=>null),V=await loadCmems(CM.vgos,Wg,dm(0)).catch(()=>null);
+      const med=(a)=>{a=a.filter(x=>x===x).sort((x,y)=>x-y);return a.length?a[a.length>>1]:NaN;},avg=(a)=>{a=a.filter(x=>x===x);return a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN;};
+      const off=(la,lo,dn,de)=>[la+dn*NM,lo+de*NM/Math.cos(la*Math.PI/180)];
+      const ring=(la,lo,r,k,f)=>{const o=[];for(let a=0;a<k;a++){const t=2*Math.PI*a/k;const [x,y]=off(la,lo,r*Math.cos(t),r*Math.sin(t));o.push(f(x,y));}return o;};
+      const tF=(g)=>(x,y)=>{const v=g?sample(g,x,y):NaN;return v===v?v*1.8+32:NaN;},lcG=(g)=>(x,y)=>{const c=g?sample(g,x,y):NaN;return c>0?Math.log10(c):NaN;};
+      const gr=(f,x,y)=>{const a=f(...off(x,y,1,0)),b=f(...off(x,y,-1,0)),c=f(...off(x,y,0,1)),d=f(...off(x,y,0,-1));const gn=(a-b)/2,ge=(c-d)/2;return gn===gn&&ge===ge?[Math.hypot(gn,ge),gn,ge]:null;};
+      const near=(f,la,lo,R)=>{const o=[];for(let dn=-R;dn<=R;dn++)for(let de=-R;de<=R;de++){if(dn*dn+de*de>R*R)continue;const [x,y]=off(la,lo,dn,de),g=gr(f,x,y);if(g)o.push([...g,x,y]);}return o;};
+      const bend=(pts,th)=>{const m=Math.max(...pts.map(p=>p[0]));if(!(m>=th))return NaN;const s=pts.filter(p=>p[0]>=m*0.5);if(s.length<4)return NaN;let cx=0,sy=0;for(const p of s){const a=2*Math.atan2(p[1],p[2]);cx+=Math.cos(a);sy+=Math.sin(a);}return 1-Math.hypot(cx,sy)/s.length;};
+      const fm=(x,y)=>{const d=depthAt(x,y);return d===d&&d<0?-d/1.8288:NaN;},cur=(x,y)=>{const u=U?sample(U,x,y):NaN,v=V?sample(V,x,y):NaN;return u===u&&v===v?[u*1.944,v*1.944]:null;};
+      return ${PTS}.map(([la,lo])=>{const o={},T0=tF(TS[0]),C0=lcG(CH[0]);
+        const eT=TS.map(g=>{const p=near(tF(g),la,lo,3);return p.length?Math.max(...p.map(q=>q[0])):NaN;}),eC=CH.map(g=>{const p=near(lcG(g),la,lo,3);return p.length?Math.max(...p.map(q=>q[0])):NaN;});
+        const okT=eT.filter(v=>v===v),okC=eC.filter(v=>v===v);o.edgeT5=okT.length?n(okT.filter(v=>v>0.08).length/okT.length,2):null;o.edgeC5=okC.length?n(okC.filter(v=>v>0.012).length/okC.length,2):null;o.edgeT5Mean=n(avg(eT),3);o.edgeC5Mean=n(avg(eC),4);
+        const pT=near(T0,la,lo,5),pC=near(C0,la,lo,5);o.tBend5=n(bend(pT,0.06),2);o.cBend5=n(bend(pC,0.008),2);
+        const p3=near(T0,la,lo,3).sort((a,b)=>b[0]-a[0])[0];if(p3&&p3[0]>0){const c=cur(p3[3],p3[4]);if(c){const sp=Math.hypot(c[0],c[1]),cs=sp?Math.abs(c[1]*p3[1]+c[0]*p3[2])/(sp*p3[0]):NaN;o.curCross=n(cs,2);o.curCrossKt=n(cs*sp,2);}}
+        const c0=C0(la,lo),cr=[];for(const r of [3,6,9,12,15])cr.push(...ring(la,lo,r,16,C0));o.relChl=n(c0-med(cr),3);
+        let fb=NaN;for(let a=0;a<4;a++){const t=a*Math.PI/4,al=[],ac=[];for(const d of [-6,-3,3,6]){al.push(C0(...off(la,lo,d*Math.cos(t),d*Math.sin(t))));ac.push(C0(...off(la,lo,-d*Math.sin(t),d*Math.cos(t))));}const v=avg(ac)-Math.max(avg(al),c0);if(v===v&&!(fb>=v))fb=v;}o.finger=n(fb,3);
+        const r6=ring(la,lo,6,16,C0).filter(v=>v===v);o.greenFrac6=r6.length&&c0===c0?n(r6.filter(v=>v>c0+0.1).length/r6.length,2):null;
+        let dn=NaN;for(let r=0;r<=15&&dn!==dn;r+=0.5)for(const [x,y] of r?ring(la,lo,r,24,(x,y)=>[x,y]):[[la,lo]]){const g=gr(fm,x,y);if(g&&g[0]>=30){dn=r;break;}}o.dropNm=dn===dn?dn:(fm(la,lo)===fm(la,lo)?20:null);
+        o.blueDrop=o.relChl!=null&&o.dropNm!=null?n(-o.relChl*Math.exp(-o.dropNm/3),3):null;
+        const T66=tF(TL[4]);o.t47=n(tF(TL[3])(la,lo),2);o.t66=n(T66(la,lo),2);o.t92=n(tF(TL[5])(la,lo),2);const tr=[];for(const r of [3,6,9,12,15])tr.push(...ring(la,lo,r,16,T66));const tm=med(tr);o.t66rel=n(T66(la,lo)-tm,2);
+        let mx=NaN;for(const r of [0,1.5,3,4.5])for(const v of r?ring(la,lo,r,12,T66):[T66(la,lo)])if(v===v&&!(mx>=v))mx=v;o.t66max5=n(mx-tm,2);
+        const bg=gr(fm,la,lo),c=cur(la,lo);if(bg&&bg[0]>0&&c){o.upKt=n(-(c[1]*bg[1]+c[0]*bg[2])/bg[0],3);if(o.t66rel!=null)o.warmOver=n(o.upKt*o.t66rel,3);}
+        o.shape=1;return o;});})()`, 900000);
+    C.catches.forEach((c, i) => { c.cond = { ...(c.cond || {}), ...r[i] }; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
+    console.log(JSON.stringify(r.slice(0, 2))); ws.close(); chrome.kill(); process.exit(0);
+  }
+  if (arg('deep', false) || arg('hist', false)) {
+    const DEEP = !!arg('deep', false), PTS = JSON.stringify(C.catches.map((c) => [c.lat, c.lon]));
+    const code = DEEP ? `(async()=>{const day=S.date||null,Z=ZLEV,dep=[0.5,15.81,29.445,47.374,65.807,92.326,155.851,318.127],n=(v,d)=>v===v&&v!=null&&isFinite(v)?+v.toFixed(d):null;
+      const W1=windowFor(0.083,360),W4=windowFor(0.25,300),T=[],O=[];
+      for(let l=0;l<Z.length;l++){T.push(await loadCmems(l?{...CM.thetao,elev:Z[l].e}:CM.thetao,W1,day).catch(()=>null));O.push(await loadCmems(l?{...CM.o2,elev:Z[l].e}:CM.o2,W4,day).catch(()=>null));}
+      if(T.filter(Boolean).length<6) throw new Error('deep temps missing');
+      const pr=(gs,la,lo)=>gs.map(g=>g?sample(g,la,lo):NaN);
+      const iso=(p,th)=>{if(!(p[0]===p[0]))return NaN;if(p[0]<th)return 0;for(let i=1;i<p.length;i++){if(!(p[i]===p[i]))return NaN;if(p[i]<th)return dep[i-1]+(dep[i]-dep[i-1])*(p[i-1]-th)/(p[i-1]-p[i]);}return 330;};
+      const d20at=(la,lo)=>iso(pr(T,la,lo),20);
+      let dmin=Infinity,dml=null,all=[];for(let la=6;la<=13;la+=0.25)for(let lo=-94;lo<=-82;lo+=0.25){const v=d20at(la,lo);if(v===v){all.push(v);if(v<dmin){dmin=v;dml=[la,lo];}}}
+      all.sort((a,b)=>a-b);const dmed=all.length?all[all.length>>1]:NaN;
+      return ${PTS}.map(([la,lo])=>{const t=pr(T,la,lo),ox=pr(O,la,lo),o={};
+        o.d20=n(iso(t,20),1);o.d24=n(iso(t,24),1);o.d26=n(iso(t,26),1);
+        let ts=NaN,tz=NaN;for(let i=1;i<t.length;i++){const g=(t[i-1]-t[i])/(dep[i]-dep[i-1]);if(g===g&&!(ts>=g)){ts=g;tz=(dep[i]+dep[i-1])/2;}}o.tcStr=n(ts,3);o.tcDepth=n(tz,1);o.dT50=n(t[0]-t[3],2);
+        o.o2_15=n(ox[1],1);o.o2_47=n(ox[3],1);o.o2_92=n(ox[5],1);o.do150=n(iso(ox,150),1);o.do100=n(iso(ox,100),1);o.do50=n(iso(ox,50),1);
+        o.hab=n(Math.min(iso(t,24),iso(ox,100)),1);
+        let gr=NaN;const c0=o.d20;if(c0!=null)for(const r of [0,2.5,5])for(let a=0;a<(r?8:1);a++){const x=la+r/60*Math.cos(a*Math.PI/4),y=lo+r/60*Math.sin(a*Math.PI/4)/Math.cos(la*Math.PI/180),dd=0.083;
+          const g=Math.hypot(d20at(x+dd,y)-d20at(x-dd,y),d20at(x,y+dd)-d20at(x,y-dd))/(2*dd*60);if(g===g&&!(gr>=g))gr=g;}o.d20Grad5=n(gr,2);
+        o.domeInt=n(dmed-dmin,1);o.domeNm=dml?n(Math.hypot((la-dml[0])*60,(lo-dml[1])*60*Math.cos(la*Math.PI/180)),0):null;o.deep=1;return o;});})()`
+    : `(async()=>{const iso=(d)=>d.toISOString().slice(0,10),b0=new Date((S.date||iso(new Date(Date.now()-5*3600e3)))+'T12:00:00Z'),dm=(k)=>iso(new Date(b0-k*864e5)),n=(v,d)=>v===v&&v!=null&&isFinite(v)?+v.toFixed(d):null;
+      const Wc=windowFor(CM.chl_l4.res,360),Wg=windowFor(CM.ugos.res,300),W1=windowFor(0.083,360),chl={},U=[],V=[],TS=[];
+      for(const k of [0,1,2,3,4,5,6,7,10,14,21,30]) chl[k]=await loadCmems(CM.chl_l4,Wc,dm(k)).catch(()=>null);
+      for(let k=0;k<=7;k++){U.push(await loadCmems(CM.ugos,Wg,dm(k)).catch(()=>null));V.push(await loadCmems(CM.vgos,Wg,dm(k)).catch(()=>null));}
+      for(let k=0;k<=3;k++) TS.push(await loadCmems(CM.thetao,W1,dm(k)).catch(()=>null));
+      const lc=(k,la,lo)=>{const g=chl[k];if(!g)return NaN;const c=sample(g,la,lo);return c>0?Math.log10(c):NaN;},avg=(a)=>{a=a.filter(x=>x===x);return a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN;};
+      const grad=(g,la,lo)=>{if(!g)return NaN;let b=NaN;for(const r of [0,1.5,3])for(let a=0;a<(r?8:1);a++){const x=la+r/60*Math.cos(a*Math.PI/4),y=lo+r/60*Math.sin(a*Math.PI/4)/Math.cos(la*Math.PI/180),dd=0.083;
+        const v=Math.hypot(sample(g,x+dd,y)-sample(g,x-dd,y),sample(g,x,y+dd)-sample(g,x,y-dd))*1.8/(2*dd*60);if(v===v&&!(b>=v))b=v;}return b;};
+      return ${PTS}.map(([la,lo])=>{const o={},l0=lc(0,la,lo);
+        o.chlM3=n(avg([1,2,3].map(k=>lc(k,la,lo))),3);o.chlM7=n(avg([1,2,3,4,5,6,7].map(k=>lc(k,la,lo))),3);o.chlM14=n(avg([1,2,3,4,5,6,7,10,14].map(k=>lc(k,la,lo))),3);o.chlM30=n(avg([1,2,3,4,5,6,7,10,14,21,30].map(k=>lc(k,la,lo))),3);o.chlChg7=n(l0-o.chlM7,3);
+        let x=la,y=lo,up=[],cv=0,cn=0,ok=true;for(let k=0;k<7&&ok;k++){for(let s=0;s<4;s++){const u=U[k]&&sample(U[k],x,y),v=V[k]&&sample(V[k],x,y);if(!(u===u&&v===v)){ok=false;break;}
+          const dd=0.125,du=(sample(U[k],x,y+dd)-sample(U[k],x,y-dd))/(2*dd*111e3*Math.cos(x*Math.PI/180)),dv=(sample(V[k],x+dd,y)-sample(V[k],x-dd,y))/(2*dd*111e3);if(du===du&&dv===dv){cv+=-(du+dv)*86400;cn++;}
+          x-=v*21600/111e3;y-=u*21600/(111e3*Math.cos(x*Math.PI/180));}if(ok)up.push(lc(k+1,x,y));}
+        const uu=up.filter(z=>z===z);o.upChl7=n(avg(uu),3);o.upChlMax7=n(uu.length?Math.max(...uu):NaN,3);o.upNm7=n(Math.hypot((x-la)*60,(y-lo)*60*Math.cos(la*Math.PI/180)),1);o.convHist7=n(cn?cv/cn*7:NaN,4);
+        const gs=TS.map(g=>grad(g,la,lo));o.frontNow=n(gs[0],3);o.frontPersist=n(gs.filter(v=>v>0.05).length/Math.max(1,gs.filter(v=>v===v).length),2);o.frontMean3=n(avg(gs),3);o.frontTrend=n(gs[0]-gs[3],3);
+        o.sstChg3=TS[0]&&TS[3]?n((sample(TS[0],la,lo)-sample(TS[3],la,lo))*1.8,2):null;o.hist=1;return o;});})()`;
+    const r = await app(code, 900000);
+    C.catches.forEach((c, i) => { c.cond = { ...(c.cond || {}), ...r[i] }; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
+    console.log(JSON.stringify(r.slice(0, 2))); ws.close(); chrome.kill(); process.exit(0);
+  }
+  // --extra (Tyler 2026-12-27 "do all the recommendations", from ChatGPT's list): eddy spin / stretch, bottom shape, contour
+  // distances, and how a spot's temp and color compare with the water around it. Merged into the existing cond like --convonly.
+  if (arg('extra', false)) {
+    const ex = await app(`(()=>{const n=(v,d)=>v===v&&v!=null&&isFinite(v)?+v.toFixed(d):null, D=S.data, g=S.fishT||D.sst, NM=1/60;
+      const med=(a)=>{a=a.filter((x)=>x===x).sort((x,y)=>x-y);return a.length?a[a.length>>1]:NaN;}, avg=(a)=>{a=a.filter((x)=>x===x);return a.length?a.reduce((x,y)=>x+y,0)/a.length:NaN;};
+      const ring=(la,lo,rNm,k,f)=>{const o=[];for(let a=0;a<k;a++){const t=2*Math.PI*a/k;o.push(f(la+rNm*NM*Math.cos(t),lo+rNm*NM*Math.sin(t)/Math.cos(la*Math.PI/180)));}return o;};
+      const fm=(x,y)=>{const d=depthAt(x,y);return d===d&&d<0?-d/1.8288:NaN;}, lc=(x,y)=>{if(!D.chl)return NaN;const c=sample(D.chl,x,y);return c>0?Math.log10(c):NaN;};
+      const q=(x,y)=>{const c=curAt(x,y);return c?[c[0]*1.944,c[1]*1.944]:null;};
+      const kin=(x,y)=>{const dd=0.083,a1=q(x-dd,y),a2=q(x+dd,y),b1=q(x,y-dd),b2=q(x,y+dd);if(!a1||!a2||!b1||!b2)return null;const k=2*dd*60,cs=Math.cos(x*Math.PI/180);
+        const ux=(b2[0]-b1[0])/(k*cs),uy=(a2[0]-a1[0])/k,vx=(b2[1]-b1[1])/(k*cs),vy=(a2[1]-a1[1])/k,z=vx-uy,st=Math.hypot(ux-vy,vx+uy);return [z,st,st*st-z*z];};
+      return ${JSON.stringify(C.catches.map((c) => [c.lat, c.lon]))}.map(([la,lo])=>{
+        const o={}, k0=kin(la,lo); if(k0){o.vort=n(k0[0],4);o.strain=n(k0[1],4);o.okubo=n(k0[2],5);}
+        let vmax=NaN; for(const r of [1.5,3,4.5]) for(const v of ring(la,lo,r,8,kin)) if(v&&!(vmax>=Math.abs(v[0]))) vmax=Math.abs(v[0]); o.vortMax5=n(vmax,4);
+        if(D.ssh){let e=NaN;for(const r of [0,2.5,5]) for(const [x,y] of r?ring(la,lo,r,8,(x,y)=>[x,y]):[[la,lo]]){const dd=0.083,a=Math.hypot(sample(D.ssh,x+dd,y)-sample(D.ssh,x-dd,y),sample(D.ssh,x,y+dd)-sample(D.ssh,x,y-dd))/(2*dd*60);if(a===a&&!(e>=a))e=a;} o.sshGrad5=n(e,3);}
+        const d0=fm(la,lo); let slope=NaN, lo5=d0, hi5=d0;
+        for(const r of [0,1,2,3,4,5]) for(const [x,y] of r?ring(la,lo,r,12,(x,y)=>[x,y]):[[la,lo]]){const dd=NM,gx=(fm(x,y+dd/Math.cos(x*Math.PI/180))-fm(x,y-dd/Math.cos(x*Math.PI/180)))/2,gy=(fm(x+dd,y)-fm(x-dd,y))/2,s0=Math.hypot(gx,gy);if(s0===s0&&!(slope>=s0))slope=s0;const z=fm(x,y);if(z===z){if(!(lo5<=z))lo5=z;if(!(hi5>=z))hi5=z;}}
+        o.slope5=n(slope,1); o.drange5=n(hi5-lo5,0);
+        const r5=avg(ring(la,lo,5,16,fm)), r15=avg(ring(la,lo,15,24,fm)); o.bpi5=n(r5-d0,0); o.bpi15=n(r15-d0,0);   // + = the bottom here sits higher than around it
+        for(const T of [100,200,500,1000]){let best=NaN; if(d0===d0){const up=d0>T; for(let r=0.5;r<=20&&best!==best;r+=0.5) for(const z of ring(la,lo,r,24,fm)) if(z===z&&(z>T)!==up){best=r;break;}} o['dist'+T]=best===best?best:(d0===d0?25:null);}
+        const t0=sample(g,la,lo), c0=lc(la,lo), tr=[], cr=[]; for(const r of [3,6,9,12,15]){tr.push(...ring(la,lo,r,16,(x,y)=>sample(g,x,y)));cr.push(...ring(la,lo,r,16,lc));}
+        o.relT15=n(t0-med(tr),2); o.relChl15=n(c0-med(cr),3); o.relT3=n(t0-avg(ring(la,lo,3,16,(x,y)=>sample(g,x,y))),2);
+        let cm=NaN; for(const r of [2,4,6,8,10]) for(const v of ring(la,lo,r,16,lc)) if(v===v&&!(cm>=v)) cm=v; o.chlMax10=n(cm,3); o.chlContrast10=n(cm-c0,3);
+        o.extra=1; return o;});})()`, 120000);
+    C.catches.forEach((c, i) => { c.cond = { ...(c.cond || {}), ...ex[i] }; }); fs.writeFileSync(F0, JSON.stringify(C, null, 1));
+    console.log(JSON.stringify(ex.slice(0, 2))); ws.close(); chrome.kill(); process.exit(0);
+  }
   if (arg('convonly', false)) {
     const cv = await app(`(()=>{const n=(v,d)=>v===v&&v!=null?+v.toFixed(d):null;
       return ${JSON.stringify(C.catches.map((c) => [c.lat, c.lon]))}.map(([la,lo])=>{
