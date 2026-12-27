@@ -9404,7 +9404,7 @@ function openReading(latlng, title, pick, spot) {
     const name = (el.querySelector('.ppName').value || '').trim() || `Spot ${S.wpts.length + 1}`;
     const sst = sample(S.data.sst, lat, lng), z = sample(S.data.bathy, lat, lng), [ta, tb] = tds(lat, lng);
     S.wpts.push({ id: newId(), u: Date.now(), name, lat: +lat.toFixed(5), lon: +lng.toFixed(5), t: new Date().toISOString(),
-      sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${S.tdPair}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: pick ? pick.note.slice(0, 500) : undefined });
+      sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${S.tdPair}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: pick?.note ? String(pick.note).slice(0, 500) : undefined });   // v456: a shared spot's popup has no note, and Save as spot threw
     saveWpts(); map.closePopup(pop);
     if (pick) status(`Saved "${name}" to your spots.`);
   };
@@ -10543,7 +10543,9 @@ if (SB_URL && SB_KEY) {
   if (!sbInit()) { gMsg('Could not load sign-in. Check your connection and reload.', true); showGate(true); }
   else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
   if (window.BL_LINK) { const l = window.BL_LINK; window.BL_LINK = null; emailLink(l); }
-  if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => { emailLink(e?.url || ''); if (pinLink(e?.url || '')) goPin(); }); } catch (e) { console.warn('app links', e); }
+  if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => { emailLink(e?.url || ''); if (pinLink(e?.url || '')) goPin(); });
+  // v456: a shared spot (or confirm) link that opened the app from closed: appUrlOpen only fires when it was already running
+  if (REAL_NATIVE) window.Capacitor.Plugins?.App?.getLaunchUrl?.().then((r) => { const u = r?.url || ''; if (!u || store.get('launchT', '') === u) return; store.set('launchT', u); if (/\/spot\b/.test(u) && pinLink(u)) goPin(); else emailLink(u); }).catch(() => {}); } catch (e) { console.warn('app links', e); }
   if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appStateChange', (st) => { if (st?.isActive && PEND) { pendTry(); setTimeout(pendTry, 4000); } }); } catch (e) { /* older shell */ }   // v449
   paintAcct();
 } else showGate(false);
