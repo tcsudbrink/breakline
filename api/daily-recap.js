@@ -462,8 +462,8 @@ async function breaks(now, to, test) {
   return json({ ok: true, id: b.id, subject: b.subject });
 }
 
-// v466: the midday "who marked what" email (owner only, RECAP_TO). Fish and bites logged, and spots saved, in the last
-// 24 hours, per person, with the nearest port, time, species, why and note. Sends once per ET day from noon
+// v466: the midday "who marked what" email (owner only, RECAP_TO). Fish and bites logged, and spots saved, today (since midnight ET),
+// per person, with the nearest port, time, species, why and note. Sends once per ET day from noon
 // (report_log '<day>-noon'); ?marks=1&test=1 sends a [test] copy now (one per 15 min).
 async function marks(now, to, test, day) {
   const key = test ? 'test-marks' : `${day}-noon`;
@@ -476,12 +476,14 @@ async function marks(now, to, test, day) {
     if (!claimed?.length) return json({ skipped: `marks already sent for ${day}` });
   }
   try {
-    const since = new Date(now - 24 * 36e5).toISOString();
+    // Tyler 2026-12-28: only today's marks (since midnight ET), by when the fish was caught / the spot was saved
+    const off = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(now).find((x) => x.type === 'timeZoneName').value.match(/GMT([+-]\d+)/);
+    const since = new Date(`${day}T00:00:00${off ? `${off[1][0]}${String(Math.abs(+off[1])).padStart(2, '0')}:00` : '-05:00'}`).toISOString();
     const [usersRes, profiles, free, catches, spots, ad] = await Promise.all([
       fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
       all('profiles?select=id,first_name,last_name,home_port'),
       all('free_accounts?select=email,note'),
-      all(`catches?select=user_id,species,n,lat,lon,caught_at,why,note,updated_at&updated_at=gte.${since}&deleted_at=is.null&order=caught_at.asc`),
+      all(`catches?select=user_id,species,n,lat,lon,caught_at,why,note,updated_at&caught_at=gte.${since}&deleted_at=is.null&order=caught_at.asc`),
       all(`spots?select=user_id,name,lat,lon,note,created_at&created_at=gte.${since}&deleted_at=is.null&order=created_at.asc`),
       appData().catch(() => ({ ports: {}, species: {} })),
     ]);
@@ -512,17 +514,17 @@ async function marks(now, to, test, day) {
       .sort((a, b) => b.rows.length - a.rows.length);
     const tot = (k) => people.reduce((n, p) => n + p.rows.reduce((m, r) => m + (r[k] || 0), 0), 0);
     const nf = tot('fish'), nb = tot('bite'), ns = tot('spot');
-    const when = (d) => fmtEt(d, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    const when = (d) => fmtEt(d, { hour: 'numeric', minute: '2-digit' });
     const subject = `Breakline midday marks: ${people.length} ${people.length === 1 ? 'person' : 'people'}, ${nf}/${nf + nb} caught/bites, ${ns} spot${ns === 1 ? '' : 's'}`;
     const html = `<div style="font-family:Arial,sans-serif;color:#111;max-width:720px">
 <h1 style="font-size:22px;margin:0 0 6px">Who marked what</h1>
-<p style="margin:0 0 16px;color:#555;font-size:14px">Fish and bites logged and spots saved in the last 24 hours, as of ${esc(fmtEt(now, { hour: 'numeric', minute: '2-digit' }))} ET.</p>
+<p style="margin:0 0 16px;color:#555;font-size:14px">Fish and bites logged and spots saved today, as of ${esc(fmtEt(now, { hour: 'numeric', minute: '2-digit' }))} ET.</p>
 ${people.length ? people.map((p) => `<h2 style="font-size:16px;margin:18px 0 6px">${esc(p.name)}${p.home ? ` <span style="font-weight:normal;color:#777">· ${esc(p.home)}</span>` : ''}</h2>
 <p style="margin:0 0 6px;font-size:14px"><b>${esc(p.sum)}</b></p>
 <table style="border-collapse:collapse;font-size:13px;width:100%">${p.rows.map((r) => `<tr><td style="padding:3px 10px 3px 0;color:#555;white-space:nowrap;vertical-align:top">${esc(when(r.at))}</td><td style="padding:3px 10px 3px 0;vertical-align:top"><b>${esc(r.what)}</b><br><span style="color:#555">${esc(r.where)}</span>${r.extra ? `<br><span style="color:#777">${esc(r.extra)}</span>` : ''}</td></tr>`).join('')}</table>`).join('')
-  : '<p style="margin:0;color:#777">Nobody marked anything in the last 24 hours.</p>'}
+  : '<p style="margin:0;color:#777">Nobody has marked anything today.</p>'}
 </div>`;
-    const text = [subject, '', ...(people.length ? people.flatMap((p) => [`${p.name}${p.home ? ` (${p.home})` : ''}: ${p.sum}`, ...p.rows.map((r) => `- ${when(r.at)}: ${r.what}, ${r.where}${r.extra ? ` [${r.extra}]` : ''}`), '']) : ['Nobody marked anything in the last 24 hours.'])].join('\n');
+    const text = [subject, '', ...(people.length ? people.flatMap((p) => [`${p.name}${p.home ? ` (${p.home})` : ''}: ${p.sum}`, ...p.rows.map((r) => `- ${when(r.at)}: ${r.what}, ${r.where}${r.extra ? ` [${r.extra}]` : ''}`), '']) : ['Nobody has marked anything today.'])].join('\n');
     await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + subject, html, text });
     return json({ ok: true, subject, people: people.length });
   } catch (e) {
