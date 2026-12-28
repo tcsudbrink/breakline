@@ -506,7 +506,9 @@ async function marks(now, to, test, day) {
         where: `${near(c.lat, c.lon)} (${pos(c.lat, c.lon)})`, extra: [reasons.join(', '), c.note].filter(Boolean).join(' · '), fish: bite ? 0 : c.n || 1, bite: bite ? 1 : 0 });
     }
     for (const s of spots) add(s.user_id, { at: s.created_at, what: `Saved spot "${s.name}"`, where: `${near(s.lat, s.lon)} (${pos(s.lat, s.lon)})`, extra: s.note || '', spot: 1 });
-    const people = [...per.entries()].map(([id, rows]) => ({ id, name: who(id), home: prof.get(id)?.home_port || '', rows: rows.sort((a, b) => String(a.at).localeCompare(String(b.at))) }))
+    const sum = (rows) => { const f = rows.reduce((n, r) => n + (r.fish || 0), 0), b = rows.reduce((n, r) => n + (r.bite || 0), 0), s = rows.reduce((n, r) => n + (r.spot || 0), 0);
+      return [`${f} caught`, `${b} bite${b === 1 ? '' : 's'}`, s && `${s} spot${s === 1 ? '' : 's'} saved`].filter(Boolean).join(' · '); };
+    const people = [...per.entries()].map(([id, rows]) => ({ id, name: who(id), home: prof.get(id)?.home_port || '', sum: sum(rows), rows: rows.sort((a, b) => String(a.at).localeCompare(String(b.at))) }))
       .sort((a, b) => b.rows.length - a.rows.length);
     const tot = (k) => people.reduce((n, p) => n + p.rows.reduce((m, r) => m + (r[k] || 0), 0), 0);
     const nf = tot('fish'), nb = tot('bite'), ns = tot('spot');
@@ -516,10 +518,11 @@ async function marks(now, to, test, day) {
 <h1 style="font-size:22px;margin:0 0 6px">Who marked what</h1>
 <p style="margin:0 0 16px;color:#555;font-size:14px">Fish and bites logged and spots saved in the last 24 hours, as of ${esc(fmtEt(now, { hour: 'numeric', minute: '2-digit' }))} ET.</p>
 ${people.length ? people.map((p) => `<h2 style="font-size:16px;margin:18px 0 6px">${esc(p.name)}${p.home ? ` <span style="font-weight:normal;color:#777">· ${esc(p.home)}</span>` : ''}</h2>
+<p style="margin:0 0 6px;font-size:14px"><b>${esc(p.sum)}</b></p>
 <table style="border-collapse:collapse;font-size:13px;width:100%">${p.rows.map((r) => `<tr><td style="padding:3px 10px 3px 0;color:#555;white-space:nowrap;vertical-align:top">${esc(when(r.at))}</td><td style="padding:3px 10px 3px 0;vertical-align:top"><b>${esc(r.what)}</b><br><span style="color:#555">${esc(r.where)}</span>${r.extra ? `<br><span style="color:#777">${esc(r.extra)}</span>` : ''}</td></tr>`).join('')}</table>`).join('')
   : '<p style="margin:0;color:#777">Nobody marked anything in the last 24 hours.</p>'}
 </div>`;
-    const text = [subject, '', ...(people.length ? people.flatMap((p) => [`${p.name}${p.home ? ` (${p.home})` : ''}`, ...p.rows.map((r) => `- ${when(r.at)}: ${r.what}, ${r.where}${r.extra ? ` [${r.extra}]` : ''}`), '']) : ['Nobody marked anything in the last 24 hours.'])].join('\n');
+    const text = [subject, '', ...(people.length ? people.flatMap((p) => [`${p.name}${p.home ? ` (${p.home})` : ''}: ${p.sum}`, ...p.rows.map((r) => `- ${when(r.at)}: ${r.what}, ${r.where}${r.extra ? ` [${r.extra}]` : ''}`), '']) : ['Nobody marked anything in the last 24 hours.'])].join('\n');
     await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + subject, html, text });
     return json({ ok: true, subject, people: people.length });
   } catch (e) {
