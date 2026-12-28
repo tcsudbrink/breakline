@@ -507,13 +507,13 @@ async function marks(now, to, test, day) {
     }
     for (const s of spots) add(s.user_id, { at: s.created_at, what: `Saved spot "${s.name}"`, where: `${near(s.lat, s.lon)} (${pos(s.lat, s.lon)})`, extra: s.note || '', spot: 1 });
     const sum = (rows) => { const f = rows.reduce((n, r) => n + (r.fish || 0), 0), b = rows.reduce((n, r) => n + (r.bite || 0), 0), s = rows.reduce((n, r) => n + (r.spot || 0), 0);
-      return [`${f} caught`, `${b} bite${b === 1 ? '' : 's'}`, s && `${s} spot${s === 1 ? '' : 's'} saved`].filter(Boolean).join(' · '); };
+      return [`${f}/${f + b} caught/bites`, s && `${s} spot${s === 1 ? '' : 's'} saved`].filter(Boolean).join(' · '); };   // Tyler: 18 caught of 23 bites = 18/23
     const people = [...per.entries()].map(([id, rows]) => ({ id, name: who(id), home: prof.get(id)?.home_port || '', sum: sum(rows), rows: rows.sort((a, b) => String(a.at).localeCompare(String(b.at))) }))
       .sort((a, b) => b.rows.length - a.rows.length);
     const tot = (k) => people.reduce((n, p) => n + p.rows.reduce((m, r) => m + (r[k] || 0), 0), 0);
     const nf = tot('fish'), nb = tot('bite'), ns = tot('spot');
     const when = (d) => fmtEt(d, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const subject = `Breakline midday marks: ${people.length} ${people.length === 1 ? 'person' : 'people'}, ${nf} fish, ${nb} bite${nb === 1 ? '' : 's'}, ${ns} spot${ns === 1 ? '' : 's'}`;
+    const subject = `Breakline midday marks: ${people.length} ${people.length === 1 ? 'person' : 'people'}, ${nf}/${nf + nb} caught/bites, ${ns} spot${ns === 1 ? '' : 's'}`;
     const html = `<div style="font-family:Arial,sans-serif;color:#111;max-width:720px">
 <h1 style="font-size:22px;margin:0 0 6px">Who marked what</h1>
 <p style="margin:0 0 16px;color:#555;font-size:14px">Fish and bites logged and spots saved in the last 24 hours, as of ${esc(fmtEt(now, { hour: 'numeric', minute: '2-digit' }))} ET.</p>
