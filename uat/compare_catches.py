@@ -31,7 +31,8 @@ for c in C['catches']:
 W, H = img.size; key_top = V['y'] + V['h_px'] - 170
 def hit(b, boxes): return any(not (b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3]) for o in boxes)
 for (x, y), c in zip(dots, C['catches']):
-    t = c['label'] + (f" ({c['by']})" if str(c.get('by') or '').startswith('Boat ') else ''); w = d.textlength(t, font=F) + 14; h = 22   # reporters stay anonymous on the picture
+    who = c.get('name') or (c['by'] if str(c.get('by') or '').startswith('Boat ') else '')   # the private results picture: saved contact name, else Boat N
+    t = c['label'] + (f" ({who})" if who else ''); w = d.textlength(t, font=F) + 14; h = 22
     best = None
     for dx, dy in [(13, -11), (-13 - w, -11), (-w / 2, 13), (-w / 2, -13 - h), (13, 14), (13, -36), (-13 - w, 14), (-13 - w, -36), (-w / 2, 40), (-w / 2, -40 - h)]:
         b = (x + dx, y + dy, x + dx + w, y + dy + h)
