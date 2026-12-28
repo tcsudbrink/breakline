@@ -34,13 +34,16 @@ for (x, y), c in zip(dots, C['catches']):
     who = c.get('name') or (c['by'] if str(c.get('by') or '').startswith('Boat ') else '')   # the private results picture: saved contact name, else Boat N
     t = c['label'] + (f" ({who})" if who else ''); w = d.textlength(t, font=F) + 14; h = 22
     best = None
-    for dx, dy in [(13, -11), (-13 - w, -11), (-w / 2, 13), (-w / 2, -13 - h), (13, 14), (13, -36), (-13 - w, 14), (-13 - w, -36), (-w / 2, 40), (-w / 2, -40 - h)]:
+    for dx, dy in [(13, -11), (-13 - w, -11), (-w / 2, 13), (-w / 2, -13 - h), (13, 14), (13, -36), (-13 - w, 14), (-13 - w, -36), (-w / 2, 40), (-w / 2, -40 - h),
+                   (13, 40), (-13 - w, 40), (13, -62), (-13 - w, -62), (-w / 2, 66), (-w / 2, -66 - h), (40, 66), (40, -88), (-40 - w, 66), (-40 - w, -88)]:   # farther out, with a leader line
         b = (x + dx, y + dy, x + dx + w, y + dy + h)
         if b[0] < V['x'] + 4 or b[2] > W - 60 or b[1] < 60 or b[3] > key_top: continue
         if not hit(b, placed) and not any(b[0] - 9 < X < b[2] + 9 and b[1] - 9 < Y < b[3] + 9 for X, Y in dots): best = b; break
         best = best or b
     best = best or (x + 13, y - 11, x + 13 + w, y + 11)
     placed.append(best); bx, by = best[0], best[1]
+    cx, cy = min(max(x, best[0]), best[2]), min(max(y, best[1]), best[3])
+    if abs(cx - x) + abs(cy - y) > 16: d.line([x, y, cx, cy], fill='white', width=2)   # far from its dot: a line back to it
     d.rounded_rectangle([bx, by, bx + w, by + h], radius=11, fill='#e8272f', outline='white', width=2)
     d.text((bx + 7, by + 2), t, font=F, fill='white')
 out = p.replace('.json', '.png'); img.save(out); print('saved', out, len(C['catches']), 'catches')
