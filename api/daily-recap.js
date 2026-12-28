@@ -15,7 +15,7 @@ import { badExperiences, chainState, NOT_OURS } from './_watch.js';
 import { retrySignups } from './_signup.js';
 import { appData } from './_trialwater.js';
 
-const SEND_HOUR_ET = 18, AM_HOUR_ET = 8, MARKS_HOUR_ET = 12;
+const SEND_HOUR_ET = 18, AM_HOUR_ET = 8, MARKS_HOUR_ET = 12, MARKS_PM_HOUR_ET = 16;
 const REPO = 'tcsudbrink/breakline';
 const LIVE = 'https://tcsudbrink.github.io/breakline/live/manifest.json';
 const PROD = { sst: 'Water temp', goes: 'Hourly temp', chl: 'Color', sss: 'Salinity', o2: 'Oxygen', tdep: 'Temp at depth', tbot: 'Bottom temp', phyc: 'Plankton',
@@ -49,10 +49,11 @@ async function run(request) {
   const sp = new URL(request.url).searchParams;
   if (sp.get('watch') === '1') return sp.get('kick') === '1' ? kick(now) : watch(now, to);
   if (sp.get('breaks') === '1') return breaks(now, to, sp.get('test') === '1');
-  if (sp.get('marks') === '1') return marks(now, to, sp.get('test') === '1', day).catch((e) => json({ error: String(e).slice(0, 300) }, 500));
+  if (sp.get('marks') === '1') return marks(now, to, sp.get('test') === '1', day, sp.get('ed') === 'pm').catch((e) => json({ error: String(e).slice(0, 300) }, 500));
   // v466 (Tyler 2026-12-28 "a mid day who has marked what in the app message to just me"): from noon ET, once a day
   if (+et.hour >= MARKS_HOUR_ET && +et.hour < SEND_HOUR_ET && sp.get('test') !== '1') {
-    const r = await marks(now, to, false, day).catch((e) => { console.error('marks', String(e).slice(0, 200)); return null; });
+    // Tyler 2026-12-28: an end-of-day edition at 4 PM ET too; either one is skipped when nobody marked anything
+    const r = await marks(now, to, false, day, +et.hour >= MARKS_PM_HOUR_ET).catch((e) => { console.error('marks', String(e).slice(0, 200)); return null; });
     if (r && r.status === 200 && (await r.clone().json()).ok) return r;
   }
   const test = sp.get('test') === '1', am = test ? sp.get('am') === '1' : +et.hour >= AM_HOUR_ET && +et.hour < SEND_HOUR_ET;
@@ -464,16 +465,16 @@ async function breaks(now, to, test) {
 
 // v466: the midday "who marked what" email (owner only, RECAP_TO). Fish and bites logged, and spots saved, today (since midnight ET),
 // per person, with the nearest port, time, species, why and note. Sends once per ET day from noon
-// (report_log '<day>-noon'); ?marks=1&test=1 sends a [test] copy now (one per 15 min).
-async function marks(now, to, test, day) {
-  const key = test ? 'test-marks' : `${day}-noon`;
+// (report_log '<day>-noon') and again from 4 PM ('<day>-4pm'), never when empty; ?marks=1&test=1[&ed=pm] sends a [test] copy now (one per 15 min).
+async function marks(now, to, test, day, pm = false) {
+  const key = test ? 'test-marks' : `${day}-${pm ? '4pm' : 'noon'}`;
   if (test) {
     const last = (await sbAdmin(`report_log?day=eq.${key}&select=sent_at`))?.[0];
     if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ skipped: 'test sent in the last 15 minutes' });
     await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: key, sent_at: now.toISOString() }) });
   } else {
     const claimed = await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ day: key }) });
-    if (!claimed?.length) return json({ skipped: `marks already sent for ${day}` });
+    if (!claimed?.length) return json({ skipped: `${pm ? '4 PM' : 'noon'} marks already done for ${day}` });
   }
   try {
     // Tyler 2026-12-28: only today's marks (since midnight ET), by when the fish was caught / the spot was saved
@@ -515,7 +516,9 @@ async function marks(now, to, test, day) {
     const tot = (k) => people.reduce((n, p) => n + p.rows.reduce((m, r) => m + (r[k] || 0), 0), 0);
     const nf = tot('fish'), nb = tot('bite'), ns = tot('spot');
     const when = (d) => fmtEt(d, { hour: 'numeric', minute: '2-digit' });
-    const subject = `Breakline midday marks: ${people.length} ${people.length === 1 ? 'person' : 'people'}, ${nf}/${nf + nb} caught/bites, ${ns} spot${ns === 1 ? '' : 's'}`;
+    // Tyler 2026-12-28 "if there's no reports, just don't send the email": the edition stays claimed, so it is not retried
+    if (!people.length) return json({ skipped: 'nobody marked anything today', edition: pm ? '4pm' : 'noon' });
+    const subject = `Breakline ${pm ? 'end of day' : 'midday'} marks: ${people.length} ${people.length === 1 ? 'person' : 'people'}, ${nf}/${nf + nb} caught/bites, ${ns} spot${ns === 1 ? '' : 's'}`;
     const html = `<div style="font-family:Arial,sans-serif;color:#111;max-width:720px">
 <h1 style="font-size:22px;margin:0 0 6px">Who marked what</h1>
 <p style="margin:0 0 16px;color:#555;font-size:14px">Fish and bites logged and spots saved today, as of ${esc(fmtEt(now, { hour: 'numeric', minute: '2-digit' }))} ET.</p>
