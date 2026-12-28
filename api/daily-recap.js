@@ -13,8 +13,9 @@ import { env, json, sbAdmin, sendEmail, SB_URL } from './_lib.js';
 import { fcmCheck } from './_push.js';
 import { badExperiences, chainState, NOT_OURS } from './_watch.js';
 import { retrySignups } from './_signup.js';
+import { appData } from './_trialwater.js';
 
-const SEND_HOUR_ET = 18, AM_HOUR_ET = 8;
+const SEND_HOUR_ET = 18, AM_HOUR_ET = 8, MARKS_HOUR_ET = 12;
 const REPO = 'tcsudbrink/breakline';
 const LIVE = 'https://tcsudbrink.github.io/breakline/live/manifest.json';
 const PROD = { sst: 'Water temp', goes: 'Hourly temp', chl: 'Color', sss: 'Salinity', o2: 'Oxygen', tdep: 'Temp at depth', tbot: 'Bottom temp', phyc: 'Plankton',
@@ -48,6 +49,12 @@ async function run(request) {
   const sp = new URL(request.url).searchParams;
   if (sp.get('watch') === '1') return sp.get('kick') === '1' ? kick(now) : watch(now, to);
   if (sp.get('breaks') === '1') return breaks(now, to, sp.get('test') === '1');
+  if (sp.get('marks') === '1') return marks(now, to, sp.get('test') === '1', day).catch((e) => json({ error: String(e).slice(0, 300) }, 500));
+  // v466 (Tyler 2026-12-28 "a mid day who has marked what in the app message to just me"): from noon ET, once a day
+  if (+et.hour >= MARKS_HOUR_ET && +et.hour < SEND_HOUR_ET && sp.get('test') !== '1') {
+    const r = await marks(now, to, false, day).catch((e) => { console.error('marks', String(e).slice(0, 200)); return null; });
+    if (r && r.status === 200 && (await r.clone().json()).ok) return r;
+  }
   const test = sp.get('test') === '1', am = test ? sp.get('am') === '1' : +et.hour >= AM_HOUR_ET && +et.hour < SEND_HOUR_ET;
   if (test) {
     const last = (await sbAdmin('report_log?day=eq.test&select=sent_at'))?.[0];
@@ -453,4 +460,70 @@ async function breaks(now, to, test) {
     return json({ error: String(e).slice(0, 300) }, 500);
   }
   return json({ ok: true, id: b.id, subject: b.subject });
+}
+
+// v466: the midday "who marked what" email (owner only, RECAP_TO). Fish and bites logged, and spots saved, in the last
+// 24 hours, per person, with the nearest port, time, species, why and note. Sends once per ET day from noon
+// (report_log '<day>-noon'); ?marks=1&test=1 sends a [test] copy now (one per 15 min).
+async function marks(now, to, test, day) {
+  const key = test ? 'test-marks' : `${day}-noon`;
+  if (test) {
+    const last = (await sbAdmin(`report_log?day=eq.${key}&select=sent_at`))?.[0];
+    if (last && now - new Date(last.sent_at) < 15 * 60e3) return json({ skipped: 'test sent in the last 15 minutes' });
+    await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ day: key, sent_at: now.toISOString() }) });
+  } else {
+    const claimed = await sbAdmin('report_log?on_conflict=day', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ day: key }) });
+    if (!claimed?.length) return json({ skipped: `marks already sent for ${day}` });
+  }
+  try {
+    const since = new Date(now - 24 * 36e5).toISOString();
+    const [usersRes, profiles, free, catches, spots, ad] = await Promise.all([
+      fetch(`${SB_URL}/auth/v1/admin/users?page=1&per_page=1000`, { headers: { apikey: env.SUPABASE_SECRET_KEY, Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` } }).then((r) => r.json()),
+      all('profiles?select=id,first_name,last_name,home_port'),
+      all('free_accounts?select=email,note'),
+      all(`catches?select=user_id,species,n,lat,lon,caught_at,why,note,updated_at&updated_at=gte.${since}&deleted_at=is.null&order=caught_at.asc`),
+      all(`spots?select=user_id,name,lat,lon,note,created_at&created_at=gte.${since}&deleted_at=is.null&order=created_at.asc`),
+      appData().catch(() => ({ ports: {}, species: {} })),
+    ]);
+    const users = usersRes?.users || [], prof = new Map(profiles.map((p) => [p.id, p]));
+    const own = new Set([...list(env.RECAP_TO), ...list(env.NOTIFY_TO), ...free.filter((f) => f.note === 'owner').map((f) => f.email)].map((s) => s.toLowerCase()));
+    const ownId = new Set(users.filter((u) => { const e = (u.email || '').toLowerCase(); return own.has(e) || /\+[^@]*@/.test(e); }).map((u) => u.id));
+    const who = (id) => { const p = prof.get(id), u = users.find((x) => x.id === id); return [p?.first_name, p?.last_name].filter(Boolean).join(' ') || u?.email || 'unknown'; };
+    const ports = Object.entries(ad.ports || {});
+    const near = (la, lo) => {
+      let best = null, bd = Infinity;
+      for (const [n, [pla, plo]] of ports) { const dx = (lo - plo) * Math.cos((la * Math.PI) / 180), dy = la - pla, d = Math.hypot(dx, dy) * 60; if (d < bd) { bd = d; best = n; } }
+      return best ? `${Math.round(bd)} nm from ${best}` : '';
+    };
+    const MISS = 'Bite, no hookup', OPEN = 'Bite, outcome open';
+    const sp = (k) => (k === 'unknown' ? 'Unknown fish' : ad.species?.[k]?.label || k);
+    const pos = (la, lo) => `${Math.abs(la).toFixed(3)}${la >= 0 ? 'N' : 'S'} ${Math.abs(lo).toFixed(3)}${lo >= 0 ? 'E' : 'W'}`;
+    const per = new Map();
+    const add = (id, row) => { if (ownId.has(id)) return; const p = per.get(id) || []; p.push(row); per.set(id, p); };
+    for (const c of catches) {
+      const why = c.why || [], bite = why.includes(MISS) || why.includes(OPEN), reasons = why.filter((w) => w !== MISS && w !== OPEN);
+      add(c.user_id, { at: c.caught_at, what: bite ? `${sp(c.species)} bite${why.includes(OPEN) ? ' (outcome open)' : ', got off'}` : `${c.n || 1} ${sp(c.species)}`,
+        where: `${near(c.lat, c.lon)} (${pos(c.lat, c.lon)})`, extra: [reasons.join(', '), c.note].filter(Boolean).join(' · '), fish: bite ? 0 : c.n || 1, bite: bite ? 1 : 0 });
+    }
+    for (const s of spots) add(s.user_id, { at: s.created_at, what: `Saved spot "${s.name}"`, where: `${near(s.lat, s.lon)} (${pos(s.lat, s.lon)})`, extra: s.note || '', spot: 1 });
+    const people = [...per.entries()].map(([id, rows]) => ({ id, name: who(id), home: prof.get(id)?.home_port || '', rows: rows.sort((a, b) => String(a.at).localeCompare(String(b.at))) }))
+      .sort((a, b) => b.rows.length - a.rows.length);
+    const tot = (k) => people.reduce((n, p) => n + p.rows.reduce((m, r) => m + (r[k] || 0), 0), 0);
+    const nf = tot('fish'), nb = tot('bite'), ns = tot('spot');
+    const when = (d) => fmtEt(d, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    const subject = `Breakline midday marks: ${people.length} ${people.length === 1 ? 'person' : 'people'}, ${nf} fish, ${nb} bite${nb === 1 ? '' : 's'}, ${ns} spot${ns === 1 ? '' : 's'}`;
+    const html = `<div style="font-family:Arial,sans-serif;color:#111;max-width:720px">
+<h1 style="font-size:22px;margin:0 0 6px">Who marked what</h1>
+<p style="margin:0 0 16px;color:#555;font-size:14px">Fish and bites logged and spots saved in the last 24 hours, as of ${esc(fmtEt(now, { hour: 'numeric', minute: '2-digit' }))} ET.</p>
+${people.length ? people.map((p) => `<h2 style="font-size:16px;margin:18px 0 6px">${esc(p.name)}${p.home ? ` <span style="font-weight:normal;color:#777">· ${esc(p.home)}</span>` : ''}</h2>
+<table style="border-collapse:collapse;font-size:13px;width:100%">${p.rows.map((r) => `<tr><td style="padding:3px 10px 3px 0;color:#555;white-space:nowrap;vertical-align:top">${esc(when(r.at))}</td><td style="padding:3px 10px 3px 0;vertical-align:top"><b>${esc(r.what)}</b><br><span style="color:#555">${esc(r.where)}</span>${r.extra ? `<br><span style="color:#777">${esc(r.extra)}</span>` : ''}</td></tr>`).join('')}</table>`).join('')
+  : '<p style="margin:0;color:#777">Nobody marked anything in the last 24 hours.</p>'}
+</div>`;
+    const text = [subject, '', ...(people.length ? people.flatMap((p) => [`${p.name}${p.home ? ` (${p.home})` : ''}`, ...p.rows.map((r) => `- ${when(r.at)}: ${r.what}, ${r.where}${r.extra ? ` [${r.extra}]` : ''}`), '']) : ['Nobody marked anything in the last 24 hours.'])].join('\n');
+    await sendEmail({ to, from: 'Breakline Daily <info@breaklinefishing.com>', subject: (test ? '[test] ' : '') + subject, html, text });
+    return json({ ok: true, subject, people: people.length });
+  } catch (e) {
+    if (!test) await sbAdmin(`report_log?day=eq.${key}`, { method: 'DELETE' }).catch(() => {});
+    throw e;
+  }
 }
