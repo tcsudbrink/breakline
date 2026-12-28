@@ -5039,6 +5039,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   const fxF = sp.w.frt ? S.data.fx_frt : null, fxL = sp.w.sal || wSalOn ? S.data.fx_sal : null, ok = oxKey(sp), fxO = ok ? S.data[`fx_${ok}`] : null, oxE = ok ? ZLEV[FX[ok].lev].e : 0, fxM = sp.mld ? S.data.fx_mld : null, fxW = sp.weed && !S.date ? S.data.fx_weed : null;
   // v383: the hourly temps come from the saved boxes behind the picture (the picture is re-stitched around the view on a pan)
   const gp = S.data.goes ? (S.data.goes.parts || [S.data.goes]).slice().sort((a, b) => gid(a.v) - gid(b.v)) : [], goesAt = (la, lo) => { for (const q of gp) { const x = sample(q, la, lo); if (x === x) return x; } return NaN; };
+  // v465: this hour's own reading (no 24 h fill): NaN where cloud covers the water right now
+  const gpNow = gp.map((q) => (q.raw ? { ...q, v: q.raw } : q)), goesNow = (la, lo) => { for (let i = 0; i < gp.length; i++) { if (!(sample(gp[i], la, lo) === sample(gp[i], la, lo))) continue; return sample(gpNow[i], la, lo); } return NaN; };
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gp.map((q) => gid(q.v)).join('+'), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf?.u || S.data.hf), gid(S.data.hf1?.u || S.data.hf1), S.date, S.fc, S.curSrc].join('|');
   const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
@@ -5051,7 +5053,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   if (pHit) return pHit;                                                          // their sweep part way and the next one started over)
   // Water temp: the hourly GOES reading (newest clear pixel, last 24 h) where it has one, the daily cloud-free map elsewhere
   if (FISH_IN.key !== inKey && !inSwap(inKey)) {
-    const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n);
+    const T = new Float32Array(n).fill(NaN), Td = new Float32Array(n).fill(NaN), hourly = new Uint8Array(n), cldNow = new Uint8Array(n);
     const dep = new Float32Array(n).fill(NaN), depV = new Float32Array(n).fill(NaN), lchl = new Float32Array(n).fill(NaN), cur = new Float32Array(n).fill(NaN);
     let nh = 0, nw = 0;
     for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) {
@@ -5059,7 +5061,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
       Td[k] = sample(sst, la, lo); depV[k] = dep[k] = sample(S.data.bathy, la, lo);
       if (!(dep[k] >= 0)) { const x = runDepth(la, lo); if (x === x) dep[k] = x; }      // land on the chart stays land
       const h = S.date ? NaN : goesAt(la, lo);
-      if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; } else T[k] = Td[k];
+      if (h === h) { T[k] = h; hourly[k] = 1; if (dep[k] < 0) nh++; if (!(goesNow(la, lo) === goesNow(la, lo))) cldNow[k] = 1; } else T[k] = Td[k];
       if (dep[k] < 0) nw++;
       const c = sample(S.data.chl, la, lo); if (c > 0) lchl[k] = Math.log10(c);
       const cu = curAt(la, lo); if (cu) cur[k] = Math.hypot(cu[0], cu[1]) * 1.94384;
@@ -5071,6 +5073,14 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     // on calm, sunny afternoons the top millimetre of the water heats 2-4 F above the water the fish swim in, all across the
     // area at once. Where the hourly runs warmer than the daily map over most of the water, take that across-the-board
     // difference off (a real break is local, so it survives). Only the warm side: a cold hourly reading is a real change.
+    // v465 (Tyler, Dec 28: "there's a cloud that is being used as a temperature change and that's where all the spots are"):
+    // off Los Suenos the regular picks all said "on a temp break" and sat 1-5 nm from this hour's clouds. Pixels at a cloud's
+    // edge read cold, and under the cloud the 24 h fill is an older hour, so the cloud's outline scored as a break. Under this
+    // hour's cloud and within 4 nm of it, use the daily cloud-free map instead (the seam blend below smooths the join).
+    if (nh) {
+      const dc = distNm(g, (k) => cldNow[k] === 1);
+      for (let k = 0; k < n; k++) if (hourly[k] && dc[k] < 4 && Td[k] === Td[k]) { hourly[k] = 0; T[k] = Td[k]; if (dep[k] < 0) nh--; }
+    }
     let skin = 0;
     if (nh > 50) {
       const d = []; for (let k = 0; k < n; k++) if (hourly[k] && dep[k] < 0 && Td[k] === Td[k]) d.push(T[k] - Td[k]);
@@ -8745,8 +8755,9 @@ function rememberHome() {
 const zoneHomeOk = (k) => { const p = portRow(zoneHome[k]); return !!p && inZoneView(k, p[1], p[2], 0.25); };
 function setHome(name, { remember = true, fly = false } = {}) {
   const p = portRow(name); if (!p) return;
-  const changed = name !== S.home;
+  const changed = name !== S.home, prev = S.home;
   S.home = name; hp.value = name; store.set('home', name); paintHome();
+  { const r = [name, prev, ...store.get('hpRecent', [])].filter((x, i, a) => x && portRow(x) && a.indexOf(x) === i); store.set('hpRecent', r.slice(0, 12)); }   // v465: the picker lists recent ports first
   if (remember) rememberHome();
   if (changed) { homeChanged(); try { const zk = zonesAt(p[1], p[2], 0.15)[0] || zonesAt(p[1], p[2], 1)[0]; USE_HOOK.region?.('home', zk, name); } catch (e) { /* logging only */ } }
   const at = [p[1], chartLon(p[2])]; if (fly && !map.getBounds().contains(at)) map.setView(at, Math.max(map.getZoom(), 8));
@@ -8797,9 +8808,13 @@ function hpRender() {
     hpL.innerHTML = hits.length ? hits.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('') : '<p class="hint">No port by that name. Try the town, the inlet or the area.</p>';
     return;
   }
-  const seen = new Set(), mine = Object.entries(zoneHome).filter(([k, n]) => ZONES[k] && portRow(n) && !seen.has(n) && seen.add(n)).sort((a, b) => a[1].localeCompare(b[1], 'en'));
+  // v465 (Tyler: "on home port can put recent at the top please"): the current port, then the ones picked most recently;
+  // saved per-area homes nobody has picked since this list started follow, A to Z
+  const seen = new Set(), rec = [S.home, ...store.get('hpRecent', [])].filter((n) => portRow(n) && !seen.has(n) && seen.add(n)).slice(0, 8);
+  const mine = Object.entries(zoneHome).filter(([k, n]) => ZONES[k] && portRow(n) && !seen.has(n) && seen.add(n)).sort((a, b) => a[1].localeCompare(b[1], 'en'));
   const close = new Set(PORTS.slice().sort((a, b) => dist(a) - dist(b)).slice(0, 8)), near = PORTS_AZ.filter((p) => close.has(p));
-  hpL.innerHTML = (mine.length ? `<h4>Your home ports</h4>${mine.map(([k, n]) => row(portRow(n), `Home for ${hesc(zoneName(k))}`)).join('')}` : '')
+  hpL.innerHTML = `<h4>Recent</h4>${rec.map((n) => row(portRow(n), n === S.home ? 'Current home port' : hesc(portZone(portRow(n))))).join('')}`
+    + (mine.length ? `<h4>Your other home ports</h4>${mine.map(([k, n]) => row(portRow(n), `Home for ${hesc(zoneName(k))}`)).join('')}` : '')
     + `<h4>Near the chart</h4>${near.map((p) => row(p, `${hesc(portZone(p))} · ${nm(p)}`)).join('')}`
     + `<h4>All ports, A to Z</h4>${PORTS_AZ.map((p) => row(p, hesc(portZone(p)))).join('')}`;
 }
