@@ -733,7 +733,7 @@ const muteKey = (m) => String(m).replace(/[\d.,%]+/g, '#');
 const NET = { down: false, t: null, soon: null, busy: false, raw: window.fetch.bind(window), rects: [] };
 const netOff = () => NET.down || !navigator.onLine;
 function netSoon() { if (!NET.soon) NET.soon = setTimeout(() => { NET.soon = null; netCheck(); }, 250); }
-window.fetch = (...a) => NET.raw(...a).then((r) => { if (r.headers.get('x-bl-offline')) netSoon(); return r; }, (e) => { if (e?.name !== 'AbortError') netSoon(); throw e; });
+window.fetch = (...a) => NET.raw(...a).then((r) => { if (r.headers.get('x-bl-offline')) netSoon(); return r; }, (e) => { if (e?.name !== 'AbortError') { NET.missed = true; netSoon(); } throw e; });
 let NO_SIG = false;   // the "No signal" note is up (kept as a flag: the text on screen may be translated)
 const status = (msg, err, retry) => {
   const el = $('status');
@@ -8033,11 +8033,21 @@ const THUMBS = new Map();   // thumbnails already fetched this session, so reope
 // Where the hourly snapshots live: GitHub Pages in production, the local folder when testing
 const LIVE_BASE = 'https://tcsudbrink.github.io/breakline/live/';
 let PRE = null;
+// v468: on a weak signal this one file could hang for a minute with every saved chart waiting on it. After 4 s the copy on this
+// device is used (the offline pack's, else the last one this device loaded), and the charts redraw when the new one lands.
+const MAN_LAST = `${LIVE_BASE}manifest-last.json`;
 async function loadManifest() {
   const early = window.__preMan; window.__preMan = null;      // v150: app.html started this one before the scripts loaded
-  if (early) { const m = await early; if (m) { PRE = m; return; } }
-  try { const r = await fetch(`${LIVE_BASE}manifest.json?t=${Math.floor(Date.now() / 600000)}`); if (r.ok) { PRE = await r.json(); return; } } catch (e) { /* no signal: the offshore pack's copy below */ }
-  try { const r = 'caches' in window && await caches.match(`${LIVE_BASE}manifest.json`); if (r && !PRE) PRE = await r.json(); } catch (e) { /* none saved */ }
+  const get = () => fetch(`${LIVE_BASE}manifest.json?t=${Math.floor(Date.now() / 600000)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const net = (early ? early.then((m) => m || get()) : get()).then((m) => {
+    if (!m) return null; PRE = m;
+    if ('caches' in window) caches.open('breakline-data-v2').then((c) => c.put(MAN_LAST, new Response(JSON.stringify(m), { headers: { 'content-type': 'application/json' } }))).catch(() => {});
+    return m;
+  });
+  if (PRE) { await net; return; }
+  if (await Promise.race([net, new Promise((z) => setTimeout(z, 4000))])) return;
+  try { const r = 'caches' in window && (await caches.match(`${LIVE_BASE}manifest.json`) || await caches.match(MAN_LAST)); if (r && !PRE) PRE = await r.json(); } catch (e) { /* none saved */ }
+  if (PRE) net.then((m) => { if (m) refresh(); }); else await net;
 }
 const preReady = loadManifest(); setInterval(loadManifest, 15 * 60 * 1000);
 // which prefetch box holds this window (all of it)
@@ -10183,18 +10193,47 @@ chart = new Chart().addTo(map);
 const SB_URL = 'https://uydsbqqjuxhbhhujhsgd.supabase.co', SB_KEY = 'sb_publishable_qQLZTM_1THgVTToQZAhiYA_IY5IEdL9';
 const ACCT = { sb: null, user: null, plan: 'free', busy: false, pushT: 0, place: false, atLink: false };
 map.on('dragstart', () => { ACCT.place = false; });   // they're already looking around: leave the chart where they put it
+// v468 (Tyler: "it takes forever to load then it logged me out"): a sign-in is good for an hour, then has to be renewed online. With
+// no signal the renewal fails and the sign-in library says "no session", though the sign-in is still saved here, and the app put up
+// the sign-in screen. ACCT.held = signed in from the saved copy, waiting for signal to renew it. Only a real sign-out
+// (their own, or the server turning the sign-in down) shows that screen now.
+const savedUser = () => { try { const s = JSON.parse(localStorage.getItem('breakline.auth') || 'null'); return s?.refresh_token && s.user?.id ? s.user : null; } catch (e) { return null; } };
+// the renewal gets 15 s, and a busy server or a Wi-Fi login page answering for it is "try again", never "signed out"
+async function sbFetch(u, o = {}) {
+  if (!/\/auth\/v1\/token\?grant_type=refresh_token/.test(String(u?.url || u))) return fetch(u, o);
+  const r = await fetch(u, { ...o, signal: AbortSignal.timeout(15000) });
+  if (r.status === 429 || r.status >= 500 || !/json/i.test(r.headers.get('content-type') || '')) throw new TypeError('Failed to fetch');
+  return r;
+}
+let heldT = 0, heldBusy = false;
+async function heldRenew() {
+  clearTimeout(heldT); if (!ACCT.held || !ACCT.sb) return;
+  if (!heldBusy && !netOff() && document.visibilityState === 'visible') {
+    heldBusy = true;
+    try {
+      ACCT.sb.auth.lastRefreshFailure = null;          // the library sits on a failed renewal for a minute
+      const { data } = await ACCT.sb.auth.getSession(); if (data?.session && ACCT.held) onAuth('SIGNED_IN', data.session);
+    } catch (e) { /* still no signal */ }
+    heldBusy = false;
+  }
+  if (ACCT.held) { clearTimeout(heldT); heldT = setTimeout(heldRenew, 10000); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') heldRenew(); });
+function onAuth(ev, sess) {
+  if (ev === 'PASSWORD_RECOVERY') { gateMode('recovery'); showGate(true); }
+  const was = ACCT.held ? null : ACCT.user?.id, keep = !sess && ev !== 'SIGNED_OUT' ? savedUser() : null, u = sess?.user || keep;
+  ACCT.held = !!keep; ACCT.user = u;
+  if (keep) { applyAccess(); clearTimeout(heldT); heldT = setTimeout(heldRenew, 3000); return; }
+  paintAcct();
+  if (u && ev !== 'PASSWORD_RECOVERY') checkAccess();
+  if (!u && ev === 'SIGNED_OUT') { gateMode('signin'); showGate(true); }
+  if (u && u.id !== was) setTimeout(() => { claimDevice(u.id); syncAll(true); ACCT_HOOK.alerts?.(); }, 0);
+  if ((u?.id || null) !== (was || null)) setTimeout(() => ACCT_HOOK.crew?.(), 0);   // v444: Crew showed "Sign in" to anyone who signed in after the app opened
+}
 function sbInit() {
   if (ACCT.sb || !window.supabase) return ACCT.sb;
-  ACCT.sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'breakline.auth' } });
-  ACCT.sb.auth.onAuthStateChange((ev, sess) => {
-    if (ev === 'PASSWORD_RECOVERY') { gateMode('recovery'); showGate(true); }
-    const u = sess?.user || null, was = ACCT.user?.id;
-    ACCT.user = u; paintAcct();
-    if (u && ev !== 'PASSWORD_RECOVERY') checkAccess();
-    if (!u && ev === 'SIGNED_OUT') { gateMode('signin'); showGate(true); }
-    if (u && u.id !== was) setTimeout(() => { claimDevice(u.id); syncAll(true); ACCT_HOOK.alerts?.(); }, 0);
-    if ((u?.id || null) !== (was || null)) setTimeout(() => ACCT_HOOK.crew?.(), 0);   // v444: Crew showed "Sign in" to anyone who signed in after the app opened
-  });
+  ACCT.sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'breakline.auth' }, global: { fetch: sbFetch } });
+  ACCT.sb.auth.onAuthStateChange(onAuth);
   return ACCT.sb;
 }
 const sbLoad = () => Promise.resolve(sbInit());
@@ -10325,7 +10364,7 @@ ACCT.access = store.get('access', null);
 ACCT.payLive = store.get('payLive', false);
 const paywallOn = () => Date.now() >= PAYWALL_FROM && ACCT.payLive;
 async function checkAccess() {
-  if (!ACCT.user) return;
+  if (!ACCT.user || ACCT.held) return;      // v468: held = no signal to ask with; the last answer stands
   try {
     const { data, error } = await ACCT.sb.rpc('my_access'); if (error) throw error;
     if (data?.status === 'pro') {                    // a gift year (Stripe 'trialing') or a cancelled plan ends instead of renewing
@@ -10481,6 +10520,7 @@ if (/[?&]paid=1/.test(location.search)) {
   setTimeout(poll, 1500);
 }
 async function syncAll(first) {
+  if (ACCT.held) { $('acctSync').textContent = 'Offline: will sync when you reconnect'; ACCT.onSynced?.(false); return; }   // v468: onAuth syncs once the sign-in is renewed
   if (!ACCT.user || ACCT.busy) { ACCT.again = true; return; }
   ACCT.busy = true; $('acctSync').textContent = 'Syncing…';
   try {
@@ -10665,8 +10705,9 @@ if (SB_URL && SB_KEY) {
   const had = !!localStorage.getItem('breakline.auth');
   showGate(!had);
   if (had && ACCT.access?.status === 'expired' && paywallOn()) { gateMode('paywall'); showGate(true); }
-  if (!sbInit()) { gMsg('Could not load sign-in. Check your connection and reload.', true); showGate(true); }
-  else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
+  if (savedUser() && $('gate').hidden) { ACCT.user = savedUser(); ACCT.held = true; applyAccess(); }      // v468: theirs right away; onAuth takes over when the renewal answers
+  if (!sbInit()) { if (!ACCT.held) { gMsg('Could not load sign-in. Check your connection and reload.', true); showGate(true); } }
+  else ACCT.sb.auth.getSession().then(({ data }) => { if (!data.session && !savedUser() && !/access_token|type=recovery/.test(location.hash)) showGate(true); });
   if (window.BL_LINK) { const l = window.BL_LINK; window.BL_LINK = null; emailLink(l); }
   if (REAL_NATIVE) try { window.Capacitor.Plugins?.App?.addListener('appUrlOpen', (e) => { emailLink(e?.url || ''); if (pinLink(e?.url || '')) goPin(); });
   // v456: a shared spot (or confirm) link that opened the app from closed: appUrlOpen only fires when it was already running
@@ -11196,7 +11237,7 @@ const CREW = { list: [], cur: store.get('crew', null), spots: [], boats: [], lay
 function crewMsg(t, err) { $('crewMsg').textContent = t; $('crewMsg').classList.toggle('err', !!err); }
 async function crewLoad() {
   const sb = ACCT.sb; if (!sb || !ACCT.user) { $('crewBox').hidden = true; $('crewSignin').hidden = false; return; }
-  $('crewBox').hidden = false; $('crewSignin').hidden = true;
+  $('crewBox').hidden = false; $('crewSignin').hidden = true; if (ACCT.held) return;
   const { data, error } = await sb.from('crew_members').select('crew_id, name, crews(id, name, code, owner)').eq('user_id', ACCT.user.id);
   if (error) { crewMsg(/relation|does not exist|schema cache/i.test(error.message) ? 'Crew is not switched on yet (the database tables need to be added).' : error.message, true); return; }
   CREW.list = (data || []).map((r) => r.crews).filter(Boolean);
@@ -11466,7 +11507,7 @@ async function matchHere(lat, lng) {
   $('fwMsg').innerHTML = `Set from that spot: ${condTxt(c)}. Tap <b>Find water</b> to see where it is now, or <b>Save as alert</b> to be told when it shows up within ${f.run || S.maxRun} nm of ${esc(f.port || S.home)}.`;
 }
 async function alertsLoad() {
-  const sb = ACCT.sb; if (!sb || !ACCT.user) { S.alerts = []; alertsUi(); return; }
+  const sb = ACCT.sb; if (ACCT.held) return; if (!sb || !ACCT.user) { S.alerts = []; alertsUi(); return; }
   const { data, error } = await sb.from('water_alerts').select('*').order('created_at');
   if (!error) { S.alerts = data; alertsUi(); }
 }
@@ -13076,6 +13117,18 @@ addEventListener('offline', () => setTimeout(() => {
 // v197: navigator.onLine only knows whether there's a network interface, not whether anything answers (a phone on a
 // boat's dead Wi-Fi, a blocked connection), so the UAT pass cut the network and saw no banner. A tiny HEAD request
 // (the service worker never answers those from cache) checks for real: every 60 s, every 15 s while down
+// v468: the signal is back (or a request failed and there's still no chart): renew the sign-in, forget which servers "failed", load
+// what's missing. Charts already on screen are kept, not fetched again. At most every 30 s, for a signal that comes and goes
+function netBack() {
+  setTimeout(heldRenew, 0);
+  const wait = 30000 - (Date.now() - (NET.backAt || 0)); clearTimeout(NET.backT);
+  NET.backT = setTimeout(async () => {
+    if (netOff()) return; NET.backAt = Date.now();
+    for (const k in BREAK) delete BREAK[k];
+    if (OVX && !(await OVX)) { OVX = null; syncXover(); }
+    await loadManifest(); refresh();
+  }, Math.max(300, wait));
+}
 async function netCheck() {
   if (NET.busy) return; NET.busy = true; clearTimeout(NET.t);
   let ok = navigator.onLine;
@@ -13085,6 +13138,8 @@ async function netCheck() {
     clearTimeout(to);
   }
   NET.busy = false;
+  const missed = NET.missed; NET.missed = false;
+  if (ok && (NET.down || (missed && !S.data[PRODUCTS[S.prod].computed ? 'sst' : S.prod]))) netBack();   // v468
   if (NET.down !== !ok) {
     NET.down = !ok; offBanner();
     // a "server is down" note that got in before this check finished: the banner explains it now
@@ -13857,7 +13912,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
     return r && r.uid === uid ? { sent: 0, del: {}, clean: 0, ...r } : { uid, sent: 0, del: {}, clean: 0 }; }
   const csSet = (r) => { try { localStorage.setItem(CS_KEY, JSON.stringify(r)); } catch (e) { /* full */ } };
   function chatSync() {
-    const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid) return Promise.resolve(false);
+    const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid || ACCT.held) return Promise.resolve(false);
     return (csRun = csRun.then(() => chatSyncNow(sb, uid)).catch((e) => { console.warn('chat sync:', e?.message || e); return false; }));
   }
   async function chatSyncNow(sb, uid) {

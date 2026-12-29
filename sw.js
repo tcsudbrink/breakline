@@ -1,10 +1,11 @@
 // Offline + speed:
-//  - app files: network first (so updates land), cache when offline
+//  - the page: network first (so updates land), the saved copy when offline or after 2.5 s without an answer (v468)
+//  - its versioned js/css: saved copy first; a new version has a new ?v=
 //  - NOAA data for a specific date never changes: cache first, instant
 //  - "latest" NOAA data: use a copy under 2 hours old instantly and refresh it in the background
 //  - wrecks / depth files shipped with the app: cache first
 // Bump APP and the ?v= on style.css / app.js in app.html together, so a page can only ever run its own script
-const APP = 'breakline-app-v467', DATA = 'breakline-data-v2';
+const APP = 'breakline-app-v468', DATA = 'breakline-data-v2';
 // v199: the shell's versioned files follow APP. They were hard-coded at ?v=165, so since v166 the precache never held
 // the app.js/style.css the page asks for; an offline reload only worked if a normal load had happened to cache them
 const V = APP.split('-v').pop();
@@ -63,6 +64,20 @@ async function cmems(req) {
   const r = await fetch(req); putData(req, r.clone(), CM_MIN); return r;
 }
 
+async function shell(e, url) {
+  const c = await caches.open(APP), ver = +url.searchParams.get('v') || 0, nav = e.request.mode === 'navigate';
+  const hit = await c.match(e.request) || (ver <= +V ? await c.match(e.request, { ignoreSearch: true }) : null) || (nav ? await c.match('app') : null);
+  if (hit && ver && ver <= +V) return hit;
+  const net = fetch(e.request).then(async (r) => {
+    if (r.ok && !r.redirected) await c.put(e.request, r.clone()).catch(() => {});      // the whole file is in before it counts as an answer
+    return r;
+  });
+  e.waitUntil(net.catch(() => {}));
+  if (!hit) return net.catch(async () => (await caches.match(e.request, { ignoreSearch: true })) || Response.error());
+  if (!nav || !navigator.onLine) { net.catch(() => {}); return hit; }
+  return Promise.race([net.then((r) => (r.status >= 500 ? hit : r)), new Promise((z) => setTimeout(() => z(hit), 2500))]).catch(() => hit);
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.pathname === '/api/ais') return;   // v402: ship positions are live or nothing, never a saved copy
@@ -102,6 +117,10 @@ self.addEventListener('fetch', (e) => {
     })());
     return;
   }
+  // v468 (Tyler: "takes forever to load" coming off Wi-Fi): on a weak signal every app file waited on the network with no limit,
+  // with a good copy sitting right here. A script or style of this version (or an older ?v: the precached copy is the current file)
+  // comes from the device at once; the page gets 2.5 s. A newer ?v than this worker's still goes to the network.
+  if (e.request.mode === 'navigate' ? /^\/app(\.html|\/)?$/.test(url.pathname) : /^\/[\w-]+\.(js|css)$/.test(url.pathname)) { e.respondWith(shell(e, url)); return; }
   e.respondWith(fetch(e.request).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(APP).then((c) => c.put(e.request, copy)); }
     return r;
