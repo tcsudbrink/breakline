@@ -1414,3 +1414,12 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 @media print { #biteOpen { display: none !important; } }
 #pickBar button.cb-rpt { margin-left: 6px; border-color: #5fd48a; color: #9be8b5; } #pickBar button.cb-rpt.on { background: #5fd48a; color: #062312; }
 .bc-cnt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; } .bc-cnt > span { font-size: 0.8125rem; color: var(--muted); margin-right: 2px; } .bc-cnt .chip { min-width: 40px; min-height: 36px; } .bc-cnt .chip.on { background: var(--accent); color: #04121d; border-color: var(--accent); }
+/* v466: add a bite or catch from any spot, then say when */
+.ppBite { width: 100%; min-height: 40px; margin-top: 8px; background: rgba(255,90,95,.14) !important; color: #ff9a9d !important; border: 1px solid #ff5a5f !important; border-radius: 5px; font-weight: 700; cursor: pointer; }
+#biteCard .bc-days { display: grid; gap: 8px; margin-bottom: 8px; }
+#biteCard .bc-days button { min-height: 48px; font-size: 1rem; font-weight: 700; }
+#biteCard .bc-days button:not(.ghost) { background: var(--accent); color: #04121d; border-color: var(--accent); }
+#biteCard .bc-when { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 10px; }
+#biteCard .bc-when label { display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }
+#biteCard .bc-when input { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; box-sizing: border-box; }
+#biteCard .bc-err { color: #ff9aa5; font-size: 0.85rem; margin: 0 0 8px; }

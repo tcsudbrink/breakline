@@ -2822,19 +2822,22 @@ function drawSpots(ctx, size, z, boxes) {
   // markers whose name doesn't fit: below zoom 12 they gather into one numbered marker per ~44 px instead of a carpet
   const CL = new Map(), clusterZ = z < 12;
   // fishermen's named spots first (bigger, orange), then reefs (green, only when zoomed in)
-  for (const pass of ['named', 'reef', 'inshore']) {
+  // v466: piers before the reefs (Juno Beach Pier's name lost its room to the reefs beside it), on the land side if the water side is taken
+  for (const group of ['named', 'pier', 'reef', 'inshore']) {
+    const pass = group === 'pier' ? 'inshore' : group;
     if (pass === 'reef' && z < 9) continue;
     if (pass === 'inshore' && z < 10) continue;
     if (pass === 'named' && z < 7.5) continue;
     ctx.font = pass === 'named' ? 'italic 700 11.5px system-ui, sans-serif' : '600 10.5px system-ui, sans-serif';
     for (const r of SPOTS) {
       const [la, lo, name] = r, named = pass === 'named';
-      if (spotPass(r) !== pass) continue;
+      if (spotPass(r) !== pass || (pass === 'inshore' && (r[3] === 'pier') !== (group === 'pier'))) continue;
       if (la < b.getSouth() || la > b.getNorth() || lo < b.getWest() || lo > b.getEast()) continue;
       const [x, y] = project(la, lo);
       // zoomed out, a spot shows only where its name fits (no piles of unlabeled diamonds); zoomed in, every spot shows
-      const w = ctx.measureText(name).width, bx = [x + 8, y - 8, x + 12 + w, y + 8];
-      const fits = n < cap && !(bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100) && !boxes.some((o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]));
+      const w = ctx.measureText(name).width, clear = (q) => !(q[0] < 60 || q[1] < 74 || q[2] > size.x - 50 || q[3] > size.y - 100) && !boxes.some((o) => !(q[2] < o[0] || q[0] > o[2] || q[3] < o[1] || q[1] > o[3]));
+      let bx = [x + 8, y - 8, x + 12 + w, y + 8], tx0 = x + 9, ty = y, fits = n < cap && clear(bx);
+      if (!fits && group === 'pier' && n < cap) { for (const [dx, dy] of [[-w - 18, 0], [0, 13], [0, -13], [-w - 18, 13], [-w - 18, -13], [-w - 34, 0]]) { const q = [bx[0] + dx, bx[1] + dy, bx[2] + dx, bx[3] + dy]; if (clear(q)) { bx = q; tx0 += dx; ty = y + dy; fits = true; break; } } }
       if (!fits && (z < 9 || (pass === 'inshore' && z < 11))) continue;
       if (!fits && clusterZ) { const k = `${Math.floor(x / 44)},${Math.floor(y / 44)}`, c = CL.get(k); if (c) { c.n++; c.x += x; c.y += y; } else CL.set(k, { n: 1, x, y, r, pass }); continue; }
       if (pass === 'inshore') { ctx.fillStyle = '#5fd3ff'; ctx.fillRect(x - 3.5, y - 3.5, 7, 7); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.strokeRect(x - 3.5, y - 3.5, 7, 7); }
@@ -2842,8 +2845,8 @@ function drawSpots(ctx, size, z, boxes) {
       else { ctx.beginPath(); ctx.arc(x, y, 3.6, 0, 7); ctx.fillStyle = '#2ecc71'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#000'; ctx.stroke(); }
       if (!fits) continue;
       boxes.push(bx); n++; if (named) SPOT_SAID.add(name.replace(/ \(.*/, ''));
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(name, x + 9, y);
-      ctx.fillStyle = named ? '#ffd28a' : pass === 'inshore' ? '#bfeeff' : '#b8f5cf'; ctx.fillText(name, x + 9, y);
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(name, tx0, ty);
+      ctx.fillStyle = named ? '#ffd28a' : pass === 'inshore' ? '#bfeeff' : '#b8f5cf'; ctx.fillText(name, tx0, ty);
     }
   }
   // the gathered markers: a lone one draws as itself, a group as a green disc with the count (zoom in to split it)
@@ -9367,7 +9370,7 @@ function openReading(latlng, title, pick, spot) {
   // Build the popup as a DOM element (not an HTML string): Leaflet re-renders string content when it pans
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
-  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
+  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}<button class="ppBite">Add a bite or catch here</button>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppShare" title="Send this spot to someone">Share this spot</button><div class="ppShOut" hidden></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
@@ -9384,7 +9387,7 @@ function openReading(latlng, title, pick, spot) {
       growPop(pop);
       const c = el.closest('.leaflet-popup-content'); if (c) c.scrollTop = 0;
     };
-    (el.querySelector('.pp-spot') || el.querySelector('.coord')).after(now, more, el.querySelector('table'));
+    (el.querySelector('.pp-spot') || el.querySelector('.coord')).after(now, el.querySelector('.ppBite'), more, el.querySelector('table'));
     el.querySelector('.ppbt').textContent = 'Best times'; el.querySelector('.ppwx').textContent = 'Weather';
   }
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
@@ -9494,6 +9497,8 @@ function openReading(latlng, title, pick, spot) {
   const bb = el.querySelector('.ppbt');
   bb.onclick = (e) => { e.stopPropagation(); bb.remove(); const o = el.querySelector('.ppBtOut'); o.innerHTML = `<h5 class="pp-h">${tx('Best times')}</h5><div></div>`; mountBestTimes(o.lastChild, lat, lng); requestAnimationFrame(() => showOut(o)); };
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
+  // v466 (Tyler: "click on to the spot and then add a bite there even if your trip isn't started and then ask"): the card asks when after
+  el.querySelector('.ppBite').onclick = () => { map.closePopup(pop); biteAsk({ type: 'pin', ask: true, lat, lon: lng, name: spot ? spot.name : '' }); };
   mountDrift(el, lat, lng, pop, showOut);
   el.querySelector('.pp3d').onclick = () => open3D(lat, lng, spot ? spot.name : pick ? pick.name : '');
   el.querySelector('.ppShare').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '').trim() : ''); shareSpot(lat, lng, n, el.querySelector('.ppShOut'), () => growPop(pop)); };
@@ -12620,7 +12625,7 @@ function biteAsk(ev) {
   const card = $('biteCard');
   BITE.n = 1;
   // v464 (Tyler: "make it easier to mark that you got bites out of more than 1 fish in a spot and then more than 1 catches"): how many
-  card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>
+  card.innerHTML = `<p class="bc-t">${esc(title)}</p><p class="bc-s">${ev.name ? `${esc(ev.name)} · ` : ''}${ev.t ? `${new Date(ev.t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} · ` : ''}${posTxt(ev.lat, ev.lon)}</p>
     <div class="bc-cnt"><span>How many fish?</span>${[1, 2, 3, 4, 5].map((k) => `<button class="chip${k === 1 ? ' on' : ''}" data-cnt="${k}">${k === 5 ? '5+' : k}</button>`).join('')}</div>
     <div class="bc-two"><button class="bc-big bite" data-a="bite">Bite<small>${live ? 'Log it now, say caught or lost later' : 'A bite that got off'}</small></button><button class="bc-big" data-a="catch">Catch<small>Fish in the boat</small></button></div>
     <div class="row"><button class="ghost" data-a="no">${live ? (ev.type === 'mark' ? 'Cancel' : 'No, just turning') : 'Cancel'}</button></div>`;
@@ -12637,9 +12642,47 @@ function biteSpecies(lat, lon, { conv, lost, pin, title } = {}) {
   const keys = biteOrder(lat, lon), inside = keys.every(insideOk) || surfWater(lat, lon), first = [inside && !insideOk(S.species) ? null : S.species, ...keys].filter((k, i, a) => k && SPECIES[k] && a.indexOf(k) === i).slice(0, 6);
   const at = conv ? ` data-conv="${conv}"` : lost ? ` data-lostsp="${lost}"` : '';
   $('biteCard').innerHTML = `<p class="bc-t">${esc(title || 'What was it?')}</p><div class="chips">${first.map((k) => `<button class="chip" data-sp="${k}"${at}>${esc(spLabel(k))}</button>`).join('')}<button class="chip" data-sp="__other"${at}>Other…</button></div>
-    ${pin ? '<label class="bc-n">How many <input id="biteN" type="number" min="1" max="500" value="1"></label>' : ''}
+    ${pin ? `<label class="bc-n">How many <input id="biteN" type="number" min="1" max="500" value="${BITE.n || 1}"></label>` : ''}
     <div class="row">${lost ? `<button class="ghost" data-sp="unknown"${at}>Didn't see it</button>` : ''}${conv || lost ? '<button class="ghost" data-close="1">Later</button>' : '<button class="ghost" data-a="back">Back</button>'}</div>`;
   $('biteCard').hidden = false;
+}
+// v466: a bite or catch added from a spot on the chart, tracking or not: what it was first, then which day it goes on
+const tripOnDay = (t) => {   // the tracked day that time belongs to: the one it falls inside, else that date's latest
+  const d = localYmd(new Date(t)), L2 = [...S.trips, S.trip].filter((x) => x && localYmd(new Date(x.start)) === d);
+  return L2.find((x) => t >= x.start && t <= (x.end || Date.now())) || L2[L2.length - 1] || null;
+};
+function biteWhen(ev, day) {
+  const w = ev.what, what = w.miss ? (w.n > 1 ? `${w.n} bites` : 'Bite') : `${w.n} ${spLabel(w.sp)}`, now = new Date();
+  $('biteCard').innerHTML = day
+    ? `<p class="bc-t">What day and time?</p><p class="bc-s">${esc(what)}</p>
+    <div class="bc-when"><label>Day <input id="biteDay" type="date" max="${localYmd(now)}" value="${localYmd(new Date(now - 864e5))}"></label><label>About what time <input id="biteTime" type="time" value="12:00"></label></div>
+    <p class="bc-err" hidden></p><div class="row"><button data-when="save">Add it</button><button class="ghost" data-when="ask">Back</button></div>`
+    : `<p class="bc-t">When was this?</p><p class="bc-s">${esc(what)}</p>
+    <div class="bc-days">${TRIP.review ? '<button data-when="review">The day you have open</button>' : ''}${S.trip ? '<button data-when="now">Now, on this trip</button>' : `${TRIP.review ? '' : '<button data-when="start">Today, and start my trip</button>'}<button${TRIP.review ? '' : ' class="ghost"'} data-when="now">Today, just add it</button>`}<button class="ghost" data-when="day">A previous day or earlier today</button></div>
+    <div class="row"><button class="ghost" data-a="back">Back</button><button class="ghost" data-a="no">Cancel</button></div>`;
+  $('biteCard').hidden = false;
+}
+async function biteWhenPick(ev, k) {
+  if (k === 'day' || k === 'ask') { biteWhen(ev, k === 'day'); return; }
+  let t = Date.now(), trip = null;
+  if (k === 'save') {
+    t = new Date(`${$('biteDay').value}T${$('biteTime').value || '12:00'}`).getTime();
+    if (!(t <= Date.now())) { const er = $('biteCard').querySelector('.bc-err'); er.textContent = t === t ? 'That time hasn\'t happened yet.' : 'Pick a day first.'; er.hidden = false; return; }
+  }
+  biteClose(ev, 'pin');
+  if (k === 'start') tripStart();
+  if (k === 'review' && TRIP.review) { trip = TRIP.review; t = trip.end || trip.start; trip.dirty = true; } else trip = k === 'save' ? tripOnDay(t) : S.trip || tripOnDay(t);
+  const w = ev.what, today = localYmd(new Date(t)) === localYmd(new Date()), id = newId();
+  // on the chart right away; the water's conditions follow (another day keeps just its depth: today's charts aren't that day's water)
+  const c = { id, trip_id: trip?.id || null, ev: null, species: w.sp, n: Math.max(1, Math.min(500, w.n | 0 || 1)), lat: +ev.lat.toFixed(5), lon: +ev.lon.toFixed(5), t: new Date(t).toISOString(), why: w.miss ? [MISS] : [], c: null, u: Date.now() };
+  S.catches.push(c); store.set('catches', S.catches); tripUi(); tripDraw();
+  const on = today ? '' : ` for ${new Date(t).toLocaleDateString(logLoc(), { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  const msg = `${w.miss ? (w.n > 1 ? `${w.n} bites` : 'Bite') : `${w.n} ${spLabel(w.sp)}`} added${on}.${k === 'start' && S.trip ? ' Tracking your day now. Keep Breakline open.' : ''}`;
+  if (k !== 'start' || S.trip) { status(msg); setTimeout(() => { if ($('status').textContent === msg) status(''); }, 6000); }
+  const [cd] = await tripConditions([[ev.lat, ev.lon]]).catch(() => [null]);
+  const m = S.catches.find((x) => x.id === id);   // a sync may have swapped the list meanwhile
+  if (m && cd) { m.c = today ? cd : cd.fm != null ? { fm: cd.fm } : null; m.u = Date.now(); store.set('catches', S.catches); }
+  tripSync();
 }
 // an open bite: how did it end?
 function biteResolve(id, just) {
@@ -12707,6 +12750,9 @@ $('biteCard').addEventListener('click', async (e) => {
   if (b.dataset.lostsp) { biteSet(b.dataset.lostsp, sp === 'unknown' ? null : sp, 'lost'); $('biteCard').hidden = true; return; }
   if (!ev) return;
   if (b.dataset.a === 'no') { biteClose(ev, 'no'); return; }
+  if (b.dataset.when) { biteWhenPick(ev, b.dataset.when); return; }
+  if (ev.ask && b.dataset.a === 'bite') { ev.what = { sp: 'unknown', n: BITE.n || 1, miss: true }; biteWhen(ev); return; }
+  if (ev.ask && sp) { ev.what = { sp, n: +($('biteN')?.value || BITE.n || 1), miss: false }; biteWhen(ev); return; }
   if (b.dataset.a === 'back') { biteAsk(ev); return; }
   if (b.dataset.a === 'catch') { biteSpecies(ev.lat, ev.lon, { pin: ev.type === 'pin', title: 'What did you catch?' }); return; }
   const why = ev.type === 'circle' || ev.type === 'back' ? ['Bite / hookup'] : [];
