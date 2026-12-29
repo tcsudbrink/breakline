@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=470">
+<link rel="stylesheet" href="style.css?v=471">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -499,6 +499,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <p class="hint">Saves the last 48 hours of temp, hourly scans, color and clarity for your home port's area or the map you're looking at, a week of currents (for Fronts), and the newest altimetry, salinity and mixed layer, plus zoomed-in temps and depth, Loran and your spots, so the app works offshore. Find your water works too. Weather, tides and HF radar need signal.</p>
     <div class="row2"><label class="lbl">Save for</label><select id="offWhat"><option value="home">Home area</option><option value="view">This map view</option></select></div>
     <p class="hint">Tracking needs no signal: GPS works offshore, and your track draws on the saved charts.</p>
+    <p class="hint">When you have signal, your track is backed up to your account every few minutes.</p>
     <div class="row"><button id="offGo">Download for offshore</button></div>
     <p id="offMsg" class="hint"></p>
     </div>
@@ -615,13 +616,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=470"></script>
+<script src="i18n.js?v=471"></script>
 <script src="loran.js?v=384"></script>
 <script src="solunar.js"></script>
 <script src="outlook.js?v=464"></script>
 <script src="daystats.js?v=464"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=470"></script>
+<script src="app.js?v=471"></script>
 </body>
 </html>

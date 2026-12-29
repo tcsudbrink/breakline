@@ -11732,6 +11732,35 @@ function trackThin(P, max = 1500) {
   return P.filter((p, i) => imp[i] >= cut);
 }
 
+// v471 (Tyler: "Cameron was on there all morning, logged his track and then he got logged out and he doesn't have his track anymore"):
+// a track being recorded was only in this browser until Save my day. Opened again in another browser or a private tab, the app
+// starts empty and the track is gone. Now it goes to the account every 3 minutes while recording (ended_at empty = not saved yet),
+// and a day that was stopped but not saved is kept on the phone too.
+const BK = { at: 0, id: null, ok: null, p: null };
+function tripBackup(soon) {
+  const rv = TRIP.review, t = S.trip || (rv && !rv.saved ? rv : null), sb = ACCT.sb, uid = ACCT.user?.id;
+  if (!t || t.pts.length < 2 || !sb || !uid || ACCT.held || netOff() || BK.p) return BK.p;
+  if (t.id === BK.id && Date.now() - BK.at < (soon ? 20e3 : 180e3)) return null;
+  BK.id = t.id; BK.at = Date.now();
+  const row = { id: t.id, user_id: uid, started_at: new Date(t.start).toISOString(), ended_at: t.end ? new Date(t.end).toISOString() : null, nm: +tripNm(t.pts).toFixed(1),
+    track: trackThin(t.pts).map((p) => [Math.round(p[0] / 1000), p[1], p[2], p[3]]), events: t.end ? t.events || [] : [], updated_at: new Date().toISOString() };
+  BK.p = (async () => {
+    try { const { error } = await sb.from('trips').upsert(row); if (error) throw error; BK.ok = t.id; }
+    catch (e) { BK.at = Date.now() - 120e3; console.warn('track backup', e); }   // try again in a minute
+    BK.p = null; if (store.get('tripGone', []).length) await tripGoneSync();
+  })();
+  return BK.p;
+}
+// a day thrown away comes off the account as well (now, or once there's signal)
+async function tripGoneSync() {
+  const ids = store.get('tripGone', []), sb = ACCT.sb; if (!ids.length || !sb || !ACCT.user || ACCT.held) return;
+  try { const { error } = await sb.from('trips').delete().in('id', ids); if (error) throw error; store.set('tripGone', store.get('tripGone', []).filter((x) => !ids.includes(x))); } catch (e) { console.warn('trip delete', e); }
+}
+const reviewKeep = () => { const rv = TRIP.review; if (rv && !rv.saved) try { store.set('tripReview', rv); } catch (e) { /* storage full: the account copy stands */ } };
+const reviewDone = (id) => { if (store.get('tripReview', null)?.id === id) localStorage.removeItem('breakline.tripReview'); };
+addEventListener('pagehide', reviewKeep);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') reviewKeep(); tripBackup(true); });
+
 function tripStart() {
   if (!navigator.geolocation) { status('This device has no location service.', true); return; }
   S.trip = { id: newId(), start: Date.now(), pts: [] }; tripSave();
@@ -11780,7 +11809,7 @@ function tripWatch() {
     const mid = TRIP.mid || [];
     if (P.length >= 2 && [...mid, P[P.length - 1]].every((m) => trackStraight(P[P.length - 2], m, pt))) { mid.push(P[P.length - 1]); P[P.length - 1] = pt; TRIP.mid = mid; }
     else { P.push(pt); TRIP.mid = []; }
-    tripSave(); tripDraw(); tripUi();
+    tripSave(); tripDraw(); tripUi(); tripBackup();
     try { driftAuto(); } catch (e) { console.warn('next drift', e); }
   }, (e) => { if (e.code === 1) { showLocHelp(); } }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 60000 });
 }
@@ -11956,7 +11985,7 @@ async function tripStop() {
   t.events.sort((x, y) => x.t - y.t);
   const conds = await tripConditions(t.events.map((e) => [e.lat, e.lon]));
   t.events.forEach((e, i) => { e.c = conds[i]; });
-  TRIP.review = t; S.trip = null; tripSave();
+  TRIP.review = t; reviewKeep(); S.trip = null; tripSave(); tripBackup(true);
   tripUi(); tripDraw();
   if (t.pts.length > 1) map.fitBounds(L.latLngBounds(t.pts.map((p) => [p[1], p[2]])).pad(0.15));
 }
@@ -12143,7 +12172,7 @@ async function tripSaveDay() {
   const i = S.trips.findIndex((x) => x.id === rv.id), copy = { ...rv, u: Date.now() }; delete copy.saved; delete copy.dirty;
   if (i >= 0) S.trips[i] = copy; else S.trips.push(copy);
   store.set('trips', S.trips); store.set('catches', S.catches);
-  const again = rv.saved; TRIP.review = null; tripUi(); tripDraw(); tripSync();
+  const again = rv.saved; TRIP.review = null; reviewDone(rv.id); tripUi(); tripDraw(); tripSync();
   if (!again) setTimeout(() => dwOffer(S.trips.find((x) => x.id === copy.id)), 1200);   // v451: your day, wrapped
   status(again ? 'Changes saved.' : S.catches.some((c) => c.trip_id === copy.id && !c.deleted) ? 'Day saved. Your catches now help pick where to fish.' : 'Day saved.'); setTimeout(() => { if (/^(Changes saved|Day saved)/.test($('status').textContent)) status(''); }, 5000);
   if (S.prod === 'fish') buildFish(), chart.draw();
@@ -12152,11 +12181,13 @@ async function tripSaveDay() {
 async function tripSync() {
   const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid) return;
   try {
+    if (BK.p) await BK.p;   // v471: a backup on its way must not land on top of the saved day
+    await tripGoneSync();
     const sent = store.get('tripSent', 0);
     const trips = S.trips.filter((t) => (t.u || 0) > sent).map((t) => ({ id: t.id, user_id: uid, started_at: new Date(t.start).toISOString(), ended_at: t.end ? new Date(t.end).toISOString() : null,
       nm: t.nm, track: t.pts.map((p) => [Math.round(p[0] / 1000), p[1], p[2], p[3]]), events: t.events, effort: t.effort || null, updated_at: new Date(t.u).toISOString() }));
     if (trips.length) { const { error } = await sb.from('trips').upsert(trips); if (error) throw error; }
-    const cs = S.catches.filter((c) => (c.u || 0) > sent).map((c) => ({ id: c.id, user_id: uid, trip_id: c.trip_id && S.trips.some((t) => t.id === c.trip_id) ? c.trip_id : null, species: c.species, n: c.n,
+    const cs = S.catches.filter((c) => (c.u || 0) > sent).map((c) => ({ id: c.id, user_id: uid, trip_id: c.trip_id && (BK.ok === c.trip_id || S.trips.some((t) => t.id === c.trip_id)) ? c.trip_id : null, species: c.species, n: c.n,
       lat: c.lat, lon: c.lon, caught_at: c.t, why: c.why || [], conditions: c.c || null, note: c.note || null, deleted_at: c.deleted ? new Date(c.u).toISOString() : null, updated_at: new Date(c.u).toISOString() }));
     if (cs.length) { const { error } = await sb.from('catches').upsert(cs); if (error) throw error; }
     // pull what other devices logged
@@ -12171,10 +12202,16 @@ async function tripSync() {
     }
     const { data: rt, error: e4 } = await sb.from('trips').select('id,started_at,ended_at,nm,track,events,effort,updated_at');
     if (e4) throw e4;
+    const gone = store.get('tripGone', []);
     for (const r of rt) {
+      if (r.id === S.trip?.id || (TRIP.review && !TRIP.review.saved && r.id === TRIP.review.id) || gone.includes(r.id)) continue;   // v471: this phone's own copy is the newer one
       const l = S.trips.find((t) => t.id === r.id), ru = Date.parse(r.updated_at);
       if (l && (l.u || 0) >= ru) continue;
       const t = { id: r.id, start: Date.parse(r.started_at), end: r.ended_at ? Date.parse(r.ended_at) : null, nm: r.nm, pts: (r.track || []).map((p) => [p[0] * 1000, p[1], p[2], p[3]]), events: r.events || [], effort: r.effort || undefined, u: ru };
+      if (!t.end && t.pts.length) {   // v471: recorded somewhere else and never saved there: shown up to its last point
+        t.end = t.pts[t.pts.length - 1][0]; t.events = tripEvents(t.pts).map((e) => ({ ...e, c: {} }));
+        if (!l && Date.now() - t.end < 36 * 3600e3) { const m = tx('Your track up to {t} is safe. Tap Trip to see it in your logbook.', { t: new Date(t.end).toLocaleTimeString(logLoc(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }); setTimeout(() => { status(m); setTimeout(() => { if ($('status').textContent === m) status(''); }, 12000); }, 1500); }
+      }
       if (l) Object.assign(l, t); else S.trips.push(t);
     }
     S.trips.sort((a, b) => a.start - b.start);
@@ -12229,7 +12266,7 @@ $('tripSave').onclick = tripSaveDay;
 $('tripDiscard').onclick = () => { if (!TRIP.review) return;
   if (TRIP.review.saved && TRIP.review.dirty) { if (confirm('Save your changes before closing? OK saves them, Cancel throws them away.')) { tripSaveDay(); return; } }
   else if (!TRIP.review.saved && !confirm('Throw this day away? The track and its catches won\'t be saved.')) return;
-  if (!TRIP.review.saved) { S.catches = S.catches.filter((c) => c.trip_id !== TRIP.review.id); store.set('catches', S.catches); }
+  if (!TRIP.review.saved) { S.catches = S.catches.filter((c) => c.trip_id !== TRIP.review.id); store.set('catches', S.catches); store.set('tripGone', [...store.get('tripGone', []), TRIP.review.id]); reviewDone(TRIP.review.id); if (!BK.p) tripGoneSync(); }
   TRIP.review = null; LOG.day = null; tripUi(); tripDraw(); };
 $('tripEvents').addEventListener('click', (ev) => {
   const li = ev.target.closest('li[data-i]'); if (!li || !TRIP.review) return; const e = TRIP.review.events[+li.dataset.i];
@@ -12265,6 +12302,10 @@ map.on('click', (e) => {
   biteAsk({ type: 'pin', lat: e.latlng.lat, lon: e.latlng.lng });
 });
 if (S.trip) { tripWatch(); }
+else if (store.get('tripReview', null)?.pts?.length) {   // v471: stopped but not saved, then the app closed
+  TRIP.review = store.get('tripReview', null);
+  setTimeout(() => { const m = tx("Your last day isn't saved yet. Tap Trip to save it."); if (TRIP.review && !TRIP.review.saved) { status(m); setTimeout(() => { if ($('status').textContent === m) status(''); }, 12000); } }, 4000);
+}
 tripUi(); tripDraw();
 ACCT_HOOK.trips = tripSync;
 
