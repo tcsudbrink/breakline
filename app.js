@@ -8669,7 +8669,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = OV_ON.has(cb.dataset.ov) ? S.ov[cb.dataset.ov] !== false : !!S.ov[cb.dataset.ov];
   cb.onchange = () => {
     S.ov[cb.dataset.ov] = cb.checked; if (!S.weedOnly) store.set('ov', S.ov);
-    if (cb.dataset.ov === 'reps') repShow(cb.checked);   // v469: in Layers and in Where to fish, kept in step
+    if (cb.dataset.ov === 'reps') repShow(cb.checked, true);   // v469: in Layers and in Where to fish, kept in step
     if (['catches', 'catchDay', 'tracks'].includes(cb.dataset.ov)) tripDraw();
     if (['cur', 'rings', 'weed', 'drift'].includes(cb.dataset.ov) && cb.checked) refresh();
     if (['tl', 'pl'].includes(cb.dataset.ov)) { if (cb.checked) lineLoad(); drawLegend(); if (!$('keyPanel').hidden) openKey(); }
@@ -12364,7 +12364,15 @@ $('repSave').onclick = async () => {
   if (!same) try { const [c] = await tripConditions([[r.lat, r.lon]]), cd = day === today ? c : c?.fm != null ? { fm: c.fm } : null, x = S.reps.find((y) => y.id === r.id); if (x && cd && Object.keys(cd).length) { x.c = cd; x.u = Date.now(); x.d = 1; repKeep(); } } catch (e) { /* saved without the water */ }
   if (!(await repSync())) repSay(netOff() || ACCT.held ? 'Saved on this phone. It will send when you have signal.' : 'Saved on this phone. Sending it failed, so it will try again.');
 };
-function repShow(on) { S.ov.reps = on; if (!S.weedOnly) store.set('ov', S.ov); document.querySelectorAll('[data-ov="reps"]').forEach((x) => { x.checked = on; }); repDraw(); if (on) repWeek(); }
+function repShow(on, tell) { S.ov.reps = on; if (!S.weedOnly) store.set('ov', S.ov); document.querySelectorAll('[data-ov="reps"]').forEach((x) => { x.checked = on; }); repMsg(''); repDraw(); if (on) { if (tell) repTell(); else repWeek(); } }
+// v470 (Tyler: "I don't see the reports on the map when I turn that layer on"): there were none yet, and nothing said so
+const repMsg = (t) => document.querySelectorAll('.rep-msg').forEach((p) => { p.textContent = t ? tx(t) : ''; p.hidden = !t; });   // under the checkbox: on a phone the open panel covers the status line
+async function repTell() {
+  const ok = await repWeek(true); if (!S.ov.reps) return;
+  const at = REP.layer.getLayers().map((m) => m.getLatLng());
+  if (!at.length) repMsg(ok ? 'No fishing reports from the past week yet. Add one with Add a report.' : "Couldn't load the fishing reports. Try again when you have signal.");
+  else if (!at.some((p) => map.getBounds().contains(p))) repMsg('No fishing reports in this view. Zoom out to find them.');
+}
 function repList() {
   const all = repMine().sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.u - a.u)).slice(0, 30);
   $('repListH').hidden = !all.length;
@@ -12401,10 +12409,10 @@ async function repSync() {
 }
 // everyone's shared reports from the past week: the saved copy draws at once, a fresh one replaces it (at most every 10 minutes)
 async function repWeek(force) {
-  if (!S.ov.reps || !ACCT.sb || !ACCT.user || ACCT.held || (!force && Date.now() - REP.at < 6e5)) return;
+  if (!S.ov.reps || !ACCT.sb || !ACCT.user || ACCT.held || (!force && Date.now() - REP.at < 6e5)) return false;
   REP.at = Date.now();
-  try { const { data, error } = await ACCT.sb.rpc('reports_week'); if (error) throw error; REP.week = data || []; store.set('repWeek', REP.week); repDraw(); }
-  catch (e) { REP.at = Date.now() - 54e4; console.warn('reports', e); }   // try again in a minute at the soonest
+  try { const { data, error } = await ACCT.sb.rpc('reports_week'); if (error) throw error; REP.week = data || []; store.set('repWeek', REP.week); repDraw(); return true; }
+  catch (e) { REP.at = Date.now() - 54e4; console.warn('reports', e); return false; }   // try again in a minute at the soonest
 }
 ACCT_HOOK.reps = () => { repSync(); repWeek(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') repWeek(); });
