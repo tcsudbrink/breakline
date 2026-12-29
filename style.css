@@ -1059,7 +1059,7 @@ body.weedonly #lgBar { filter: grayscale(1) brightness(.75); }
 @media (min-width: 641px) and (max-width: 1024px) { #pickBar { bottom: calc(122px + env(safe-area-inset-bottom)); } }
 
 /* v205, after testing on phone, tablet and desktop */
-body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel, #tripPanel, #dayPanel, #keyPanel, #locHelp, #homePick, #zonePick):not([hidden])) #pickBar { display: none; }
+body:has(:is(#picker, #layers, #settings, #wpts, #layerInfo, #olPanel, #fwPanel, #tripPanel, #repPanel, #dayPanel, #keyPanel, #locHelp, #homePick, #zonePick):not([hidden])) #pickBar { display: none; }
 @media (max-width: 1024px) { body:has(:is(#fishPanel, #askPanel):not([hidden])) #pickBar { display: none; } }
 /* the rail is 186 px now: centre the top bars, the Charts picker and the steering panel on the chart, not on window + rail (they ran off the right edge) */
 @media (min-width: 641px) {
@@ -1424,3 +1424,20 @@ html.ios-app, html.ios-app body { position: fixed; inset: 0; width: 100%; height
 #biteCard .bc-when label { display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }
 #biteCard .bc-when input { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; box-sizing: border-box; }
 #biteCard .bc-err { color: #ff9aa5; font-size: 0.85rem; margin: 0 0 8px; }
+/* v469 fishing reports */
+.rep-pin { position: relative; width: 44px; height: 34px; box-sizing: border-box; padding-top: 1px; background: rgba(8, 20, 32, .88); border: 2px solid #35d0ba; border-radius: 9px; text-align: center; cursor: pointer; }
+.rep-pin.mine { border-color: #ffd23f; } .rep-pin.mine.priv { border-style: dashed; }
+.rep-pin .fish-ico, .rep-pin .fish-pic { display: block; width: 32px; height: 16px; margin: 0 auto; filter: none; }
+.rep-pin b { display: block; font: 800 11px/12px system-ui, sans-serif; color: #fff; }
+.rep-pop .row { display: flex; gap: 6px; margin-top: 8px; } .rep-pop button { flex: 1; min-height: 40px; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; font-weight: 700; cursor: pointer; } .rep-pop button.arm, #repList button.arm { border-color: #ff5a5f !important; color: #ff9a9d !important; }
+.rep-pop .rep-note { margin: 6px 0 0; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.ppRep { width: 100%; min-height: 40px; margin-top: 6px; background: rgba(53, 208, 186, .14) !important; color: #7fe6d6 !important; border: 1px solid #35d0ba !important; border-radius: 5px; font-weight: 700; cursor: pointer; }
+#repPanel { width: 330px; max-height: calc(100% - 120px); overflow-y: auto; } @media (max-width: 700px) { #repPanel { width: auto; } }
+#repPanel .rep-lbl, #repPanel .rep-f { display: block; margin: 10px 0 4px; font-size: 0.875rem; font-weight: 700; }
+#repPanel input, #repPanel select { display: block; width: 100%; min-width: 0; min-height: 44px; margin-top: 4px; padding: 4px 8px; font-size: 16px; font-weight: 400; box-sizing: border-box; background: #13243a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+#repPanel .seg button, #repPick, #repHere { flex: 1; min-height: 44px; font-size: 0.875rem; } #repPanel .rep-pos { font-size: 0.9375rem; margin-bottom: 6px; }
+#repPanel .rep-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#repSave { flex: 1; min-height: 48px; font-size: 17px; font-weight: 800; background: #ffd23f !important; border-color: #ffd23f !important; color: #111 !important; border-radius: 10px; }
+.rep-err { color: #ff9aa5; font-size: 0.875rem; margin: 6px 0; }
+#repList { list-style: none; margin: 0; padding: 0; } #repList li { display: flex; gap: 6px; margin-bottom: 6px; } #repList li button:first-child { flex: 1; min-width: 0; min-height: 44px; text-align: left; } #repList small { display: block; color: var(--muted); }
+@media (max-width: 640px) { #repPanel.pinning { display: none !important; } }

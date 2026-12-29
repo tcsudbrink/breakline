@@ -8669,6 +8669,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
   cb.checked = OV_ON.has(cb.dataset.ov) ? S.ov[cb.dataset.ov] !== false : !!S.ov[cb.dataset.ov];
   cb.onchange = () => {
     S.ov[cb.dataset.ov] = cb.checked; if (!S.weedOnly) store.set('ov', S.ov);
+    if (cb.dataset.ov === 'reps') repShow(cb.checked);   // v469: in Layers and in Where to fish, kept in step
     if (['catches', 'catchDay', 'tracks'].includes(cb.dataset.ov)) tripDraw();
     if (['cur', 'rings', 'weed', 'drift'].includes(cb.dataset.ov) && cb.checked) refresh();
     if (['tl', 'pl'].includes(cb.dataset.ov)) { if (cb.checked) lineLoad(); drawLegend(); if (!$('keyPanel').hidden) openKey(); }
@@ -9380,7 +9381,7 @@ function openReading(latlng, title, pick, spot) {
   // Build the popup as a DOM element (not an HTML string): Leaflet re-renders string content when it pans
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
-  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}<button class="ppBite">Add a bite or catch here</button>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
+  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}<button class="ppBite">Add a bite or catch here</button><button class="ppRep">Add a report here</button>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppShare" title="Send this spot to someone">Share this spot</button><div class="ppShOut" hidden></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
@@ -9397,7 +9398,7 @@ function openReading(latlng, title, pick, spot) {
       growPop(pop);
       const c = el.closest('.leaflet-popup-content'); if (c) c.scrollTop = 0;
     };
-    (el.querySelector('.pp-spot') || el.querySelector('.coord')).after(now, el.querySelector('.ppBite'), more, el.querySelector('table'));
+    (el.querySelector('.pp-spot') || el.querySelector('.coord')).after(now, el.querySelector('.ppBite'), el.querySelector('.ppRep'), more, el.querySelector('table'));
     el.querySelector('.ppbt').textContent = 'Best times'; el.querySelector('.ppwx').textContent = 'Weather';
   }
   L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
@@ -9509,6 +9510,7 @@ function openReading(latlng, title, pick, spot) {
   el.querySelector('.ppMatch').onclick = () => matchHere(lat, lng);
   // v466 (Tyler: "click on to the spot and then add a bite there even if your trip isn't started and then ask"): the card asks when after
   el.querySelector('.ppBite').onclick = () => { map.closePopup(pop); biteAsk({ type: 'pin', ask: true, lat, lon: lng, name: spot ? spot.name : '' }); };
+  el.querySelector('.ppRep').onclick = () => { map.closePopup(pop); repOpen({ at: [+lat.toFixed(5), +lng.toFixed(5)] }); };   // v469
   mountDrift(el, lat, lng, pop, showOut);
   el.querySelector('.pp3d').onclick = () => open3D(lat, lng, spot ? spot.name : pick ? pick.name : '');
   el.querySelector('.ppShare').onclick = () => { const n = (el.querySelector('.ppName').value || '').trim() || (title ? String(title).replace(/<[^>]+>/g, '').trim() : ''); shareSpot(lat, lng, n, el.querySelector('.ppShOut'), () => growPop(pop)); };
@@ -10524,7 +10526,7 @@ async function syncAll(first) {
   if (!ACCT.user || ACCT.busy) { ACCT.again = true; return; }
   ACCT.busy = true; $('acctSync').textContent = 'Syncing…';
   try {
-    await syncSettings(first); await syncSpots(); await tripSync(); ACCT.chatSync?.(); await checkAccess().catch(() => {});
+    await syncSettings(first); await syncSpots(); await tripSync(); ACCT_HOOK.reps?.(); ACCT.chatSync?.(); await checkAccess().catch(() => {});
     $('acctSync').textContent = `Synced ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
     if (!ACCT.again) ACCT.onSynced?.(true);
   } catch (e) {
@@ -12184,7 +12186,7 @@ async function tripSync() {
 // What your catches say about a species: the water you actually caught them in (needs 3+)
 const pctl = (a, p) => { const v = a.filter((x) => x != null && x === x).sort((x, y) => x - y); return v.length ? v[Math.min(v.length - 1, Math.floor(p * (v.length - 1) + 0.5))] : null; };
 function learned(sp) {
-  const cs = (S.catches || []).filter((c) => !c.deleted && c.species === sp && c.c);
+  const cs = [...(S.catches || []).filter((c) => !c.deleted && c.species === sp && c.c), ...(S.reps || []).filter((r) => !r.deleted && r.bites > 0 && r.species === sp && r.c && (!r.uid || r.uid === ACCT.user?.id))];   // v469: reports you added count too
   const n = cs.reduce((s, c) => s + 1, 0); if (n < 3) return null;
   const col = (k) => cs.map((c) => c.c[k]).filter((x) => x != null), out = { n };
   const tv = col('T'); if (tv.length >= 3) out.T = [Math.round(pctl(tv, 0.1) - 1), Math.round(pctl(tv, 0.9) + 1)];
@@ -12254,15 +12256,160 @@ document.querySelectorAll('.tripPin').forEach((b) => { b.onclick = () => {
   const last = BITE.raw[BITE.raw.length - 1] || S.trip?.pts[S.trip.pts.length - 1];
   if (S.trip && last && b.closest('#tripLive')) { biteAsk({ type: 'mark', t: last[0], lat: last[1], lon: last[2] }); return; }
   // v320 (overnight UAT): on a phone the open Trip panel covered the water you needed to tap; it steps aside until the tap
+  REP.pin = false; $('repPanel').classList.remove('pinning');
   TRIP.pinning = true; $('tripPanel').classList.add('pinning'); status('Tap the chart where you got the bite.');
 }; });
 map.on('click', (e) => {
+  if (REP.pin) { repPinDone(); repErr(''); repAt([+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)]); return; }   // v469: placing a report
   if (!TRIP.pinning) return; TRIP.pinning = false; $('tripPanel').classList.remove('pinning'); status('');
   biteAsk({ type: 'pin', lat: e.latlng.lat, lon: e.latlng.lng });
 });
 if (S.trip) { tripWatch(); }
 tripUi(); tripDraw();
 ACCT_HOOK.trips = tripSync;
+
+// ---------- v469: Add a report (Tyler: "Add the capability somewhere to add a report. That report can be provided to the public or
+// it can be private / the algorithm and you only see it and a capability in filters to add reports from the past week to the chart
+// (the reports do not have the boat name / captain name) but someone could add the report for someone else") ----------
+// Yours are kept on the phone and in fish_reports (your rows only). Everyone else's shared ones come from reports_week(), which gives
+// the day, fish, counts and position and nothing else: no name, no note, no account. supabase/fish-reports.sql
+const REP = { layer: L.layerGroup().addTo(map), week: store.get('repWeek', []), at: 0, ed: null, busy: false, again: false };
+S.reps = store.get('reps', []);
+const repMine = () => S.reps.filter((r) => !r.deleted && (!r.uid || r.uid === ACCT.user?.id));
+const repSince = () => { const d = new Date(); d.setDate(d.getDate() - 7); return localYmd(d); };
+const repSp = (k) => (SPECIES[k] ? spLabel(k) : tx('Another fish'));
+const repDay = (ymd) => new Date(`${ymd}T12:00:00`).toLocaleDateString(logLoc(), { weekday: 'short', month: 'short', day: 'numeric' });
+const repNums = (r) => (r.bites ? tx('{c} caught, {b} bites', { c: r.caught, b: r.bites }) : tx('No bites'));
+const repKeep = () => { store.set('reps', S.reps); };
+function repDraw() {
+  REP.layer.clearLayers(); if (!S.ov.reps) return;
+  const from = repSince(), mine = repMine(), ids = new Set(mine.map((r) => r.id));
+  const all = [...REP.week.filter((r) => !ids.has(r.id)).map((r) => ({ ...r, theirs: true })), ...mine].filter((r) => r.day >= from);
+  for (const r of all) {
+    const el = `<div class="rep-pin${r.theirs ? '' : r.shared ? ' mine' : ' mine priv'}">${fishSvg(r.species, !r.caught)}<b>${r.caught}/${r.bites}</b></div>`;
+    L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', html: el, iconSize: [44, 34], iconAnchor: [22, 17] }), keyboard: false, zIndexOffset: r.theirs ? 300 : 350, title: `${repSp(r.species)}: ${repNums(r)}` })
+      .on('click', (e) => { if (!TRIP.pinning && !MEAS.on) { L.popup({ offset: [0, -12] }).setLatLng([r.lat, r.lon]).setContent(repPop(r)).openOn(map); return; } map.fire('click', { latlng: L.latLng(r.lat, r.lon), containerPoint: map.latLngToContainerPoint([r.lat, r.lon]), originalEvent: {} }); }).addTo(REP.layer);   // while placing something, a pin is just that spot
+  }
+}
+function repPop(r) {
+  const d = document.createElement('div'); d.className = 'rep-pop';
+  d.innerHTML = `<b>${esc(repSp(r.species))}</b><br>${esc(repNums(r))}<br><small>${esc(repDay(r.day))} · ${posTxt(r.lat, r.lon)}</small><br><small>${esc(tx(r.theirs ? 'Reported by an angler' : r.shared ? 'Your report. Everyone sees it, without a name.' : 'Your report. Only you see it.'))}</small>
+    ${!r.theirs && (r.who || r.note) ? `<p class="rep-note">${esc([r.who, r.note].filter(Boolean).join(': '))}</p>` : ''}
+    <div class="row">${r.theirs ? `<button type="button" data-r="bad">${esc(tx('This looks wrong'))}</button>` : `<button type="button" data-r="edit">${esc(tx('Edit'))}</button><button type="button" data-r="del">${esc(tx('Delete'))}</button>`}</div>`;
+  d.onclick = async (e) => {
+    const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+    if (b.dataset.r === 'edit') { map.closePopup(); repOpen({ edit: r.id }); return; }
+    if (b.dataset.r === 'del') { if (repArm(b)) { map.closePopup(); repDelete(r.id); } return; }
+    b.disabled = true;
+    try { const { error } = await ACCT.sb.rpc('report_flag', { rid: r.id }); if (error) throw error;
+      REP.week = REP.week.filter((x) => x.id !== r.id); store.set('repWeek', REP.week); map.closePopup(); repDraw(); repSay('Thanks. That report is hidden for you.');
+    } catch (x) { b.disabled = false; repSay("Couldn't send that. Try again when you have signal."); }
+  };
+  return d;
+}
+function repArm(b) { if (b.classList.contains('arm')) return true; b.classList.add('arm'); b.textContent = tx('Tap again to delete'); setTimeout(() => { if (b.isConnected) { b.classList.remove('arm'); b.textContent = tx('Delete'); } }, 4000); return false; }
+function repSay(t) { const m = tx(t); status(m); setTimeout(() => { if ($('status').textContent === m) status(''); }, 5000); }
+function repDelete(id) { const r = S.reps.find((x) => x.id === id); if (!r) return; r.deleted = true; r.u = Date.now(); r.d = 1; repKeep(); repDraw(); repList(); repSay('Report deleted.'); repSync(); }
+// ---------- the form ----------
+function repOpen(o = {}) {
+  if (!ACCT.user) { repSay('Sign in to add a report.'); return; }
+  const r = o.edit ? S.reps.find((x) => x.id === o.edit) : null, today = localYmd(new Date());
+  REP.ed = r ? r.id : null;
+  $('repTitle').textContent = tx(r ? 'Edit report' : 'Add a report');
+  $('repDay').max = today; $('repDay').value = r ? r.day : today;
+  $('repCaught').value = r ? r.caught : 0; $('repBites').value = r ? r.bites : 0;
+  $('repWho').value = r?.who || ''; $('repNote').value = r?.note || '';
+  repFor(!!r?.other); repVis(r ? !!r.shared : false); repErr('');
+  repAt(r ? [r.lat, r.lon] : o.at || null, r?.species);
+  $('repSave').textContent = tx(r ? 'Save changes' : 'Add report');
+  $('layers').hidden = true; $('btnLayers').classList.remove('open'); $('repPanel').hidden = false; $('repPanel').scrollTop = 0; repList();
+}
+const repErr = (t) => { $('repErr').textContent = t ? tx(t) : ''; $('repErr').hidden = !t; };
+function repAt(ll, sp) {
+  REP.at0 = ll; $('repPos').textContent = ll ? posTxt(ll[0], ll[1]).replace(/<[^>]+>/g, ' ') : tx('No spot picked yet');
+  $('repPick').textContent = tx(ll ? 'Move it' : 'Tap the chart');
+  const c = ll || [map.getCenter().lat, map.getCenter().lng], keep = sp || $('repSp').value, keys = biteOrder(c[0], c[1]).filter((k) => SPECIES[k]);
+  if (keep && SPECIES[keep] && !keys.includes(keep)) keys.unshift(keep);
+  $('repSp').innerHTML = `<option value="">${esc(tx('Pick the fish'))}</option>${keys.map((k) => `<option value="${k}">${esc(spLabel(k))}</option>`).join('')}<option value="other">${esc(tx('Another fish'))}</option>`;
+  $('repSp').value = keep || '';
+}
+function repSeg(id, v) { $(id).querySelectorAll('button').forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $(id).dataset.v = v; }
+function repFor(other) { repSeg('repForSeg', other ? 'other' : 'me'); $('repWhoRow').hidden = !other; }
+function repVis(pub) { repSeg('repVisSeg', pub ? 'all' : 'me'); $('repVisNote').textContent = tx(pub ? 'Anglers on Breakline see the day, fish, counts and this exact spot for a week. Your name, the boat, the captain and your note are never shown.' : "Only you see it on the chart. Breakline's scoring can learn from it too, and nobody else sees it."); }
+$('repForSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) repFor(b.dataset.v === 'other'); };
+$('repVisSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) repVis(b.dataset.v === 'all'); };
+function repPinDone() { REP.pin = false; TRIP.pinning = false; $('repPanel').classList.remove('pinning'); status(''); }
+$('repPick').onclick = () => { REP.pin = true; TRIP.pinning = true; $('repPanel').classList.add('pinning'); status(tx('Tap the chart where the fish were.')); };
+$('repHere').onclick = () => {
+  if (!navigator.geolocation) { repErr("Couldn't get your location. Tap the chart instead."); return; }
+  const b = $('repHere'); b.disabled = true;
+  navigator.geolocation.getCurrentPosition((p) => { b.disabled = false; repErr(''); repAt([+p.coords.latitude.toFixed(5), +p.coords.longitude.toFixed(5)]); }, () => { b.disabled = false; repErr("Couldn't get your location. Tap the chart instead."); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+};
+$('repClose').onclick = () => { if (REP.pin) repPinDone(); $('repPanel').hidden = true; REP.ed = null; };
+// more caught than bites can't be: every fish caught was a bite
+$('repCaught').onchange = () => { if ((+$('repBites').value || 0) < (+$('repCaught').value || 0)) $('repBites').value = $('repCaught').value; };
+const repInt = (id) => Math.max(0, Math.min(500, Math.round(+$(id).value) || 0));
+$('repSave').onclick = async () => {
+  const day = $('repDay').value, sp = $('repSp').value, ll = REP.at0, today = localYmd(new Date()), caught = repInt('repCaught'), bites = Math.max(caught, repInt('repBites')), other = $('repForSeg').dataset.v === 'other';
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || day > today || day < '2000-01-01') { repErr('Pick the day, today or earlier.'); return; }
+  if (!ll) { repErr('Pick the spot: tap the chart or use your location.'); return; }
+  if (!sp) { repErr('Pick the fish.'); return; }
+  const old = REP.ed ? S.reps.find((x) => x.id === REP.ed) : null, same = old && old.day === day && old.lat === ll[0] && old.lon === ll[1];
+  const r = old || { id: newId(), uid: ACCT.user?.id }; if (!old) S.reps.push(r);
+  Object.assign(r, { day, species: sp, caught, bites, lat: +ll[0].toFixed(5), lon: +ll[1].toFixed(5), shared: $('repVisSeg').dataset.v === 'all', other, who: other ? $('repWho').value.trim().slice(0, 60) || null : null,
+    note: $('repNote').value.trim().slice(0, 500) || null, c: same ? old.c : null, u: Date.now(), d: 1 });
+  repKeep(); $('repPanel').hidden = true; REP.ed = null;
+  if (day >= repSince()) repShow(true); else repDraw();
+  repSay(r.shared ? 'Report added. Everyone can see it, without a name.' : 'Report added. Only you can see it.');
+  if (!same) try { const [c] = await tripConditions([[r.lat, r.lon]]), cd = day === today ? c : c?.fm != null ? { fm: c.fm } : null, x = S.reps.find((y) => y.id === r.id); if (x && cd && Object.keys(cd).length) { x.c = cd; x.u = Date.now(); x.d = 1; repKeep(); } } catch (e) { /* saved without the water */ }
+  if (!(await repSync())) repSay(netOff() || ACCT.held ? 'Saved on this phone. It will send when you have signal.' : 'Saved on this phone. Sending it failed, so it will try again.');
+};
+function repShow(on) { S.ov.reps = on; if (!S.weedOnly) store.set('ov', S.ov); document.querySelectorAll('[data-ov="reps"]').forEach((x) => { x.checked = on; }); repDraw(); if (on) repWeek(); }
+function repList() {
+  const all = repMine().sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.u - a.u)).slice(0, 30);
+  $('repListH').hidden = !all.length;
+  $('repList').innerHTML = all.map((r) => `<li><button type="button" class="ghost" data-id="${r.id}"><b>${esc(repSp(r.species))}</b> · ${esc(repNums(r))}<small>${esc(repDay(r.day))} · ${esc(tx(r.shared ? 'Everyone' : 'Only me'))}${r.who ? ` · ${esc(r.who)}` : ''}${r.d ? ` · ${esc(tx('not sent yet'))}` : ''}</small></button><button type="button" class="ghost rep-del" data-del="${r.id}">${esc(tx('Delete'))}</button></li>`).join('');
+}
+$('repList').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.del) { if (repArm(b)) repDelete(b.dataset.del); } else repOpen({ edit: b.dataset.id }); };
+document.querySelectorAll('.rep-open').forEach((b) => { b.onclick = () => { $('tripPanel').hidden = true; repOpen(); }; });
+// ---------- account sync: last change wins. True once everything here is on the account ----------
+async function repSync() {
+  const sb = ACCT.sb, uid = ACCT.user?.id; if (!sb || !uid || ACCT.held) return false;
+  if (REP.busy) { REP.again = true; return true; }
+  REP.busy = true; let ok = true;
+  try {
+    for (const r of S.reps) if (!r.uid) r.uid = uid;
+    const up = S.reps.filter((r) => r.d && r.uid === uid).map((r) => ({ ...r }));
+    if (up.length) {
+      const { error } = await sb.from('fish_reports').upsert(up.map((r) => ({ id: r.id, user_id: uid, day: r.day, species: r.species, caught: r.caught, bites: r.bites, lat: r.lat, lon: r.lon, shared: !!r.shared, other: !!r.other, who: r.who || null, note: r.note || null,
+        conditions: r.c || null, updated_at: new Date(r.u).toISOString(), deleted_at: r.deleted ? new Date(r.u).toISOString() : null })));
+      if (error) throw error;
+      for (const s of up) { const l = S.reps.find((x) => x.id === s.id); if (l && l.u === s.u) delete l.d; }
+    }
+    const { data, error } = await sb.from('fish_reports').select('id,day,species,caught,bites,lat,lon,shared,other,who,note,conditions,updated_at,deleted_at').order('day', { ascending: false }).limit(1000);
+    if (error) throw error;
+    const have = new Map(S.reps.map((r) => [r.id, r]));
+    for (const r of data) {
+      const l = have.get(r.id), u = Date.parse(r.updated_at); if (l && (l.d || (l.u || 0) >= u)) continue;
+      const n = { id: r.id, uid, day: r.day, species: r.species, caught: r.caught, bites: r.bites, lat: r.lat, lon: r.lon, shared: r.shared, other: r.other, who: r.who, note: r.note, c: r.conditions, u, deleted: !!r.deleted_at };
+      if (l) Object.assign(l, n); else S.reps.push(n);
+    }
+    S.reps = S.reps.filter((r) => !(r.deleted && !r.d)); repKeep(); repDraw(); if (!$('repPanel').hidden) repList();
+  } catch (e) { ok = false; console.warn('report sync', e); }
+  REP.busy = false; if (REP.again) { REP.again = false; return repSync(); }
+  return ok;
+}
+// everyone's shared reports from the past week: the saved copy draws at once, a fresh one replaces it (at most every 10 minutes)
+async function repWeek(force) {
+  if (!S.ov.reps || !ACCT.sb || !ACCT.user || ACCT.held || (!force && Date.now() - REP.at < 6e5)) return;
+  REP.at = Date.now();
+  try { const { data, error } = await ACCT.sb.rpc('reports_week'); if (error) throw error; REP.week = data || []; store.set('repWeek', REP.week); repDraw(); }
+  catch (e) { REP.at = Date.now() - 54e4; console.warn('reports', e); }   // try again in a minute at the soonest
+}
+ACCT_HOOK.reps = () => { repSync(); repWeek(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') repWeek(); });
+setInterval(() => { if (document.visibilityState === 'visible') repWeek(); }, 6e5);
+setTimeout(() => { repDraw(); ACCT_HOOK.reps(); }, 0);   // once the rest of the file has loaded
 
 // ---------- v318 Logbook: every day on the water, tracked or not, to bring back on the chart ----------
 // A tracked day is its trip; bites added after the fact with no trip are grouped by the day they were logged for.
