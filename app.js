@@ -12013,6 +12013,15 @@ function tripUi() {
       ${mine.filter((c) => c.ev === i).map((c) => `<div class="tc-row">${catchTxt(c)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('')}
       ${catchForm(e, i)}</li>`).join('') || '<li><small>No stops or hard turns found. Add your catches on the map below.</small></li>';
     $('tripOther').innerHTML = mine.filter((c) => c.ev == null).map((c) => `<div class="tc-row">${catchTxt(c)} · ${posTxt(c.lat, c.lon)} <button class="x tc-del" data-id="${c.id}" title="Remove">&times;</button></div>`).join('');
+    // v467 (Tyler: "how can we remove the bias of where boats usually go"): one tap says whether nothing bit or every bite is logged, so a
+    // slow day counts as water that was fished with no luck. Saved on the trip (effort) with the fish they were after.
+    const ef = rv.effort || {}, lg = mine.length ? (ef.log === 'none' ? null : ef.log) : ef.log === 'all' ? null : ef.log;
+    if (rv.effort && lg !== ef.log) rv.effort = { ...ef, log: lg };
+    const sps = [...new Set([ef.target || S.species, ...biteOrder(...(rv.pts.length ? [rv.pts[rv.pts.length >> 1][1], rv.pts[rv.pts.length >> 1][2]] : [map.getCenter().lat, map.getCenter().lng]))])];
+    $('tripEffort').innerHTML = `<b>${mine.length ? 'Did you log every bite?' : 'How was the bite?'}</b>
+      <div class="chips">${(mine.length ? [['all', 'Yes, every one'], ['some', 'No, not all of them']] : [['none', 'No bites all day'], ['some', "Had bites I didn't log"]]).map(([k, t]) => `<button type="button" class="chip${lg === k ? ' on' : ''}" data-log="${k}" aria-pressed="${lg === k}">${t}</button>`).join('')}</div>
+      <label>Mostly fishing for <select id="tripTarget">${sps.map((k) => `<option value="${esc(k)}">${esc(spLabel(k))}</option>`).join('')}</select></label>
+      <small>Slow days help too: they show where fish weren't.</small>`;
     // v404 (Tyler: "the save changes button needs to be more clear"): it says what state the day is in, and what isn't saved
     const sv = $('tripSave'), clean = rv.saved && !rv.dirty;
     sv.textContent = clean ? '✓ Saved' : rv.saved ? 'Save changes' : 'Save my day'; sv.classList.toggle('done', clean); sv.disabled = clean;
@@ -12093,7 +12102,7 @@ async function tripSaveDay() {
   store.set('trips', S.trips); store.set('catches', S.catches);
   const again = rv.saved; TRIP.review = null; tripUi(); tripDraw(); tripSync();
   if (!again) setTimeout(() => dwOffer(S.trips.find((x) => x.id === copy.id)), 1200);   // v451: your day, wrapped
-  status(again ? 'Changes saved.' : 'Day saved. Your catches now help pick where to fish.'); setTimeout(() => { if (/^(Changes saved|Day saved)/.test($('status').textContent)) status(''); }, 5000);
+  status(again ? 'Changes saved.' : S.catches.some((c) => c.trip_id === copy.id && !c.deleted) ? 'Day saved. Your catches now help pick where to fish.' : 'Day saved.'); setTimeout(() => { if (/^(Changes saved|Day saved)/.test($('status').textContent)) status(''); }, 5000);
   if (S.prod === 'fish') buildFish(), chart.draw();
 }
 // account sync: last change wins, like spots
@@ -12102,7 +12111,7 @@ async function tripSync() {
   try {
     const sent = store.get('tripSent', 0);
     const trips = S.trips.filter((t) => (t.u || 0) > sent).map((t) => ({ id: t.id, user_id: uid, started_at: new Date(t.start).toISOString(), ended_at: t.end ? new Date(t.end).toISOString() : null,
-      nm: t.nm, track: t.pts.map((p) => [Math.round(p[0] / 1000), p[1], p[2], p[3]]), events: t.events, updated_at: new Date(t.u).toISOString() }));
+      nm: t.nm, track: t.pts.map((p) => [Math.round(p[0] / 1000), p[1], p[2], p[3]]), events: t.events, effort: t.effort || null, updated_at: new Date(t.u).toISOString() }));
     if (trips.length) { const { error } = await sb.from('trips').upsert(trips); if (error) throw error; }
     const cs = S.catches.filter((c) => (c.u || 0) > sent).map((c) => ({ id: c.id, user_id: uid, trip_id: c.trip_id && S.trips.some((t) => t.id === c.trip_id) ? c.trip_id : null, species: c.species, n: c.n,
       lat: c.lat, lon: c.lon, caught_at: c.t, why: c.why || [], conditions: c.c || null, note: c.note || null, deleted_at: c.deleted ? new Date(c.u).toISOString() : null, updated_at: new Date(c.u).toISOString() }));
@@ -12117,12 +12126,12 @@ async function tripSync() {
       const c = { id: r.id, trip_id: r.trip_id, species: r.species, n: r.n, lat: r.lat, lon: r.lon, t: r.caught_at, why: r.why || [], c: r.conditions, note: r.note, deleted: !!r.deleted_at, u: ru, ev: l?.ev };
       if (l) Object.assign(l, c); else S.catches.push(c);
     }
-    const { data: rt, error: e4 } = await sb.from('trips').select('id,started_at,ended_at,nm,track,events,updated_at');
+    const { data: rt, error: e4 } = await sb.from('trips').select('id,started_at,ended_at,nm,track,events,effort,updated_at');
     if (e4) throw e4;
     for (const r of rt) {
       const l = S.trips.find((t) => t.id === r.id), ru = Date.parse(r.updated_at);
       if (l && (l.u || 0) >= ru) continue;
-      const t = { id: r.id, start: Date.parse(r.started_at), end: r.ended_at ? Date.parse(r.ended_at) : null, nm: r.nm, pts: (r.track || []).map((p) => [p[0] * 1000, p[1], p[2], p[3]]), events: r.events || [], u: ru };
+      const t = { id: r.id, start: Date.parse(r.started_at), end: r.ended_at ? Date.parse(r.ended_at) : null, nm: r.nm, pts: (r.track || []).map((p) => [p[0] * 1000, p[1], p[2], p[3]]), events: r.events || [], effort: r.effort || undefined, u: ru };
       if (l) Object.assign(l, t); else S.trips.push(t);
     }
     S.trips.sort((a, b) => a.start - b.start);
@@ -12193,6 +12202,9 @@ $('tripEvents').addEventListener('click', (ev) => {
 $('tripEvents').addEventListener('input', (ev) => { if (!ev.target.classList.contains('tc-note')) return; const li = ev.target.closest('li[data-i]'); TRIP.review.events[+li.dataset.i].note = ev.target.value.slice(0, 300); tripDirty(true); });
 // v404: an edit to a saved day marks it changed (quiet: typing a note only updates the note line, not the whole list)
 function tripDirty(quiet) { const rv = TRIP.review; if (!rv || rv.dirty) return; rv.dirty = true; if (quiet && rv.saved) { const sv = $('tripSave'); sv.textContent = 'Save changes'; sv.classList.remove('done'); sv.disabled = false; $('tripDirty').hidden = false; $('tripDirty').textContent = "You've made changes to this day. Tap Save changes to keep them."; } else tripUi(); }
+$('tripEffort').addEventListener('click', (ev) => { const b = ev.target.closest('[data-log]'), rv = TRIP.review; if (!b || !rv) return;   // v467
+  rv.effort = { target: $('tripTarget').value, log: rv.effort?.log === b.dataset.log ? null : b.dataset.log }; rv.dirty = true; tripUi(); });
+$('tripEffort').addEventListener('change', (ev) => { const rv = TRIP.review; if (ev.target.id !== 'tripTarget' || !rv) return; rv.effort = { log: null, ...rv.effort, target: ev.target.value }; rv.dirty = true; tripUi(); });
 $('tripOther').addEventListener('click', (ev) => { if (ev.target.classList.contains('tc-del')) tripDelCatch(ev.target.dataset.id); });
 function tripDelCatch(id) { const c = S.catches.find((x) => x.id === id); if (!c) return; c.deleted = true; c.u = Date.now(); store.set('catches', S.catches); if (TRIP.review) TRIP.review.dirty = true; tripUi(); tripDraw(); tripSync(); }
 // "Add a catch on the map": the next tap on the chart drops it there

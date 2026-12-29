@@ -183,6 +183,8 @@ create index if not exists catches_user_species on public.catches (user_id, spec
 alter table public.trips enable row level security;
 alter table public.catches enable row level security;
 drop policy if exists "own trips" on public.trips;
+-- v467: what the captain said about the day: {log: none | all | some, target: species}. none = fished with no bites
+alter table public.trips add column if not exists effort jsonb;
 create policy "own trips" on public.trips for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 drop policy if exists "own catches" on public.catches;
 create policy "own catches" on public.catches for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());

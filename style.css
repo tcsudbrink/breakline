@@ -319,6 +319,7 @@ button.ghost { background: transparent !important; }
 .trip-events li { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 4px; }
 .trip-events small { color: var(--muted); }
 .trip-events .why { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+.trip-effort { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line, rgba(255,255,255,.16)); border-radius: 8px; } .trip-effort .chips { margin: 6px 0; } .trip-effort .chip { padding: 7px 12px !important; font-size: 0.875rem !important; } .trip-effort label { display: block; margin: 6px 0; font-size: 0.8125rem; } .trip-effort small { color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { padding: 3px 8px !important; border-radius: 12px !important; font-size: 0.75rem !important; }
 .chip.on { background: var(--accent) !important; color: #04121d !important; border-color: var(--accent) !important; font-weight: 700; }
