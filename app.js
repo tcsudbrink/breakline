@@ -4891,7 +4891,9 @@ function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } f
 // green water rather than the 40-40"): retrained with no distance from port, the comparison water weighted to the same spread of
 // distances the boats ran (so where the fleet goes teaches nothing), chlorophyll on a log scale (so very green water keeps losing
 // instead of capping out), and scored out to 70 nm so the far marks (40-40 is ~59 nm) count. Tested on whole weeks held out: 0.78.
-const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.7636, R: 70,
+// v474 (Tyler: "find the furthest report from Los Suenos or Quepos and update the historical reports to look at up to that kind of
+// distance"): the furthest report on file is 66-73 nm out (Dec 29 2026, 34/54), so 75 nm.
+const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.7636, R: 75,
   ports: [[9.645, -84.67], [9.42, -84.17]],
   v: [['temp', 84.9629, 1.3543, 0.0579],
     ['breakF', 0.1106, 0.0597, -0.0419],
@@ -4943,12 +4945,12 @@ function rptSteps(k, F, lg, idx, score, mean, edges) {
       : `${g.val ? `${g.val}. ` : ''}${tx(RPT_WHY[g.top.key][g.top.hi ? 2 : 3])} ${tx(Math.abs(g.sum) < 0.05 ? 'It barely counts in the reports.' : g.sum > 0 ? 'The catch reports lean this way.' : 'The catch reports lean the other way.')}`;
   }
   steps[steps.length - 1][1] = score;
-  txt.end = tx("Better than {s}% of the offshore water within 70 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.", { s: Math.min(99, score) });
+  txt.end = tx("Better than {s}% of the offshore water within 75 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.", { s: Math.min(99, score) });
   return { ins: true, rpt: true, steps, txt, few: few.map((g) => g.st), oxAs: 'up', edges };
 }
 const rptPortNm = (la, lo) => Math.min(...RPT.ports.map(([a, b]) => Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(la * Math.PI / 180))));
 // shown for sailfish with Los Sueños or Quepos as home, or with the chart over that water
-const rptHere = () => S.species === 'sailP' && !S.mix && (/^(Los Sueños|Quepos)/.test(S.home || '') || (() => { const c = map.getCenter(); return rptPortNm(c.lat, c.lng) < 70; })());
+const rptHere = () => S.species === 'sailP' && !S.mix && (/^(Los Sueños|Quepos)/.test(S.home || '') || (() => { const c = map.getCenter(); return rptPortNm(c.lat, c.lng) < RPT.R; })());
 const rptOn = () => RPT.on && S.prod === 'fish' && rptHere();
 function rptSet(on) {   // the checkbox in Fish & filters and the button in the spot bar
   RPT.on = !!on; store.set('rptModel', RPT.on); map.closePopup(); MIX.key = ALT.key = MEAT.key = ''; PN.i = 0;
@@ -4998,10 +5000,34 @@ function reportsFish(o) {
     const words = parts.map(([key]) => (F[key][k] > RPT.v.find((t) => t[0] === key)[1] ? RPT.up[key] : RPT.dn[key]));
     const fm = Math.round(Math.expm1(F.depth[k]));
     spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true, d: rptSteps(k, F, lg, idx, v[k], mean, edges),
-      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 70 nm of Los Sueños and Quepos'] });
+      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 75 nm of Los Sueños and Quepos'] });
   }
   const out = { ...o, fishGrid: { ...g, v }, fishSpots: spots };
   RPT.cache.set(o, out); return out;
+}
+// v474: zoomed in close, the chart only holds the temps and depths around the screen, and the model called the best spot of that
+// patch 100 and lost the far ones. It always ranks all the water out to RPT.R: the last full ranking of the same water, or (opened
+// zoomed in) the wide chart fetched once from Breakline's own tiles. The nearby ranking shows until that lands.
+const RPT_BOX = { s: 8.1, n: 11, w: -86, e: -82.8 };
+const rptKey = () => [S.date, S.hour, S.fc, S.src.sst, S.curSrc].join('|');
+const rptFull = (g) => { const la = [g.lat0, g.lat0 + (g.ny - 1) * g.dlat], lo = [g.lon0, g.lon0 + (g.nx - 1) * g.dlon]; return Math.min(...la) <= 8.2 && Math.max(...la) >= 10.6 && Math.min(...lo) <= -85.9 && Math.max(...lo) >= -83; };
+function rptAll(o) {
+  if (rptFull(o.fishGrid)) { const r = reportsFish(o); RPT.all = { key: rptKey(), t: Date.now(), r }; return r; }
+  if (RPT.all && RPT.all.key === rptKey() && Date.now() - RPT.all.t < 30 * 60e3) return RPT.all.r;
+  if (!S.fc && !FWIN.busy) rptWide(); return reportsFish(o);
+}
+async function rptWide() {
+  const key = rptKey(); if (RPT.busy === key || (RPT.failed?.key === key && Date.now() - RPT.failed.t < 60e3)) return; RPT.busy = key;
+  try {
+    const win = { ...RPT_BOX, stride: 1 }; await bathy2For(win);
+    const sst = await gtForProd('sst', { ...win, stride: 2 }), dep = bathyFromStatic(win);
+    if (!sst || !dep) throw new Error('no wide chart');
+    if (key !== rptKey() || !rptOn()) return;
+    const was = [S.data.sst, S.data.bathy]; let o;
+    try { S.data.sst = sst; S.data.bathy = dep; o = scoreFish('sailP', true); if (!o || !rptFull(o.fishGrid)) throw new Error('wide chart too small'); RPT.all = { key, t: Date.now(), r: reportsFish(o) }; }
+    finally { [S.data.sst, S.data.bathy] = was; }
+    buildFish(); renderRaster(); drawLegend(); chart.draw();
+  } catch (e) { RPT.failed = { key, t: Date.now() }; console.warn('reports model, wide chart', e); } finally { if (RPT.busy === key) RPT.busy = null; }
 }
 function buildFish() {
   // v389: new temps or a pan while on a projected window: work the windows out again and stay on it. v390: but not for the
@@ -5013,7 +5039,7 @@ function buildFish() {
   fishBox = FISH_BOX || map.getBounds();
   const o = scoreFish(S.species); if (!o) return;
   S.fishOff = offNow();
-  if (rptOn() && !S.fishOff) { putFish(reportsFish(o)); renderSpots(); return; }   // v459: the reports model, Los Sueños and Quepos only
+  if (rptOn() && !S.fishOff) { putFish(rptAll(o)); renderSpots(); return; }   // v459: the reports model, Los Sueños and Quepos only
   putFish(S.fishOff ? { ...o, fishSpots: [], fishGrid: { ...o.fishGrid, v: new Float32Array(o.fishGrid.v.length).fill(NaN) } } : o);
   if (mixOn()) (S.mix === 'set' ? comboFish : mixFish)(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
@@ -5080,6 +5106,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     const onChart = (la, lo) => la >= Math.min(g.lat0, la1) - 2 && la <= Math.max(g.lat0, la1) + 2 && lo >= Math.min(g.lon0, lo1) - 2 && lo <= Math.max(g.lon0, lo1) + 2;
     const hl = hp ? hp[2] + Math.round((VIEW_LNG - hp[2]) / 360) * 360 : 0;   // v191: the port on the view's side of the dateline
     if (hp && onChart(hp[1], hl)) { const dl = (S.maxRun || 60) / 60 + 0.1, dlo = dl / Math.cos(hp[1] * Math.PI / 180); bs = Math.min(bs, hp[1] - dl); bn = Math.max(bn, hp[1] + dl); bw = Math.min(bw, hl - dlo); be = Math.max(be, hl + dlo); }
+    if (spk === 'sailP' && rptOn()) for (const [a, b] of RPT.ports) { const q = RPT.R / 60 + 0.05, qo = q / Math.cos(a * Math.PI / 180); bs = Math.min(bs, a - q); bn = Math.max(bn, a + q); bw = Math.min(bw, b - qo); be = Math.max(be, b + qo); }   // v474: Historical Reports ranks all the water it covers, however far in the chart is zoomed
     const ix = (lo) => (lo - g.lon0) / g.dlon, jy = (la) => (la - g.lat0) / g.dlat;
     const i0 = Math.max(0, Math.floor(Math.min(ix(bw), ix(be)))), i1 = Math.min(g.nx - 1, Math.ceil(Math.max(ix(bw), ix(be))));
     const j0 = Math.max(0, Math.floor(Math.min(jy(bs), jy(bn)))), j1 = Math.min(g.ny - 1, Math.ceil(Math.max(jy(bs), jy(bn))));
