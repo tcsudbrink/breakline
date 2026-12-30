@@ -61,6 +61,9 @@ function sf(m) {
 }
 const pathTime = (m) => m / V + sf(m);
 
+// v473: the 7980 W number read a steady 1.3 us low against 13 reefs in Florida Sea Grant's 1983 atlas (St. Augustine to Pensacola, median; the path from
+// Malone to Grangeville is all land), so it is added here. Y and Z were already right.
+SE.W.cd += 1.3;
 for (const k of 'WXYZ') SE[k].ed = SE[k].cd + pathTime(dist(SE.M.lat, SE.M.lon, SE[k].lat, SE[k].lon));
 const CHAIN = { 9960: STATIONS, 7980: SE };
 function td(lat, lon, s, chain = '9960') {

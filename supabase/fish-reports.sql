@@ -1,7 +1,8 @@
 -- ---------- v469: fishing reports people add themselves (yours or someone else's) ----------
 -- shared = false: only the person who added it, and Breakline's scoring (service role), can read it.
 -- shared = true: other signed-in anglers see the day, fish, counts and position through reports_week(). Never who added it,
--- whose report it was (who) or the note: those columns don't leave the owner's own rows.
+-- whose report it was (who) or the note: those columns don't leave the owner's own rows. v473: plus boat, a name the person adding the
+-- report chose to show everyone (optional, blank by default).
 create table if not exists public.fish_reports (
   id uuid primary key,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
@@ -21,6 +22,7 @@ create table if not exists public.fish_reports (
   deleted_at timestamptz,
   check (bites >= caught)
 );
+alter table public.fish_reports add column if not exists boat text check (length(boat) <= 40);   -- v473: public, only kept on a shared report
 create index if not exists fish_reports_shared_day on public.fish_reports (day desc) where shared and deleted_at is null;
 create index if not exists fish_reports_user on public.fish_reports (user_id, day desc);
 alter table public.fish_reports enable row level security;
@@ -36,6 +38,7 @@ begin
   if tg_op = 'INSERT' and not exists (select 1 from public.fish_reports where id = new.id)
      and (select count(*) from public.fish_reports where user_id = new.user_id and created_at > now() - interval '1 day') >= 60
     then raise exception 'Too many reports today'; end if;
+  if not new.shared then new.boat := null; end if;
   if tg_op = 'INSERT' then new.created_at := now(); else new.created_at := old.created_at; end if;
   return new;
 end $$;
@@ -52,10 +55,11 @@ create table if not exists public.fish_report_flags (
 alter table public.fish_report_flags enable row level security;   -- no policies: only through the functions below
 revoke all on public.fish_report_flags from anon, authenticated;
 
-create or replace function public.reports_week()
-returns table (id uuid, day date, species text, caught integer, bites integer, lat double precision, lon double precision)
+drop function if exists public.reports_week();
+create function public.reports_week()
+returns table (id uuid, day date, species text, caught integer, bites integer, lat double precision, lon double precision, boat text)
 language sql stable security definer set search_path = public as $$
-  select r.id, r.day, r.species, r.caught, r.bites, r.lat, r.lon
+  select r.id, r.day, r.species, r.caught, r.bites, r.lat, r.lon, r.boat
   from public.fish_reports r
   where auth.uid() is not null and (public.my_access()->>'status') <> 'expired'
     and r.shared and r.deleted_at is null and r.user_id <> auth.uid() and r.day >= current_date - 8

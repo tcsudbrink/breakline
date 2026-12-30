@@ -628,7 +628,7 @@ const store = {
   set: (k, v) => { localStorage.setItem('breakline.' + k, JSON.stringify(v)); if (SYNC_KEYS.includes(k)) ACCT_HOOK.settings?.(); },
 };
 // Settings saved to the signed-in account (everything else stays on this device)
-const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdOff', 'species', 'maxRun', 'fishDepthBy', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish', 'spotIcons'];
+const SYNC_KEYS = ['home', 'grid', 'tdPair', 'tdAuto', 'tdOff', 'species', 'maxRun', 'fishDepthBy', 'fw', 'zoneHome', 'routes', 'boat', 'limits', 'notify', 'tz', 'inletCall', 'skipFish', 'spotIcons'];
 const ACCT_HOOK = {};
 const USE_HOOK = {};   // usage + health logging (bottom of this file) for the daily recap
 const S = {
@@ -641,7 +641,7 @@ const S = {
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, rigs: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
   species: store.get('species', 'yellowfin'), mix: store.get('mix', null) === 'one' ? null : store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90),
-  grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]),
+  grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]), tdAuto: store.get('tdAuto', !store.get('tdOff', [0, 0]).some((x) => +x)),   // v473: a calibrated plotter keeps its own pair
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
   wpts: store.get('wpts', []).map((w) => (w.id ? w : { ...w, id: newId(), u: Date.parse(w.t) || Date.now() })),
@@ -880,26 +880,41 @@ function seaDist(g, land, home, maxNm) {
 
 // Loran TDs with the user's calibration offsets
 // v277 (Tyler set Loran and still saw lat/lon off Fort Pierce): two chains. 9960 (Northeast) pairs are 'XY'; 7980 (Southeast:
-// Florida, the Gulf, Georgia, South Carolina) pairs are '7980WZ'. Where the chosen chain doesn't reach, the other chain's usual
-// pair is used (7980 W/Z on Florida's Atlantic side, W/X in the western Gulf; 9960 X/Y up north), without the offsets.
-const COVER = { 9960: (lat, lon) => lat > 28 && lat < 47 && lon > -82 && lon < -62, 7980: (lat, lon) => lat > 23.5 && lat < 33.6 && lon > -98 && lon < -76.5 };
+// Florida, the Gulf, Georgia, South Carolina) pairs are '7980WZ'. Where a chosen chain doesn't reach, the area's own pair is used,
+// without the offsets.
+const COVER = { 9960: (lat, lon) => lat > 28 && lat < 47 && lon > -82 && lon < -62, 7980: (lat, lon) => lat > 23.5 && lat < 33.85 && lon > -98 && lon < -75 };
 const pairOf = (p) => (p.length === 6 ? { chain: p.slice(0, 4), a: p[4], b: p[5] } : { chain: '9960', a: p[0], b: p[1] });
-function pairAt(lat, lon) {
-  const p = pairOf(S.tdPair || 'XY'); if (COVER[p.chain](lat, lon)) return { ...p, mine: true };
-  if (p.chain === '9960' && COVER[7980](lat, lon)) return { chain: '7980', a: 'W', b: lon < -89 ? 'X' : 'Z', mine: false };
-  if (p.chain === '7980' && COVER[9960](lat, lon)) return { chain: '9960', a: 'X', b: 'Y', mine: false };
-  return null;
+// v473 (Tyler: "auto change it to the correct loran string for where the map is shown"): the pair each stretch of coast's own
+// published numbers use, and where its lines cross well. Sources: Florida Sea Grant's reef atlas (1983, TDs for every county), SC DNR's reef
+// list (45xxx / 59-61xxx), the New York / New Jersey wreck lists (26xxx / 43xxx, and 14xxx / 43xxx from Montauk east, 13xxx / 44xxx on
+// Stellwagen), dive lists for Broward and Dade (14xxx / 62xxx). West of the Mississippi is by line crossing only.
+function autoPair(lat, lon) {
+  if (COVER[7980](lat, lon) && (lat < 32.6 || lon < -77.2)) {
+    if (lon < -90.7) return '7980WX';                                                        // western Louisiana, Texas
+    if (lat >= 28.65 && lon > -82) return '7980YZ';                                          // Carolinas, Georgia, Jacksonville, Daytona
+    if (lat < 27.1 && lon > -80.9 && (lat >= 25.3 || lon > -79.95)) return '7980WZ';         // Palm Beach to Miami: too close to Jupiter for Y
+    return '7980WY';                                                                         // Canaveral to Stuart, the Keys, the Gulf
+  }
+  return COVER[9960](lat, lon) ? (lon > -72 && lat > 39 ? 'WY' : 'XY') : null;               // Montauk, Nantucket, Gulf of Maine : New York to Cape Fear
 }
-const pair = () => { const c = map.getCenter(), p = pairAt(c.lat, c.lng) || pairOf(S.tdPair || 'XY'); return [p.a, p.b, p.chain, p.mine !== false]; };
+function pairAt(lat, lon) {
+  const own = S.tdPair || 'XY', o = pairOf(own); if (!S.tdAuto && COVER[o.chain](lat, lon)) return { ...o, mine: true };
+  const k = autoPair(lat, lon); return k ? { ...pairOf(k), mine: k === own } : null;
+}
+const viewPair = () => { const c = map.getCenter(); return pairAt(c.lat, c.lng); };
+// a tap or the cursor reads in the same pair as the lines on the chart, even right where one area's pair gives way to the next
+const chartPair = (lat, lon) => (map.getBounds().contains([lat, lon]) && viewPair()) || pairAt(lat, lon);
+const pair = () => { const p = viewPair() || pairOf(S.tdPair || 'XY'); return [p.a, p.b, p.chain, p.mine !== false]; };
 function tds(lat, lon, P = pairAt(lat, lon)) {
   if (!P) P = pairOf(S.tdPair || 'XY'); const o = P.mine === false ? [0, 0] : S.tdOff;
   return [Loran.td(lat, lon, P.a, P.chain) + (+o[0] || 0), Loran.td(lat, lon, P.b, P.chain) + (+o[1] || 0)];
 }
-const fmtTd = (lat, lon) => { const [a, b] = tds(lat, lon); return `${a.toFixed(1)} / ${b.toFixed(1)}`; };
+const fmtTd = (lat, lon, P) => { const [a, b] = tds(lat, lon, P); return `${a.toFixed(1)} / ${b.toFixed(1)}`; };
 const inLoran = (lat, lon) => !!pairAt(lat, lon);
-const tdName = (lat, lon) => { const p = pairAt(lat, lon); return p ? `${p.chain} ${p.a}/${p.b}` : ''; };
+const tdName = (lat, lon, p = pairAt(lat, lon)) => (p ? `${p.chain} ${p.a}/${p.b}` : '');
+const tdKey = (lat, lon) => { const p = pairAt(lat, lon); return p ? `${p.chain === '9960' ? '' : p.chain}${p.a}${p.b}` : S.tdPair; };
 // every position the app prints follows Settings > Grid: lat/lon, Loran TDs (where a chain reaches), or both
-const posTxt = (lat, lon) => { const td = inLoran(lat, lon); return S.grid === 'td' && td ? `TD ${fmtTd(lat, lon)}` : S.grid === 'both' && td ? `${fmtLL(lat, lon)} · TD ${fmtTd(lat, lon)}` : fmtLL(lat, lon); };
+const posTxt = (lat, lon, P) => { const td = inLoran(lat, lon); return S.grid === 'td' && td ? `TD ${fmtTd(lat, lon, P)}` : S.grid === 'both' && td ? `${fmtLL(lat, lon)} · TD ${fmtTd(lat, lon, P)}` : fmtLL(lat, lon); };
 
 // ---------- ERDDAP .asc ----------
 function parseAsc(text) {
@@ -2441,11 +2456,11 @@ function tag(ctx, txt, x, y, align, bg = 'rgba(8,17,27,.85)', fg = '#fff') {
 // Loran TD lines: hyperbolas computed for the current view, contoured, labeled in yellow/green
 let tdCache = { key: '' };
 function drawTdGrid(ctx, size, z) {
-  const b = map.getBounds().pad(0.1), key = `${b.toBBoxString()}|${S.tdPair}|${S.tdOff}`;
+  const b = map.getBounds().pad(0.1), key = `${b.toBBoxString()}|${S.tdAuto}|${S.tdPair}|${S.tdOff}`;
   if (tdCache.key !== key) {
     const nx = 90, ny = 70, g = { nx, ny, lat0: b.getSouth(), lon0: b.getWest(), dlat: (b.getNorth() - b.getSouth()) / (ny - 1), dlon: (b.getEast() - b.getWest()) / (nx - 1) };
     const A = new Float64Array(nx * ny), B = new Float64Array(nx * ny);
-    const cc = map.getCenter(), P = pairAt(cc.lat, cc.lng);   // v277: one chain and pair across the view, so the lines don't jump at a coverage edge
+    const P = viewPair();   // v277: one chain and pair across the view, so the lines don't jump at a coverage edge
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [a, c] = tds(g.lat0 + j * g.dlat, g.lon0 + i * g.dlon, P); A[j * nx + i] = a; B[j * nx + i] = c; }
     const pick = (arr) => {
       const span = d3.max(arr) - d3.min(arr), steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];   // v151: tenths, so zoomed far in (a view under 1 us across) still shows lines
@@ -8738,14 +8753,22 @@ gm.onchange = () => { S.grid = gm.value; store.set('grid', S.grid); showTdRow();
 $('depthUnit').value = DEPTH_UNIT;
 $('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); depBoxes(); fwToUi(); drawLegend(); drawWpts(); if (S.prod === 'fish' || S.prod === 'ana') { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } } map.closePopup(); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
 const tp = $('tdPair');
-for (const [k, l] of [['7980WZ', '7980 W & Z — Grangeville / Carolina Beach (14xxx / 61xxx): Florida'], ['7980WY', '7980 W & Y — Grangeville / Jupiter (14xxx / 43xxx)'], ['7980YZ', '7980 Y & Z — Jupiter / Carolina Beach (43xxx / 61xxx)'], ['7980WX', '7980 W & X — Grangeville / Raymondville: the Gulf'], ['7980XY', '7980 X & Y — Raymondville / Jupiter'], ['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
+for (const [k, l] of [['auto', 'Automatic: the pair for where the map is'], ['7980WZ', '7980 W & Z — Grangeville / Carolina Beach (14xxx / 62xxx): Palm Beach to Miami'], ['7980WY', '7980 W & Y — Grangeville / Jupiter (14xxx / 43xxx): Canaveral to Stuart, Keys, Gulf'], ['7980YZ', '7980 Y & Z — Jupiter / Carolina Beach (45xxx / 61xxx): Carolinas to Daytona'], ['7980WX', '7980 W & X — Grangeville / Raymondville: the Gulf'], ['7980XY', '7980 X & Y — Raymondville / Jupiter'], ['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
   ['WY', 'W & Y — Caribou / Carolina Beach (13xxx / 42xxx)'], ['YZ', 'Y & Z — Carolina Beach / Dana (42xxx / 59xxx)'], ['XZ', 'X & Z — Nantucket / Dana']]) {
   const o = document.createElement('option'); o.value = k; o.textContent = l; tp.appendChild(o);
 }
-tp.value = S.tdPair;
-tp.onchange = () => { S.tdPair = tp.value; store.set('tdPair', S.tdPair); chart.draw(); };
+tp.value = S.tdAuto ? 'auto' : S.tdPair;
+// v473: the pair in use here, under the picker and in the two Go to boxes
+function tdNow() {
+  const c = map.getCenter(), P = viewPair(), el = $('tdNow'), fam = P ? tds(c.lat, c.lng, P).map((x) => `${Math.floor(x / 1000)}xxx`) : null;
+  $('tdA').placeholder = fam ? fam[0] : 'TD 1'; $('tdB').placeholder = fam ? fam[1] : 'TD 2';
+  el.textContent = fam ? tx('Where the map is now: {p}', { p: `${P.chain} ${P.a} & ${P.b}, ${fam.join(' / ')}` }) : tx('No Loran numbers here. The chart shows lat/long.');
+}
+map.on('moveend', tdNow); setTimeout(tdNow);
+tp.onchange = () => { S.tdAuto = tp.value === 'auto'; store.set('tdAuto', S.tdAuto); if (!S.tdAuto) { S.tdPair = tp.value; store.set('tdPair', S.tdPair); } tdNow(); chart.draw(); };
 $('tdOffA').value = S.tdOff[0] || ''; $('tdOffB').value = S.tdOff[1] || '';
-const offChange = () => { S.tdOff = [+$('tdOffA').value || 0, +$('tdOffB').value || 0]; store.set('tdOff', S.tdOff); chart.draw(); };
+const offChange = () => { if (S.tdAuto && !ACCT.applying) { const c = map.getCenter(); if (inLoran(c.lat, c.lng)) { S.tdPair = tdKey(c.lat, c.lng); store.set('tdPair', S.tdPair); } }   // v473: on Automatic, offsets belong to the pair they were read in
+  S.tdOff = [+$('tdOffA').value || 0, +$('tdOffB').value || 0]; store.set('tdOff', S.tdOff); chart.draw(); };
 $('tdOffA').onchange = offChange; $('tdOffB').onchange = offChange;
 let tdMarker = null;
 $('tdGo').onclick = () => {
@@ -9205,7 +9228,7 @@ function readings(lat, lon) {
     const kind = w[2] === 'W' ? 'Wreck' : w[2] === 'F' ? 'Fish haven' : 'Obstruction';
     r.push([kind, `${w[5] ? `${w[5]} · ` : ''}${w[3] || ''}${w[4] != null ? ` · ${Math.round(w[4] * 3.28084)} ft over` : ''} · ${d.toFixed(2)} nm`, INFO.wreck(kind)]);
   }
-  if (inLoran(lat, lon)) r.push([`Loran ${tdName(lat, lon)}`, fmtTd(lat, lon), INFO.loran]);
+  if (inLoran(lat, lon)) { const P = chartPair(lat, lon); r.push([`Loran ${tdName(lat, lon, P)}`, fmtTd(lat, lon, P), INFO.loran]); }
   const home = PORTS.find((x) => x[0] === S.home);
   if (ME.pos) { const [d, b] = rangeBearing(ME.pos, [lat, lon]); r.push(['From you', `${d.toFixed(1)} nm @ ${Math.round(b)}°T`]); }
   if (home) { const [d, b] = rangeBearing([home[1], home[2]], [lat, lon]); r.push([`From ${home[0]}`, `${d.toFixed(1)} nm @ ${Math.round(b)}°T`]); }
@@ -9215,11 +9238,11 @@ function readings(lat, lon) {
 map.on('mousemove', (e) => {
   const { lat, lng } = e.latlng, p = PRODUCTS[S.prod], g = PG();
   const v0 = S.prod === 'bottom' ? NaN : sample(g, lat, lng), dayV = v0 !== v0 && S.prod === 'goes' && g?.day ? sample(g.day, lat, lng) : NaN, val = v0 === v0 ? v0 : dayV, z = depthAt(lat, lng), home = PORTS.find((x) => x[0] === S.home);
-  const pos = S.grid === 'td' && inLoran(lat, lng) ? fmtTd(lat, lng) : fmtLL(lat, lng);
+  const pos = S.grid === 'td' && inLoran(lat, lng) ? fmtTd(lat, lng, chartPair(lat, lng)) : fmtLL(lat, lng);
   const parts = [`<span class="v">${pos}</span>`];
   if (val === val) parts.push(`<span class="v">${p.fmt(val)}</span>${dayV === dayV ? ` ${tx('daily Temp')}` : ''}`);
   if (z === z && z < 0) parts.push(depthTxt(z));
-  if (S.grid === 'both' && inLoran(lat, lng)) parts.push(`TD ${fmtTd(lat, lng)}`);
+  if (S.grid === 'both' && inLoran(lat, lng)) parts.push(`TD ${fmtTd(lat, lng, chartPair(lat, lng))}`);
   if (home) { const [d, b] = rangeBearing([home[1], home[2]], [lat, lng]); parts.push(`${d.toFixed(1)} nm @ ${Math.round(b)}°T`); }
   $('readout').innerHTML = parts.join('<span class="m">·</span>');
 });
@@ -9422,7 +9445,7 @@ function openReading(latlng, title, pick, spot) {
   // Build the popup as a DOM element (not an HTML string): Leaflet re-renders string content when it pans
   // the map to fit the popup, which would drop these button handlers.
   const el = document.createElement('div'); el.className = 'pp';
-  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng)}</div>${spot ? spotInfo(spot) : ''}<button class="ppBite">Add a bite or catch here</button><button class="ppRep">Add a report here</button>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
+  el.innerHTML = `<div class="coord">${title ? `${title}<br>` : ''}${posTxt(lat, lng, chartPair(lat, lng))}</div>${spot ? spotInfo(spot) : ''}<button class="ppBite">Add a bite or catch here</button><button class="ppRep">Add a report here</button>${pick ? `<div class="pp-why">${pick.html}</div>` : ''}<table></table>
     <div class="save"><input class="ppName" placeholder="${esc(`Spot ${S.wpts.length + 1}`)}" value="${esc(spot ? spot.name : pick ? pick.name : rg ? rigName(rg) : '')}" maxlength="80" enterkeyhint="done"><button class="ppSave">${spot ? 'Rename' : pick ? 'Save as spot' : 'Save'}</button></div>${spot ? `<div class="pp-btns"><button class="ppIcon" aria-expanded="false">Change icon</button><button class="ppDel">Delete spot</button></div><div class="ppIcons" hidden>${Object.entries(SPOT_ICON).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === iconOf(spot) ? 'on' : ''}">${spotSvg(k)}<span>${v[0]}</span></button>`).join('')}</div>` : ''}
     <div class="pp-btns"><button class="ppGo" title="Steer here with your GPS">Go to</button><button class="ppbt">Best times here</button><button class="ppwx">Weather forecast</button></div><button class="ppShare" title="Send this spot to someone">Share this spot</button><div class="ppShOut" hidden></div><button class="ppDrift">Drift or troll line from here</button><button class="pp3d">See the bottom in 3-D</button><button class="ppMatch">Find this water again</button><div class="ppBtOut"></div><div class="ppWxOut"></div><div class="ppDrOut"></div>`;
   // v210 (Tyler: "More readings isn't very clear here"): on a phone the readings were cut off mid-row under the write-up.
@@ -9582,7 +9605,7 @@ function openReading(latlng, title, pick, spot) {
     const name = (el.querySelector('.ppName').value || '').trim() || `Spot ${S.wpts.length + 1}`;
     const sst = sample(S.data.sst, lat, lng), z = sample(S.data.bathy, lat, lng), [ta, tb] = tds(lat, lng);
     S.wpts.push({ id: newId(), u: Date.now(), name, lat: +lat.toFixed(5), lon: +lng.toFixed(5), t: new Date().toISOString(),
-      sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${S.tdPair}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: pick?.note ? String(pick.note).slice(0, 500) : undefined });   // v456: a shared spot's popup has no note, and Save as spot threw
+      sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${tdKey(lat, lng)}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: pick?.note ? String(pick.note).slice(0, 500) : undefined });   // v456: a shared spot's popup has no note, and Save as spot threw
     saveWpts(); map.closePopup(pop);
     if (pick) status(`Saved "${name}" to your spots.`);
   };
@@ -10366,7 +10389,9 @@ function applySettings(st) {
   try {
     const fire = (el, ev = 'change') => el.dispatchEvent(new Event(ev));
     if (st.grid && st.grid !== S.grid) { gm.value = st.grid; fire(gm); }
-    if (st.tdPair && st.tdPair !== S.tdPair) { tp.value = st.tdPair; fire(tp); }
+    { const auto = typeof st.tdAuto === 'boolean' ? st.tdAuto : !(Array.isArray(st.tdOff) && st.tdOff.some((x) => +x));   // v473
+      if (st.tdPair && st.tdPair !== S.tdPair) { S.tdPair = st.tdPair; store.set('tdPair', S.tdPair); }
+      const v = auto ? 'auto' : S.tdPair; if (tp.value !== v || auto !== S.tdAuto) { tp.value = v; fire(tp); } }
     if (Array.isArray(st.tdOff)) { $('tdOffA').value = st.tdOff[0] || ''; $('tdOffB').value = st.tdOff[1] || ''; fire($('tdOffA')); }
     if (st.home && st.home !== S.home && PORTS.some((x) => x[0] === st.home)) { hp.value = st.home; fire(hp); }
     if (st.maxRun && st.maxRun !== S.maxRun) { $('maxRun').value = st.maxRun; fire($('maxRun'), 'input'); fire($('maxRun')); }
@@ -12354,7 +12379,8 @@ ACCT_HOOK.trips = tripSync;
 // it can be private / the algorithm and you only see it and a capability in filters to add reports from the past week to the chart
 // (the reports do not have the boat name / captain name) but someone could add the report for someone else") ----------
 // Yours are kept on the phone and in fish_reports (your rows only). Everyone else's shared ones come from reports_week(), which gives
-// the day, fish, counts and position and nothing else: no name, no note, no account. supabase/fish-reports.sql
+// the day, fish, counts, position and, since v473, the boat name if the person adding it typed one for everyone to see (its own column,
+// `boat`; `who` stays private): no note, no account. supabase/fish-reports.sql
 const REP = { layer: L.layerGroup().addTo(map), week: store.get('repWeek', []), at: 0, ed: null, busy: false, again: false };
 S.reps = store.get('reps', []);
 const repMine = () => S.reps.filter((r) => !r.deleted && (!r.uid || r.uid === ACCT.user?.id));
@@ -12375,7 +12401,7 @@ function repDraw() {
 }
 function repPop(r) {
   const d = document.createElement('div'); d.className = 'rep-pop';
-  d.innerHTML = `<b>${esc(repSp(r.species))}</b><br>${esc(repNums(r))}<br><small>${esc(repDay(r.day))} · ${posTxt(r.lat, r.lon)}</small><br><small>${esc(tx(r.theirs ? 'Reported by an angler' : r.shared ? 'Your report. Everyone sees it, without a name.' : 'Your report. Only you see it.'))}</small>
+  d.innerHTML = `<b>${esc(repSp(r.species))}</b><br>${esc(repNums(r))}${r.boat ? `<br>${esc(tx('Boat: {b}', { b: r.boat }))}` : ''}<br><small>${esc(repDay(r.day))} · ${posTxt(r.lat, r.lon)}</small><br><small>${esc(tx(r.theirs ? 'Reported by an angler' : !r.shared ? 'Your report. Only you see it.' : r.boat ? 'Your report. Everyone sees it, with the boat name.' : 'Your report. Everyone sees it, without a name.'))}</small>
     ${!r.theirs && (r.who || r.note) ? `<p class="rep-note">${esc([r.who, r.note].filter(Boolean).join(': '))}</p>` : ''}
     <div class="row">${r.theirs ? `<button type="button" data-r="bad">${esc(tx('This looks wrong'))}</button>` : `<button type="button" data-r="edit">${esc(tx('Edit'))}</button><button type="button" data-r="del">${esc(tx('Delete'))}</button>`}</div>`;
   d.onclick = async (e) => {
@@ -12400,7 +12426,7 @@ function repOpen(o = {}) {
   $('repTitle').textContent = tx(r ? 'Edit report' : 'Add a report');
   $('repDay').max = today; $('repDay').value = r ? r.day : today;
   $('repCaught').value = r ? r.caught : 0; $('repBites').value = r ? r.bites : 0;
-  $('repWho').value = r?.who || ''; $('repNote').value = r?.note || '';
+  $('repWho').value = r?.who || ''; $('repBoat').value = r?.boat || ''; $('repNote').value = r?.note || '';
   repFor(!!r?.other); repVis(r ? !!r.shared : false); repErr('');
   repAt(r ? [r.lat, r.lon] : o.at || null, r?.species);
   $('repSave').textContent = tx(r ? 'Save changes' : 'Add report');
@@ -12417,7 +12443,7 @@ function repAt(ll, sp) {
 }
 function repSeg(id, v) { $(id).querySelectorAll('button').forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); $(id).dataset.v = v; }
 function repFor(other) { repSeg('repForSeg', other ? 'other' : 'me'); $('repWhoRow').hidden = !other; }
-function repVis(pub) { repSeg('repVisSeg', pub ? 'all' : 'me'); $('repVisNote').textContent = tx(pub ? 'Anglers on Breakline see the day, fish, counts and this exact spot for a week. Your name, the boat, the captain and your note are never shown.' : "Only you see it on the chart. Breakline's scoring can learn from it too, and nobody else sees it."); }
+function repVis(pub) { repSeg('repVisSeg', pub ? 'all' : 'me'); $('repBoatRow').hidden = !pub; $('repVisNote').textContent = tx(pub ? 'Anglers on Breakline see the day, fish, counts and this exact spot for a week, plus the boat name if you add one. Your name and your note are never shown.' : "Only you see it on the chart. Breakline's scoring can learn from it too, and nobody else sees it."); }
 $('repForSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) repFor(b.dataset.v === 'other'); };
 $('repVisSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) repVis(b.dataset.v === 'all'); };
 function repPinDone() { REP.pin = false; TRIP.pinning = false; $('repPanel').classList.remove('pinning'); status(''); }
@@ -12439,10 +12465,11 @@ $('repSave').onclick = async () => {
   const old = REP.ed ? S.reps.find((x) => x.id === REP.ed) : null, same = old && old.day === day && old.lat === ll[0] && old.lon === ll[1];
   const r = old || { id: newId(), uid: ACCT.user?.id }; if (!old) S.reps.push(r);
   Object.assign(r, { day, species: sp, caught, bites, lat: +ll[0].toFixed(5), lon: +ll[1].toFixed(5), shared: $('repVisSeg').dataset.v === 'all', other, who: other ? $('repWho').value.trim().slice(0, 60) || null : null,
+    boat: ($('repVisSeg').dataset.v === 'all' && $('repBoat').value.replace(/\s+/g, ' ').trim().slice(0, 40)) || null,
     note: $('repNote').value.trim().slice(0, 500) || null, c: same ? old.c : null, u: Date.now(), d: 1 });
   repKeep(); $('repPanel').hidden = true; REP.ed = null;
   if (day >= repSince()) repShow(true); else repDraw();
-  repSay(r.shared ? 'Report added. Everyone can see it, without a name.' : 'Report added. Only you can see it.');
+  repSay(r.shared ? (r.boat ? 'Report added. Everyone can see it, with the boat name.' : 'Report added. Everyone can see it, without a name.') : 'Report added. Only you can see it.');
   if (!same) try { const [c] = await tripConditions([[r.lat, r.lon]]), cd = day === today ? c : c?.fm != null ? { fm: c.fm } : null, x = S.reps.find((y) => y.id === r.id); if (x && cd && Object.keys(cd).length) { x.c = cd; x.u = Date.now(); x.d = 1; repKeep(); } } catch (e) { /* saved without the water */ }
   if (!(await repSync())) repSay(netOff() || ACCT.held ? 'Saved on this phone. It will send when you have signal.' : 'Saved on this phone. Sending it failed, so it will try again.');
 };
@@ -12471,17 +12498,17 @@ async function repSync() {
     for (const r of S.reps) if (!r.uid) r.uid = uid;
     const up = S.reps.filter((r) => r.d && r.uid === uid).map((r) => ({ ...r }));
     if (up.length) {
-      const { error } = await sb.from('fish_reports').upsert(up.map((r) => ({ id: r.id, user_id: uid, day: r.day, species: r.species, caught: r.caught, bites: r.bites, lat: r.lat, lon: r.lon, shared: !!r.shared, other: !!r.other, who: r.who || null, note: r.note || null,
+      const { error } = await sb.from('fish_reports').upsert(up.map((r) => ({ id: r.id, user_id: uid, day: r.day, species: r.species, caught: r.caught, bites: r.bites, lat: r.lat, lon: r.lon, shared: !!r.shared, other: !!r.other, who: r.who || null, boat: (r.shared && r.boat) || null, note: r.note || null,
         conditions: r.c || null, updated_at: new Date(r.u).toISOString(), deleted_at: r.deleted ? new Date(r.u).toISOString() : null })));
       if (error) throw error;
       for (const s of up) { const l = S.reps.find((x) => x.id === s.id); if (l && l.u === s.u) delete l.d; }
     }
-    const { data, error } = await sb.from('fish_reports').select('id,day,species,caught,bites,lat,lon,shared,other,who,note,conditions,updated_at,deleted_at').order('day', { ascending: false }).limit(1000);
+    const { data, error } = await sb.from('fish_reports').select('id,day,species,caught,bites,lat,lon,shared,other,who,boat,note,conditions,updated_at,deleted_at').order('day', { ascending: false }).limit(1000);
     if (error) throw error;
     const have = new Map(S.reps.map((r) => [r.id, r]));
     for (const r of data) {
       const l = have.get(r.id), u = Date.parse(r.updated_at); if (l && (l.d || (l.u || 0) >= u)) continue;
-      const n = { id: r.id, uid, day: r.day, species: r.species, caught: r.caught, bites: r.bites, lat: r.lat, lon: r.lon, shared: r.shared, other: r.other, who: r.who, note: r.note, c: r.conditions, u, deleted: !!r.deleted_at };
+      const n = { id: r.id, uid, day: r.day, species: r.species, caught: r.caught, bites: r.bites, lat: r.lat, lon: r.lon, shared: r.shared, other: r.other, who: r.who, boat: r.boat, note: r.note, c: r.conditions, u, deleted: !!r.deleted_at };
       if (l) Object.assign(l, n); else S.reps.push(n);
     }
     S.reps = S.reps.filter((r) => !(r.deleted && !r.d)); repKeep(); repDraw(); if (!$('repPanel').hidden) repList();
@@ -13865,7 +13892,7 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
       name = String(name || '').trim().slice(0, 80) || `Spot ${S.wpts.length + 1}`;
       const sst = sample(S.data.sst, lat, lon), z = sample(S.data.bathy, lat, lon), [ta, tb] = tds(lat, lon);
       const w = { id: newId(), u: Date.now(), name, lat: +lat.toFixed(5), lon: +lon.toFixed(5), t: new Date().toISOString(),
-        sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${S.tdPair}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: note ? String(note).slice(0, 500) : undefined };
+        sst: sst === sst ? +sst.toFixed(1) : null, fm: z === z && z < 0 ? Math.round(-z / FATHOM) : null, td: `${tdKey(lat, lon)}:${ta.toFixed(1)}/${tb.toFixed(1)}`, note: note ? String(note).slice(0, 500) : undefined };
       S.wpts.push(w); saveWpts();
       return { saved: true, name, position: fmtLL(w.lat, w.lon), total_spots: S.wpts.length };
     },

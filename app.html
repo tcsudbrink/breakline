@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=472">
+<link rel="stylesheet" href="style.css?v=473">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -153,7 +153,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <label><input type="checkbox" data-ov="catches"> <span><b>My fish marks</b></span></label>
   <label class="row2 indent"><input type="checkbox" data-ov="catchDay"> <span>Only the day on the chart</span></label>
   <label><input type="checkbox" data-ov="tracks"> <span><b>My trip tracks</b> for the day on the chart</span></label>
-  <label><input type="checkbox" data-ov="reps"> <span><b>Fishing reports</b> from the past week (no boat or captain names)</span></label><p class="rep-msg" role="status" hidden></p>
+  <label><input type="checkbox" data-ov="reps"> <span><b>Fishing reports</b> from the past week</span></label><p class="rep-msg" role="status" hidden></p>
   <div class="row indent"><button type="button" class="ghost rep-open">Add a report</button></div>
   <label><input type="checkbox" data-ov="breaks"> <span><b>Temperature breaks</b>: where the water temp changes fast (shows on Temp or Hourly)</span></label>
   <div class="row2 indent"><span class="lbl">Sensitivity</span><input id="brkThr" type="range" min="0.1" max="1.5" step="0.05" title="Right = more breaks"><span id="brkVal" class="val"></span></div>
@@ -219,6 +219,10 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <option value="both">Both</option>
     <option value="off">No grid lines</option>
   </select>
+  <div id="tdRow">
+    <div class="row2"><label class="lbl" for="tdPair">TD pair</label><select id="tdPair"></select></div>
+    <p id="tdNow" class="hint" data-noi18n></p>
+  </div>
   <h3>Language · Idioma</h3>
   <p class="hint">Menus, legends and messages. Ask Breakline answers in whatever language you write in.</p>
   <select id="uiLang" data-noi18n></select>
@@ -232,10 +236,6 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
     <option value="fm">Fathoms</option>
     <option value="m">Meters</option>
   </select>
-  <div id="tdRow" class="row2">
-    <label class="lbl">TD pair</label>
-    <select id="tdPair"></select>
-  </div>
   <details>
     <summary class="hint">Calibrate Loran TDs</summary>
     <p class="hint">Computed TDs skip local land-path corrections. If your plotter reads a known spot differently, enter the difference (plotter minus Breakline).</p>
@@ -465,7 +465,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div id="dayOut"></div>
 </section>
 
-<!-- v469 Add a report: yours or someone else's, for everyone (no names) or just you -->
+<!-- v469 Add a report: yours or someone else's, for everyone (boat name optional) or just you -->
 <section id="repPanel" class="panel side" hidden>
   <h3><span id="repTitle">Add a report</span> <button id="repClose" class="x" aria-label="Close">&times;</button></h3>
   <div class="rep-lbl">Whose report is it?</div>
@@ -482,6 +482,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
   <div class="rep-lbl">Who can see it?</div>
   <div class="seg row2" id="repVisSeg"><button type="button" data-v="me">Only me</button><button type="button" data-v="all">Everyone</button></div>
   <p class="hint" id="repVisNote"></p>
+  <label class="rep-f" id="repBoatRow" hidden>Boat name (optional, everyone sees it) <input id="repBoat" maxlength="40" autocomplete="off"></label>
   <p id="repErr" class="rep-err" role="alert" hidden></p>
   <div class="row"><button type="button" id="repSave">Add report</button></div>
   <h3 id="repListH" hidden>Your reports</h3>
@@ -616,13 +617,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=472"></script>
-<script src="loran.js?v=384"></script>
+<script src="i18n.js?v=473"></script>
+<script src="loran.js?v=473"></script>
 <script src="solunar.js"></script>
 <script src="outlook.js?v=464"></script>
 <script src="daystats.js?v=464"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=472"></script>
+<script src="app.js?v=473"></script>
 </body>
 </html>
