@@ -4892,6 +4892,45 @@ const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w
     ['o2', 1.6721, 1.1596, -0.0206]],
   up: { temp: 'warmer', breakF: 'a stronger temp break', chl: 'greener water', depth: 'deeper', curKt: 'more current', shear: 'more current shear', ssh: 'higher sea height', plk: 'more plankton', plkEdge: 'a plankton edge', sal: 'saltier', salEdge: 'a salinity edge', o2: 'more oxygen', portNm: 'farther out' },
   dn: { temp: 'cooler', breakF: 'a weaker temp break', chl: 'cleaner, bluer water', depth: 'shallower', curKt: 'less current', shear: 'less current shear', ssh: 'lower sea height', plk: 'less plankton', plkEdge: 'no plankton edge', sal: 'fresher', salEdge: 'no salinity edge', o2: 'less oxygen', portNm: 'closer in' } };
+// v472 (Tyler: "Even for the historical where to fish spots, we need to have the why here play"): one line per input for the
+// playback: [step, layer reading, words when it's above today's average out here, words when it's below]
+const RPT_WHY = { temp: ['temp', (x) => `${x.toFixed(1)}°F`, 'Warmer than average for the water out here today.', 'Cooler than average for the water out here today.'],
+  breakF: ['brk', null, 'A stronger temp break than average today. The bright lines are the breaks.', 'A weaker temp break than average today. The bright lines are the breaks.'],
+  chl: ['chl', (x) => `${(10 ** x).toFixed(2)} mg/m³`, 'Greener than average for the water out here today.', 'Cleaner and bluer than average for the water out here today.'],
+  depth: ['dep', (x) => fmTxt(Math.round(Math.expm1(x))), 'Deeper than average out here.', 'Shallower than average out here.'],
+  curKt: ['cur', (x) => `${x.toFixed(1)} kt`, 'More current than average out here today.', 'Less current than average out here today.'],
+  shear: ['cur', null, 'The current changes over a shorter distance here than average.', 'The current is steadier here than average.'],
+  ssh: ['ssh', null, 'Sea height is above average for the water out here today.', 'Sea height is below average for the water out here today.'],
+  plk: ['plk', null, 'More plankton than average out here today.', 'Less plankton than average out here today.'],
+  plkEdge: ['plk', null, 'A stronger plankton edge than average today. The bright lines are the edges.', 'A weaker plankton edge than average today. The bright lines are the edges.'],
+  sal: ['sal', (x) => `${x.toFixed(1)} PSU`, 'Saltier than average for the water out here today.', 'Fresher than average for the water out here today.'],
+  salEdge: ['sal', null, 'A stronger salinity edge than average today. The bright lines are the edges.', 'A weaker salinity edge than average today. The bright lines are the edges.'],
+  o2: ['ox', (x) => `${x.toFixed(1)} mg/L`, 'More oxygen below than average out here today.', 'Less oxygen below than average out here today.'] };
+// The score is a rank, so the playback starts at average water and moves the rank by what each input does here, compared with
+// what it does on average across today's water. The parts add up to the spot's own number, so it always ends on its score.
+function rptSteps(k, F, lg, idx, score, mean, edges) {
+  const rank = (z) => { let a = 0, b = idx.length; while (a < b) { const m = (a + b) >> 1; if (lg[idx[m]] < z) a = m + 1; else b = m; } return 100 * Math.min(a, idx.length - 1) / (idx.length - 1); };
+  let z = RPT.w0, ok = 0; const by = new Map();
+  for (const [key, mu, sd, w] of RPT.v) {
+    const x = F[key][k], [avg, seen] = mean[key], c = x === x ? w * clamp((x - mu) / sd, -3, 3) : 0; z += avg; if (!seen) continue;
+    const st = RPT_WHY[key][0], g = by.get(st) || { st, sum: 0, top: null, val: '' }, d = c - avg; g.sum += d;
+    if (x === x) { if (!g.top || Math.abs(d) > Math.abs(g.top.d)) g.top = { key, d, hi: (d > 0) === (w > 0) }; if (RPT_WHY[key][1]) g.val = RPT_WHY[key][1](x); }
+    by.set(st, g); ok++;
+  }
+  if (!ok) return null;
+  // the ones that barely count here are named at the end instead of played one by one
+  const all = [...by.values()].sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum)), list = all.filter((g, i) => i < 3 || Math.abs(g.sum) >= 0.08), few = all.slice(list.length); for (const g of few) z += g.sum;
+  const txt = {}, steps = [['avg', rank(z)]];
+  txt.avg = tx("Start with average water out here today. Each layer moves the spot up or down, by what the past year's catch reports leaned toward.");
+  for (const g of list) {
+    z += g.sum; steps.push([g.st, rank(z)]);
+    txt[g.st] = !g.top ? tx('No reading here, so it goes by the average from the reports.')
+      : `${g.val ? `${g.val}. ` : ''}${tx(RPT_WHY[g.top.key][g.top.hi ? 2 : 3])} ${tx(Math.abs(g.sum) < 0.05 ? 'It barely counts in the reports.' : g.sum > 0 ? 'The catch reports lean this way.' : 'The catch reports lean the other way.')}`;
+  }
+  steps[steps.length - 1][1] = score;
+  txt.end = tx("Better than {s}% of the offshore water within 70 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.", { s: Math.min(99, score) });
+  return { ins: true, rpt: true, steps, txt, few: few.map((g) => g.st), oxAs: 'up', edges };
+}
 const rptPortNm = (la, lo) => Math.min(...RPT.ports.map(([a, b]) => Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(la * Math.PI / 180))));
 // shown for sailfish with Los Sueños or Quepos as home, or with the chart over that water
 const rptHere = () => S.species === 'sailP' && !S.mix && (/^(Los Sueños|Quepos)/.test(S.home || '') || (() => { const c = map.getCenter(); return rptPortNm(c.lat, c.lng) < 70; })());
@@ -4934,6 +4973,8 @@ function reportsFish(o) {
   if (idx.length < 20) { RPT.cache.set(o, o); return o; }
   idx.sort((a, b) => lg[a] - lg[b]);
   const v = new Float32Array(n).fill(NaN); idx.forEach((k, m) => { v[k] = Math.round(100 * m / (idx.length - 1)); });
+  const mean = Object.fromEntries(RPT.v.map(([key, mu, sd, w]) => { let t = 0, c = 0; for (const k of idx) { const x = F[key][k]; if (x === x) { t += w * clamp((x - mu) / sd, -3, 3); c++; } } return [key, [t / idx.length, c]]; }));
+  const top = (a) => { const q = idx.map((k) => a[k]).filter((x) => x === x).sort((x, y) => x - y); return q.length ? [a, q[Math.floor(q.length * 0.97)]] : null; }, edges = { g, brk: top(br0), plk: top(pe0), sal: top(se0) };
   const spots = [];
   for (let m = idx.length - 1; m >= 0 && spots.length < 6; m--) {
     const k = idx[m], la = g.lat0 + Math.floor(k / nx) * g.dlat, lo = g.lon0 + (k % nx) * g.dlon;
@@ -4941,7 +4982,7 @@ function reportsFish(o) {
     const parts = RPT.v.map(([key, mu, sd, w]) => { const x = F[key][k]; return [key, x === x ? w * clamp((x - mu) / sd, -3, 3) : 0, w]; }).filter((t) => t[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
     const words = parts.map(([key]) => (F[key][k] > RPT.v.find((t) => t[0] === key)[1] ? RPT.up[key] : RPT.dn[key]));
     const fm = Math.round(Math.expm1(F.depth[k]));
-    spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true,
+    spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true, d: rptSteps(k, F, lg, idx, v[k], mean, edges),
       why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 70 nm of Los Sueños and Quepos'] });
   }
   const out = { ...o, fishGrid: { ...g, v }, fishSpots: spots };
@@ -15326,8 +15367,8 @@ const WHYP = { on: false };
     <div class="wy-sc"><div class="wy-bar"><i id="wyFill"></i></div><b id="wyS"></b></div>
     <div class="wy-ct"><button type="button" id="wyPrev" aria-label="Previous layer" title="Previous layer">&#8249;</button><button type="button" id="wyPlay"></button><button type="button" id="wyNext" aria-label="Next layer" title="Next layer">&#8250;</button><div id="wyDots"></div></div>`;
   $('pickBar').after(card); L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
-  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rip: 'Rip over the reef', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score', kind: 'Kind of spot', sbt: 'Bottom type', surf: 'Surf', mouth: 'Distance from the inlet' };
-  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', rip: 'shear', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', kind: 'bottom', sbt: 'bottom', surf: 'bottom', mouth: 'bottom', end: 'fish' };
+  const NAME = { temp: 'Water temp', sub: 'Temp where they feed', bot: 'Bottom temp', brk: 'Temp breaks', chl: 'Chlorophyll', plk: 'Plankton', frt: 'Fronts', sal: 'Salinity', weed: 'Weedlines', reef: 'Reef edge', rip: 'Rip over the reef', rig: 'Deepwater rigs', ssh: 'Altimetry (eddies)', mld: 'Mixed layer', wall: 'Bottom shape', hard: 'Reefs and wrecks', clr: 'Water clarity', ox: 'Dissolved oxygen', mud: 'Bottom type', bed: 'Bottom type', wsal: 'Salinity', depth: 'Depth and distance off', cur: 'Current speed', end: 'The score', kind: 'Kind of spot', sbt: 'Bottom type', surf: 'Surf', mouth: 'Distance from the inlet', avg: 'Average water', dep: 'Depth' };
+  const PROD = { temp: 'sst', sub: 'tdep', bot: 'tbot', brk: 'sst', chl: 'chl', plk: 'phyc', frt: 'ftle', sal: 'sss', weed: 'sst', rip: 'shear', ssh: 'ssh', mld: 'mld', wall: 'bottom', hard: 'bottom', reef: 'bottom', rig: 'bottom', clr: 'zsd', ox: 'o2', wsal: 'sss', mud: 'bottom', bed: 'bottom', depth: 'bottom', cur: 'cur', kind: 'bottom', sbt: 'bottom', surf: 'bottom', mouth: 'bottom', end: 'fish', avg: 'fish', dep: 'bottom' };
   const EDGE = { brk: 'brk', chl: 'chl', plk: 'plk', sal: 'sal', ssh: 'eddy', weed: 'weed' };
   const dF = (t) => `${t.toFixed(1)}°F`;
   const edge = (p) => tx(p > 0.6 ? 'Right on an edge, the bright line.' : p > 0.3 ? 'An edge runs close by.' : 'No real edge here, so it adds little.');
@@ -15375,7 +15416,7 @@ const WHYP = { on: false };
   }
   function gridFor(key) {
     const D = S.data, d = WHYP.s.d;
-    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, rig: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish, kind: D.bathy, sbt: D.bathy, surf: D.bathy, mouth: D.bathy }[key] || null;
+    return { temp: S.fishT, brk: S.fishT, weed: S.fishT, sub: D.fx_sub && d.sub ? (subAt(SPECIES[WHYP.spk].sub[0]) || D.fx_sub) : null, bot: D.fx_bot, chl: D.chl, plk: D.fx_plk, frt: D.fx_frt, sal: D.fx_sal, ssh: D.ssh, mld: D.fx_mld, wall: D.bathy, hard: D.bathy, reef: D.bathy, rig: D.bathy, wsal: D.fx_sal, mud: D.bathy, bed: D.bathy, depth: D.bathy, clr: D.fx_clr, ox: d.oxAs === 'up' ? D.fx_ox : D.fx_oxb, cur: S.fishCur, end: D.fish, kind: D.bathy, sbt: D.bathy, surf: D.bathy, mouth: D.bathy, avg: D.fish, dep: D.bathy }[key] || null;
   }
   // only the part on screen (plus a margin), so a frame draws quickly on a phone
   function crop(g, box) {
@@ -15426,7 +15467,7 @@ const WHYP = { on: false };
     d.steps.cut = d.steps.some(([k, t], j) => k === 'cur' && j && Math.round(t) < Math.round(d.steps[j - 1][1]));
     WHYP.spk = spk; let was = 0; for (const [key, t] of d.steps) { const total = Math.round(t); steps.push({ key, total, delta: total - was, txt: line(key, d, nm) }); was = total; }
     // v273 (Tyler): the playback ends by saying a score is the best water on the chart, not a promise of fish
-    steps.push({ key: 'end', total: s.score, delta: 0, txt: `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: nm })} ${leftOut(d, nm, spk)} ${tx("That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.", { f: nm })}`.replace(/\s+/g, ' ').trim() });
+    steps.push({ key: 'end', total: s.score, delta: 0, txt: d.rpt ? `${d.txt.end}${d.few.length ? ` ${tx('Barely counted here: {l}.', { l: d.few.map((k) => tx(NAME[k]).toLowerCase()).join(', ') })}` : ''}` : `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: nm })} ${leftOut(d, nm, spk)} ${tx("That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.", { f: nm })}`.replace(/\s+/g, ' ').trim() });
     Object.assign(WHYP, { on: true, s, spk, steps, i: 0, play: true, img: null, cache: new Map(), prod: S.prod });
     $('wyT').textContent = `${tx('Why here')} · #${i + 1} ${tx(SPECIES[spk].label)}`;
     $('wyDots').innerHTML = steps.map((x, k) => `<i data-k="${k}" title="${esc(tx(NAME[x.key]))}"></i>`).join('');
@@ -15435,7 +15476,7 @@ const WHYP = { on: false };
     if (ME.follow) { ME.follow = false; paintLocate(); }
     WHYP.mark = L.marker([s.lat, s.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pn-ring', html: '<i></i>', iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(map);
     // close enough to see the edges, with the spot in the clear part of the chart above the card
-    const z = d.ins ? clamp(map.getZoom(), 12, 14) : clamp(map.getZoom(), 8, 10), m = map.getContainer().getBoundingClientRect(), q = card.getBoundingClientRect(), sz = map.getSize(), off = L.point(0, ((q.top - m.top) + 90) / 2 - sz.y / 2);
+    const z = d.ins && !d.rpt ? clamp(map.getZoom(), 12, 14) : clamp(map.getZoom(), 8, 10), m = map.getContainer().getBoundingClientRect(), q = card.getBoundingClientRect(), sz = map.getSize(), off = L.point(0, ((q.top - m.top) + 90) / 2 - sz.y / 2);
     map.setView(map.unproject(map.project([s.lat, s.lon], z).subtract(off), z), z, { animate: false });
     show(0);
   };
@@ -15524,7 +15565,7 @@ const WHYP = { on: false };
     const info = { num: String(num), title: tx('Why fish here for {f}?', { f: lbl.toLowerCase() }), sub: `${S.home.replace(/ \(.*\)$/, '')} · ${day}` };
     const segs = []; let t = 0; const seg = (x, len) => { segs.push({ ...x, a: t, b: t += len }); };
     seg({ key: 'end', name: tx('Spot #{n}: {s}/100', { n: num, s: s.score }), txt: tx("Here's what the water says."), delta: null, from: 0, to: 0 }, 2.4);
-    let was = 0; for (const x of steps) { const end = x.key === 'end'; seg({ key: x.key, name: tx(NAME[x.key]), txt: end ? `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: lbl.toLowerCase() })} ${tx("That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.", { f: lbl.toLowerCase() })}` : x.txt, delta: end ? null : x.delta, from: was, to: x.total }, end ? 5.6 : clamp(1.2 + x.txt.length * 0.026, 2.2, 3.6)); was = x.total; }
+    let was = 0; for (const x of steps) { const end = x.key === 'end'; seg({ key: x.key, name: tx(NAME[x.key]), txt: end ? s.d.txt?.end || `${tx('It all adds up to {s}/100 for {f}.', { s: s.score, f: lbl.toLowerCase() })} ${tx("That doesn't mean they'll be there, but these are the best conditions we found on the chart for {f}.", { f: lbl.toLowerCase() })}` : x.txt, delta: end ? null : x.delta, from: was, to: x.total }, end ? 5.6 : clamp(1.2 + x.txt.length * 0.026, 2.2, 3.6)); was = x.total; }
     const T = { segs, dur: t }, cv = document.createElement('canvas'); cv.width = sc.W; cv.height = sc.H; const g = cv.getContext('2d', { alpha: false }), fps = 24, N = Math.round(t * fps);
     let cfg = null; for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42002a']) { const q = { codec, width: sc.W, height: sc.H, bitrate: 7e6, framerate: fps, avc: { format: 'avc' } }; if ((await VideoEncoder.isConfigSupported(q).catch(() => null))?.supported) { cfg = q; break; } }
     if (!cfg) throw new Error('no H.264 encoder');
