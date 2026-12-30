@@ -4892,8 +4892,8 @@ function inBox(b, fn) { const o = FISH_BOX; FISH_BOX = b; try { return fn(); } f
 // distances the boats ran (so where the fleet goes teaches nothing), chlorophyll on a log scale (so very green water keeps losing
 // instead of capping out), and scored out to 70 nm so the far marks (40-40 is ~59 nm) count. Tested on whole weeks held out: 0.78.
 // v474 (Tyler: "find the furthest report from Los Suenos or Quepos and update the historical reports to look at up to that kind of
-// distance"): the furthest report on file is 66-73 nm out (Dec 29 2026, 34/54), so 75 nm.
-const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.7636, R: 75,
+// distance"): the furthest report on file is 66 nm out (Dec 29 2026, 34/54). Then "Can we go out to 100 miles": 100 nm, Pacific side only.
+const RPT = { on: store.get('rptModel', false) === true, cache: new WeakMap(), w0: 0.7636, R: 100,
   ports: [[9.645, -84.67], [9.42, -84.17]],
   v: [['temp', 84.9629, 1.3543, 0.0579],
     ['breakF', 0.1106, 0.0597, -0.0419],
@@ -4945,7 +4945,7 @@ function rptSteps(k, F, lg, idx, score, mean, edges) {
       : `${g.val ? `${g.val}. ` : ''}${tx(RPT_WHY[g.top.key][g.top.hi ? 2 : 3])} ${tx(Math.abs(g.sum) < 0.05 ? 'It barely counts in the reports.' : g.sum > 0 ? 'The catch reports lean this way.' : 'The catch reports lean the other way.')}`;
   }
   steps[steps.length - 1][1] = score;
-  txt.end = tx("Better than {s}% of the offshore water within 75 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.", { s: Math.min(99, score) });
+  txt.end = tx("Better than {s}% of the offshore water within 100 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.", { s: Math.min(99, score) });
   return { ins: true, rpt: true, steps, txt, few: few.map((g) => g.st), oxAs: 'up', edges };
 }
 const rptPortNm = (la, lo) => Math.min(...RPT.ports.map(([a, b]) => Math.hypot((la - a) * 60, (lo - b) * 60 * Math.cos(la * Math.PI / 180))));
@@ -4966,7 +4966,7 @@ function reportsFish(o) {
   const dyNm = Math.abs(g.dlat) * 60;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, d = dep ? dep[k] : sample(D.bathy, la, lo);
-    if (!(d < 0)) continue;
+    if (!(d < 0) || (la > 9 && lo > -83.6)) continue;   // 100 nm reaches over the land into the Caribbean: Pacific water only
     const pn = rptPortNm(la, lo); if (pn > RPT.R || pn < 8 || -d / FATHOM < 100) continue;   // offshore water only: the reports are offshore boats
     inR[k] = 1; F.temp[k] = T[k]; F.depth[k] = Math.log1p(Math.round(-d / FATHOM)); if (cur[k] === cur[k]) F.curKt[k] = cur[k];
     if (D.chl) { const c = sample(D.chl, la, lo); F.chl[k] = c > 0 ? Math.log10(c) : NaN; } if (D.ssh) F.ssh[k] = sample(D.ssh, la, lo);
@@ -5000,7 +5000,7 @@ function reportsFish(o) {
     const words = parts.map(([key]) => (F[key][k] > RPT.v.find((t) => t[0] === key)[1] ? RPT.up[key] : RPT.dn[key]));
     const fm = Math.round(Math.expm1(F.depth[k]));
     spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true, d: rptSteps(k, F, lg, idx, v[k], mean, edges),
-      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 75 nm of Los Sueños and Quepos'] });
+      why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 100 nm of Los Sueños and Quepos'] });
   }
   const out = { ...o, fishGrid: { ...g, v }, fishSpots: spots };
   RPT.cache.set(o, out); return out;
@@ -5008,9 +5008,9 @@ function reportsFish(o) {
 // v474: zoomed in close, the chart only holds the temps and depths around the screen, and the model called the best spot of that
 // patch 100 and lost the far ones. It always ranks all the water out to RPT.R: the last full ranking of the same water, or (opened
 // zoomed in) the wide chart fetched once from Breakline's own tiles. The nearby ranking shows until that lands.
-const RPT_BOX = { s: 8.1, n: 11, w: -86, e: -82.8 };
+const RPT_BOX = { s: 7.6, n: 11.4, w: -86.5, e: -82.3 };
 const rptKey = () => [S.date, S.hour, S.fc, S.src.sst, S.curSrc].join('|');
-const rptFull = (g) => { const la = [g.lat0, g.lat0 + (g.ny - 1) * g.dlat], lo = [g.lon0, g.lon0 + (g.nx - 1) * g.dlon]; return Math.min(...la) <= 8.2 && Math.max(...la) >= 10.6 && Math.min(...lo) <= -85.9 && Math.max(...lo) >= -83; };
+const rptFull = (g) => { const la = [g.lat0, g.lat0 + (g.ny - 1) * g.dlat], lo = [g.lon0, g.lon0 + (g.nx - 1) * g.dlon]; return Math.min(...la) <= 7.8 && Math.max(...la) >= 11 && Math.min(...lo) <= -86.33 && Math.max(...lo) >= -82.6; };
 function rptAll(o) {
   if (rptFull(o.fishGrid)) { const r = reportsFish(o); RPT.all = { key: rptKey(), t: Date.now(), r }; return r; }
   if (RPT.all && RPT.all.key === rptKey() && Date.now() - RPT.all.t < 30 * 60e3) return RPT.all.r;

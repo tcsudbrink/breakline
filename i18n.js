@@ -539,7 +539,7 @@
         "It barely counts in the reports.": "Casi no cuenta en los reportes.",
         "The catch reports lean this way.": "Los reportes de pesca favorecen esto.",
         "The catch reports lean the other way.": "Los reportes de pesca favorecen lo contrario.",
-        "Better than {s}% of the offshore water within 75 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.": "Mejor que el {s}% del agua mar adentro a 75 nm de Los Sueños y Quepos, según un año de reportes de pesca. Los reportes muestran dónde se encontraron peces vela antes, así que no es una promesa de que estén ahí.",
+        "Better than {s}% of the offshore water within 100 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.": "Mejor que el {s}% del agua mar adentro a 100 nm de Los Sueños y Quepos, según un año de reportes de pesca. Los reportes muestran dónde se encontraron peces vela antes, así que no es una promesa de que estén ahí.",
         "Average water": "Agua promedio",
         "Barely counted here: {l}.": "Casi no contaron aquí: {l}.",
         // v216: Why here, played on the chart
@@ -1916,7 +1916,7 @@
         "It barely counts in the reports.": "Quase não conta nos relatos.",
         "The catch reports lean this way.": "Os relatos de pesca favorecem isso.",
         "The catch reports lean the other way.": "Os relatos de pesca favorecem o contrário.",
-        "Better than {s}% of the offshore water within 75 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.": "Melhor que {s}% da água de alto-mar a até 75 nm de Los Sueños e Quepos, segundo um ano de relatos de pesca. Os relatos mostram onde os barcos acharam sailfish antes, então não é promessa de que estejam lá.",
+        "Better than {s}% of the offshore water within 100 nm of Los Sueños and Quepos, going by the past year's catch reports. Reports show where boats found sailfish before, so it's no promise they'll be there.": "Melhor que {s}% da água de alto-mar a até 100 nm de Los Sueños e Quepos, segundo um ano de relatos de pesca. Os relatos mostram onde os barcos acharam sailfish antes, então não é promessa de que estejam lá.",
         "Average water": "Água média",
         "Barely counted here: {l}.": "Quase não contaram aqui: {l}.",
         // v216: Why here, played on the chart
