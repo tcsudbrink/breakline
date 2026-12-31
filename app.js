@@ -1380,7 +1380,7 @@ const ENC_PARAMS = { ECDISParameters: { version: '10.6', DynamicParameters: { Pa
   { name: 'DisplayCategory', value: '1,2,4' } ] } } };
 // through our proxy so Vercel's CDN keeps each tile (NOAA's chart server can take 30 s to draw a tile the first time)
 const encLayer = L.tileLayer.wms('/erddap/enc/WMSServer', {
-  layers: '0,1,2,3,4,5,6,7', format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: 11, maxZoom: 16,
+  layers: '0,1,2,3,4,5,6,7', format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: 10.5, maxZoom: 16,
   pane: 'enc', opacity: 0.85, display_params: JSON.stringify(ENC_PARAMS),
 });
 // v476 (Kelly, San Diego: "if the background could be a raster chart, edges over structure would be easy to identify and
@@ -1391,7 +1391,8 @@ const ncUnits = () => (DEPTH_UNIT === 'ft' ? 2 : DEPTH_UNIT === 'm' ? 1 : 3);   
 // all: draw every sounding (at zoom 9 NOAA hides them for the scale, and the chart went bare)
 const ncParams = (all) => JSON.stringify({ ECDISParameters: { ...ENC_PARAMS.ECDISParameters, DynamicParameters: { Parameter: [...ENC_PARAMS.ECDISParameters.DynamicParameters.Parameter.map((p) => (p.name === 'DisplayDepthUnits' ? { ...p, value: ncUnits() } : p)), ...(all ? [{ name: 'HonorScamin', value: 1 }] : [])] } } });
 const NC = [[5, 8, '2'], [9, 9, '2', 1], [10, 10, '2,3']].map(([a, b, layers, all]) => L.tileLayer.wms('/erddap/enc/WMSServer', {
-  layers, format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: a, maxZoom: b, pane: 'enc', display_params: ncParams(all), ncAll: !!all }));
+  // half zooms too: Leaflet draws 8.5 with zoom 9 tiles, then throws them away if 8.5 is under minZoom
+  layers, format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: a - 0.5, maxZoom: b + 0.49, pane: 'enc', display_params: ncParams(all), ncAll: !!all }));
 function syncEnc() {
   const nc = !!S.ov.nchart, enc = S.ov.enc || nc, has = map.hasLayer(encLayer);
   if (enc && !has) encLayer.addTo(map); if (!enc && has) map.removeLayer(encLayer);
@@ -1405,12 +1406,50 @@ function ncUnitsSync() { for (const l of NC) { const p = ncParams(l.options.ncAl
 const ncNoteEl = document.createElement('div'); ncNoteEl.id = 'ncNote'; ncNoteEl.hidden = true; map.getContainer().appendChild(ncNoteEl);
 function ncNote() {
   ncNoteEl.hidden = !S.ov.nchart || map.getZoom() < 5; if (ncNoteEl.hidden) return;
-  const { lat: la, lng } = map.getCenter(), lo = wrapLon(lng), us = (la > 23.5 && la < 50 && lo > -131 && lo < -64) || (la > 48 && (lo < -129 || lo > 170)) || (la > 16.5 && la < 30 && (lo < -153 || lo > 176)) || (la > 16.5 && la < 20 && lo > -68.5 && lo < -63.5);
-  const u = Math.round(map.getZoom()) >= 11 ? 2 : ncUnits(); ncNoteEl.textContent = tx(!us ? 'NOAA has no chart here (U.S. waters only)' : u === 2 ? 'NOAA chart: soundings in feet' : u === 1 ? 'NOAA chart: soundings in meters' : 'NOAA chart: soundings in fathoms');
+  const z = map.getSize(), u = ['feet', 'meters', 'fathoms'][[2, 1, 3].indexOf(ncNow())]; let yes = 0, no = 0;
+  for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) {
+    const p = map.containerPointToLatLng([z.x * i / 8, z.y * j / 8]); if (!(depthAt(p.lat, wrapLon(p.lng)) < 0)) continue;
+    const q = ncCovered(p.lat, p.lng); if (q) yes++; else if (q === false) no++;
+  }
+  if (!yes && !no) { ncNoteEl.textContent = ''; return; }      // nothing loaded yet
+  ncNoteEl.textContent = tx(no && !yes ? `No NOAA chart here: depths in ${u} from our depth map` : no > 2 ? `NOAA chart, plus our depth map past its edge: soundings in ${u}` : `NOAA chart: soundings in ${u}`);
+}
+// v478 (Tyler: "make sure that level of detail is included across the locations"): NOAA charts the U.S., the Bahamas, Jamaica and parts
+// of what's between, and nothing past that. Each chart tile says for itself where it has a chart (see-through = none); there the
+// chart gets soundings from our own depth map, in the same units, so it reads the same in Costa Rica as off San Diego.
+const ncNow = () => (Math.round(map.getZoom()) >= 11 ? 2 : ncUnits());
+const NCCOV = new Map(), NCC = document.createElement('canvas'); NCC.width = NCC.height = 16;
+for (const l of [...NC, encLayer]) {
+  l.on('tileload', (e) => {
+    try {
+      const x = NCC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 16, 16); x.drawImage(e.tile, 0, 0, 16, 16);
+      const d = x.getImageData(0, 0, 16, 16).data, a = new Uint8Array(256); for (let i = 0; i < 256; i++) a[i] = d[i * 4 + 3] > 100 ? 1 : 0;
+      if (NCCOV.size > 600) NCCOV.clear(); NCCOV.set(`${e.coords.z}/${e.coords.x}/${e.coords.y}`, a);
+    } catch (err) { /* can't read it: leave that tile unknown */ }
+  });
+  l.on('load', () => { if (S.ov.nchart) { chart?.draw(); ncNote(); } });
+}
+function ncCovered(lat, lng) {      // true / false, or undefined while that tile isn't here
+  const z = Math.round(map.getZoom()), p = map.project([lat, lng], z), n = 2 ** z / 2, x = Math.floor(p.x / 512), y = Math.floor(p.y / 512);
+  const a = NCCOV.get(`${z}/${x}/${y}`) || NCCOV.get(`${z}/${((x % n) + n) % n}/${y}`); if (!a) return undefined;
+  return !!a[Math.floor((p.y / 512 - y) * 16) * 16 + Math.floor((p.x / 512 - x) * 16)];
+}
+function drawSoundings(ctx, size, boxes) {
+  const tz = Math.round(map.getZoom()), k = 2 ** (map.getZoom() - tz), st = 62, a = map.project(map.containerPointToLatLng([0, 0]), tz), un = ncNow(), f = un === 2 ? 3.28084 : un === 1 ? 1 : 1 / FATHOM;
+  ctx.save(); ctx.font = '500 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(22,28,34,.85)';
+  // a fixed lattice on the water (not the screen), so the numbers stay put when the chart moves
+  for (let r = Math.floor(a.y / st); (r * st - a.y) * k < size.y; r++) for (let c = Math.floor(a.x / st) - 1; (c * st - a.x) * k < size.x; c++) {
+    const wx = (c + (r % 2 ? 0.5 : 0) + 0.22 * Math.sin(c * 12.9 + r * 78.2)) * st, wy = (r + 0.22 * Math.sin(c * 39.3 + r * 11.1)) * st, ll = map.unproject([wx, wy], tz);
+    if (ncCovered(ll.lat, ll.lng) !== false) continue;
+    const d = -depthAt(ll.lat, wrapLon(ll.lng)) * f; if (!(d >= 1)) continue;
+    const x = (wx - a.x) * k, y = (wy - a.y) * k, t = String(Math.round(d)), w = ctx.measureText(t).width / 2 + 2, b = [x - w, y - 6, x + w, y + 6];
+    if (hitsBox(b, boxes)) continue; ctx.fillText(t, x, y);
+  }
+  ctx.restore();
 }
 map.on('zoomend', syncEnc);
 map.on('moveend', () => { if (S.ov.nchart) setTimeout(ncNote, 0); });
-const encOn = () => (S.ov.enc || S.ov.nchart) && map.getZoom() >= 11;
+const encOn = () => (S.ov.enc || S.ov.nchart) && map.getZoom() >= 10.5;
 
 // v476: the real shoreline (GSHHG, about 50 m), in 5-degree cells loaded for the view from zoom 7 in. Zoomed further out, or until
 // a cell arrives, land is still traced from the depth chart.
@@ -2500,6 +2539,7 @@ function drawChart(ctx, size) {
   if (RIGLBL.length) drawRigNames(ctx, size, boxes);
   if (S.ov.spots) drawSpots(ctx, size, z, boxes);
   if (S.ov.places) drawPlaces(ctx, size, z, boxes);
+  if (S.ov.nchart && z >= 6) drawSoundings(ctx, size, boxes);
 
   const cc = map.getCenter(), tdHere = inLoran(cc.lat, cc.lng);
   if ((S.grid === 'td' || S.grid === 'both') && tdHere) drawTdGrid(ctx, size, z);

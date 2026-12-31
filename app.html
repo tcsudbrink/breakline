@@ -36,7 +36,7 @@ addEventListener('error', (e) => {
 <script>/* v150: start the saved-charts index now, in parallel with the scripts below, instead of after app.js runs */
 if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('https://tcsudbrink.github.io/breakline/live/manifest.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });</script>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=477">
+<link rel="stylesheet" href="style.css?v=478">
 </head>
 <body>
 <!-- Sign-in screen: covers the chart until there's an account -->
@@ -150,7 +150,7 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <section id="layers" class="panel" hidden>
   <div class="pinx"><button id="layersClose" class="x" data-close="layers" aria-label="Close layers" title="Close">&times;</button></div>
   <h3>Chart</h3>
-  <label><input type="checkbox" data-ov="nchart"> <span><b>Nautical chart background</b>: NOAA's paper-style chart under the colors, with soundings and contours (U.S. waters)</span></label>
+  <label><input type="checkbox" data-ov="nchart"> <span><b>Nautical chart background</b>: a paper-style chart under the colors, with soundings and contours. NOAA's own chart where it has one (U.S., Bahamas, Jamaica); our depth map everywhere else</span></label>
   <label><input type="checkbox" id="curOn"> <span><b>Floating cursor</b>: position, temp and depth without tapping. It follows your mouse; on a phone it reads at a crosshair in the middle</span></label>
   <h3>Overlays</h3>
   <label><input type="checkbox" data-ov="catches"> <span><b>My fish marks</b></span></label>
@@ -620,13 +620,13 @@ if (!/^(localhost|127\.)/.test(location.hostname)) window.__preMan = fetch('http
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-contour.min.js"></script>
-<script src="i18n.js?v=477"></script>
-<script src="loran.js?v=477"></script>
+<script src="i18n.js?v=478"></script>
+<script src="loran.js?v=478"></script>
 <script src="solunar.js"></script>
 <script src="outlook.js?v=464"></script>
 <script src="daystats.js?v=464"></script>
 <script src="vendor/supabase.js"></script>
 <script src="track.js"></script>
-<script src="app.js?v=477"></script>
+<script src="app.js?v=478"></script>
 </body>
 </html>
