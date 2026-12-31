@@ -1365,7 +1365,7 @@ map.on('dragstart', () => { if (map._popup) map._popup.options.autoPan = false; 
   }, 0));
 }
 addEventListener('resize', () => { const m = innerWidth > 1800 ? 6 : 5; if (map.getMinZoom() !== m) map.setMinZoom(m); });
-const CREDITS = ('NASA JPL MUR, NOAA BlueTopo (National Bathymetric Source), GMRT (Ryan et al. 2009, CC BY), NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS wind, seas © <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener">ECMWF</a> (CC BY 4.0, modified), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
+const CREDITS = ('NASA JPL MUR, NOAA BlueTopo (National Bathymetric Source), GMRT (Ryan et al. 2009, CC BY), NOAA CoastWatch/AOML/STAR/ENC, NOAA ETOPO 2022 + NCEI coastal DEMs, shoreline GSHHG (Wessel & Smith), Generated using E.U. Copernicus Marine Service Information (<a href="/terms#data" target="_blank" rel="noopener">DOIs</a>), NOAA GFS wind, seas © <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener">ECMWF</a> (CC BY 4.0, modified), NOAA CO-OPS tides, place names © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Not for navigation.');   // v137: shown at the bottom of the map key, not over the chart
 map.createPane('data').style.zIndex = 300;
 const reliefPane = map.createPane('relief'); reliefPane.style.zIndex = 320; reliefPane.style.mixBlendMode = 'multiply'; reliefPane.style.pointerEvents = 'none';
 const chartPane = map.createPane('chart'); chartPane.style.zIndex = 450; chartPane.style.pointerEvents = 'none';
@@ -1383,13 +1383,93 @@ const encLayer = L.tileLayer.wms('/erddap/enc/WMSServer', {
   layers: '0,1,2,3,4,5,6,7', format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: 11, maxZoom: 16,
   pane: 'enc', opacity: 0.85, display_params: JSON.stringify(ENC_PARAMS),
 });
+// v476 (Kelly, San Diego: "if the background could be a raster chart, edges over structure would be easy to identify and
+// correlate with TimeZero"): the paper-style NOAA chart as the background at every zoom. NOAA stopped making the old raster
+// charts in Jan 2025; this is its own chart server drawing the same look. Zoomed out it asks for fewer chart layers (all of them
+// piled up unreadable at zoom 8): depths only (its place names doubled ours), then wrecks and bottom type. From zoom 11 it's encLayer below, everything.
+const ncUnits = () => (DEPTH_UNIT === 'ft' ? 2 : DEPTH_UNIT === 'm' ? 1 : 3);     // fathoms, like the offshore paper charts
+// all: draw every sounding (at zoom 9 NOAA hides them for the scale, and the chart went bare)
+const ncParams = (all) => JSON.stringify({ ECDISParameters: { ...ENC_PARAMS.ECDISParameters, DynamicParameters: { Parameter: [...ENC_PARAMS.ECDISParameters.DynamicParameters.Parameter.map((p) => (p.name === 'DisplayDepthUnits' ? { ...p, value: ncUnits() } : p)), ...(all ? [{ name: 'HonorScamin', value: 1 }] : [])] } } });
+const NC = [[5, 8, '2'], [9, 9, '2', 1], [10, 10, '2,3']].map(([a, b, layers, all]) => L.tileLayer.wms('/erddap/enc/WMSServer', {
+  layers, format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: a, maxZoom: b, pane: 'enc', display_params: ncParams(all), ncAll: !!all }));
 function syncEnc() {
-  if (S.ov.enc && !map.hasLayer(encLayer)) encLayer.addTo(map); if (!S.ov.enc && map.hasLayer(encLayer)) map.removeLayer(encLayer);
+  const nc = !!S.ov.nchart, enc = S.ov.enc || nc, has = map.hasLayer(encLayer);
+  if (enc && !has) encLayer.addTo(map); if (!enc && has) map.removeLayer(encLayer);
+  for (const l of NC) { if (nc && !map.hasLayer(l)) l.addTo(map); if (!nc && map.hasLayer(l)) map.removeLayer(l); }
+  map.getContainer().classList.toggle('nchart', nc); setTimeout(ncNote, 0);   // after start-up: tx isn't there yet on the first call
   // fade the color map under the chart so buoys, channel lines and soundings read (like a boating app)
-  map.getPane('data').style.opacity = encOn() ? (map.getZoom() >= 13 ? 0.35 : 0.5) : 1;   // v397: closer in, let the chart's soundings and channel read
+  map.getPane('data').style.opacity = encOn() ? (map.getZoom() >= 13 ? 0.35 : 0.5) : nc ? 0.72 : 1;   // v397: closer in, let the chart's soundings and channel read
+}
+function ncUnitsSync() { for (const l of NC) { const p = ncParams(l.options.ncAll); if (l.wmsParams.display_params !== p) l.setParams({ display_params: p }); } ncNote(); }
+// like the note printed on a paper chart: NOAA's numbers are fathoms offshore and feet from zoom 11 in
+const ncNoteEl = document.createElement('div'); ncNoteEl.id = 'ncNote'; ncNoteEl.hidden = true; map.getContainer().appendChild(ncNoteEl);
+function ncNote() {
+  ncNoteEl.hidden = !S.ov.nchart || map.getZoom() < 5; if (ncNoteEl.hidden) return;
+  const { lat: la, lng } = map.getCenter(), lo = wrapLon(lng), us = (la > 23.5 && la < 50 && lo > -131 && lo < -64) || (la > 48 && (lo < -129 || lo > 170)) || (la > 16.5 && la < 30 && (lo < -153 || lo > 176)) || (la > 16.5 && la < 20 && lo > -68.5 && lo < -63.5);
+  const u = Math.round(map.getZoom()) >= 11 ? 2 : ncUnits(); ncNoteEl.textContent = tx(!us ? 'NOAA has no chart here (U.S. waters only)' : u === 2 ? 'NOAA chart: soundings in feet' : u === 1 ? 'NOAA chart: soundings in meters' : 'NOAA chart: soundings in fathoms');
 }
 map.on('zoomend', syncEnc);
-const encOn = () => S.ov.enc && map.getZoom() >= 11;
+const encOn = () => (S.ov.enc || S.ov.nchart) && map.getZoom() >= 11;
+
+// v476: the real shoreline (GSHHG, about 50 m), in 5-degree cells loaded for the view from zoom 7 in. Zoomed further out, or until
+// a cell arrives, land is still traced from the depth chart.
+const COAST = { ix: null, cells: new Map(), have: null };
+setTimeout(() => firstDraw.then(() => fetch('data/coast/index.json')).then((r) => r.json()).then((d) => { COAST.have = new Set(d.cells); COAST.ix = d; coastLoad(); }).catch(() => {}), 0);   // firstDraw is defined further down
+function coastCells() {
+  const { cell: C } = COAST.ix, b = map.getBounds(), out = [];
+  for (let la = Math.floor(b.getSouth() / C) * C; la < b.getNorth(); la += C) for (let lo = Math.floor(b.getWest() / C) * C; lo < b.getEast(); lo += C) {
+    const k = `${la}_${((lo + 180) % 360 + 360) % 360 - 180}`; if (COAST.have.has(k)) out.push([k, lo]);
+  }
+  return out;
+}
+async function coastLoad() {
+  if (!COAST.ix || map.getZoom() < 7) return;
+  const need = coastCells().filter(([k]) => !COAST.cells.has(k)); if (!need.length) return;
+  await Promise.all(need.map(async ([k]) => {
+    COAST.cells.set(k, null);
+    try {
+      const r = await fetch(`data/coast/${k}.bin`); if (!r.ok) throw new Error(r.status);
+      const buf = await r.arrayBuffer(), n = new Uint32Array(buf, 0, 1)[0], len = new Uint32Array(buf, 4, n), q = new Uint16Array(buf, 4 + 4 * n);
+      const { cell: C, m: M } = COAST.ix, [la0] = k.split('_').map(Number), f = (C + 2 * M) / 65535, rings = [];
+      // points kept as longitude past the cell's edge and web-mercator height, so drawing is one multiply and add
+      for (let i = 0, o = 0; i < n; o += len[i] * 2, i++) {
+        const m = len[i], x = new Float32Array(m), y = new Float64Array(m), e = new Uint8Array(m); let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+        for (let j = 0; j < m; j++) {
+          const a = q[o + 2 * j], c = q[o + 2 * j + 1];
+          x[j] = a * f - M; y[j] = merc(la0 - M + c * f); e[j] = (a === 0 ? 1 : a === 65535 ? 2 : 0) | (c === 0 ? 4 : c === 65535 ? 8 : 0);   // on the cell's own edge: filled, never outlined
+          if (x[j] < x0) x0 = x[j]; if (x[j] > x1) x1 = x[j]; if (y[j] < y0) y0 = y[j]; if (y[j] > y1) y1 = y[j];
+        }
+        rings.push({ x, y, e, b: [x0, y0, x1, y1] });
+      }
+      COAST.cells.set(k, rings);
+    } catch (err) { COAST.cells.delete(k); }
+  }));
+  chart?.draw();
+}
+map.on('moveend', coastLoad);
+// The land in view as two paths (fill, outline), or null when any of it isn't here yet
+function coastPaths() {
+  if (!COAST.ix || map.getZoom() < 7) return null;
+  const cs = coastCells(); if (cs.some(([k]) => !COAST.cells.get(k))) return null;
+  const size = map.getSize(), c = map.getCenter(), p0 = map.latLngToContainerPoint(c), k = 256 * 2 ** map.getZoom(), kx = k / 360, ky = k / (2 * Math.PI), yc = merc(c.lat);
+  const fill = new Path2D(), line = new Path2D();
+  for (const [key, lo] of cs) {
+    const ox = p0.x + (lo - c.lng) * kx, oy = p0.y + yc * ky;
+    for (const r of COAST.cells.get(key)) {
+      const [x0, y0, x1, y1] = r.b, l = ox + x0 * kx, rr = ox + x1 * kx, t = oy - y1 * ky, bt = oy - y0 * ky;
+      if (rr < -20 || l > size.x + 20 || bt < -20 || t > size.y + 20 || (rr - l < 0.8 && bt - t < 0.8)) continue;
+      let px = 0, py = 0, pe = 0; const n = r.x.length;
+      for (let i = 0; i <= n; i++) {
+        const j = i % n, X = ox + r.x[j] * kx, Y = oy - r.y[j] * ky, e = r.e[j];
+        if (i && i < n - 1 && Math.abs(X - px) < 0.6 && Math.abs(Y - py) < 0.6 && !e && !pe) continue;
+        if (!i) { fill.moveTo(X, Y); line.moveTo(X, Y); } else { fill.lineTo(X, Y); if (e & pe) line.moveTo(X, Y); else line.lineTo(X, Y); }
+        px = X; py = Y; pe = e;
+      }
+      fill.closePath();
+    }
+  }
+  return { fill, line };
+}
 
 // High-res bottom (NOAA NCEI coastal DEMs, ~3-10 m inside the inlets and sounds) for the view, once zoomed in past 12
 const DEM_URL = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer/exportImage';
@@ -2216,6 +2296,21 @@ const Chart = L.Layer.extend({
     drawChart(ctx, size);
   },
 });
+// v476: with the paper chart on, land goes under the chart (tan, over the colors), so NOAA's names and marks on it still show
+const landPane = map.createPane('land'); landPane.style.zIndex = 325; landPane.style.pointerEvents = 'none';
+const LandUnder = Chart.extend({
+  onAdd(m) { Chart.prototype.onAdd.call(this, m); m.getPane('land').appendChild(this._c); },
+  _paint() {
+    if (!S.ov.nchart) { if (this._c.width) this._c.width = 0; return; }
+    const size = map.getSize(), dpr = window.devicePixelRatio || 1, c = this._c;
+    L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
+    c.width = size.x * dpr; c.height = size.y * dpr; c.style.width = size.x + 'px'; c.style.height = size.y + 'px'; c.style.opacity = 1;
+    const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.lineJoin = 'round';
+    ctx.fillStyle = '#f3e7bd'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.6;
+    const P = coastPaths();
+    if (P) { ctx.fill(P.fill); ctx.stroke(P.line); } else if (S.geo.land.length) { fillRings(ctx, S.geo.land); strokeRings(ctx, S.geo.land); }
+  },
+});
 // v188: points and lines stored at -180..180 draw on the side of the dateline the view is on
 let VIEW_LNG = map.getCenter().lng;
 map.on('move', () => { VIEW_LNG = map.getCenter().lng; });
@@ -2362,7 +2457,13 @@ function drawChart(ctx, size) {
   }
 
   if (S.prod === 'ana') drawAnaShading(ctx, size, boxes);
-  if (S.geo.land.length && !encOn()) {            // zoomed in, NOAA's chart has the real shoreline
+  const coast = S.ov.nchart ? null : coastPaths();
+  if (coast && !encOn()) {                        // v476: the real shoreline
+    let img = false; try { img = clsImgOn(); } catch (e) { /* still loading */ }
+    if (!img) { ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#343a3f'; ctx.fill(coast.fill); }
+    ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 3.4; ctx.stroke(coast.line);
+    ctx.strokeStyle = '#f2f6fa'; ctx.lineWidth = 1.5; ctx.stroke(coast.line);
+  } else if (S.geo.land.length && !encOn() && !S.ov.nchart) {            // zoomed in, NOAA's chart has the real shoreline
     let img = false; try { img = clsImgOn(); } catch (e) { /* still loading */ }
     if (!img) { ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#2b2f33'; fillRings(ctx, S.geo.land); }   // v334: Classic shows the satellite's own land
     ctx.strokeStyle = img ? 'rgba(201,209,217,.55)' : '#c9d1d9'; ctx.lineWidth = 1; strokeRings(ctx, S.geo.land);
@@ -2406,19 +2507,20 @@ function drawChart(ctx, size) {
 }
 
 function drawGrid(ctx, size, z) {
+  const nc = !!S.ov.nchart, gl = (w) => (nc ? (w ? 'rgba(20,40,60,.5)' : 'rgba(20,40,60,.28)') : w ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.45)');
   const stepMin = z >= 10 ? 5 : z >= 8.5 ? 10 : z >= 7.5 ? 15 : z >= 6.5 ? 30 : 60;
   const b = map.getBounds(), st = stepMin / 60;
   const lat0 = Math.floor(b.getSouth() / st) * st, lon0 = Math.floor(b.getWest() / st) * st, lab = [];
   ctx.save();
   for (let la = lat0; la <= b.getNorth() + st; la += st) {
     const whole = Math.abs(la - Math.round(la)) < 1e-6, y = project(la, b.getWest())[1];
-    ctx.strokeStyle = whole ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.45)'; ctx.lineWidth = whole ? 1.2 : 0.8;
+    ctx.strokeStyle = gl(whole); ctx.lineWidth = whole ? 1.2 : 0.8;
     ctx.setLineDash(whole ? [] : [6, 4]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size.x, y); ctx.stroke();
     lab.push(['lat', la, y]);
   }
   for (let lo = lon0; lo <= b.getEast() + st; lo += st) {
     const whole = Math.abs(lo - Math.round(lo)) < 1e-6, x = project(b.getSouth(), lo)[0];
-    ctx.strokeStyle = whole ? 'rgba(255,255,255,.75)' : 'rgba(255,255,255,.45)'; ctx.lineWidth = whole ? 1.2 : 0.8;
+    ctx.strokeStyle = gl(whole); ctx.lineWidth = whole ? 1.2 : 0.8;
     ctx.setLineDash(whole ? [] : [6, 4]); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size.y); ctx.stroke();
     lab.push(['lon', lo, x]);
   }
@@ -2809,11 +2911,12 @@ function drawPlaces(ctx, size, z, boxes) {
       const hit = (bx, o) => !(bx[2] < o[0] || bx[0] > o[2] || bx[3] < o[1] || bx[1] > o[3]);
       const off = (bx) => bx[0] < 60 || bx[1] < 74 || bx[2] > size.x - 50 || bx[3] > size.y - 100 || boxes.some((o) => hit(bx, o));
       // v244: a pick's pin on a ground's name: slide the name just clear of it, above or below
-      const tries = kind === 'sea' && boxes.some((o) => o.pin && hit(at(0), o)) ? [0, -10, 10, -16, 16, -22, 22] : [0], dy = tries.find((d) => !off(at(d))); if (dy == null) continue;
+      const tries = (kind === 'island' || kind === 'land') && rank === 1 ? [0, -12, 12, -20, 20, -30, 30, -42, 42]   // v476: main islands and points always get their name
+        : kind === 'sea' && boxes.some((o) => o.pin && hit(at(0), o)) ? [0, -10, 10, -16, 16, -22, 22] : [0], dy = tries.find((d) => !off(at(d))); if (dy == null) continue;
       const bx = at(dy), y2 = y + dy;
       boxes.push(bx); seen.add(name); drawn++;
-      if (kind === 'town') { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fillStyle = st.fg; ctx.fill(); }
-      ctx.textAlign = 'left'; ctx.lineWidth = 3; ctx.strokeStyle = st.bg; ctx.strokeText(name, x + dx, y2); ctx.fillStyle = st.fg; ctx.fillText(name, x + dx, y2);
+      if (kind === 'town') { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fillStyle = S.ov.nchart ? '#15181b' : st.fg; ctx.fill(); }
+      const nc = !!S.ov.nchart; ctx.textAlign = 'left'; ctx.lineWidth = 3; ctx.strokeStyle = nc ? 'rgba(255,255,255,.85)' : st.bg; ctx.strokeText(name, x + dx, y2); ctx.fillStyle = nc ? (kind === 'sea' ? '#0b3f73' : '#15181b') : st.fg; ctx.fillText(name, x + dx, y2);
     }
   }
   ctx.restore(); ctx.textAlign = 'center';
@@ -8760,7 +8863,7 @@ document.querySelectorAll('[data-ov]').forEach((cb) => {
     if (cb.dataset.ov === 'iso' && cb.checked && PRODUCTS[S.prod].sst && S.data[S.prod]) buildSstGeo(S.data[S.prod]);
     if (cb.dataset.ov === 'buoys') drawBuoys();
     if (cb.dataset.ov === 'ais') aisLoad();
-    if (cb.dataset.ov === 'enc') syncEnc();
+    if (cb.dataset.ov === 'enc' || cb.dataset.ov === 'nchart') syncEnc();
     if (cb.dataset.ov === 'drop' || cb.dataset.ov === 'depth') queueHiDem();
     chart.draw();
   };
@@ -8778,7 +8881,7 @@ const showTdRow = () => { $('tdRow').style.display = S.grid === 'td' || S.grid =
 showTdRow();
 gm.onchange = () => { S.grid = gm.value; store.set('grid', S.grid); showTdRow(); chart.draw(); };
 $('depthUnit').value = DEPTH_UNIT;
-$('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); depBoxes(); fwToUi(); drawLegend(); drawWpts(); if (S.prod === 'fish' || S.prod === 'ana') { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } } map.closePopup(); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
+$('depthUnit').onchange = () => { DEPTH_UNIT = $('depthUnit').value; store.set('depthUnit', DEPTH_UNIT); ncUnitsSync(); depBoxes(); fwToUi(); drawLegend(); drawWpts(); if (S.prod === 'fish' || S.prod === 'ana') { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } } map.closePopup(); chart.draw(); if (!$('keyPanel').hidden) openKey(); };
 const tp = $('tdPair');
 for (const [k, l] of [['auto', 'Automatic: the pair for where the map is'], ['7980WZ', '7980 W & Z — Grangeville / Carolina Beach (14xxx / 62xxx): Palm Beach to Miami'], ['7980WY', '7980 W & Y — Grangeville / Jupiter (14xxx / 43xxx): Canaveral to Stuart, Keys, Gulf'], ['7980YZ', '7980 Y & Z — Jupiter / Carolina Beach (45xxx / 61xxx): Carolinas to Daytona'], ['7980WX', '7980 W & X — Grangeville / Raymondville: the Gulf'], ['7980XY', '7980 X & Y — Raymondville / Jupiter'], ['XY', 'X & Y — Nantucket / Carolina Beach (26xxx / 42xxx)'], ['WX', 'W & X — Caribou / Nantucket (13xxx / 26xxx)'],
   ['WY', 'W & Y — Caribou / Carolina Beach (13xxx / 42xxx)'], ['YZ', 'Y & Z — Carolina Beach / Dana (42xxx / 59xxx)'], ['XZ', 'X & Z — Nantucket / Dana']]) {
@@ -9274,6 +9377,38 @@ map.on('mousemove', (e) => {
   $('readout').innerHTML = parts.join('<span class="m">·</span>');
 });
 
+// ---------- v476: floating cursor (Kelly: "a floating cursor that scrolled lat/long and temp without the pop up info box") ----------
+// With a mouse the numbers ride beside the pointer. On a touch screen a crosshair sits in the middle of the chart and reads as you
+// drag. Kept per device: on by default with a mouse, off on a phone.
+const TOUCH = matchMedia('(hover: none)').matches;
+const FCUR = { on: store.get('cursor', !TOUCH), el: null, at: null, raf: 0 };   // at: the pointer, in chart pixels
+{ const e = FCUR.el = document.createElement('div'); e.id = 'fcur'; e.hidden = true; e.setAttribute('aria-hidden', 'true'); if (TOUCH) e.className = 'mid'; map.getContainer().appendChild(e); }
+function fcurPaint() {
+  FCUR.raf = 0; const e = FCUR.el, size = map.getSize();
+  const ll = TOUCH ? map.getCenter() : FCUR.at && map.containerPointToLatLng(FCUR.at);
+  if (!FCUR.on || !ll || (TOUCH && (map._popup?.isOpen?.() || document.body.classList.contains('gated')))) { e.hidden = true; return; }
+  const { lat } = ll, lng = wrapLon(ll.lng), p = PRODUCTS[S.prod], g = PG();
+  let t = sample(S.data.sst, lat, lng); let v = S.prod === 'bottom' ? NaN : sample(g, lat, lng); if (v !== v && S.prod === 'goes' && g?.day) v = sample(g.day, lat, lng);
+  if (p.sst && v === v) { t = v; v = NaN; } else if (p.sst) v = NaN;
+  const z = depthAt(lat, lng), td = S.grid === 'td' && inLoran(lat, lng), rows = [`<b>${td ? fmtTd(lat, lng, chartPair(lat, lng)) : fmtLL(lat, lng)}</b>`], r2 = [];
+  if (t === t && !(z >= 0)) r2.push(`<b class="t">${PRODUCTS.sst.fmt(t)}</b>`);
+  if (v === v && !(z >= 0)) r2.push(p.fmt(v));
+  if (z < 0) r2.push(depthTxt(z));
+  if (r2.length) rows.push(r2.join('<i>·</i>'));
+  e.innerHTML = `${TOUCH ? '<span class="x"></span>' : ''}<div>${rows.join('<br>')}</div>`; e.hidden = false;
+  if (TOUCH) return;
+  const q = FCUR.at, w = e.offsetWidth, h = e.offsetHeight;
+  e.style.transform = `translate(${Math.round(q.x + 16 + w > size.x ? q.x - w - 12 : q.x + 16)}px, ${Math.round(q.y + 18 + h > size.y ? q.y - h - 12 : q.y + 18)}px)`;
+}
+const fcurSoon = () => { FCUR.raf ||= requestAnimationFrame(fcurPaint); };
+if (TOUCH) { map.on('move moveend zoomend popupopen popupclose', fcurSoon); setInterval(() => { if (FCUR.on) fcurSoon(); }, 1500); }
+else {
+  map.on('mousemove', (e) => { const t = e.originalEvent?.target; FCUR.at = t?.closest?.('.leaflet-popup, .leaflet-control') ? null : e.containerPoint; fcurSoon(); });
+  map.on('mouseout', () => { FCUR.at = null; fcurSoon(); });
+  map.on('move zoomend', () => { if (FCUR.at) fcurSoon(); });
+}
+{ const c = $('curOn'); c.checked = FCUR.on; c.onchange = () => { FCUR.on = c.checked; store.set('cursor', FCUR.on); fcurSoon(); }; if (TOUCH) fcurSoon(); }
+
 // ---------- My location (phone GPS) ----------
 // Stays on the device: the position is only used to draw the dot and measure range/bearing.
 const ME = { pos: null, watch: null, follow: false, dot: null, ring: null, layer: L.layerGroup().addTo(map) };
@@ -9292,6 +9427,7 @@ function keyHtml() {
   if (S.ov.cur || S.prod === 'cur') row('cur', 'Current: arrow points the way the water is moving; longer = faster.');
   if (S.ov.drift) row('drift', '<b>Drift arrows.</b> White = the current, blue = the wind, yellow = where a drifting boat goes. The numbers are knots.');
   if (S.prod === 'fish' && S.mix === 'set') row('combo', '<b>Colored outlines.</b> Each color is good water for one of the fish you picked. Overlap = good for more than one. The small numbers in each color are that fish\'s own top 3 spots.');
+  if (S.ov.nchart) row('depth', '<b>NOAA nautical chart.</b> Thin gray lines and small numbers are its contours and soundings: fathoms zoomed out, feet zoomed in.');
   if (S.ov.depth) row('depth', DEPTH_UNIT === 'ft' ? 'Depth line, in feet.' : DEPTH_UNIT === 'm' ? 'Depth line, in meters.' : DEPTH_UNIT === 'fm' ? 'Depth line, in fathoms (1 fm = 6 ft).' : 'Depth line: fathoms offshore (1 fm = 6 ft), feet inshore. Change it in Settings.');
   if (S.ov.drop) row('drop', 'Drop-off: steep bottom (zoom in to see).');
   if (S.prod === 'fish') row('pick', '<b>Where to fish pick.</b> 1 = best water for your species inside your run.');
@@ -10280,6 +10416,7 @@ if (store.get('perf', 0)) {
   drawChart = wrap('chart', drawChart); buildRings = wrap('rings', buildRings); autoRange = wrap('autorange', autoRange);
 }
 chart = new Chart().addTo(map);
+{ const under = new LandUnder().addTo(map), d0 = chart.draw; chart.draw = function () { d0.call(this); if (S.ov.nchart || under._c.width) under._paint(); }; }
 // ---------- Accounts (Supabase): spots + settings follow the user to every device ----------
 // The URL and publishable (anon) key are public by design; row-level security on every table keeps each
 // user to their own rows (see supabase/schema.sql). Empty = accounts switched off, app works as before.
