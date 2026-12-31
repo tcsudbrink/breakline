@@ -54,7 +54,8 @@ export async function GET(req) {
   const h = new Headers({ 'Content-Type': up.headers.get('content-type') || 'text/plain', 'Access-Control-Allow-Origin': '*' });
   if (up.ok) {
     // a fixed date (or the seafloor) never changes; "latest" is kept 6 h and refreshed in the background after that
-    h.set('Cache-Control', 'public, max-age=0, must-revalidate');
+    // v483: chart tiles stay on the device a week too (they were checked with the server again on every look)
+    h.set('Cache-Control', m[1] === 'enc' ? 'public, max-age=604800' : 'public, max-age=0, must-revalidate');
     // chart tiles change with NOAA's weekly chart updates: keep a week, refresh in the background
     // v150: HF radar is hourly, so its "latest" keeps 20 min (it was 6 h, the same as the daily maps)
     const hourly = /ucsdHfr/.test(m[2]);

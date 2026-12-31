@@ -804,14 +804,18 @@ function shoreNm(g, dep) { return distNm(g, (k) => dep[k] >= 0); }
 function distNm(g, src) {
   const { nx, ny } = g, d = new Float32Array(nx * ny), dy = Math.abs(g.dlat) * 60;
   for (let k = 0; k < d.length; k++) d[k] = src(k) ? 0 : Infinity;
+  // v483: same sums, without the bounds checks and Math.min calls on every cell (it was most of the picks' scoring time)
   const pass = (j0, j1, sj, i0, i1, si) => {
     for (let j = j0; j !== j1; j += sj) {
-      const dx = Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180), dd = Math.hypot(dx, dy);
+      const dx = Math.abs(g.dlon) * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180), dd = Math.hypot(dx, dy), o = j * nx, up = j !== j0 ? o - sj * nx : -1;
       for (let i = i0; i !== i1; i += si) {
-        const k = j * nx + i; let v = d[k];
-        const ip = i - si, jp = j - sj, okI = ip >= 0 && ip < nx, okJ = jp >= 0 && jp < ny;
-        if (okI) v = Math.min(v, d[k - si] + dx);
-        if (okJ) { v = Math.min(v, d[jp * nx + i] + dy); if (okI) v = Math.min(v, d[jp * nx + ip] + dd); const iq = i + si; if (iq >= 0 && iq < nx) v = Math.min(v, d[jp * nx + iq] + dd); }
+        const k = o + i; let v = d[k], x; if (v === 0) continue;
+        if (i !== i0 && (x = d[k - si] + dx) < v) v = x;
+        if (up >= 0) {
+          if ((x = d[up + i] + dy) < v) v = x;
+          if (i !== i0 && (x = d[up + i - si] + dd) < v) v = x;
+          if (i + si !== i1 && (x = d[up + i + si] + dd) < v) v = x;
+        }
         d[k] = v;
       }
     }
@@ -1391,20 +1395,33 @@ const encLayer = L.tileLayer.wms('/erddap/enc/WMSServer', {
 const ncUnits = () => (DEPTH_UNIT === 'ft' ? 2 : DEPTH_UNIT === 'm' ? 1 : 3);     // fathoms, like the offshore paper charts
 // all: draw every sounding (at zoom 9 NOAA hides them for the scale, and the chart went bare)
 const ncParams = (all) => JSON.stringify({ ECDISParameters: { ...ENC_PARAMS.ECDISParameters, DynamicParameters: { Parameter: [...ENC_PARAMS.ECDISParameters.DynamicParameters.Parameter.map((p) => (p.name === 'DisplayDepthUnits' ? { ...p, value: ncUnits() } : p)), ...(all ? [{ name: 'HonorScamin', value: 1 }] : [])] } } });
-const NC = [[5, 8, '2'], [9, 9, '2', 1], [10, 10, '2,3']].map(([a, b, layers, all]) => L.tileLayer.wms('/erddap/enc/WMSServer', {
-  // half zooms too: Leaflet draws 8.5 with zoom 9 tiles, then throws them away if 8.5 is under minZoom
-  layers, format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: a - 0.5, maxZoom: b + 0.49, pane: 'enc', display_params: ncParams(all), ncAll: !!all }));
+// v483 (Tyler: "the new layer of the paper charts is slow too"): one layer for every zoom. It was four, so each zoom step threw the chart
+// away and left the water bare until NOAA had drawn the next one; now the old zoom stays up, stretched, until the new one lands.
+// The box each tile asks for is in whole meters, so api/warm.js can ask for the very same ones ahead of time.
+const ncAsk = (z) => (z <= 8 ? ['2', ncParams()] : z === 9 ? ['2', ncParams(true)] : z === 10 ? ['2,3', ncParams()] : ['0,1,2,3,4,5,6,7', encParams()]);
+const encParams = () => JSON.stringify({ ECDISParameters: { ...ENC_PARAMS.ECDISParameters, DynamicParameters: { Parameter: ENC_PARAMS.ECDISParameters.DynamicParameters.Parameter.map((x) => (x.name === 'DisplayDepthUnits' ? { ...x, value: encUnits() } : x)) } } });
+const NcLayer = L.TileLayer.WMS.extend({
+  getTileUrl(c) {
+    const [layers, dp] = ncAsk(c.z); this.wmsParams.layers = layers; this.wmsParams.display_params = dp;
+    if (c.z > 10) return L.TileLayer.WMS.prototype.getTileUrl.call(this, c);
+    const s = 2 * 20037508.342789244 / 2 ** (c.z - 1), x = c.x * s - 20037508.342789244, y = 20037508.342789244 - c.y * s;
+    return `/erddap/enc/WMSServer${L.Util.getParamString(this.wmsParams, '')}&bbox=${[x, y - s, x + s, y].map(Math.round).join(',')}`;
+  },
+});
+const NC = new NcLayer('/erddap/enc/WMSServer', { layers: '2', format: 'image/png', transparent: true, version: '1.3.0', tileSize: 512, minZoom: 4.5, maxZoom: 16, pane: 'enc', display_params: '' });
 function syncEnc() {
-  const nc = !!S.ov.nchart, enc = S.ov.enc || nc, has = map.hasLayer(encLayer);
+  const nc = !!S.ov.nchart, enc = S.ov.enc && !nc, has = map.hasLayer(encLayer);
   if (enc && !has) encLayer.addTo(map); if (!enc && has) map.removeLayer(encLayer);
-  for (const l of NC) { if (nc && !map.hasLayer(l)) l.addTo(map); if (!nc && map.hasLayer(l)) map.removeLayer(l); }
+  if (nc && !map.hasLayer(NC)) { NC.ask = ncAskKey(); NC.addTo(map); } if (!nc && map.hasLayer(NC)) map.removeLayer(NC);
+  NC.setOpacity(map.getZoom() >= 10.5 ? 0.85 : 1);
   map.getContainer().classList.toggle('nchart', nc); setTimeout(ncNote, 0);   // after start-up: tx isn't there yet on the first call
   // fade the color map under the chart so buoys, channel lines and soundings read (like a boating app)
   map.getPane('data').style.opacity = encOn() ? (map.getZoom() >= 13 ? 0.35 : 0.5) : nc ? 0.72 : 1;   // v397: closer in, let the chart's soundings and channel read
 }
-function ncUnitsSync() { for (const l of NC) { const p = ncParams(l.options.ncAll); if (l.wmsParams.display_params !== p) l.setParams({ display_params: p }); }
-  const q = JSON.stringify({ ECDISParameters: { ...ENC_PARAMS.ECDISParameters, DynamicParameters: { Parameter: ENC_PARAMS.ECDISParameters.DynamicParameters.Parameter.map((x) => (x.name === 'DisplayDepthUnits' ? { ...x, value: encUnits() } : x)) } } });
-  if (encLayer.wmsParams.display_params !== q) encLayer.setParams({ display_params: q });      // v479: your depth unit up close too
+const ncAskKey = () => [ncParams(), encParams()].join();
+function ncUnitsSync() {
+  const k = ncAskKey(); if (NC.ask !== k) { NC.ask = k; if (map.hasLayer(NC)) NC.redraw(); }
+  const q = encParams(); if (encLayer.wmsParams.display_params !== q) encLayer.setParams({ display_params: q });      // v479: your depth unit up close too
   ncNote(); }
 // like the note printed on a paper chart: NOAA's numbers are fathoms offshore and feet from zoom 11 in
 const ncNoteEl = document.createElement('div'); ncNoteEl.id = 'ncNote'; ncNoteEl.hidden = true; map.getContainer().appendChild(ncNoteEl);
@@ -1424,7 +1441,8 @@ function ncNote() {
 const encUnits = () => (DEPTH_UNIT === 'm' || DEPTH_UNIT === 'fm' ? ncUnits() : 2);
 const ncNow = () => (Math.round(map.getZoom()) >= 11 ? encUnits() : ncUnits());      // auto: feet from zoom 11 in, like the harbor charts
 const NCCOV = new Map(), NCC = document.createElement('canvas'); NCC.width = NCC.height = 16;
-for (const l of [...NC, encLayer]) {
+let ncWait = false;      // v483: the last draw had water whose chart tile hadn't landed: only then is a redraw worth it when they do
+for (const l of [NC, encLayer]) {
   l.on('tileload', (e) => {
     try {
       const x = NCC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 16, 16); x.drawImage(e.tile, 0, 0, 16, 16);
@@ -1432,7 +1450,7 @@ for (const l of [...NC, encLayer]) {
       if (NCCOV.size > 600) NCCOV.delete(NCCOV.keys().next().value); NCCOV.set(`${e.coords.z}/${e.coords.x}/${e.coords.y}`, a);
     } catch (err) { /* can't read it: leave that tile unknown */ }
   });
-  l.on('load', () => { if (S.ov.nchart) { chart?.draw(); ncNote(); } });
+  l.on('load', () => { if (S.ov.nchart) { if (ncWait) chart?.draw(); ncNote(); } });
 }
 function ncCovered(lat, lng) {      // true / false, or undefined while that tile isn't here
   const z = Math.round(map.getZoom()), p = map.project([lat, lng], z), n = 2 ** z / 2, x = Math.floor(p.x / 512), y = Math.floor(p.y / 512);
@@ -1441,11 +1459,12 @@ function ncCovered(lat, lng) {      // true / false, or undefined while that til
 }
 function drawSoundings(ctx, size, boxes) {
   const tz = Math.round(map.getZoom()), k = 2 ** (map.getZoom() - tz), st = 62, a = map.project(map.containerPointToLatLng([0, 0]), tz), un = ncNow(), f = un === 2 ? 3.28084 : un === 1 ? 1 : 1 / FATHOM;
+  ncWait = false;
   ctx.save(); ctx.font = 'italic 500 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(22,28,34,.78)';      // slanted: ours, not surveyed
   // a fixed lattice on the water (not the screen), so the numbers stay put when the chart moves
   for (let r = Math.floor(a.y / st); (r * st - a.y) * k < size.y; r++) for (let c = Math.floor(a.x / st) - 1; (c * st - a.x) * k < size.x; c++) {
     const wx = (c + (r % 2 ? 0.5 : 0) + 0.22 * Math.sin(c * 12.9 + r * 78.2)) * st, wy = (r + 0.22 * Math.sin(c * 39.3 + r * 11.1)) * st, ll = map.unproject([wx, wy], tz);
-    if (ncCovered(ll.lat, ll.lng) !== false) continue;
+    const cov = ncCovered(ll.lat, ll.lng); if (cov !== false) { if (cov === undefined) ncWait = true; continue; }
     const d = -depthAt(ll.lat, wrapLon(ll.lng)) * f; if (!(d >= 1)) continue;
     const x = (wx - a.x) * k, y = (wy - a.y) * k, t = String(Math.round(d)), w = ctx.measureText(t).width / 2 + 2, b = [x - w, y - 6, x + w, y + 6];
     if (hitsBox(b, boxes)) continue; ctx.fillText(t, x, y);
@@ -2374,24 +2393,59 @@ map.on('move', () => { VIEW_LNG = map.getCenter().lng; });
 function project(lat, lon) { const p = map.latLngToContainerPoint([lat, lon + Math.round((VIEW_LNG - lon) / 360) * 360]); return [p.x, p.y]; }
 let chart;   // created at the bottom, once everything it draws is defined
 
-function strokeRings(ctx, rings, minLen = 0) {
-  const spots = [];
-  for (const ring of rings) {
-    ctx.beginPath(); let len = 0, prev = null; const pts = [];
-    for (let i = 0; i < ring.length; i++) {
-      const [la, lo, edge] = ring[i], p = project(la, lo);
-      if (i === 0 || (edge && ring[i - 1][2])) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-      if (prev) len += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
-      pts.push([p[0], p[1], len, edge]); prev = p;
-    }
-    ctx.stroke();
-    if (len > minLen) spots.push(pts);
+// v483 (Tyler: "with some layers going it's pretty slow"): every redraw worked out the screen place of every point of every depth, temp and
+// eddy line, on screen or not, twice (outline and line). Each line's place on the world map is kept now, so a redraw is a multiply
+// and an add; lines off the screen are skipped, and points that land on the same pixel are drawn once.
+const RINGW = new WeakMap();
+function ringW(ring) {
+  let w = RINGW.get(ring); if (w && w.n === ring.length) return w;
+  const n = ring.length, X = new Float64Array(n), Y = new Float64Array(n), E = new Uint8Array(n); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const q = ring[i], s = Math.sin(clamp(q[0], -85.0511287798, 85.0511287798) * Math.PI / 180), x = X[i] = q[1] / 360 + 0.5, y = Y[i] = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+    E[i] = q[2] ? 1 : 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
+  RINGW.set(ring, w = { n, X, Y, E, x0, x1, y0, y1 }); return w;
+}
+function viewW() {      // world map -> screen, the same rounding as project()
+  const o = map.getPixelOrigin(), p = map.containerPointToLayerPoint([0, 0]), z = map.getSize();
+  return { k: map.options.crs.scale(map.getZoom()), ox: o.x + p.x, oy: o.y + p.y, lx: o.x, ly: o.y, px: p.x, py: p.y, w: z.x, h: z.y, vx: VIEW_LNG / 360 + 0.5 };
+}
+// the turn of the globe this line is drawn on; null when its points don't all sit on the same one
+const turnW = (V, w) => { const a = Math.round(V.vx - w.x0), b = Math.round(V.vx - w.x1); return a === b ? a : null; };
+const offW = (V, w, t, m) => t != null && ((w.x1 + t) * V.k - V.ox < -m || (w.x0 + t) * V.k - V.ox > V.w + m || w.y1 * V.k - V.oy < -m || w.y0 * V.k - V.oy > V.h + m);
+function strokeRings(ctx, rings, minLen = 0) {
+  const spots = [], V = viewW(), M = 24, dashed = ctx.getLineDash().length > 0;
+  ctx.beginPath();
+  for (const ring of rings) {
+    const w = ringW(ring), t = turnW(V, w); if (offW(V, w, t, M)) continue;
+    const { n, X, Y, E } = w, xs = minLen ? new Float32Array(n) : null, ys = minLen ? new Float32Array(n) : null, ls = minLen ? new Float64Array(n) : null;
+    let len = 0, px = 0, py = 0, pen = false;
+    for (let i = 0; i < n; i++) {
+      const x = Math.round((X[i] + (t ?? Math.round(V.vx - X[i]))) * V.k) - V.ox, y = Math.round(Y[i] * V.k) - V.oy, jump = i === 0 || (E[i] && E[i - 1]);
+      if (jump) pen = false;
+      else if (x !== px || y !== py) {
+        // a dashed line keeps all its pieces, or its dashes would crawl as the chart moves
+        if (!dashed && ((x < -M && px < -M) || (y < -M && py < -M) || (x > V.w + M && px > V.w + M) || (y > V.h + M && py > V.h + M))) pen = false;
+        else { if (!pen) { ctx.moveTo(px, py); pen = true; } ctx.lineTo(x, y); }
+      }
+      if (minLen) { if (i) len += Math.sqrt((x - px) * (x - px) + (y - py) * (y - py)); xs[i] = x; ys[i] = y; ls[i] = len; }
+      px = x; py = y;
+    }
+    if (minLen && len > minLen) spots.push({ xs, ys, ls, E, n, len });
+  }
+  ctx.stroke();
   return spots;
 }
 function fillRings(ctx, rings) {
-  ctx.beginPath();
-  for (const ring of rings) ring.forEach(([la, lo], i) => { const p = project(la, lo); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
+  const V = viewW(); ctx.beginPath();
+  for (const ring of rings) {
+    const w = ringW(ring), t = turnW(V, w); if (offW(V, w, t, 24)) continue;
+    let px = NaN, py = NaN;
+    for (let i = 0; i < w.n; i++) {
+      const x = Math.round((w.X[i] + (t ?? Math.round(V.vx - w.X[i]))) * V.k) - V.ox, y = Math.round(w.Y[i] * V.k) - V.oy;
+      if (i === 0) ctx.moveTo(x, y); else if (x !== px || y !== py) ctx.lineTo(x, y); px = x; py = y;
+    }
+  }
   ctx.fill('evenodd');
 }
 function haloText(ctx, txt, x, y, fg = '#111', bg = 'rgba(255,255,255,.9)') {
@@ -2403,12 +2457,12 @@ function flushLabels(ctx) { ctx.textAlign = 'center'; for (const [font, txt, x, 
 function placeLabels(ctx, spots, txt, boxes, size, every = 260, fg, bg) {
   const w = ctx.measureText(txt).width + 6, h = 14;
   for (const pts of spots) {
-    for (let target = every / 2; target < pts[pts.length - 1][2]; target += every) {
+    for (let target = every / 2; target < pts.len; target += every) {
       // v209: on Analysis a blocked label slides along its line to the next clear place instead of vanishing
       for (let slide = 0; slide <= (S.prod === 'ana' ? 150 : 0); slide += 30) {
-        const p = pts.find((q2) => q2[2] >= target + slide);
-        if (!p || p[3]) continue;
-        const [x, y] = p;
+        let i = 0; { let hi = pts.n; while (i < hi) { const m = (i + hi) >> 1; if (pts.ls[m] >= target + slide) hi = m; else i = m + 1; } }      // the first point that far along
+        if (i >= pts.n || pts.E[i]) continue;
+        const x = pts.xs[i], y = pts.ys[i];
         if (x < 80 || y < 80 || x > size.x - 40 || y > size.y - 110) continue;
         const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
         if (hitsBox(b, boxes)) continue;
@@ -2439,7 +2493,7 @@ function drawChart(ctx, size) {
   }
 
   if (S.ov.iso && sstProd && S.prod !== 'ana') {
-    for (const c of S.geo.iso) {
+    for (const c of isoNow()) {
       if (Math.abs(c.value - Math.round(c.value)) > 1e-6) continue;
       const major = c.value % 5 === 0;
       ctx.strokeStyle = major ? 'rgba(0,0,0,.5)' : 'rgba(0,0,0,.28)'; ctx.lineWidth = major ? 1 : 0.7;
@@ -2471,13 +2525,12 @@ function drawChart(ctx, size) {
 
   // Temperature breaks: isotherm segments where the gradient is strong
   if ((S.ov.breaks || S.prod === 'ana') && sstProd && !lineOn('tl') && S.geo.breaks.length) {
-    for (const [w, segs] of [[1, S.geo.breaks.filter((s) => s.k === 1)], [2, S.geo.breaks.filter((s) => s.k === 2)]]) {
+    const near = map.getBounds().pad(0.05), S1 = near.getSouth(), N1 = near.getNorth(), by = [[], []];      // v483: only the ones on screen, placed once
+    for (const s of S.geo.breaks) { if ((s.a[0] < S1 && s.b[0] < S1) || (s.a[0] > N1 && s.b[0] > N1) || !by[s.k - 1]) continue; const p = project(s.a[0], s.a[1]); if (p[0] < -40 || p[0] > size.x + 40) continue; by[s.k - 1].push([...p, ...project(s.b[0], s.b[1])]); }
+    for (const [w, segs] of [[1, by[0]], [2, by[1]]]) {
       for (const [col, lw] of [['rgba(0,0,0,.9)', w === 2 ? 5.5 : 4.4], ['#fff', w === 2 ? 2.8 : 1.9]]) {
         ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
-        for (const s of segs) {
-          const p0 = project(s.a[0], s.a[1]), p1 = project(s.b[0], s.b[1]);
-          ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]);
-        }
+        for (const [x0, y0, x1, y1] of segs) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
         ctx.stroke();
       }
     }
@@ -2746,6 +2799,14 @@ async function loadWeed() {
 function weedDetect(g7, g1s) {
   const { nx, ny, v } = g7, out = [];
   const hi = (i, j) => v[j * nx + i] > WEED_T;
+  // v483: well clear of any land on the depth chart (in 3 nm blocks, 16+ nm) needs no ring of 80 depth readings around it
+  const B = S.data.bathy; let far = () => false;
+  if (B && B.dlat > 0) {
+    const f = Math.max(1, Math.round(0.05 / B.dlat)), bx = Math.ceil(B.nx / f), by = Math.ceil(B.ny / f), land = new Uint8Array(bx * by);
+    for (let j = 0; j < B.ny; j++) for (let i = 0, o = j * B.nx, r = Math.floor(j / f) * bx; i < B.nx; i++) if (B.v[o + i] >= 0) land[r + Math.floor(i / f)] = 1;
+    const G = { nx: bx, ny: by, lat0: B.lat0 + (f - 1) / 2 * B.dlat, lon0: B.lon0 + (f - 1) / 2 * B.dlon, dlat: B.dlat * f, dlon: B.dlon * f }, D = distNm(G, (k) => land[k] === 1);
+    far = (la, lo) => { const j = Math.round((la - G.lat0) / G.dlat), i = Math.round((lo - G.lon0) / G.dlon); return i > 4 && j > 3 && i < bx - 5 && j < by - 4 && D[j * bx + i] > 16; };
+  }
   for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
     const x = v[j * nx + i]; if (!(x > WEED_T)) continue;
     let edge = false, nb = 0;
@@ -2756,7 +2817,7 @@ function weedDetect(g7, g1s) {
     }
     if (edge || (!nb && x < 2e-3)) continue;                                   // a lone faint pixel is noise
     const la = g7.lat0 + j * g7.dlat, lo = g7.lon0 + i * g7.dlon, z = depthAt(la, lo);
-    if (!(z === z && z < -30 * FATHOM) || weedCoast(la, lo)) continue;          // bottom, banks and coastal water read high on this index
+    if (!(z === z && z < -30 * FATHOM) || (!far(la, lo) && weedCoast(la, lo))) continue;          // bottom, banks and coastal water read high on this index
     let age = 3; for (let d = 0; d < 3; d++) if (g1s[d] && sample(g1s[d], la, lo) > WEED_T) { age = d; break; }
     out.push([la, lo, age]);   // 0 = newest day, 1 = the day before, 2 = the day before that, 3 = earlier in the week
   }
@@ -3347,16 +3408,18 @@ function cloudNote() {
 }
 const CLOUD_MSG = 'Clouds have covered this water for the last 24 hours, so no hourly temps. Tap here for the cloud-free daily map.';
 { let t = null; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { const was = cloudNote.on; cloudNote.on = cloudNote(); if (was && !cloudNote.on && $('status').textContent === CLOUD_MSG) status(''); if ($('status').textContent && $('status').textContent === hourNote.said) hourNote(); }, 600); }); }
+const VV = { v: null, k: '', out: null };      // v483: the last answer: one chart load asks for the same view several times
 function viewValues(g, pad) {
-  const b = pad ? map.getBounds().pad(pad) : map.getBounds(), out = [];
+  const b = pad ? map.getBounds().pad(pad) : map.getBounds(), S0 = b.getSouth(), N0 = b.getNorth(), W0 = b.getWest(), E0 = b.getEast();
+  const k = [S0, N0, W0, E0, g.lat0, g.lon0, g.dlat, g.dlon, g.nx, g.ny].join(); if (VV.v === g.v && VV.k === k) return VV.out;
+  const cols = []; for (let i = 0; i < g.nx; i++) { const lo = g.lon0 + i * g.dlon; if (!(lo < W0 || lo > E0)) cols.push(i); }
+  const out = new Float32Array(cols.length * g.ny), v = g.v; let n = 0;
   for (let j = 0; j < g.ny; j++) {
-    const la = g.lat0 + j * g.dlat; if (la < b.getSouth() || la > b.getNorth()) continue;
-    for (let i = 0; i < g.nx; i++) {
-      const lo = g.lon0 + i * g.dlon; if (lo < b.getWest() || lo > b.getEast()) continue;
-      const v = g.v[j * g.nx + i]; if (v === v) out.push(v);
-    }
+    const la = g.lat0 + j * g.dlat; if (la < S0 || la > N0) continue;
+    for (let c = 0, o = j * g.nx; c < cols.length; c++) { const x = v[o + cols[c]]; if (x === x) out[n++] = x; }
   }
-  return Array.from(Float32Array.from(out).sort());   // v345: a typed sort, several times faster on a wide screen (same numbers; every grid is Float32)
+  VV.v = g.v; VV.k = k;
+  return VV.out = Array.from(out.subarray(0, n).sort());   // v345: a typed sort, several times faster on a wide screen (same numbers; every grid is Float32)
 }
 
 // Domain = what's on screen (the slider's full travel); range = what the colors stretch across
@@ -5007,15 +5070,17 @@ function normTemps(g, T, c) {
 function pctNorm(arr, p = 0.95) { const v = Float32Array.from(arr).filter((x) => x > 0).sort(); return v.length ? v[Math.floor(v.length * p)] || 1 : 1; }
 function maxFilter(g, vals, r) {
   // v345: the highest value in a square is the highest of its rows' highest: across, then down (same result, far fewer reads)
-  const { nx, ny } = g, row = new Float32Array(vals.length), out = new Float32Array(vals.length);
+  // v483: down goes a whole row at a time (memory in order), with blanks as -Infinity while it works
+  const { nx, ny } = g, n = vals.length, row = new Float32Array(n), out = new Float32Array(n).fill(-Infinity), src = new Float32Array(n);
+  for (let k = 0; k < n; k++) { const x = vals[k]; src[k] = x === x ? x : -Infinity; }
   for (let j = 0; j < ny; j++) for (let i = 0, o = j * nx; i < nx; i++) {
-    let m = NaN; for (let ii = Math.max(0, i - r), i1 = Math.min(nx - 1, i + r); ii <= i1; ii++) { const x = vals[o + ii]; if (x === x && !(x <= m)) m = x; }
+    let m = -Infinity; for (let ii = o + Math.max(0, i - r), i1 = o + Math.min(nx - 1, i + r); ii <= i1; ii++) { const x = src[ii]; if (x > m) m = x; }
     row[o + i] = m;
   }
-  for (let j = 0; j < ny; j++) for (let i = 0, j0 = Math.max(0, j - r), j1 = Math.min(ny - 1, j + r); i < nx; i++) {
-    let m = NaN; for (let jj = j0; jj <= j1; jj++) { const x = row[jj * nx + i]; if (x === x && !(x <= m)) m = x; }
-    out[j * nx + i] = m;
+  for (let j = 0; j < ny; j++) for (let jj = Math.max(0, j - r), j1 = Math.min(ny - 1, j + r); jj <= j1; jj++) {
+    for (let i = 0, a = j * nx, b = jj * nx; i < nx; i++) { const x = row[b + i]; if (x > out[a + i]) out[a + i] = x; }
   }
+  for (let k = 0; k < n; k++) if (out[k] === -Infinity) out[k] = NaN;
   return out;
 }
 // Speed: the per-cell sampling (temp, depth, color, currents) doesn't depend on the species, so it's kept and reused
@@ -5367,12 +5432,14 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
       const dx = g.dlon * 60 * Math.cos((g.lat0 + j * g.dlat) * Math.PI / 180), dy = g.dlat * 60;
       for (let i = 1; i < g.nx - 1; i++) {
         const k = j * g.nx + i, gx = (vals[k + 1] - vals[k - 1]) / (2 * dx), gy = (vals[k + g.nx] - vals[k - g.nx]) / (2 * dy);
-        const m = Math.hypot(gx, gy); if (m === m) out[k] = perNm ? m : m;
+        out[k] = Math.sqrt(gx * gx + gy * gy);      // v483: Math.hypot is ~10x slower; NaN stays NaN
       }
     }
     return out;
   };
-  const sshUp = S.data.ssh ? (() => { const v = new Float32Array(n).fill(NaN); for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) v[j * g.nx + i] = sample(S.data.ssh, g.lat0 + j * g.dlat, g.lon0 + i * g.dlon); return v; })() : null;
+  // v483: kept with the other inputs: it was sampled again for every stage of every fish
+  const sshK = gidV(S.data.ssh);
+  const sshUp = S.data.ssh ? (FISH_IN.sshK === sshK && FISH_IN.sshV) || (() => { const v = new Float32Array(n).fill(NaN); for (let j = 0; j < g.ny; j++) for (let i = 0; i < g.nx; i++) v[j * g.nx + i] = sample(S.data.ssh, g.lat0 + j * g.dlat, g.lon0 + i * g.dlon); FISH_IN.sshK = sshK; FISH_IN.sshV = v; return v; })() : null;
   // spread each structure signal ~4 nm so "near a break" counts, then scale 0-1 by its 95th percentile
   const r = Math.max(1, Math.round(4 / (g.dlat * 60)));
   // Temp breaks from the hourly field, except across the seam where hourly meets the daily fill (that edge isn't a real break)
@@ -7212,12 +7279,19 @@ let sstGeoFor = null;
 function buildSstGeo(g) {
   // the gradient/breaks are cheap and always shown; isotherms only when that overlay is on (1 °F steps)
   if (sstGeoFor !== g) { S.geo.grad = gradient(g); buildBreaks(); sstGeoFor = g; S.geo.iso = []; }
-  if (S.ov.iso && !S.geo.iso.length) {
-    let lo = Infinity, hi = -Infinity; for (const x of g.v) if (x === x) { if (x < lo) lo = x; if (x > hi) hi = x; }
-    if (lo === Infinity) return;
+}
+// v483: the 1-degree lines for the water on screen and a margin, worked out when they're drawn. Hourly is one picture of the whole coast
+// (2.2 million points): doing all of it froze the chart 1.5-3 s on a PC every time Hourly came up with these lines on.
+let ISOV = null;
+function isoNow() {
+  const g = sstGeoFor && lineCut(sstGeoFor); if (!g) return S.geo.iso = [];
+  if (ISOV !== g.v || !S.geo.iso.length) {
+    ISOV = g.v; S.geo.iso = []; let lo = Infinity, hi = -Infinity; for (const x of g.v) if (x === x) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    if (lo === Infinity) return S.geo.iso;
     const th = []; for (let t = Math.floor(lo); t <= Math.ceil(hi); t += 1) th.push(t);
     S.geo.iso = contourRings(g, meanFill(g.v), th).map((c) => ({ value: c.value, rings: c.rings.map((r) => r.map(([la, lo2, e]) => [la, lo2, e || sample(g, la, lo2) !== sample(g, la, lo2)])) }));
   }
+  return S.geo.iso;
 }
 // Breaks, Canny-style: keep cells where the gradient is strong AND is the peak across the front
 // (non-maximum suppression), link neighboring edge cells into line segments, drop tiny specks.
@@ -7464,10 +7538,11 @@ function linesShown(k, segs) {
 function drawLines(ctx) {
   for (const k of ['pl', 'tl']) {
     if (!lineOn(k)) continue;
-    const segs = linesShown(k, k === 'tl' ? tempSegs() : plankSegs());
+    const size = map.getSize(), on = [[], [], [], []];      // v483: placed once, on-screen ones only (it was nine times each)
+    for (const s of linesShown(k, k === 'tl' ? tempSegs() : plankSegs())) { const a = project(s.a[0], s.a[1]); if (a[0] < -60 || a[1] < -60 || a[0] > size.x + 60 || a[1] > size.y + 60) continue; on[s.k || 1]?.push([...a, ...project(s.b[0], s.b[1])]); }
     for (const [col, extra] of [['rgba(0,0,0,.75)', 2.6], ['rgba(255,255,255,.9)', 1.2], [LINE_COL[k], 0]]) for (const w of [1, 2, 3]) {   // white edging: red still shows on red water
       ctx.strokeStyle = col; ctx.lineWidth = [0, 2, 3.3, 5][w] + extra; ctx.lineCap = 'round'; ctx.beginPath();
-      for (const s of segs) if ((s.k || 1) === w) { const a = project(s.a[0], s.a[1]), b = project(s.b[0], s.b[1]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+      for (const [x0, y0, x1, y1] of on[w]) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
       ctx.stroke();
     }
   }
@@ -9128,8 +9203,8 @@ $('hpNear').onclick = () => {
 document.addEventListener('pointerdown', (e) => { if (!hpBox.hidden && !hpBox.contains(e.target) && !ht.contains(e.target)) hpOpen(false); });
 
 // Move the chart to another area and the home port follows: your port there if you've picked one, else the area's usual port
-let homeAutoT;
-map.on('moveend', () => { clearTimeout(homeAutoT); homeAutoT = setTimeout(autoHome, 700); });
+let homeAutoT, homePend = false;
+map.on('moveend', () => { clearTimeout(homeAutoT); homePend = true; homeAutoT = setTimeout(() => { homePend = false; autoHome(); }, 700); });
 setTimeout(autoHome, 1200);   // also on opening the app where you left the chart
 function autoHome() {
   if (!store.get('homeAuto2', false) || NAV.on || homeKept) return;   // v149: off unless they turn it on (v190: a jump switches on its own)
@@ -9250,13 +9325,13 @@ function homeSwapNote(old, name, where) {
 }
 let homeKept = false;   // homeKept: you chose to keep your port here; no more auto-switching until your next jump
 
-let moveTimer;
+let moveTimer, movePend = false;      // movePend: a move is waiting for its recalculation (Ask Breakline waits for it)
 map.on('dragstart', () => clearTimeout(moveTimer));   // v223: the recalculation after a pan waits for the last drag; it used to freeze the next one
 map.on('moveend', () => {
   store.set('view', [map.getCenter().lat, map.getCenter().lng]); store.set('zoom', map.getZoom());
-  clearTimeout(moveTimer);
+  clearTimeout(moveTimer); movePend = true;
   moveTimer = setTimeout(() => {
-    const p = PRODUCTS[S.prod];
+    movePend = false; const p = PRODUCTS[S.prod];
     const need = !covers(S.data.bathy, 1 / 240, 620) || (!p.computed && !covers(S.data[S.prod], p.res, p.cells)) || ['ftle', 'cur', 'shear', 'fish', 'ana', 'wx'].includes(S.prod) ||
       ((S.ov.cur || S.prod === 'cur' || S.prod === 'shear') && !hfCovers());
     if (need) { refresh(); return; }
@@ -14037,9 +14112,10 @@ $('fwClose').onclick = () => { $('fwPanel').hidden = true; $('btnFind').classLis
   let RUNNING = 0; const baseRefresh = refresh;
   refresh = async (...a) => { RUNNING++; try { return await baseRefresh(...a); } finally { RUNNING--; } };
   async function settle(max = 15e3) {   // v149 was 45 s: a slow NOAA load held the answer for a minute+
-    const t0 = Date.now(); await sleep(1100);          // the map's own moveend refresh starts after a short debounce
-    let calm = 0;
-    while (Date.now() - t0 < max) { calm = RUNNING ? 0 : calm + 1; if (calm >= 2) return; await sleep(300); }
+    // v483: it waited a flat 1.1 s in case a move was about to reload the chart, then 0.6 s more to be sure, up to three times an
+    // answer. The moves say so themselves now, so it goes on as soon as nothing is loading or about to.
+    const t0 = Date.now(); let calm = 0; await sleep(80);
+    while (Date.now() - t0 < max) { calm = RUNNING || movePend || (homePend && store.get('homeAuto2', false)) ? 0 : calm + 1; if (calm >= 3) return; await sleep(80); }
   }
   function setLayer(prod) {
     if (S.prod === prod) return;
