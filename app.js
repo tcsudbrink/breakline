@@ -1493,25 +1493,37 @@ async function coastLoad() {
 }
 map.on('moveend', coastLoad);
 // The land in view as two paths (fill, outline), or null when any of it isn't here yet
+// v482: each cell's outline is built once per zoom and only slid into place after that. v476 rebuilt every point on every redraw,
+// 60-140 ms each on a wide screen at zoom 7, so every pan off Florida froze 250-550 ms.
+const COASTP = { zoom: null, cells: new Map() };
+function coastCellPath(key, kx, ky, pad) {      // pad: only the rings near this view (zoomed in, a whole cell is far bigger than the screen)
+  const fill = new Path2D(), line = new Path2D();
+  for (const r of COAST.cells.get(key)) {
+    const [x0, y0, x1, y1] = r.b, l = x0 * kx, rr = x1 * kx, t = -y1 * ky, bt = -y0 * ky;
+    if (rr - l < 0.8 && bt - t < 0.8) continue;
+    if (pad && (rr < pad[0] || l > pad[2] || bt < pad[1] || t > pad[3])) continue;
+    let px = 0, py = 0, pe = 0; const n = r.x.length;
+    for (let i = 0; i <= n; i++) {
+      const j = i % n, X = r.x[j] * kx, Y = -r.y[j] * ky, e = r.e[j];
+      if (i && i < n - 1 && Math.abs(X - px) < 0.6 && Math.abs(Y - py) < 0.6 && !e && !pe) continue;
+      if (!i) { fill.moveTo(X, Y); line.moveTo(X, Y); } else { fill.lineTo(X, Y); if (e & pe) line.moveTo(X, Y); else line.lineTo(X, Y); }
+      px = X; py = Y; pe = e;
+    }
+    fill.closePath();
+  }
+  return { fill, line };
+}
 function coastPaths() {
   if (!COAST.ix || map.getZoom() < 7) return null;
   const cs = coastCells(); if (cs.some(([k]) => !COAST.cells.get(k))) return null;
-  const size = map.getSize(), c = map.getCenter(), p0 = map.latLngToContainerPoint(c), k = 256 * 2 ** map.getZoom(), kx = k / 360, ky = k / (2 * Math.PI), yc = merc(c.lat);
+  const z = map.getZoom(), size = map.getSize(), c = map.getCenter(), p0 = map.latLngToContainerPoint(c), k = 256 * 2 ** z, kx = k / 360, ky = k / (2 * Math.PI), yc = merc(c.lat);
+  if (COASTP.zoom !== z || COASTP.cells.size > 150) { COASTP.zoom = z; COASTP.cells.clear(); }
   const fill = new Path2D(), line = new Path2D();
   for (const [key, lo] of cs) {
-    const ox = p0.x + (lo - c.lng) * kx, oy = p0.y + yc * ky;
-    for (const r of COAST.cells.get(key)) {
-      const [x0, y0, x1, y1] = r.b, l = ox + x0 * kx, rr = ox + x1 * kx, t = oy - y1 * ky, bt = oy - y0 * ky;
-      if (rr < -20 || l > size.x + 20 || bt < -20 || t > size.y + 20 || (rr - l < 0.8 && bt - t < 0.8)) continue;
-      let px = 0, py = 0, pe = 0; const n = r.x.length;
-      for (let i = 0; i <= n; i++) {
-        const j = i % n, X = ox + r.x[j] * kx, Y = oy - r.y[j] * ky, e = r.e[j];
-        if (i && i < n - 1 && Math.abs(X - px) < 0.6 && Math.abs(Y - py) < 0.6 && !e && !pe) continue;
-        if (!i) { fill.moveTo(X, Y); line.moveTo(X, Y); } else { fill.lineTo(X, Y); if (e & pe) line.moveTo(X, Y); else line.lineTo(X, Y); }
-        px = X; py = Y; pe = e;
-      }
-      fill.closePath();
-    }
+    const ox = p0.x + (lo - c.lng) * kx, oy = p0.y + yc * ky; let P;
+    if (z >= 10) P = coastCellPath(key, kx, ky, [-20 - ox, -20 - oy, size.x + 20 - ox, size.y + 20 - oy]);
+    else { P = COASTP.cells.get(key); if (!P) COASTP.cells.set(key, P = coastCellPath(key, kx, ky)); }
+    const at = new DOMMatrix([1, 0, 0, 1, ox, oy]); fill.addPath(P.fill, at); line.addPath(P.line, at);
   }
   return { fill, line };
 }
