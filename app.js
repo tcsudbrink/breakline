@@ -1409,6 +1409,7 @@ function ncNote() {
   const u = Math.round(map.getZoom()) >= 11 ? 2 : ncUnits(); ncNoteEl.textContent = tx(!us ? 'NOAA has no chart here (U.S. waters only)' : u === 2 ? 'NOAA chart: soundings in feet' : u === 1 ? 'NOAA chart: soundings in meters' : 'NOAA chart: soundings in fathoms');
 }
 map.on('zoomend', syncEnc);
+map.on('moveend', () => { if (S.ov.nchart) setTimeout(ncNote, 0); });
 const encOn = () => (S.ov.enc || S.ov.nchart) && map.getZoom() >= 11;
 
 // v476: the real shoreline (GSHHG, about 50 m), in 5-degree cells loaded for the view from zoom 7 in. Zoomed further out, or until
