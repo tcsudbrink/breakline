@@ -159,6 +159,7 @@ const DEPTHS_MINOR = [10, 20, 30, 40, 200, 300, 1500, 2000];
 // Inshore lines, in fathoms (labelled in feet like an inshore chart): 6, 12, 18, 30 ft
 const DEPTHS_INSHORE = [1, 2, 3, 5];
 // depth units (Settings): auto = fathoms offshore, feet inshore (the old behavior); or all feet, fathoms or meters
+const AFTER_DRAW = [];      // run after each chart draw (v479)
 let DEPTH_UNIT = (() => { try { return JSON.parse(localStorage.getItem('breakline.depthUnit')) || 'auto'; } catch (e) { return 'auto'; } })();
 const fmTxt = (fm) => (DEPTH_UNIT === 'ft' || (DEPTH_UNIT === 'auto' && fm < 10) ? `${Math.round(fm * 6).toLocaleString()} ft`
   : DEPTH_UNIT === 'm' ? `${Math.round(fm * FATHOM).toLocaleString()} m` : `${Math.round(fm).toLocaleString()} fm`);
@@ -1401,7 +1402,10 @@ function syncEnc() {
   // fade the color map under the chart so buoys, channel lines and soundings read (like a boating app)
   map.getPane('data').style.opacity = encOn() ? (map.getZoom() >= 13 ? 0.35 : 0.5) : nc ? 0.72 : 1;   // v397: closer in, let the chart's soundings and channel read
 }
-function ncUnitsSync() { for (const l of NC) { const p = ncParams(l.options.ncAll); if (l.wmsParams.display_params !== p) l.setParams({ display_params: p }); } ncNote(); }
+function ncUnitsSync() { for (const l of NC) { const p = ncParams(l.options.ncAll); if (l.wmsParams.display_params !== p) l.setParams({ display_params: p }); }
+  const q = JSON.stringify({ ECDISParameters: { ...ENC_PARAMS.ECDISParameters, DynamicParameters: { Parameter: ENC_PARAMS.ECDISParameters.DynamicParameters.Parameter.map((x) => (x.name === 'DisplayDepthUnits' ? { ...x, value: encUnits() } : x)) } } });
+  if (encLayer.wmsParams.display_params !== q) encLayer.setParams({ display_params: q });      // v479: your depth unit up close too
+  ncNote(); }
 // like the note printed on a paper chart: NOAA's numbers are fathoms offshore and feet from zoom 11 in
 const ncNoteEl = document.createElement('div'); ncNoteEl.id = 'ncNote'; ncNoteEl.hidden = true; map.getContainer().appendChild(ncNoteEl);
 function ncNote() {
@@ -1412,19 +1416,20 @@ function ncNote() {
     const q = ncCovered(p.lat, p.lng); if (q) yes++; else if (q === false) no++;
   }
   if (!yes && !no) { ncNoteEl.textContent = ''; return; }      // nothing loaded yet
-  ncNoteEl.textContent = tx(no && !yes ? `No NOAA chart here: depths in ${u} from our depth map` : no > 2 ? `NOAA chart, plus our depth map past its edge: soundings in ${u}` : `NOAA chart: soundings in ${u}`);
+  ncNoteEl.textContent = tx(no && !yes ? `No NOAA chart here: depths in ${u} are estimates, not surveyed` : no ? `NOAA chart in ${u}. Slanted depths past its edge are estimates, not surveyed` : `NOAA chart: soundings in ${u}`);
 }
 // v478 (Tyler: "make sure that level of detail is included across the locations"): NOAA charts the U.S., the Bahamas, Jamaica and parts
 // of what's between, and nothing past that. Each chart tile says for itself where it has a chart (see-through = none); there the
 // chart gets soundings from our own depth map, in the same units, so it reads the same in Costa Rica as off San Diego.
-const ncNow = () => (Math.round(map.getZoom()) >= 11 ? 2 : ncUnits());
+const encUnits = () => (DEPTH_UNIT === 'm' || DEPTH_UNIT === 'fm' ? ncUnits() : 2);
+const ncNow = () => (Math.round(map.getZoom()) >= 11 ? encUnits() : ncUnits());      // auto: feet from zoom 11 in, like the harbor charts
 const NCCOV = new Map(), NCC = document.createElement('canvas'); NCC.width = NCC.height = 16;
 for (const l of [...NC, encLayer]) {
   l.on('tileload', (e) => {
     try {
       const x = NCC.getContext('2d', { willReadFrequently: true }); x.clearRect(0, 0, 16, 16); x.drawImage(e.tile, 0, 0, 16, 16);
       const d = x.getImageData(0, 0, 16, 16).data, a = new Uint8Array(256); for (let i = 0; i < 256; i++) a[i] = d[i * 4 + 3] > 100 ? 1 : 0;
-      if (NCCOV.size > 600) NCCOV.clear(); NCCOV.set(`${e.coords.z}/${e.coords.x}/${e.coords.y}`, a);
+      if (NCCOV.size > 600) NCCOV.delete(NCCOV.keys().next().value); NCCOV.set(`${e.coords.z}/${e.coords.x}/${e.coords.y}`, a);
     } catch (err) { /* can't read it: leave that tile unknown */ }
   });
   l.on('load', () => { if (S.ov.nchart) { chart?.draw(); ncNote(); } });
@@ -1436,7 +1441,7 @@ function ncCovered(lat, lng) {      // true / false, or undefined while that til
 }
 function drawSoundings(ctx, size, boxes) {
   const tz = Math.round(map.getZoom()), k = 2 ** (map.getZoom() - tz), st = 62, a = map.project(map.containerPointToLatLng([0, 0]), tz), un = ncNow(), f = un === 2 ? 3.28084 : un === 1 ? 1 : 1 / FATHOM;
-  ctx.save(); ctx.font = '500 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(22,28,34,.85)';
+  ctx.save(); ctx.font = 'italic 500 10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(22,28,34,.78)';      // slanted: ours, not surveyed
   // a fixed lattice on the water (not the screen), so the numbers stay put when the chart moves
   for (let r = Math.floor(a.y / st); (r * st - a.y) * k < size.y; r++) for (let c = Math.floor(a.x / st) - 1; (c * st - a.x) * k < size.x; c++) {
     const wx = (c + (r % 2 ? 0.5 : 0) + 0.22 * Math.sin(c * 12.9 + r * 78.2)) * st, wy = (r + 0.22 * Math.sin(c * 39.3 + r * 11.1)) * st, ll = map.unproject([wx, wy], tz);
@@ -2540,6 +2545,8 @@ function drawChart(ctx, size) {
   if (S.ov.spots) drawSpots(ctx, size, z, boxes);
   if (S.ov.places) drawPlaces(ctx, size, z, boxes);
   if (S.ov.nchart && z >= 6) drawSoundings(ctx, size, boxes);
+  if (S.ov.nchart) { clearTimeout(ncNote.t); ncNote.t = setTimeout(ncNote, 120); }      // the note goes by what's drawn, so it waits for the depths too
+  for (const f of AFTER_DRAW) f();
 
   const cc = map.getCenter(), tdHere = inLoran(cc.lat, cc.lng);
   if ((S.grid === 'td' || S.grid === 'both') && tdHere) drawTdGrid(ctx, size, z);
@@ -9406,8 +9413,8 @@ function readings(lat, lon) {
   return r;
 }
 
-map.on('mousemove', (e) => {
-  const { lat, lng } = e.latlng, p = PRODUCTS[S.prod], g = PG();
+function readoutAt({ lat, lng }) {
+  const p = PRODUCTS[S.prod], g = PG();
   const v0 = S.prod === 'bottom' ? NaN : sample(g, lat, lng), dayV = v0 !== v0 && S.prod === 'goes' && g?.day ? sample(g.day, lat, lng) : NaN, val = v0 === v0 ? v0 : dayV, z = depthAt(lat, lng), home = PORTS.find((x) => x[0] === S.home);
   const pos = S.grid === 'td' && inLoran(lat, lng) ? fmtTd(lat, lng, chartPair(lat, lng)) : fmtLL(lat, lng);
   const parts = [`<span class="v">${pos}</span>`];
@@ -9416,7 +9423,8 @@ map.on('mousemove', (e) => {
   if (S.grid === 'both' && inLoran(lat, lng)) parts.push(`TD ${fmtTd(lat, lng, chartPair(lat, lng))}`);
   if (home) { const [d, b] = rangeBearing([home[1], home[2]], [lat, lng]); parts.push(`${d.toFixed(1)} nm @ ${Math.round(b)}°T`); }
   $('readout').innerHTML = parts.join('<span class="m">·</span>');
-});
+}
+map.on('mousemove', (e) => readoutAt(e.latlng));
 
 // ---------- v476: floating cursor (Kelly: "a floating cursor that scrolled lat/long and temp without the pop up info box") ----------
 // With a mouse the numbers ride beside the pointer. On a touch screen a crosshair sits in the middle of the chart and reads as you
@@ -9447,6 +9455,9 @@ else {
   map.on('mousemove', (e) => { const t = e.originalEvent?.target; FCUR.at = t?.closest?.('.leaflet-popup, .leaflet-control') ? null : e.containerPoint; fcurSoon(); });
   map.on('mouseout', () => { FCUR.at = null; fcurSoon(); });
   map.on('move zoomend', () => { if (FCUR.at) fcurSoon(); });
+  // v479: after a jump, or when the data lands under a still mouse, both readings follow; the old spot's numbers never stay up
+  const again = () => { if (FCUR.at) { fcurSoon(); readoutAt(map.containerPointToLatLng(FCUR.at)); } else $('readout').textContent = tx('Move over the chart'); };
+  map.on('moveend', again); AFTER_DRAW.push(() => { if (FCUR.at) again(); });
 }
 { const c = $('curOn'); c.checked = FCUR.on; c.onchange = () => { FCUR.on = c.checked; store.set('cursor', FCUR.on); fcurSoon(); }; if (TOUCH) fcurSoon(); }
 
