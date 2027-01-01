@@ -11509,8 +11509,8 @@ if (store.get('dayPlan', null)) setTimeout(() => openDay(false), 1500);
 const c3Picks = () => (S.prod !== 'fish' && S.prod !== 'ana') || (PN_HOOK.askOn?.() && S.prod === 'fish') ? [] : [...(S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: String(i + 1), col: '#fbe36a', r: 11 })), ...ownSpots().map(({ s, i, k }) => ({ lat: s.lat, lon: s.lon, n: String(i + 1), col: comboCol(k), r: 9 }))];
 function c3Paint() { const b = C3.btn, on = !!C3.v; if (!b) return; b.textContent = on ? '2D' : '3D'; b.classList.toggle('on', on); b.title = tx(on ? 'Back to the flat chart' : 'See the whole chart in 3-D'); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on)); }
 const c3Load = () => (C3.js ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/chart3d.js${v ? `?${v}` : ''}`; e.onload = ok; e.onerror = () => { C3.js = null; e.remove(); no(new Error('3-D chart')); }; document.head.append(e); }));
-// preview: only Tyler sees the button until he says go (C3_ALL = true opens it to everyone)
-const C3_ALL = false, c3May = () => C3_ALL || /^(localhost|127\.)/.test(location.hostname) || (typeof ACCT !== 'undefined' && ACCT.user?.id === '7ca1903d-caa0-4bdc-8d08-190b9bd53aef');
+// v493: open to everyone (Tyler, Jan 1 2027: "push it all live for all"); false = his account only
+const C3_ALL = true, c3May = () => C3_ALL || /^(localhost|127\.)/.test(location.hostname) || (typeof ACCT !== 'undefined' && ACCT.user?.id === '7ca1903d-caa0-4bdc-8d08-190b9bd53aef');
 function c3Gate() { const ok = c3May(); if (C3.btn) C3.btn.hidden = !ok; if (ok && !C3.js) (window.requestIdleCallback || ((f) => setTimeout(f, 800)))(() => c3Load().catch(() => {})); }      // the code is on hand before the first tap
 setTimeout(c3Gate, 4000); setInterval(() => { if (C3.btn?.hidden) c3Gate(); }, 5000);
 async function c3Toggle() {
