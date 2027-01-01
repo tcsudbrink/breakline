@@ -641,7 +641,7 @@ const S = {
   classic: store.get('classic', false) === true,   // v326: hourly temp the old way (one hour, clouds black, sharp pixels)
   ov: { breaks: true, iso: false, rings: true, cur: false, relief: false, depth: true, ports: true, wrecks: true, buoys: true, places: true, spots: true, enc: true, drop: true, weed: true, rigs: true, ...store.get('ov', {}) },
   src: { sst: 'mur', chl: 'cm_l4', ...store.get('src2', {}) },
-  species: store.get('species', 'yellowfin'), mix: store.get('mix', null) === 'one' ? null : store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90),
+  species: store.get('species', 'yellowfin'), mix: store.get('mix', null) === 'one' ? null : store.get('mix', null), meat: store.get('meat', false) === true, usOnly: store.get('usOnly', false) === true, skip: store.get('skipFish', null) || [], anaView: 'now', maxRun: store.get('maxRun', 90), inFrom: ['land', 'water'].includes(store.get('inFrom', 'all')) ? store.get('inFrom', 'all') : 'all',
   grid: store.get('grid', 'll'), tdPair: store.get('tdPair', 'XY'), tdOff: store.get('tdOff', [0, 0]), tdAuto: store.get('tdAuto', !store.get('tdOff', [0, 0]).some((x) => +x)),   // v473: a calibrated plotter keeps its own pair
   brk: store.get('brk2', 0.3),   // °F per nm; MUR is smooth, so its strongest fronts run ~0.5-1
   home: store.get('home', 'Ocean City Inlet'),
@@ -1540,6 +1540,21 @@ function coastNm(la, lo, max) {
   for (let r = 0.25; r <= max; r += 0.25) for (let a = 0, m = r < 1 ? 12 : 24; a < m; a++) { const t = a * 2 * Math.PI / m; if (landAt(la + r / 60 * Math.cos(t), lo + r / 60 / cl * Math.sin(t))) return r; }
   return 99;
 }
+// v491: the closest point of the real shoreline within about 1.2 nm, [nm, lat, lon], to a few yards (landAt is too coarse for a cast)
+const SHOREV = new Map();
+function nearShore(la, lo) {
+  if (!COAST.ix) return null; const k = coastKey(la, lo), rings = COAST.cells.get(k); if (!rings) return null;
+  let H = SHOREV.get(k); const lo0 = lo - ((((lo + 180) % 360 + 360) % 360 - 180) - Math.floor((((lo + 180) % 360 + 360) % 360 - 180) / 5) * 5), B = 50, W = 100000;
+  if (!H) {
+    H = new Map(); const put = (y, x) => { const q = Math.floor(y * B) * W + Math.floor(x * B); const a = H.get(q); if (a) a.push(y, x); else H.set(q, [y, x]); };
+    for (const R of rings) { let py, px, pe = 1; for (let i = 0; i <= R.x.length; i++) { const j = i % R.x.length, y = (Math.atan(Math.exp(R.y[j])) - Math.PI / 4) * 360 / Math.PI, x = R.x[j], e = R.e[j];
+      if (i && !(e & pe)) { const m = Math.min(400, Math.ceil(Math.hypot(y - py, x - px) / 0.0004)); for (let t = 1; t <= m; t++) put(py + (y - py) * t / m, px + (x - px) * t / m); } py = y; px = x; pe = e; } }
+    SHOREV.set(k, H); if (SHOREV.size > 6) SHOREV.delete(SHOREV.keys().next().value);
+  }
+  const x = lo - lo0, cl = Math.cos(la * Math.PI / 180), j0 = Math.floor(la * B), i0 = Math.floor(x * B); let best = null, bd = 1.5;
+  for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) { const a = H.get(j * W + i); if (a) for (let q = 0; q < a.length; q += 2) { const d = Math.hypot((a[q] - la) * 60, (a[q + 1] - x) * 60 * cl); if (d < bd) { bd = d; best = [d, a[q], a[q + 1] + lo0]; } } }
+  return best;
+}
 // Is the shoreline here for this box? If not it's fetched, and the picks are made again when it lands.
 function coastReady(s, n, w, e) {
   const C = 5, need = new Set(); if (COAST.ix) for (let la = Math.floor(s / C) * C; la <= n; la += C) for (let lo = Math.floor(w / C) * C; lo <= e; lo += C) { const k = coastKey(la + 1, lo + 1); if (COAST.have.has(k) && !COAST.cells.get(k)) need.add(k); }
@@ -2296,14 +2311,27 @@ function bottomAt(c) {
   const k = SEABED[b.k], hard = b.hard ? ` ${tx('Some {h} {d}.', { h: SEABED[b.hard.k], d: seabedOff(b.hard.d) })}` : '';
   return { w: k, txt: `${tx('{k} bottom', { k: k[0].toUpperCase() + k.slice(1) })} (${tx('sampled')} ${seabedOff(b.d)}, ${SBSRC[b.src]}).${hard}` };
 }
+// v491 (Tyler: "with inshore picks, can you please have some toggle from land and from water?"). From land: beaches, fishing piers,
+// jetties, fishing bridges, and any other spot (a bridge's channel span too) within a cast of the bank. From water: the rest, without the surf and the fishing piers
+// (boats keep clear of both). Boat pompano is a boat fish already, so it has no toggle.
+const inFromOn = () => S.prod === 'fish' && !S.mix && !!SPECIES[S.species]?.inshore && !SPECIES[S.species].clean;
+const CAST_NM = 0.05;            // about 100 yards
+const SURF_FISH = { reddrum: 0.9, striper: 0.9, snook: 0.8, trout: 0.6, flounder: 0.6, blackdrum: 0.6, tarpon: 0.4 };   // fished from the sand too: counted only from land
+function inFromSet(v) { S.inFrom = S.inFrom === v ? 'all' : v; store.set('inFrom', S.inFrom); map.closePopup(); PN.i = 0; PN.at = PN.kept = null; PN.off = PN.fit = false; buildFish(); chart.draw(); renderSpots(); }      // a new list on the same view: no zooming out
 function inshoreSpots(sp) {
   if (inSG(map.getCenter().lat, map.getCenter().lng)) { loadSeagrass().then(() => { if (S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {}); }
   if (!SB && !inshoreSpots.sb) { inshoreSpots.sb = 1; loadSeabed().then(() => { if (S.prod === 'fish' && SPECIES[S.species]?.inshore && !S.mix) { buildFish(); chart.draw(); } }).catch(() => {}); }
-  const cand = inshoreCandidates(sp), res = [], spK = Object.keys(SPECIES).find((x) => SPECIES[x] === sp);
+  const cand = inshoreCandidates(sp), res = [], spK = Object.keys(SPECIES).find((x) => SPECIES[x] === sp), from = sp.clean ? 'all' : S.inFrom, sand = from === 'land' && !((sp.like.beach || 0) >= 0.5) ? SURF_FISH[spK] || 0 : 0;
+  if (sand) cand.push(...beachCandidates(map.getBounds().pad(-0.04)));
   const ctr = map.getCenter(), surf = sp.surf ? surfNow(ctr.lat, ctr.lng) : null;
   const inReg = sp.region ? REGION_OK[sp.region] : null;
   for (const c0 of cand) {
-    const c = snapWater(c0, sp); if (!c) continue;
+    let c = snapWater(c0, sp); if (!c) continue;
+    const built = ['pier', 'bridge', 'jetty', 'beach'].includes(c.kind) && !(c.exact && (c.kind === 'bridge' || /^breakwater/i.test(c.name || ''))), dock = c.kind === 'pier' && /\bdock\b/i.test(c.name || ''), sh = nearShore(c.lat, c.lon);
+    if (!built && !c.exact && c.kind !== 'wreck' && landAt(c.lat, c.lon) && !(sh && sh[0] < 0.15)) continue;       // v491: well up on land on the real shoreline
+    if (from === 'water' && (c.kind === 'beach' || (c.kind === 'pier' && !dock))) continue;
+    if (from === 'land' && (dock || !built) && !(!dock && sh && sh[0] <= CAST_NM)) continue;
+    if (c.kind === 'beach') { if (sh) c = { ...c, lat: sh[1], lon: sh[2] }; else if (from === 'land') continue; }      // the pin goes on the sand
     if (inReg && !inReg(c.lat, c.lon)) continue;                  // v380: a pompano pick was on Grand Bahama; each spot has to be where the fish is fished
     const t = tempNear(c.lat, c.lon), tb = sp.bot && S.data.fx_bot ? sample(S.data.fx_bot, c.lat, c.lon) : NaN;
     const tf = (t === t ? tempFit(t, sp.t) : 0.5) * (tb === tb ? 0.6 + 0.4 * tempFit(tb, sp.bot) : 1);
@@ -2316,7 +2344,7 @@ function inshoreSpots(sp) {
     else if (c.kind === 'drop') { const lo = Math.max(c.top, sp.ft[0]), hi = Math.min(c.bot, sp.ft[1]); df = hi > lo ? 1 : 0.35; }
     else if (ft !== ft) df = ['pier', 'jetty', 'inlet', 'bridge'].includes(c.kind) ? 0.75 : 0.4;
     else df = ft >= sp.ft[0] && ft <= sp.ft[1] ? 1 : ft < sp.ft[0] ? 0.5 : Math.max(0.25, 1 - (ft - sp.ft[1]) / (sp.ft[1] * 2));
-    const like = (sp.like[c.kind] || (sp.bait ? 0.15 : 0.3)) * (c.q ?? 1);   // v401: c.q = how good this dock is
+    const like = ((c.kind === 'beach' && sand) || sp.like[c.kind] || (sp.bait ? 0.15 : 0.3)) * (c.q ?? 1);   // v401: c.q = how good this dock is
     // v379: pompano also on the surf, the water clarity and the current along the beach
     let wh = NaN, clr = NaN, kt = NaN, sf = 1;
     let inside = false;
@@ -2345,6 +2373,7 @@ function inshoreSpots(sp) {
     const why = [], bt = bottomAt(c);
     why.push(`${c.name ? `${c.name} · ` : ''}${INSHORE_LBL[c.kind]}`);
     if (c.moved) why.push(`fish ${c.moved < 0.15 ? 'right off' : `${c.moved.toFixed(1)} nm ${dir8(rangeBearing(c.from, [c.lat, c.lon])[1])} of`} the charted spot, in the water`);
+    if (from === 'land' && !built) why.push(`about ${Math.max(10, Math.round(sh[0] * 2025 / 10) * 10)} yards off the bank`);
     if (bt) why.push(bt.w === 'grass' ? 'grass bottom' : `${bt.w} bottom`);
     // v385: the same score as steps, for Why here (each one moves the running total)
     const stp = [], txt = {}, A0 = 100 * like, A1 = A0 * (0.4 + 0.6 * df), A2 = A1 * tf;
@@ -2388,7 +2417,7 @@ function inshoreSpots(sp) {
   const out = [], per = {};
   for (const r of res) {
     if (out.some((o) => rangeBearing([o.lat, o.lon], [r.lat, r.lon])[0] < (r.kind === 'beach' && o.kind === 'beach' ? 1.5 : r.exact && o.exact ? 0.1 : 0.35) || (r.name && o.name === r.name))) continue;   // v401: two pieces of structure can sit 0.1 nm apart
-    if ((per[r.kind] = (per[r.kind] || 0) + 1) > (sp.surf && r.kind === 'beach' ? 5 : 3)) continue;     // keep the list varied (pompano: mostly beaches, v384: room for the inlet)
+    if ((per[r.kind] = (per[r.kind] || 0) + 1) > (r.kind === 'beach' && (sp.surf || from === 'land') ? 5 : 3)) continue;     // keep the list varied (pompano: mostly beaches, v384: room for the inlet)
     out.push(r); if (out.length >= 8) break;
   }
   return out;
@@ -4392,7 +4421,7 @@ async function gtDepth(win) {
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 if (/^(localhost|127\.)/.test(location.hostname)) window.__lines = () => ({ tl: tempSegs(), pl: plankSegs(), shown: SHOWN, amt: LINE_AMT });   // v437 local testing
-if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ RPT, rptFull, rptKey, landAt, coastNm, coastReady, LANDM, C3, pickAt, ownSpots, project, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
+if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ RPT, rptFull, rptKey, landAt, coastNm, nearShore, C3, pickAt, ownSpots, project, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
 async function fillDepth(g, win) {
   const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
   const d = g.dlat, e = g.dlon, j0 = Math.ceil((g.lat0 - win.s) / d - 1e-6), i0 = Math.ceil((g.lon0 - win.w) / e - 1e-6);
@@ -5423,7 +5452,7 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   const gpNow = gp.map((q) => (q.raw ? { ...q, v: q.raw } : q)), goesNow = (la, lo) => { for (let i = 0; i < gp.length; i++) { if (!(sample(gp[i], la, lo) === sample(gp[i], la, lo))) continue; return sample(gpNow[i], la, lo); } return NaN; };
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gp.map((q) => gid(q.v)).join('+'), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf?.u || S.data.hf), gid(S.data.hf1?.u || S.data.hf1), S.date, S.fc, S.curSrc].join('|');
   const shoreOK = coastReady(Math.min(g.lat0, g.lat0 + (g.ny - 1) * g.dlat), Math.max(g.lat0, g.lat0 + (g.ny - 1) * g.dlat), g.lon0, g.lon0 + (g.nx - 1) * g.dlon);   // v490
-  const outKey = [inKey, shoreOK, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const outKey = [inKey, shoreOK, sp.inshore ? S.inFrom : '', spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank && !clim) {                                                     // same data, same species, same view: nothing to redo
     // v401: except inshore picks, which also hang on the chart's structure, bottom and seagrass files arriving and on the view
@@ -6707,6 +6736,7 @@ function renderSpots() {
     if (on) n.textContent = S.fishSpots[0].near?.length ? tx('Ranked on both: the billfish first, then what scores 50 or better within 5 nm.') : tx('No mahi, tuna or wahoo water near the billfish spots right now, so these are the best billfish spots.'); }
   const fi = S.fishInfo;
   const ins = !!SPECIES[S.species]?.inshore;
+  { const e = $('fromRow'); e.hidden = !inFromOn(); $('fromNote').hidden = e.hidden || S.inFrom !== 'land'; e.querySelectorAll('button').forEach((b) => { const on = S.inFrom === b.dataset.from; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.onclick = () => inFromSet(b.dataset.from); }); }
   if (ins) fillTides(el);
   for (const id of ['maxRun', 'depMin']) $(id).closest('.row2').hidden = ins;
   document.querySelector('#fishPanel .hint.long').hidden = ins;
@@ -15597,15 +15627,16 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     const hp0 = homeOf(), c0 = map.getCenter(), away = fishy && !busy && !p && hp0 && rangeBearing([c0.lat, c0.lng], [hp0[1], hp0[2]])[0] > (S.maxRun || 60) && !map.getBounds().contains([hp0[1], hp0[2]]);
     bar.classList.toggle('away', !!away); const off = fishy && !busy && !p && !away && S.fishOff; bar.classList.toggle('off', !!off);
     $('pbAll').textContent = away ? tx('Go to my area') : off ? tx('Score it anyway') : tx('Show all');
-    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : off ? tx(off.shut ? '{f}: season closed' : '{f}: not the season', { f: tx(nm) }) : tx('Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : off ? (off.opens ? tx('Closed in {p} until {d}', { p: tx(off.shut), d: tx(off.opens) }) : off.shut ? tx('Closed in {p}. Check the state rules.', { p: off.shut }) : tx('Usually around {w}', { w: S.fishOff.when })) : tx('Try another fish or a longer run'); }
+    if (!p) { $('pbTitle').textContent = busy ? tx('Scoring the water…') : away ? tx("You're looking outside your run") : off ? tx(off.shut ? '{f}: season closed' : '{f}: not the season', { f: tx(nm) }) : tx(inFromOn() && S.inFrom === 'land' ? 'No spots from land on this view' : 'Nothing scores well in range'); $('pbSub').textContent = busy ? nm : away ? tx('Spots are scored out of {p}', { p: S.home }) : off ? (off.opens ? tx('Closed in {p} until {d}', { p: tx(off.shut), d: tx(off.opens) }) : off.shut ? tx('Closed in {p}. Check the state rules.', { p: off.shut }) : tx('Usually around {w}', { w: S.fishOff.when })) : tx(inFromOn() && S.inFrom === 'land' ? 'Move along the coast, or zoom in on a beach, pier or inlet' : 'Try another fish or a longer run'); }
     else {
       const h = homeOf(), [d, b] = h ? rangeBearing([h[1], h[2]], [p.lat, p.lon]) : [NaN, NaN];
       $('pbTitle').textContent = p.label || `${tx(p.fish || nm)} · ${tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length })}`;
       $('pbSub').textContent = [p.label && list.length > 1 ? tx('Spot {i} of {n}', { i: PN.i + 1, n: list.length }) : '', p.score != null ? `${p.score}/100` : '', d === d ? `${d.toFixed(0)} nm @ ${Math.round(b)}°T` : '', p.near && S.meat ? `+ ${tx(p.near[0]).toLowerCase()}` : ''].filter(Boolean).join(' · ');
     }
-    { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species), R = fishy && S.prod === 'fish' && rptHere(); e.hidden = !C && !one && !R;
-      if (C || one || R) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}${C || one ? `<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>` : ''}${R ? `<button type="button" class="cb-more cb-rpt${RPT.on ? ' on' : ''}" aria-pressed="${RPT.on}">${tx('Based on Historical Reports')}</button>` : ''}`;
-        e.querySelector('.cb-more:not(.cb-rpt)')?.addEventListener('click', moreFish); e.querySelector('.cb-rpt')?.addEventListener('click', () => rptSet(!RPT.on)); } }   // v459: the reports model, Los Sueños and Quepos only
+    { const e = $('pbKey'), C = fishy && S.mix === 'set', one = fishy && !S.mix && comboAll().includes(S.species), R = fishy && S.prod === 'fish' && rptHere(), I = fishy && inFromOn(); e.hidden = !C && !one && !R && !I;
+      if (C || one || R || I) { e.innerHTML = `${C ? comboTags(p?.combo || comboKeys().map((k) => [k, null])) : ''}${C || one ? `<button type="button" class="cb-more">${tx(C ? 'Change fish' : '+ Add another fish')}</button>` : ''}${R ? `<button type="button" class="cb-more cb-rpt${RPT.on ? ' on' : ''}" aria-pressed="${RPT.on}">${tx('Based on Historical Reports')}</button>` : ''}${I ? ['land', 'water'].map((v) => `<button type="button" class="cb-more cb-rpt cb-from${S.inFrom === v ? ' on' : ''}" data-from="${v}" aria-pressed="${S.inFrom === v}">${tx(v === 'land' ? 'From land' : 'From water')}</button>`).join('') : ''}`;
+        e.querySelectorAll('.cb-from').forEach((b) => { b.onclick = () => inFromSet(b.dataset.from); });
+        e.querySelector('.cb-more:not(.cb-rpt)')?.addEventListener('click', moreFish); e.querySelector('.cb-rpt:not(.cb-from)')?.addEventListener('click', () => rptSet(!RPT.on)); } }   // v459: the reports model, Los Sueños and Quepos only
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('Fish & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
