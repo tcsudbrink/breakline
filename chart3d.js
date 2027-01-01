@@ -44,6 +44,7 @@ const CSS = `#map.c3d-on>.c3d{position:absolute;inset:0;width:100%;height:100%;z
 #map.c3d-on .leaflet-marker-icon,#map.c3d-on .leaflet-tooltip,#map.c3d-on .leaflet-popup{transition:none!important}
 .c3d-bar{position:absolute;left:10px;top:150px;z-index:900;display:flex;flex-direction:column;gap:5px}
 .c3d-bar button{width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:9px;border:1px solid #35506e;background:#0b1727e8;color:#eaf3fb;cursor:pointer}.c3d-bar button:focus-visible{outline:3px solid #6cc7ff;outline-offset:2px}.c3d-bar button:disabled{opacity:.45}
+.c3d-bar.fold button:not(.c3d-mn){display:none}@media (max-width:640px){.c3d-bar{gap:4px}.c3d-bar button{height:38px}}
 .c3d-bar button.on{border-color:#fff;box-shadow:0 0 0 1px #fff}
 .c3d-key{position:absolute;left:58px;top:150px;z-index:899;pointer-events:none;display:grid;grid-template-columns:12px auto;gap:3px 6px;padding:6px 8px;border-radius:9px;background:#0b1727e0;border:1px solid #35506e;color:#eaf3fb;font:600 11px/1 system-ui,sans-serif}
 .c3d-key[hidden]{display:none}.c3d-key b{grid-column:1/3;font-size:11px;color:#b9c9da}.c3d-key i{border-radius:4px;height:150px;background:linear-gradient(#db1a1a,#f5611a,#fcad24,#f7eb40,#85d638,#1aad52,#14a8b8,#1f66d6,#212985)}.c3d-key span{display:flex;flex-direction:column;justify-content:space-between;white-space:nowrap}.c3d-key u{text-decoration:none}
@@ -329,7 +330,10 @@ function start(api) {
     e.stopPropagation(); const one = pt.size === 1, a = pt.get(e.pointerId); pt.delete(e.pointerId); two = null; if (!one) return;
     if (moved >= 6) { settle(true); return; } if (e.type !== 'pointerup' || a?.[2] === 2) return;
     const p = xy(e), now = performance.now(); if (now - lastTap < 320) { lastTap = 0; clearTimeout(cv._t); zoom(2, ...p); return; } lastTap = now;
-    clearTimeout(cv._t); cv._t = setTimeout(() => { const u = on && under(...p); if (!u) return; if (map._popup?.isOpen() && map.options.closePopupOnClick !== false) map.closePopup(); map.fire('click', { latlng: u, containerPoint: map.latLngToContainerPoint(u), layerPoint: map.latLngToLayerPoint(u), originalEvent: e }); }, 260);
+    clearTimeout(cv._t); cv._t = setTimeout(() => { if (!on) return;
+      // a tap on a numbered circle is that spot: measured where it's drawn, since over deep water that can be far from its place on the flat chart
+      let hit = null; for (const q of api.picks()) { const s = put(q.lat, q.lon); if (!s) continue; const d = Math.hypot(s[0] - p[0], s[1] - p[1]) - (q.r > 9 ? 0.5 : 0); if (d <= (phone() ? 24 : 17) && (!hit || d < hit.d)) hit = { d, q }; }
+      const u = hit ? L.latLng(hit.q.lat, hit.q.lon) : under(...p); if (!u) return; if (map._popup?.isOpen() && map.options.closePopupOnClick !== false) map.closePopup(); map.fire('click', { latlng: u, containerPoint: map.latLngToContainerPoint(u), layerPoint: map.latLngToLayerPoint(u), originalEvent: e }); }, 260);
   };
   cv.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); };
   const wheel = (e) => { if (e.target !== cv) return; e.preventDefault(); e.stopPropagation(); began(); zoom(Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -160, 160) * (e.ctrlKey ? 0.01 : 0.0035)), ...xy(e)); };
@@ -343,12 +347,14 @@ function start(api) {
   // ---------- its own buttons ----------
   const north = () => { cam.yaw = Math.atan2(Math.sin(cam.yaw), Math.cos(cam.yaw)); to.yaw = 0; kick(); };
   const ic = (p) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`, btn = (c, t, i) => `<button type="button" class="${c}" aria-label="${tx(t)}" title="${tx(t)}">${i}</button>`;
-  const bar = el('div', 'c3d-bar', btn('c3d-nb', 'North up', '<svg class="c3d-n" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 2l4.5 10h-9z" fill="#ff5d5d"/><path d="M12 22l4.5-10h-9z" fill="#b9c9da"/></svg>')
+  const bar = el('div', 'c3d-bar', btn('c3d-mn', 'Hide these buttons', '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>') + btn('c3d-nb', 'North up', '<svg class="c3d-n" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 2l4.5 10h-9z" fill="#ff5d5d"/><path d="M12 22l4.5-10h-9z" fill="#b9c9da"/></svg>')
     + btn('c3d-dc', 'Depth colors', '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="18" height="4.5" fill="#e03030"/><rect x="3" y="7.5" width="18" height="4.5" fill="#f7e83f"/><rect x="3" y="12" width="18" height="4.5" fill="#2bb556"/><rect x="3" y="16.5" width="18" height="4.5" fill="#2a66d6"/></svg>') + btn('c3d-l', 'Turn left', ic('<path d="M4 5v5h5"/><path d="M4.8 10A8 8 0 1 1 5 15.5"/>')) + btn('c3d-r', 'Turn right', ic('<path d="M20 5v5h-5"/><path d="M19.2 10A8 8 0 1 0 19 15.5"/>'))
     + btn('c3d-hi', 'Taller bottom', ic('<path d="M2.5 20 12 4l9.5 16z"/>')) + btn('c3d-lo', 'Flatter bottom', ic('<path d="M2.5 18 12 12l9.5 6z"/>')));
   const keyEl = el('div', 'c3d-key', '<b></b><i></i><span></span>'); keyEl.querySelector('b').textContent = tx('Depth');
   function key() { if (!G?.q || !keyEl) return; const t = [0, 2, 4, 6, 8].map((i) => api.fm(-G.q[i] / FM)); keyEl.querySelector('span').innerHTML = t.map((x) => `<u></u>`).join(''); keyEl.querySelectorAll('u').forEach((u, i) => { u.textContent = t[i]; }); }
   const setD = (v) => { depth = v; box.classList.toggle('c3d-depth', v); document.body.classList.toggle('c3d-depth', v); keyEl.hidden = !v; const b = bar.querySelector('.c3d-dc'); b.classList.toggle('on', v); b.setAttribute('aria-pressed', String(v)); b.title = tx(v ? 'Show the chart colors instead' : 'Color the bottom by depth'); b.setAttribute('aria-label', b.title); };
+  const fold = (v) => { bar.classList.toggle('fold', v); const b = bar.querySelector('.c3d-mn'); b.setAttribute('aria-expanded', String(!v)); b.title = tx(v ? 'Show the 3-D buttons' : 'Hide these buttons'); b.setAttribute('aria-label', b.title); };
+  fold(!!api.store.get('c3dFold', false)); bar.querySelector('.c3d-mn').onclick = () => { const v = !bar.classList.contains('fold'); api.store.set('c3dFold', v); fold(v); keyAt(); };
   setD(depth); bar.querySelector('.c3d-dc').onclick = () => { want = !want; api.store.set('c3dDepth', want); capture(); };
   let hs = clamp(+api.store.get('c3dH', 0) || 0, -3, 4); const setH = (d) => { hs = clamp(hs + d, -3, 4); stretch = 2 ** (hs / 2); bar.querySelector('.c3d-hi').disabled = hs >= 4; bar.querySelector('.c3d-lo').disabled = hs <= -3; if (d) api.store.set('c3dH', hs); kick(); };
   setH(0); bar.querySelector('.c3d-hi').onclick = () => setH(1); bar.querySelector('.c3d-lo').onclick = () => setH(-1);
@@ -356,10 +362,9 @@ function start(api) {
   let tip = null; if ((api.store.get('c3dTip', 0) || 0) < 3) { api.store.set('c3dTip', (api.store.get('c3dTip', 0) || 0) + 1); tip = el('div', 'c3d-tip'); tip.setAttribute('role', 'status'); tip.textContent = matchMedia('(pointer:coarse)').matches ? tx('Drag to move. Twist two fingers to turn. Slide two fingers up or down to tilt.') : tx('Drag to move. Right-drag to turn and tilt. Scroll to zoom.'); setTimeout(() => tip?.remove(), 9000); }
 
   // ---------- on and off ----------
-  let topY = 150; const under2 = () => { topY = api.top(); bar.style.top = `${topY - 4}px`;
-    keyAt(); };
+  let topY = 150; const under2 = () => { topY = api.top(); bar.style.top = `${topY - 4}px`; if (tip) tip.style.top = `${topY}px`; keyAt(); }, tick = setInterval(() => under2(), 1000);
   // phones: the depth key hangs under the last button, as tall as the chart left above the spot card; with no room there it steps aside
-  const keyAt = () => { const ph = phone(), kt = ph ? bar.offsetTop + bar.offsetHeight + 8 : topY - 4, rm = ph ? Math.min(h, api.foot()) - kt - 40 : 150; keyEl.style.top = `${kt}px`; keyEl.style.left = ph ? `${bar.offsetLeft}px` : ''; keyEl.style.visibility = rm < 70 ? 'hidden' : ''; keyEl.querySelector('i').style.height = `${clamp(rm, 70, 150)}px`; };
+  const keyAt = () => { const ph = phone(), kt = ph ? bar.offsetTop + bar.offsetHeight + 8 : topY - 4, rm = ph ? Math.min(h, api.foot()) - kt - 40 : 150; keyEl.style.top = `${kt}px`; keyEl.style.left = ph ? `${bar.offsetLeft}px` : ''; keyEl.style.visibility = rm < 58 ? 'hidden' : ''; keyEl.querySelector('i').style.height = `${clamp(rm, 58, 150)}px`; };
   const fit = () => { const r = box.getBoundingClientRect(); w = Math.max(1, r.width); h = Math.max(1, r.height); dpr = Math.min(2, devicePixelRatio || 1); for (const c of [cv, ov]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } if (G) relief(); widen(); needGround(); soon(); kick(); };
   const tiles = L.GridLayer.prototype, tpb = tiles._getTiledPixelBounds, adj = L.Popup.prototype._adjustPan, pads = new Map();
   // tiles and routes reach out to the whole painted square, not just the screen

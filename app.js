@@ -4350,7 +4350,7 @@ async function gtDepth(win) {
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 if (/^(localhost|127\.)/.test(location.hostname)) window.__lines = () => ({ tl: tempSegs(), pl: plankSegs(), shown: SHOWN, amt: LINE_AMT });   // v437 local testing
-if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ C3, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
+if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ C3, pickAt, ownSpots, project, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
 async function fillDepth(g, win) {
   const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
   const d = g.dlat, e = g.dlon, j0 = Math.ceil((g.lat0 - win.s) / d - 1e-6), i0 = Math.ceil((g.lon0 - win.w) / e - 1e-6);
@@ -9785,7 +9785,7 @@ function openReading(latlng, title, pick, spot) {
   if (pick?.play) { const b = el.querySelector('.ppPlay'); if (b) b.onclick = () => { map.closePopup(); pick.play(); }; }
   const po = POP_OPTS();
   // a recommended spot is placed just above the stepper first; keep the readout inside the room above it so nothing lands under the bar
-  if (pick?.fit) po.maxHeight = Math.max(150, map.latLngToContainerPoint(latlng).y - po.autoPanPaddingTopLeft.y - 56);
+  if (pick?.fit) po.maxHeight = Math.max(150, (C3.v?.put?.(lat, lng)?.[1] ?? map.latLngToContainerPoint(latlng).y) - po.autoPanPaddingTopLeft.y - 56);
   const pop = L.popup(po).setLatLng(latlng).setContent(el);
   if (pick?.trend) { const tb = el.querySelector('.pp-trend'); if (tb) pick.trend(tb).then(() => { if (el.isConnected) growPop(pop); }).catch((e) => { console.warn('trend', e); tb.remove(); }); }
   const rowEls = ([k, v, info]) => {
@@ -11338,7 +11338,12 @@ const C3_ALL = false, c3May = () => C3_ALL || /^(localhost|127\.)/.test(location
 function c3Gate() { const ok = c3May(); if (C3.btn) C3.btn.hidden = !ok; if (ok && !C3.js) (window.requestIdleCallback || ((f) => setTimeout(f, 800)))(() => c3Load().catch(() => {})); }      // the code is on hand before the first tap
 setTimeout(c3Gate, 4000); setInterval(() => { if (C3.btn?.hidden) c3Gate(); }, 5000);
 async function c3Toggle() {
-  if (C3.v) { const v = C3.v; C3.v = null; v.stop(); return; }
+  if (C3.v) {
+    const v = C3.v; C3.v = null; try { v.stop(); } catch (e) {      // whatever goes wrong, the flat chart comes back
+      console.warn('leaving 3-D', e); const box = map.getContainer(); box.classList.remove('c3d-on'); box.querySelectorAll('.c3d, .c3d-bar, .c3d-key, .c3d-tip').forEach((x) => x.remove()); box.querySelectorAll('.c3d-hid').forEach((x) => x.classList.remove('c3d-hid')); document.body.classList.remove('c3d-depth'); c3Paint(); map.fire('viewreset'); chart?.draw();
+    }
+    return;
+  }
   if (C3.busy) return; C3.busy = true;
   try {
     await c3Load();
@@ -15182,11 +15187,11 @@ function eddyJump(e) {
 function growPop(pop) {
   if (!pop?.isOpen?.()) return;
   const c = pop.getElement()?.querySelector('.leaflet-popup-content'); if (!c) { pop.update(); return; }
-  const y = map.latLngToContainerPoint(pop.getLatLng()).y, room = y - (innerWidth <= 640 ? 132 : 100) - 40;
+  const y = map.latLngToContainerPoint(pop.getLatLng()).y, room = C3.v ? innerHeight - 260 : y - (innerWidth <= 640 ? 132 : 100) - 40;      // 3-D keeps the card on screen itself
   // v214: on phones this must beat the stylesheet's own cap, or a long popup grew up behind the date bar and took its X with it
   const cap = innerWidth <= 700 ? Math.max(210, Math.min(innerHeight * 0.46, innerHeight - 330)) : Infinity;
   c.style.setProperty('max-height', `${Math.min(cap, Math.max(220, room))}px`, 'important'); c.style.overflow = 'auto';
-  const ap = pop.options.autoPan; pop.options.autoPan = ap !== false && room < 220; pop.update(); pop.options.autoPan = ap;
+  const ap = pop.options.autoPan; pop.options.autoPan = ap !== false && room < 220; pop.update(); pop.options.autoPan = ap; if (C3.v) { C3.v.kick?.(); return; }
   // v306 (round 21, 960 x 536: the drift section ran past the right edge): slide the chart sideways so a grown popup fits
   const r = pop.getElement()?.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect();
   if (r) { const dx = r.right > m.right - 8 ? r.right - m.right + 8 : r.left < m.left + 8 ? r.left - m.left - 8 : 0; if (dx) map.panBy([dx, 0], { animate: false }); }
@@ -15458,7 +15463,9 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
   function hits() {
     const list = !PN.ask && (S.prod === 'fish' || S.prod === 'ana') ? [...(S.fishSpots || []), ...(S.prod === 'fish' ? ownSpots().map((x) => x.s) : [])] : [], day = !!PN_HOOK.dayOn?.(), k = list.map((s) => `${s.lat},${s.lon},${s.score}`).join() + day;
     if (k === PN.hitKey) return; PN.hitKey = k; PN.hits.clearLayers();
-    list.forEach((s, i) => L.marker([s.lat, s.lon], { bubblingMouseEvents: true, keyboard: false, zIndexOffset: (day ? 0 : 900) - i, title: `#${i + 1} · ${s.score}/100`, icon: L.divIcon({ className: 'pn-hit', html: '', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(PN.hits));   // under a day plan's own stops
+    list.forEach((s, i) => L.marker([s.lat, s.lon], { bubblingMouseEvents: true, keyboard: false, zIndexOffset: (day ? 0 : 900) - i, title: `#${i + 1} · ${s.score}/100`, icon: L.divIcon({ className: 'pn-hit', html: '', iconSize: [32, 32], iconAnchor: [16, 16] }) })
+      // v488 (Tyler, Costa Rica: no Why here in 3-D): a tap passed on where the finger was, and in 3-D the circle isn't drawn at its flat-chart place, so it read plain water
+      .on('click', (e) => { if (!C3.v) return; L.DomEvent.stopPropagation(e); const ll = L.latLng(s.lat, s.lon); map.fire('click', { latlng: ll, containerPoint: map.latLngToContainerPoint(ll), layerPoint: map.latLngToLayerPoint(ll), originalEvent: e.originalEvent }); }).addTo(PN.hits));   // under a day plan's own stops
   }
   function drawPins() {
     PN.pins.clearLayers();
