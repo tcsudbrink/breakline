@@ -29,6 +29,7 @@ if os.path.exists(chat):
     for r in json.load(open(chat, encoding='utf-8')):
         if r.get('_pts'): add(r['date'], r.get('_bites'), r['_pts']); cdays.add(r['date'])
 for f in sorted(glob.glob(os.path.join(ROOT, 'qa', 'compare', '*.json'))):       # the daily field reports, on days the chat export doesn't cover
+    if f.endswith('-grid.json'): continue       # the trained model's water grid, not boats
     d = json.load(open(f, encoding='utf-8'))
     if d.get('zone') != 'crs' or d['date'] in cdays: continue
     boats = {}
