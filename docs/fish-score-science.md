@@ -303,3 +303,15 @@ about 2.5 miles wide and usually reads the water just off the beach, not the sur
 Bait (goggle eyes, threadfin, greenies, pilchards, blue runners, bonita) ranks the reefs, wrecks, rigs, inlets, piers, bars and beaches on screen
 on how much each bait uses that kind of spot, the depth band captains catch it in, and the water temperature. It shows where bait should hold, not
 that it is there today.
+
+## Pacific roosterfish, grouper and snapper (v492, January 1 2027)
+
+| Fish | What is known | In the score |
+|---|---|---|
+| Roosterfish | Good. Seven fish tracked with tags stayed within 1.6 miles of shore, over 90% of the time above 39 ft, in water averaging 82 F ([tracking study](https://www.redalyc.org/pdf/1750/175036979014.pdf)). Guides say 75-85 F, slow below 70 ([guide](https://thetackleroom.com/blogs/news/roosterfish-fishing-guide-how-to-catch-this-bucket-list-gamefish)) | Points and islands on the real shoreline inside the run, by kind, how far they stick out, surface temperature, clarity and current. Full at 75-88 F, none outside 66-93. Guides stop at 85; the satellite reads a few degrees warm on calm afternoons here, so the top end is our estimate |
+| Grouper | Depths from FishBase and NOAA: broomtail to 197 ft, leopard to 164, rooster hind 151-295, star-studded 164-427. No measured bottom temperatures at catch | Best 60-300 ft, none past 450. Bottom 63-80 F is our estimate |
+| Snapper | Cubera to 197 ft, 60-180 off Quepos per captains; Pacific red to 262+ ft, 72-83 F (FishBase model) | Best 42-210 ft, none past 350. Bottom 70-84 F |
+
+No reefs or wrecks are charted for us on this coast, so rocky points and islands stand in for hard bottom (full within 1.5 nm, gone by 5). River mouths are
+not scored. The weights are our call. Costa Rica: roosterfish are catch and release (INCOPESCA board text AJDIP-086-2014, and FECOP). Panama's new
+sport-fishing decrees (December 10 2026) were not read.
