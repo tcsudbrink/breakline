@@ -1489,7 +1489,11 @@ function coastCells() {
 async function coastLoad() {
   if (!COAST.ix || map.getZoom() < 7) return;
   const need = coastCells().filter(([k]) => !COAST.cells.has(k)); if (!need.length) return;
-  await Promise.all(need.map(async ([k]) => {
+  await coastFetch(need.map(([k]) => k));
+  chart?.draw();
+}
+async function coastFetch(keys) {
+  await Promise.all(keys.map(async (k) => {
     COAST.cells.set(k, null);
     try {
       const r = await fetch(`data/coast/${k}.bin`); if (!r.ok) throw new Error(r.status);
@@ -1508,9 +1512,47 @@ async function coastLoad() {
       COAST.cells.set(k, rings);
     } catch (err) { COAST.cells.delete(k); }
   }));
-  chart?.draw();
 }
 map.on('moveend', coastLoad);
+// v490 (Tyler: "some of those picks look like they're on land"): the depth survey reads 900-1,400 ft right on the beach along
+// Nicoya, so depth alone can't keep a pick off the sand. Picks are checked against the real shoreline: each cell becomes a
+// picture of its land (about 0.3 nm a dot). landAt: true on land, false on water, null while the shoreline isn't here yet.
+const LANDM = { m: new Map(), n: 1008, busy: null, bad: 0 };
+const coastKey = (la, lo) => { const C = COAST.ix.cell; return `${Math.floor(la / C) * C}_${Math.floor((((lo + 180) % 360 + 360) % 360 - 180) / C) * C}`; };
+function landAt(la, lo) {
+  if (!COAST.ix) return null;
+  const k = coastKey(la, lo); if (!COAST.have.has(k)) return false;
+  const N = LANDM.n, { cell: C, m: M } = COAST.ix; let q = LANDM.m.get(k);
+  if (!q) {
+    const rings = COAST.cells.get(k); if (!rings) return null;
+    const la0 = +k.split('_')[0], y0 = merc(la0 - M), sy = N / (merc(la0 + C + M) - y0), sx = N / (C + 2 * M), c = document.createElement('canvas'); c.width = c.height = N;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.beginPath();
+    for (const R of rings) { for (let i = 0; i < R.x.length; i++) { const px = (R.x[i] + M) * sx, py = (R.y[i] - y0) * sy; if (i) x.lineTo(px, py); else x.moveTo(px, py); } x.closePath(); }
+    x.fill(); const d = x.getImageData(0, 0, N, N).data, v = new Uint8Array(N * N); for (let i = 0; i < v.length; i++) v[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+    LANDM.m.set(k, q = { v, y0, sy, sx }); if (LANDM.m.size > 16) LANDM.m.delete(LANDM.m.keys().next().value);
+  }
+  const x = (((lo + 180) % 360 + 360) % 360 - 180) - Math.floor((((lo + 180) % 360 + 360) % 360 - 180) / C) * C;
+  return q.v[clamp(Math.floor((merc(la) - q.y0) * q.sy), 0, N - 1) * N + clamp(Math.floor((x + M) * q.sx), 0, N - 1)] === 1;
+}
+// nm to the nearest real land, out to max (99 when there is none). 0 = on land
+function coastNm(la, lo, max) {
+  if (landAt(la, lo)) return 0; const cl = Math.cos(la * Math.PI / 180);
+  for (let r = 0.25; r <= max; r += 0.25) for (let a = 0, m = r < 1 ? 12 : 24; a < m; a++) { const t = a * 2 * Math.PI / m; if (landAt(la + r / 60 * Math.cos(t), lo + r / 60 / cl * Math.sin(t))) return r; }
+  return 99;
+}
+// Is the shoreline here for this box? If not it's fetched, and the picks are made again when it lands.
+function coastReady(s, n, w, e) {
+  const C = 5, need = new Set(); if (COAST.ix) for (let la = Math.floor(s / C) * C; la <= n; la += C) for (let lo = Math.floor(w / C) * C; lo <= e; lo += C) { const k = coastKey(la + 1, lo + 1); if (COAST.have.has(k) && !COAST.cells.get(k)) need.add(k); }
+  if (COAST.ix && !need.size) return true;
+  if (!LANDM.busy && Date.now() - LANDM.bad > 60e3) LANDM.busy = (async () => {
+    for (let i = 0; i < 60 && !COAST.ix; i++) await new Promise((ok) => setTimeout(ok, 250));
+    if (COAST.ix) await coastFetch([...need].filter((k) => !COAST.cells.has(k)));
+    for (let i = 0; i < 60 && [...need].some((k) => COAST.cells.has(k) && !COAST.cells.get(k)); i++) await new Promise((ok) => setTimeout(ok, 100));
+    if (!COAST.ix || [...need].some((k) => !COAST.cells.get(k))) LANDM.bad = Date.now();
+    LANDM.busy = null; if (S.prod === 'fish') { buildFish(); chart?.draw(); }
+  })();
+  return false;
+}
 // The land in view as two paths (fill, outline), or null when any of it isn't here yet
 // v482: each cell's outline is built once per zoom and only slid into place after that. v476 rebuilt every point on every redraw,
 // 60-140 ms each on a wide screen at zoom 7, so every pan off Florida froze 250-550 ms.
@@ -4350,7 +4392,7 @@ async function gtDepth(win) {
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 if (/^(localhost|127\.)/.test(location.hostname)) window.__lines = () => ({ tl: tempSegs(), pl: plankSegs(), shown: SHOWN, amt: LINE_AMT });   // v437 local testing
-if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ C3, pickAt, ownSpots, project, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
+if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ RPT, rptFull, rptKey, landAt, coastNm, coastReady, LANDM, C3, pickAt, ownSpots, project, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
 async function fillDepth(g, win) {
   const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
   const d = g.dlat, e = g.dlon, j0 = Math.ceil((g.lat0 - win.s) / d - 1e-6), i0 = Math.ceil((g.lon0 - win.w) / e - 1e-6);
@@ -5198,14 +5240,16 @@ function rptSet(on) {   // the checkbox in Fish & filters and the button in the 
 }
 function reportsFish(o) {
   const hit = RPT.cache.get(o); if (hit) return hit;
-  const g = o.fishGrid, T = o.fishT.v, cur = o.fishCur.v, dep = o.fishX?.dep, nx = g.nx, ny = g.ny, n = nx * ny, D = S.data;
+  const g = o.fishGrid, T = o.fishT.v, cur = o.fishCur.v, dep = o.fishX?.dep, nx = g.nx, ny = g.ny, n = nx * ny, D = S.data, D0 = D.bathy;
   const inR = new Uint8Array(n), F = Object.fromEntries(RPT.v.map(([k]) => [k, new Float32Array(n).fill(NaN)]));
   const kt = (la, lo) => { const c = curAt(la, lo); return c ? [c[0] * 1.944, c[1] * 1.944] : null; };
   const edge = (gr, la, lo, dd) => { const a1 = sample(gr, la - dd, lo), a2 = sample(gr, la + dd, lo), b1 = sample(gr, la, lo - dd), b2 = sample(gr, la, lo + dd); return Math.hypot(a2 - a1, b2 - b1) / (2 * dd * 60); };
   const br0 = new Float32Array(n).fill(NaN), sh0 = new Float32Array(n).fill(NaN), pe0 = new Float32Array(n).fill(NaN), se0 = new Float32Array(n).fill(NaN);
   const dyNm = Math.abs(g.dlat) * 60;
+  // v490: 6+ nm off the real shoreline. Of 2,984 reported spots, 98% were 5.6 nm or more off the beach (half past 24)
+  const off = distNm(g, (k) => landAt(g.lat0 + Math.floor(k / nx) * g.dlat, g.lon0 + (k % nx) * g.dlon) === true);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const k = j * nx + i, la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, d = dep ? dep[k] : sample(D.bathy, la, lo);
+    const k = j * nx + i; if (off[k] < 6) continue; const la = g.lat0 + j * g.dlat, lo = g.lon0 + i * g.dlon, d = dep ? dep[k] : sample(D.bathy, la, lo);
     if (!(d < 0) || (la > 9 && lo > -83.6)) continue;   // 100 nm reaches over the land into the Caribbean: Pacific water only
     const pn = rptPortNm(la, lo); if (pn > RPT.R || pn < 8 || -d / FATHOM < 100) continue;   // offshore water only: the reports are offshore boats
     inR[k] = 1; F.temp[k] = T[k]; F.depth[k] = Math.log1p(Math.round(-d / FATHOM)); if (cur[k] === cur[k]) F.curKt[k] = cur[k];
@@ -5232,9 +5276,16 @@ function reportsFish(o) {
   const v = new Float32Array(n).fill(NaN); idx.forEach((k, m) => { v[k] = Math.round(100 * m / (idx.length - 1)); });
   const mean = Object.fromEntries(RPT.v.map(([key, mu, sd, w]) => { let t = 0, c = 0; for (const k of idx) { const x = F[key][k]; if (x === x) { t += w * clamp((x - mu) / sd, -3, 3); c++; } } return [key, [t / idx.length, c]]; }));
   const top = (a) => { const q = idx.map((k) => a[k]).filter((x) => x === x).sort((x, y) => x - y); return q.length ? [a, q[Math.floor(q.length * 0.97)]] : null; }, edges = { g, brk: top(br0), plk: top(pe0), sal: top(se0) };
+  // v490 (Tyler: "should be able to be scaled by the distance filter too"): the best water inside Max run, by boat from the home
+  // port, like every other fish. Scores still compare against all the water the reports cover, so a short run shows what it gives up.
+  let sea = null, seaK = null;
+  const pick = () => {
+  const hp = PORTS.find((x) => x[0] === S.home);
+  if (seaK !== S.home) { seaK = S.home; sea = hp ? seaDist(g, (k) => (dep ? dep[k] : sample(D0, g.lat0 + Math.floor(k / nx) * g.dlat, g.lon0 + (k % nx) * g.dlon)) >= 0, hp, 200) : null; }
   const spots = [];
   for (let m = idx.length - 1; m >= 0 && spots.length < 6; m--) {
-    const k = idx[m], la = g.lat0 + Math.floor(k / nx) * g.dlat, lo = g.lon0 + (k % nx) * g.dlon;
+    const k = idx[m]; if (sea && !(sea[k] <= S.maxRun)) continue;
+    const la = g.lat0 + Math.floor(k / nx) * g.dlat, lo = g.lon0 + (k % nx) * g.dlon;
     if (spots.some((s) => rangeBearing([s.lat, s.lon], [la, lo])[0] < 5)) continue;
     const parts = RPT.v.map(([key, mu, sd, w]) => { const x = F[key][k]; return [key, x === x ? w * clamp((x - mu) / sd, -3, 3) : 0, w]; }).filter((t) => t[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
     const words = parts.map(([key]) => (F[key][k] > RPT.v.find((t) => t[0] === key)[1] ? RPT.up[key] : RPT.dn[key]));
@@ -5242,17 +5293,19 @@ function reportsFish(o) {
     spots.push({ lat: +la.toFixed(4), lon: +lo.toFixed(4), score: v[k], zone: [], rpt: true, d: rptSteps(k, F, lg, idx, v[k], mean, edges),
       why: [`What the catch reports pick: ${words.join(', ')}`, `${Math.round(T[k])}°F`, fmTxt(fm), 'better than ' + v[k] + '% of the offshore water within 100 nm of Los Sueños and Quepos'] });
   }
-  const out = { ...o, fishGrid: { ...g, v }, fishSpots: spots };
+  return { fishSpots: spots, ...(sea ? { fishSea: { ...g, v: sea } } : {}) };
+  };
+  const out = { ...o, fishGrid: { ...g, v }, fishSpots: [], pick };
   RPT.cache.set(o, out); return out;
 }
 // v474: zoomed in close, the chart only holds the temps and depths around the screen, and the model called the best spot of that
 // patch 100 and lost the far ones. It always ranks all the water out to RPT.R: the last full ranking of the same water, or (opened
 // zoomed in) the wide chart fetched once from Breakline's own tiles. The nearby ranking shows until that lands.
 const RPT_BOX = { s: 7.6, n: 11.4, w: -86.5, e: -82.3 };
-const rptKey = () => [S.date, S.hour, S.fc, S.src.sst, S.curSrc].join('|');
+const rptKey = () => [S.date, S.hour, S.fc, S.src.sst, S.curSrc, !!S.data.fx_plk, !!S.data.fx_sal, !!S.data.fx_ox, coastReady(RPT_BOX.s, RPT_BOX.n, RPT_BOX.w, RPT_BOX.e)].join('|');
 const rptFull = (g) => { const la = [g.lat0, g.lat0 + (g.ny - 1) * g.dlat], lo = [g.lon0, g.lon0 + (g.nx - 1) * g.dlon]; return Math.min(...la) <= 7.8 && Math.max(...la) >= 11 && Math.min(...lo) <= -86.33 && Math.max(...lo) >= -82.6; };
 function rptAll(o) {
-  if (rptFull(o.fishGrid)) { const r = reportsFish(o); RPT.all = { key: rptKey(), t: Date.now(), r }; return r; }
+  if (rptFull(o.fishGrid) && [S.data.chl, S.data.ssh].every((x) => x && rptFull(x))) { const r = reportsFish(o); RPT.all = { key: rptKey(), t: Date.now(), r }; return r; }
   if (RPT.all && RPT.all.key === rptKey() && Date.now() - RPT.all.t < 30 * 60e3) return RPT.all.r;
   if (!S.fc && !FWIN.busy) rptWide(); return reportsFish(o);
 }
@@ -5260,12 +5313,13 @@ async function rptWide() {
   const key = rptKey(); if (RPT.busy === key || (RPT.failed?.key === key && Date.now() - RPT.failed.t < 60e3)) return; RPT.busy = key;
   try {
     const win = { ...RPT_BOX, stride: 1 }; await bathy2For(win);
-    const sst = await gtForProd('sst', { ...win, stride: 2 }), dep = bathyFromStatic(win);
+    // v490: color and sea height too. They covered only the water on screen, so the far water was ranked without them and the list changed with the view
+    const [sst, chl, ssh] = await Promise.all([gtForProd('sst', { ...win, stride: 2 }), gtForProd('chl', { ...win, stride: 2 }).catch(() => null), gtForProd('ssh', win).catch(() => null)]), dep = bathyFromStatic(win);
     if (!sst || !dep) throw new Error('no wide chart');
     if (key !== rptKey() || !rptOn()) return;
-    const was = [S.data.sst, S.data.bathy]; let o;
-    try { S.data.sst = sst; S.data.bathy = dep; o = scoreFish('sailP', true); if (!o || !rptFull(o.fishGrid)) throw new Error('wide chart too small'); RPT.all = { key, t: Date.now(), r: reportsFish(o) }; }
-    finally { [S.data.sst, S.data.bathy] = was; }
+    const was = [S.data.sst, S.data.bathy, S.data.chl, S.data.ssh]; let o;
+    try { S.data.sst = sst; S.data.bathy = dep; if (chl) S.data.chl = chl; if (ssh) S.data.ssh = ssh; o = scoreFish('sailP', true); if (!o || !rptFull(o.fishGrid)) throw new Error('wide chart too small'); RPT.all = { key, t: Date.now(), r: reportsFish(o) }; }
+    finally { [S.data.sst, S.data.bathy, S.data.chl, S.data.ssh] = was; }
     buildFish(); renderRaster(); drawLegend(); chart.draw();
   } catch (e) { RPT.failed = { key, t: Date.now() }; console.warn('reports model, wide chart', e); } finally { if (RPT.busy === key) RPT.busy = null; }
 }
@@ -5279,7 +5333,7 @@ function buildFish() {
   fishBox = FISH_BOX || map.getBounds();
   const o = scoreFish(S.species); if (!o) return;
   S.fishOff = offNow();
-  if (rptOn() && !S.fishOff) { putFish(rptAll(o)); renderSpots(); return; }   // v459: the reports model, Los Sueños and Quepos only
+  if (rptOn() && !S.fishOff) { const r = rptAll(o); putFish(r.pick ? { ...r, ...r.pick() } : r); renderSpots(); return; }   // v459: the reports model, Los Sueños and Quepos only
   putFish(S.fishOff ? { ...o, fishSpots: [], fishGrid: { ...o.fishGrid, v: new Float32Array(o.fishGrid.v.length).fill(NaN) } } : o);
   if (mixOn()) (S.mix === 'set' ? comboFish : mixFish)(); else { meatFish(); if (S.fishSpots) altFish(); }
   renderSpots();
@@ -5368,7 +5422,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
   // v465: this hour's own reading (no 24 h fill): NaN where cloud covers the water right now
   const gpNow = gp.map((q) => (q.raw ? { ...q, v: q.raw } : q)), goesNow = (la, lo) => { for (let i = 0; i < gp.length; i++) { if (!(sample(gp[i], la, lo) === sample(gp[i], la, lo))) continue; return sample(gpNow[i], la, lo); } return NaN; };
   const inKey = [g.nx, g.ny, g.lat0.toFixed(4), g.lon0.toFixed(4), gid(sst), gid(S.data.bathy), gid(RUND.z), gp.map((q) => gid(q.v)).join('+'), gid(S.data.chl), gid(S.data.curb), gid(S.data.hf?.u || S.data.hf), gid(S.data.hf1?.u || S.data.hf1), S.date, S.fc, S.curSrc].join('|');
-  const outKey = [inKey, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
+  const shoreOK = coastReady(Math.min(g.lat0, g.lat0 + (g.ny - 1) * g.dlat), Math.max(g.lat0, g.lat0 + (g.ny - 1) * g.dlat), g.lon0, g.lon0 + (g.nx - 1) * g.dlon);   // v490
+  const outKey = [inKey, shoreOK, spk, spk === 'swordD' && !!SWF.hash, onBottom(spk) && !!BTF.hash, JSON.stringify([sp.t, sp.w, sp.fm]), gidV(fxS), gidV(fxB), gidV(fxP), gidV(fxC), gidV(fxF), gidV(fxL), gidV(fxO), gidV(fxM), gidV(fxW), gidV(S.data.ssh), S.home, S.maxRun, !!S.usOnly, String(fdK), sp.w.hard || sp.reef ? `${WRECKS?.length}/${SPOTS?.length}` : '', sp.rig ? RIGS?.length : '', (sp.w.hard || sp.mud) && SB ? 'sb' : ''].join('|');
   const hit = FISH_OUT.get(outKey);
   if (hit && !rank && !clim) {                                                     // same data, same species, same view: nothing to redo
     // v401: except inshore picks, which also hang on the chart's structure, bottom and seagrass files arriving and on the view
@@ -5851,6 +5906,8 @@ function scoreFish(spk, probe = false, rank = null, clim = null, stage = 0) {   
     // NOAA survey already set it. And the beach rule saw only the cell, which misses small islands and a pick that moved:
     // offshore fish are checked again where they end up (Bimini 3.5 nm in 49 fm, Islamorada mako 5 nm in 22 fm)
     if (fmP === fmK && !swfFm) { const zr = runDepth(pla, plo); if (zr < 0) { const fr = -zr / FATHOM; if (Math.abs(fr - fmK) > Math.max(3, 0.2 * fr)) { const iD = why.indexOf(fmTxt(fmK)); if (iD >= 0) why[iD] = fmTxt(fr); fmP = fr; } } }
+    if (!sp.inshore && landAt(pla, plo)) continue;   // v490: never on land, whatever the depth survey says
+    if (offs && !sp.inshore && ePac && !pinas && pla > 0 && pla < 20 && coastNm(pla, plo, 3) <= 3) continue;   // v490: Central America's surveyed depths are wrong along the beach
     if (offs && !sp.inshore) { const sh = shoreNmAt(pla, plo, ePac ? 20 : 6);
       if ((sh < 3 && fmP < 100) || (sh < 6 && fmP < 50 && !eAfr) || (ePac && sh < 10 && fmP < 100 && !pinas) || (ePac && sh < 20 && fmP < 50)) continue; }
     spots.push({ lat: pla, lon: plo, score: Math.round(score[k]), zone: zoneOf(k, score[k]), why, d: { T: T[k], tf: tempFit(T[k], sp.t), ok: [sp.t[1], sp.t[2]], hourly: !!hourly[k], kt: cur[k], fm: fmK, pb, pc, po, pe, ph,
