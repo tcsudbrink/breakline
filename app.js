@@ -1515,17 +1515,24 @@ map.on('moveend', coastLoad);
 // v482: each cell's outline is built once per zoom and only slid into place after that. v476 rebuilt every point on every redraw,
 // 60-140 ms each on a wide screen at zoom 7, so every pan off Florida froze 250-550 ms.
 const COASTP = { zoom: null, cells: new Map() };
+// v484: painting the outline was still about 90 of the 120 ms a redraw took on a wide screen off Florida (stalled 400-480 ms on a slow
+// machine). Below zoom 10 the outline keeps one point per 1.5 screen dots instead of 0.6; the land under it keeps them all.
 function coastCellPath(key, kx, ky, pad) {      // pad: only the rings near this view (zoomed in, a whole cell is far bigger than the screen)
-  const fill = new Path2D(), line = new Path2D();
+  const fill = new Path2D(), line = new Path2D(), lt = pad ? 0.6 : Math.max(0.6, 1.5 / (window.devicePixelRatio || 1));
   for (const r of COAST.cells.get(key)) {
     const [x0, y0, x1, y1] = r.b, l = x0 * kx, rr = x1 * kx, t = -y1 * ky, bt = -y0 * ky;
     if (rr - l < 0.8 && bt - t < 0.8) continue;
     if (pad && (rr < pad[0] || l > pad[2] || bt < pad[1] || t > pad[3])) continue;
-    let px = 0, py = 0, pe = 0; const n = r.x.length;
+    let px = 0, py = 0, pe = 0, qx = 0, qy = 0; const n = r.x.length;
     for (let i = 0; i <= n; i++) {
       const j = i % n, X = r.x[j] * kx, Y = -r.y[j] * ky, e = r.e[j];
       if (i && i < n - 1 && Math.abs(X - px) < 0.6 && Math.abs(Y - py) < 0.6 && !e && !pe) continue;
-      if (!i) { fill.moveTo(X, Y); line.moveTo(X, Y); } else { fill.lineTo(X, Y); if (e & pe) line.moveTo(X, Y); else line.lineTo(X, Y); }
+      if (!i) { fill.moveTo(X, Y); line.moveTo(X, Y); qx = X; qy = Y; }
+      else {
+        fill.lineTo(X, Y);
+        if (e & pe) { line.moveTo(X, Y); qx = X; qy = Y; }
+        else if (e || pe || i >= n - 1 || Math.abs(X - qx) >= lt || Math.abs(Y - qy) >= lt) { line.lineTo(X, Y); qx = X; qy = Y; }
+      }
       px = X; py = Y; pe = e;
     }
     fill.closePath();
@@ -2571,8 +2578,10 @@ function drawChart(ctx, size) {
   if (coast && !encOn()) {                        // v476: the real shoreline
     let img = false; try { img = clsImgOn(); } catch (e) { /* still loading */ }
     if (!img) { ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#343a3f'; ctx.fill(coast.fill); }
+    if (z < 10) { ctx.lineJoin = 'bevel'; ctx.lineCap = 'butt'; }      // v484: rounding every corner cost a quarter of the paint time
     ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 3.4; ctx.stroke(coast.line);
     ctx.strokeStyle = '#f2f6fa'; ctx.lineWidth = 1.5; ctx.stroke(coast.line);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   } else if (S.geo.land.length && !encOn() && !S.ov.nchart) {            // zoomed in, NOAA's chart has the real shoreline
     let img = false; try { img = clsImgOn(); } catch (e) { /* still loading */ }
     if (!img) { ctx.fillStyle = S.prod === 'bottom' ? '#6b6352' : '#2b2f33'; fillRings(ctx, S.geo.land); }   // v334: Classic shows the satellite's own land
