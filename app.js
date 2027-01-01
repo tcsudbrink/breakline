@@ -6058,7 +6058,7 @@ function* comboSteps(list, box) {
   }
   for (const s of cand) {
     const c = Math.round((s.lat - g.lat0) / g.dlat) * g.nx + Math.round((s.lon - g.lon0) / g.dlon);
-    s.combo = L0.map(({ k, o }, x) => { const a = o.fishGrid.v[c]; return [k, Math.round((a === a ? a : 0) * f[x])]; });
+    s.combo = L0.map(({ k, o }, x) => { const a = o.fishGrid.v[c]; return [k, Math.round((a > 0 ? a : 0) * f[x])]; });
     s.score = Math.round(s.combo.reduce((t, x) => t + x[1], 0) / s.combo.length);
     s.rk = s.score - (home ? Math.min(S.maxRun, rangeBearing([home[1], home[2]], [s.lat, s.lon])[0]) / 20 : 0) + s.own / 1000;
   }
@@ -11344,6 +11344,7 @@ async function c3Toggle() {
     await c3Load();
     C3.grid = []; C3.v = { soon() {} };      // from here on the flat chart stops painting itself
     C3.v = window.BLChart3D.start({ map, tx, store, depthAt, paint: drawChart, chart: () => chart?._c, picks: c3Picks, deep: load3D, me: () => ME.dot, grid: () => C3.grid || [], top: gridTop, fm: fmTxt, busy: () => WHYP.on || !!PLAY,
+      foot: () => { const e = $('pickBar'), m = map.getContainer().getBoundingClientRect(), q = e && !e.hidden ? e.getBoundingClientRect() : null; return q?.height ? q.top - m.top : m.height; },
       look: () => ({ land: S.ov.nchart ? [0.95, 0.9, 0.74] : S.prod === 'bottom' ? [0.42, 0.39, 0.32] : [0.17, 0.185, 0.2], sea: S.ov.nchart ? [0.957, 0.973, 0.98] : null }),
       bg: () => (S.ov.nchart ? '' : encOn() && map.getZoom() >= 10.5 ? '#0f2236' : ''),
       step(range) { const u = DEPTH_UNIT === 'm' ? FATHOM : DEPTH_UNIT === 'ft' || (DEPTH_UNIT === 'auto' && range < 10) ? 6 : 1, r = range * u / 8, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p / u; },
@@ -15478,7 +15479,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     const b = freeBox(), sz = map.getSize(), q = innerWidth <= 640 ? 15 : 22;
     if (b.b - b.t < 180) b.b = Math.min(sz.y - 14, b.t + 180);      // v485: on a short window the fish card left 16 px to fit the spots in, so Florida picks zoomed out to South America
     if (ME.follow) { ME.follow = false; paintLocate(); }
-    map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [b.l + q, b.t + q], paddingBottomRight: [sz.x - b.r + q, sz.y - b.b + q], maxZoom: SPECIES[S.species]?.inshore ? 13 : 9, animate: false });
+    map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [b.l + q, b.t + q], paddingBottomRight: [sz.x - b.r + q, sz.y - b.b + q], maxZoom: SPECIES[S.species]?.inshore ? 13 : 9, animate: false });    if (C3.v) { const c = map.getCenter(), z = Math.max(map.getMinZoom(), map.getZoom() - 1); map.setView(c, z, { animate: false }); }      // leaned over, the near half is drawn bigger: one step out keeps every spot above the card
   }
   // put the spot near the bottom of the clear chart, so its readout (which opens upward) has room above the bar
   function seat(p) {
@@ -15543,10 +15544,11 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     { const w = p && !p.label && watersOf(p.lat, p.lon), e = $('pbWater'); e.hidden = !w; e.textContent = w ? tx(w === 'mx' ? 'Mexico: permit needed' : 'Bahamas: permit needed') : ''; }
     $('pbList').textContent = PN.ask ? tx('Back to chat') : tx('Fish & filters');
     // first picks after opening Where to fish: bring them into view if most are off the clear part of the chart
-    if (fishy && p && PN.fit) {
+    // v487: not while the "What are you after?" card is up. It leaves a short phone so little chart that fitting the spots zoomed out, found farther ones, and zoomed out again
+    if (fishy && p && PN.fit && !bar.classList.contains('setup')) {
       PN.fit = false;
       setTimeout(() => {
-        const L1 = items(), b = freeBox(); if (PN.ask || S.prod !== 'fish' || !L1.length) return;
+        const L1 = items(), b = freeBox(); if (PN.ask || S.prod !== 'fish' || !L1.length) return; if (bar.classList.contains('setup')) { PN.fit = true; return; }
         const seen = L1.filter((q) => { const t = map.latLngToContainerPoint([q.lat, q.lon]); return t.x > b.l && t.x < b.r && t.y > b.t && t.y < b.b; }).length;
         const xy = L1.map((q) => map.latLngToContainerPoint([q.lat, q.lon])), span = (k) => Math.max(...xy.map((t) => t[k])) - Math.min(...xy.map((t) => t[k]));
         if (seen < L1.length * 0.75 || !(xy[0].x > b.l + 16 && xy[0].x < b.r - 16 && xy[0].y > b.t + 16 && xy[0].y < b.b - 16) || (L1.length > 2 && Math.max(span('x'), span('y')) < 110)) fitAll(innerWidth > 640);

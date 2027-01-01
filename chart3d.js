@@ -205,7 +205,7 @@ function start(api) {
   function soon() { if (!on || pT) return; pT = setTimeout(() => { pT = 0; capture(); }, clamp(Math.max(90, pAt + pMs * 3 - performance.now()), 90, 900)); }
   function capture() {
     if (!on) return; if (depth !== (want && !api.busy())) setD(!depth);      // Why here and the time loops show their own colors, then the depth colors come back
-    const t0 = performance.now(), px = side(), T = Math.round(Math.min(TEX, px * Math.min(2, dpr))), k = 256 * 2 ** map.getZoom(), c = map.getCenter(), cx = wx(c.lng), cy = wy(c.lat), bg = depth ? '' : api.bg();
+    keyAt(); const t0 = performance.now(), px = side(), T = Math.round(Math.min(TEX, px * Math.min(2, dpr))), k = 256 * 2 ** map.getZoom(), c = map.getCenter(), cx = wx(c.lng), cy = wy(c.lat), bg = depth ? '' : api.bg();
     if (!(px > 0) || map._animatingZoom) { soon(); return; }
     pic.width = pic.height = T; const x = pic.getContext('2d'); x.setTransform(T / px, 0, 0, T / px, 0, 0); if (bg) { x.fillStyle = bg; x.fillRect(0, 0, px, px); }
     panes(x, px, T / px);
@@ -257,7 +257,7 @@ function start(api) {
     // latitude and longitude, where each line leaves the screen
     c2.font = '700 11px system-ui, sans-serif'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
     { const r = side() / 2 / W(), flat = Math.abs(Math.cos(cam.yaw)) > 0.707; for (const q of api.grid()) { let best = null, bd = 1e9; const left = (q.k === 'lat') === flat, c = q.k === 'lat' ? wy(q.v) : wx(q.v);
-      for (let i = -30; i <= 30; i++) { const x = q.k === 'lat' ? cam.x + i / 30 * r : c, y = q.k === 'lat' ? c : cam.y + i / 30 * r; if (Math.abs(x - cam.x) > r || Math.abs(y - cam.y) > r) continue; const p = scr(x, y, at(x, y)); if (!p || p[0] < (depth ? 156 : 82) || p[0] > w - 92 || p[1] < topY || p[1] > h - 24) continue; const d = left ? p[0] : p[1]; if (d < bd) { bd = d; best = p; } }
+      for (let i = -30; i <= 30; i++) { const x = q.k === 'lat' ? cam.x + i / 30 * r : c, y = q.k === 'lat' ? c : cam.y + i / 30 * r; if (Math.abs(x - cam.x) > r || Math.abs(y - cam.y) > r) continue; const p = scr(x, y, at(x, y)); if (!p || p[0] < (depth ? (phone() ? 122 : 156) : 82) || p[0] > w - 92 || p[1] < topY || p[1] > h - 24) continue; const d = left ? p[0] : p[1]; if (d < bd) { bd = d; best = p; } }
       if (!best || bd > (left ? w * 0.34 + 60 : topY + h * 0.2)) continue; const hw = c2.measureText(q.t).width / 2 + 5; if (!free([best[0] - hw - (left ? 0 : 14), best[1] - (left ? 19 : 9), best[0] + hw + (left ? 0 : 14), best[1] + (left ? 19 : 9)])) continue;
       c2.fillStyle = 'rgba(8,17,27,.85)'; c2.beginPath(); c2.roundRect(best[0] - hw, best[1] - 8.5, hw * 2, 17, 4); c2.fill(); c2.fillStyle = '#fff'; c2.fillText(q.t, best[0], best[1] + 0.5); } }
     for (const q of words) {
@@ -356,7 +356,10 @@ function start(api) {
   let tip = null; if ((api.store.get('c3dTip', 0) || 0) < 3) { api.store.set('c3dTip', (api.store.get('c3dTip', 0) || 0) + 1); tip = el('div', 'c3d-tip'); tip.setAttribute('role', 'status'); tip.textContent = matchMedia('(pointer:coarse)').matches ? tx('Drag to move. Twist two fingers to turn. Slide two fingers up or down to tilt.') : tx('Drag to move. Right-drag to turn and tilt. Scroll to zoom.'); setTimeout(() => tip?.remove(), 9000); }
 
   // ---------- on and off ----------
-  let topY = 150; const under2 = () => { topY = api.top(); bar.style.top = keyEl.style.top = `${topY - 4}px`; if (tip) tip.style.top = `${topY}px`; }, tick = setInterval(under2, 1000);
+  let topY = 150; const under2 = () => { topY = api.top(); bar.style.top = `${topY - 4}px`;
+    keyAt(); };
+  // phones: the depth key hangs under the last button, as tall as the chart left above the spot card; with no room there it steps aside
+  const keyAt = () => { const ph = phone(), kt = ph ? bar.offsetTop + bar.offsetHeight + 8 : topY - 4, rm = ph ? Math.min(h, api.foot()) - kt - 40 : 150; keyEl.style.top = `${kt}px`; keyEl.style.left = ph ? `${bar.offsetLeft}px` : ''; keyEl.style.visibility = rm < 70 ? 'hidden' : ''; keyEl.querySelector('i').style.height = `${clamp(rm, 70, 150)}px`; };
   const fit = () => { const r = box.getBoundingClientRect(); w = Math.max(1, r.width); h = Math.max(1, r.height); dpr = Math.min(2, devicePixelRatio || 1); for (const c of [cv, ov]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } if (G) relief(); widen(); needGround(); soon(); kick(); };
   const tiles = L.GridLayer.prototype, tpb = tiles._getTiledPixelBounds, adj = L.Popup.prototype._adjustPan, pads = new Map();
   // tiles and routes reach out to the whole painted square, not just the screen
