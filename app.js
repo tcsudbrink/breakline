@@ -11343,7 +11343,7 @@ async function c3Toggle() {
   try {
     await c3Load();
     C3.grid = []; C3.v = { soon() {} };      // from here on the flat chart stops painting itself
-    C3.v = window.BLChart3D.start({ map, tx, store, depthAt, paint: drawChart, chart: () => chart?._c, picks: c3Picks, deep: load3D, me: () => ME.dot, grid: () => C3.grid || [], top: gridTop, fm: fmTxt,
+    C3.v = window.BLChart3D.start({ map, tx, store, depthAt, paint: drawChart, chart: () => chart?._c, picks: c3Picks, deep: load3D, me: () => ME.dot, grid: () => C3.grid || [], top: gridTop, fm: fmTxt, busy: () => WHYP.on || !!PLAY,
       look: () => ({ land: S.ov.nchart ? [0.95, 0.9, 0.74] : S.prod === 'bottom' ? [0.42, 0.39, 0.32] : [0.17, 0.185, 0.2], sea: S.ov.nchart ? [0.957, 0.973, 0.98] : null }),
       bg: () => (S.ov.nchart ? '' : encOn() && map.getZoom() >= 10.5 ? '#0f2236' : ''),
       step(range) { const u = DEPTH_UNIT === 'm' ? FATHOM : DEPTH_UNIT === 'ft' || (DEPTH_UNIT === 'auto' && range < 10) ? 6 : 1, r = range * u / 8, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p / u; },
@@ -11397,7 +11397,7 @@ new Ctl3D().addTo(map);
 
 // ---- hourly playback: step through the last 24 saved hours like a movie ----
 function playStop() {
-  if (!PLAY) return; const wasFish = PLAY.fish; clearTimeout(PLAY.t); PLAY = null; $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn();
+  if (!PLAY) return; const wasFish = PLAY.fish; clearTimeout(PLAY.t); PLAY = null; C3.v?.soon(); $('dPlay').textContent = '▶'; $('dPlay').classList.remove('playing'); paintPlayBtn();
   if (wasFish && fwOn() && !FWIN.i) { buildFish(); if (S.prod === 'ana') { buildAnalysis(); renderAnalysis(); } renderRaster(); chart.draw(); updateDate(); status(''); }
 }
 // on a composite, ▶ plays 1-day -> 3-day -> 7-day: watch the clouds fill in and see how far the water moved
@@ -15792,7 +15792,7 @@ const WHYP = { on: false };
   }
   // only the part on screen (plus a margin), so a frame draws quickly on a phone
   function crop(g, box) {
-    const b = box || map.getBounds().pad(0.35), sh = Math.round(((g.lon0 + (g.nx - 1) * g.dlon / 2) - b.getCenter().lng) / 360) * 360, cl = (x, n) => clamp(x, 0, n - 1);
+    const b = box || map.getBounds().pad(C3.v ? 0.8 : 0.35), sh = Math.round(((g.lon0 + (g.nx - 1) * g.dlon / 2) - b.getCenter().lng) / 360) * 360, cl = (x, n) => clamp(x, 0, n - 1);
     const i0 = cl(Math.floor((b.getWest() + sh - g.lon0) / g.dlon), g.nx), i1 = cl(Math.ceil((b.getEast() + sh - g.lon0) / g.dlon), g.nx), j0 = cl(Math.floor((b.getSouth() - g.lat0) / g.dlat), g.ny), j1 = cl(Math.ceil((b.getNorth() - g.lat0) / g.dlat), g.ny);
     const nx = i1 - i0 + 1, ny = j1 - j0 + 1; if (nx < 2 || ny < 2) return null;
     const v = new Float32Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) v[j * nx + i] = g.v[(j0 + j) * g.nx + i0 + i];
@@ -15856,7 +15856,7 @@ const WHYP = { on: false };
     if (!WHYP.on) return; WHYP.on = false; VID.tok++; VID.file = null; clearTimeout(WHYP.t); card.hidden = true; document.body.classList.remove('whyplay');
     document.querySelectorAll('.why-img').forEach((x) => x.remove()); if (WHYP.img) map.removeLayer(WHYP.img); if (WHYP.mark) map.removeLayer(WHYP.mark);
     if (WHYP.list && S.prod === 'fish') setFishCollapsed(false); if (WHYP.ana && S.prod === 'ana') $('anaPanel').hidden = false;
-    WHYP.list = WHYP.ana = false; WHYP.img = WHYP.mark = WHYP.cache = null; PN_HOOK.paint?.();
+    WHYP.list = WHYP.ana = false; WHYP.img = WHYP.mark = WHYP.cache = null; PN_HOOK.paint?.(); C3.v?.soon();
   }
   WHYP.stop = stop; WHYP.make = () => vidMake(() => {}, () => false);
   // ---- v217: the same playback as a vertical video to post (1080 x 1920 MP4, made on this device, nothing uploaded).

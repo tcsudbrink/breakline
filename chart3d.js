@@ -48,6 +48,8 @@ const CSS = `#map.c3d-on>.c3d{position:absolute;inset:0;width:100%;height:100%;z
 .c3d-key{position:absolute;left:58px;top:150px;z-index:899;pointer-events:none;display:grid;grid-template-columns:12px auto;gap:3px 6px;padding:6px 8px;border-radius:9px;background:#0b1727e0;border:1px solid #35506e;color:#eaf3fb;font:600 11px/1 system-ui,sans-serif}
 .c3d-key[hidden]{display:none}.c3d-key b{grid-column:1/3;font-size:11px;color:#b9c9da}.c3d-key i{border-radius:4px;height:150px;background:linear-gradient(#db1a1a,#f5611a,#fcad24,#f7eb40,#85d638,#1aad52,#14a8b8,#1f66d6,#212985)}.c3d-key span{display:flex;flex-direction:column;justify-content:space-between;white-space:nowrap}.c3d-key u{text-decoration:none}
 @media (max-width:640px){body.pp-open .c3d-bar,body.pp-open .c3d-key{visibility:hidden}}
+body.whyplay .c3d-dc{visibility:hidden}
+#map.c3d-on .why-img{transition:none}
 body.c3d-depth #legend{display:none!important}
 .c3d-tip{position:absolute;left:50%;transform:translateX(-50%);top:150px;z-index:899;padding:9px 13px;border-radius:10px;background:#0b1727f2;border:1px solid #35506e;color:#fff;font:600 14px/1.35 system-ui,sans-serif;text-align:center;width:max-content;max-width:min(30em,calc(100% - 130px));pointer-events:none}`;
 
@@ -65,7 +67,7 @@ function start(api) {
   let on = true, raf = 0, w = 1, h = 1, dpr = 1, M = null, eye = null, far = 1;
   const c0 = map.getCenter(), cam = { x: wx(c0.lng), y: wy(c0.lat), z: map.getZoom(), yaw: 0, pit: 0.02, mid: 0 }, to = { yaw: 0, pit: phone() ? 0.78 : 0.86 };      // starts flat and leans over, so it's clear it's the same chart
   const W = () => 256 * 2 ** cam.z, ppm = () => W() / (EARTH * Math.cos(latOf(cam.y) * D2R));
-  let G = null, ex = 1, exTo = 1, stretch = 1, words = [], depth = api.store.get('c3dDepth', true) !== false, near = null, wide = null, lastT = 0;
+  let G = null, ex = 1, exTo = 1, stretch = 1, words = [], want = api.store.get('c3dDepth', true) !== false, depth = want && !api.busy(), near = null, wide = null, lastT = 0;
 
   // ---------- GL ----------
   const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error('3-D chart shader', gl.getShaderInfoLog(x)); return x; };
@@ -202,7 +204,8 @@ function start(api) {
   let pT = 0, pAt = 0, pMs = 0, wideKey = '';
   function soon() { if (!on || pT) return; pT = setTimeout(() => { pT = 0; capture(); }, clamp(Math.max(90, pAt + pMs * 3 - performance.now()), 90, 900)); }
   function capture() {
-    if (!on) return; const t0 = performance.now(), px = side(), T = Math.round(Math.min(TEX, px * Math.min(2, dpr))), k = 256 * 2 ** map.getZoom(), c = map.getCenter(), cx = wx(c.lng), cy = wy(c.lat), bg = depth ? '' : api.bg();
+    if (!on) return; if (depth !== (want && !api.busy())) setD(!depth);      // Why here and the time loops show their own colors, then the depth colors come back
+    const t0 = performance.now(), px = side(), T = Math.round(Math.min(TEX, px * Math.min(2, dpr))), k = 256 * 2 ** map.getZoom(), c = map.getCenter(), cx = wx(c.lng), cy = wy(c.lat), bg = depth ? '' : api.bg();
     if (!(px > 0) || map._animatingZoom) { soon(); return; }
     pic.width = pic.height = T; const x = pic.getContext('2d'); x.setTransform(T / px, 0, 0, T / px, 0, 0); if (bg) { x.fillStyle = bg; x.fillRect(0, 0, px, px); }
     panes(x, px, T / px);
@@ -317,7 +320,8 @@ function start(api) {
       // both fingers sliding up or down together leans the chart; otherwise it's pinch, twist and move
       if (!two.mode) { const turned = Math.abs(Math.atan2(Math.sin(n.a - two.a0), Math.cos(n.a - two.a0))), pin = Math.abs(n.d - two.d0), sl = Math.abs(n.y - two.y0); if (sl > 14 && pin < 12 && turned < 0.12) two.mode = 'lean'; else if (pin > 12 || turned > 0.12 || Math.abs(n.x - two.x0) > 14) two.mode = 'pinch'; }
       if (two.mode === 'lean') to.pit = cam.pit = clamp(cam.pit - (n.y - two.y) * 0.006, 0, 1.22);
-      else if (two.mode === 'pinch') { const A = plane(two.x, two.y), B = plane(n.x, n.y); if (A && B) move(A[0] - B[0], A[1] - B[1]); if (two.d > 20 && n.d > 20) zoom(n.d / two.d, n.x, n.y); to.yaw = cam.yaw -= da; }
+      else if (two.mode === 'pinch') { const A = plane(two.x, two.y), B = plane(n.x, n.y); if (A && B) move(A[0] - B[0], A[1] - B[1]); if (two.d > 20 && n.d > 20) zoom(n.d / two.d, n.x, n.y); to.yaw = cam.yaw += da;      // the chart turns with the fingers, around the spot between them
+        if (B) { const c = Math.cos(da), q = Math.sin(da); move(B[0] - (B[0] * c + B[1] * q), B[1] - (-B[0] * q + B[1] * c)); } }
       Object.assign(two, n); kick();
     }
   };
@@ -345,7 +349,7 @@ function start(api) {
   const keyEl = el('div', 'c3d-key', '<b></b><i></i><span></span>'); keyEl.querySelector('b').textContent = tx('Depth');
   function key() { if (!G?.q || !keyEl) return; const t = [0, 2, 4, 6, 8].map((i) => api.fm(-G.q[i] / FM)); keyEl.querySelector('span').innerHTML = t.map((x) => `<u></u>`).join(''); keyEl.querySelectorAll('u').forEach((u, i) => { u.textContent = t[i]; }); }
   const setD = (v) => { depth = v; box.classList.toggle('c3d-depth', v); document.body.classList.toggle('c3d-depth', v); keyEl.hidden = !v; const b = bar.querySelector('.c3d-dc'); b.classList.toggle('on', v); b.setAttribute('aria-pressed', String(v)); b.title = tx(v ? 'Show the chart colors instead' : 'Color the bottom by depth'); b.setAttribute('aria-label', b.title); };
-  setD(depth); bar.querySelector('.c3d-dc').onclick = () => { setD(!depth); api.store.set('c3dDepth', depth); capture(); };
+  setD(depth); bar.querySelector('.c3d-dc').onclick = () => { want = !want; api.store.set('c3dDepth', want); capture(); };
   let hs = clamp(+api.store.get('c3dH', 0) || 0, -3, 4); const setH = (d) => { hs = clamp(hs + d, -3, 4); stretch = 2 ** (hs / 2); bar.querySelector('.c3d-hi').disabled = hs >= 4; bar.querySelector('.c3d-lo').disabled = hs <= -3; if (d) api.store.set('c3dH', hs); kick(); };
   setH(0); bar.querySelector('.c3d-hi').onclick = () => setH(1); bar.querySelector('.c3d-lo').onclick = () => setH(-1);
   bar.querySelector('.c3d-l').onclick = () => turn(-Math.PI / 6, 0); bar.querySelector('.c3d-r').onclick = () => turn(Math.PI / 6, 0); bar.querySelector('.c3d-nb').onclick = north; L.DomEvent.disableClickPropagation(bar); L.DomEvent.disableScrollPropagation(bar);
