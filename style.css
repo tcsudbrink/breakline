@@ -192,6 +192,7 @@ button.ghost { background: transparent !important; }
 
 /* Measure */
 .measure-btn, .b3d-btn { color: var(--text); }
+.c3d-btn { color: var(--text); font: 800 13px/1 system-ui, sans-serif; } .c3d-btn.on { background: var(--accent) !important; color: #04121d; }      /* v485: the chart in 3-D */
 .measure-btn.on { background: #ffd23f !important; color: #000; }
 #measureBar { position: absolute; top: 54px; left: calc(var(--rail) + 50%); transform: translateX(-50%); z-index: 1001; display: flex; gap: 6px; align-items: center;
   background: var(--panel); border: 1px solid #ffd23f; border-radius: 18px; padding: 4px 6px 4px 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -248,7 +248,7 @@ in vec2 p; in float h; in vec2 g; in float o; uniform mat4 M; uniform float ex, 
 void main(){ d=h; gr=g; ok=o; gl_Position=M*vec4(p.x, (h-mid)/span*ex, p.y, 1.); }`;
 const FS = `#version 300 es
 precision highp float; in float d; in vec2 gr; in float ok; uniform float lo, hi, every, ex, steep, showSrc; out vec4 c;
-vec3 ramp(float t){ vec3 a[7]=vec3[7](vec3(.16,.10,.34),vec3(.12,.24,.60),vec3(.07,.47,.75),vec3(.13,.69,.66),vec3(.53,.82,.42),vec3(.98,.84,.35),vec3(.96,.50,.24)); float x=clamp(t,0.,1.)*6.; int i=int(min(floor(x),5.)); return mix(a[i],a[i+1],x-float(i)); }
+vec3 ramp(float t){ vec3 a[7]=vec3[7](vec3(.13,.16,.52),vec3(.12,.40,.84),vec3(.08,.66,.72),vec3(.10,.68,.32),vec3(.97,.92,.25),vec3(.97,.50,.12),vec3(.86,.10,.10)); float x=clamp(t,0.,1.)*6.; int i=int(min(floor(x),5.)); return mix(a[i],a[i+1],x-float(i)); }
 void main(){
   vec3 k = d>0. ? vec3(.36,.38,.36) : ramp((d-lo)/max(hi-lo,.01));
   float s=length(gr);
@@ -271,7 +271,7 @@ const CSS = `#b3d{position:fixed;inset:0;z-index:3000;background:radial-gradient
 #b3d .stage{position:absolute;inset:0}#b3d footer{position:relative;z-index:2;margin-top:auto;padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px;pointer-events:none}#b3d footer button,#b3d footer input{pointer-events:auto}
 #b3d .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;text-shadow:0 1px 4px #000}#b3d .row>span{color:#c3d2e2;font-size:13px}
 #b3d .tip{align-self:center;background:#0b1727f2;border:1px solid #35506e;border-radius:10px;padding:8px 12px;display:flex;gap:10px;align-items:center;max-width:min(34em,94vw)}#b3d .tip[hidden]{display:none}#b3d .tip b{font-size:15px;color:#fff}
-#b3d input[type=range]{flex:1;min-width:80px;max-width:240px;accent-color:#38bdf8;height:30px;margin:0}#b3d .key{height:10px;border-radius:5px;flex:1;min-width:60px;max-width:240px;background:linear-gradient(90deg,#f5803d,#fad659,#87d16b,#21b0a8,#1278bf,#1f3d99,#291a57)}
+#b3d input[type=range]{flex:1;min-width:80px;max-width:240px;accent-color:#38bdf8;height:30px;margin:0}#b3d .key{height:10px;border-radius:5px;flex:1;min-width:60px;max-width:240px;background:linear-gradient(90deg,#db1a1a,#f7801f,#f7eb40,#1aad52,#14a8b8,#1f66d6,#212985)}
 #b3d .msg{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-size:16px;text-align:center;padding:24px}#b3d .msg[hidden]{display:none}
 @media (max-width:640px){#b3d footer{gap:6px;padding:6px 8px 8px}#b3d button{padding:7px 9px;font-size:13px}#b3d header{padding:8px 8px 8px 12px}#b3d h2{font-size:16px}#b3d .row{flex-wrap:nowrap}#b3d .sizes>span{display:none}#b3d .row button{flex:1}}`;
 

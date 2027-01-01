@@ -2352,6 +2352,7 @@ function inshoreSpots(sp) {
   return out;
 }
 
+const C3 = { v: null, js: null, btn: null };      // v485: the 3-D chart (chart3d.js) while it's on
 const Chart = L.Layer.extend({
   onAdd(m) {
     this._c = L.DomUtil.create('canvas', '', m.getPane('chart'));
@@ -2371,6 +2372,7 @@ const Chart = L.Layer.extend({
     try { this._paint(); } finally { this._end = performance.now(); this._ms = this._end - t0; }
   },
   _paint() {
+    if (C3.v) { C3.v.soon(); return; }      // v485: the 3-D chart paints it itself, over a wider square
     const size = map.getSize(), dpr = window.devicePixelRatio || 1, c = this._c;
     L.DomUtil.setPosition(c, map.containerPointToLayerPoint([0, 0]));
     c.width = size.x * dpr; c.height = size.y * dpr; c.style.width = size.x + 'px'; c.style.height = size.y + 'px';
@@ -2654,6 +2656,7 @@ function drawGrid(ctx, size, z) {
   const nth = (v, e) => Math.round(v / st) % e === 0;
   const fmt = (v, h) => { const a = Math.abs(v), d = Math.floor(a + 1e-9), m = Math.round((a - d) * 60); return `${d}°${String(m).padStart(2, '0')}'${h}`; };
   // v453 (Tyler, Dec 27: on a phone the longitude numbers sat under the date bar and the Jump to row): put them just below whatever is on top of the chart
+  if (C3.v) { C3.grid = lab.filter(([k, v]) => nth(v, k === 'lat' ? eLat : eLon)).map(([k, v]) => { const q = k === 'lat' ? v : wrapLon(v); return { k, v, t: fmt(q, k === 'lat' ? (q >= 0 ? 'N' : 'S') : q >= 0 && q < 180 ? 'E' : 'W') }; }); ctx.restore(); return; }      // v485: the 3-D chart stands them up where each line leaves the screen
   const yTop = gridTop();
   for (const [k, v, p] of lab) {
     if (k === 'lat' && nth(v, eLat) && p > yTop + 4 && p < size.y - 110) tag(ctx, fmt(v, v >= 0 ? 'N' : 'S'), 4, p, 'left');
@@ -3376,7 +3379,7 @@ const SON = { tok: 0, t: null, layer: null, box: null, ac: null };
 function queueSonar() { clearTimeout(SON.t); SON.t = setTimeout(loadSonar, 700); }
 function dropSonar() { SON.tok++; SON.ac?.abort(); SON.ac = null; if (SON.layer) { map.removeLayer(SON.layer); SON.layer = null; SON.box = null; renderRelief(); } }
 async function loadSonar() {
-  if (map.getZoom() < 11 || !(S.ov.relief || S.prod === 'bottom')) { if (SON.layer || SON.ac) dropSonar(); return; }
+  if (C3.v || map.getZoom() < 11 || !(S.ov.relief || S.prod === 'bottom')) { if (SON.layer || SON.ac) dropSonar(); return; }
   const b = map.getBounds(), c = b.getCenter(), cl = Math.cos(c.lat * Math.PI / 180);
   const nm = clamp(Math.max(b.getNorth() - b.getSouth(), (b.getEast() - b.getWest()) * cl) * 60 * 1.1, 2, 45);
   const X = SON.box; if (X && b.getSouth() >= X.s && b.getNorth() <= X.n && b.getWest() >= X.w && b.getEast() <= X.e && nm > X.nm * 0.45) return;   // already covered, close to the same detail
@@ -4347,7 +4350,7 @@ async function gtDepth(win) {
 // local testing only: a handle for the parity checks (never set on the live site)
 if (/^(localhost|127\.)/.test(location.hostname)) window.__gt = { gtGrid, gtCurrents, windowFor, PRODUCTS, mur1kFor };
 if (/^(localhost|127\.)/.test(location.hostname)) window.__lines = () => ({ tl: tempSegs(), pl: plankSegs(), shown: SHOWN, amt: LINE_AMT });   // v437 local testing
-if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
+if (/^(localhost|127\.)/.test(location.hostname)) window.__bl = () => ({ C3, S, map, covers, PRODUCTS, curSrc, drawLegend, autoRange, renderRaster, chart });   // local testing only
 async function fillDepth(g, win) {
   const c = await gtGrid('depth', win, Math.max(4 / 240, g.dlat), null); if (!c) return null;
   const d = g.dlat, e = g.dlon, j0 = Math.ceil((g.lat0 - win.s) / d - 1e-6), i0 = Math.ceil((g.lon0 - win.w) / e - 1e-6);
@@ -6273,13 +6276,13 @@ function drawHotspots(ctx) {
   ctx.restore();
   // v368: each fish's own top spots, small, in its color, under the yellow all-around ones
   ctx.save(); ctx.font = '800 11px system-ui, sans-serif'; if (map.getZoom() < 7.5) ctx.globalAlpha = 0.75;
-  for (const { s, i, k } of ownSpots()) {
+  for (const { s, i, k } of C3.v ? [] : ownSpots()) {
     const [x, y] = project(s.lat, s.lon);
     ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = comboCol(k); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
     ctx.fillStyle = '#000'; ctx.fillText(String(i + 1), x, y + 0.5);
   }
   ctx.restore();
-  (S.fishSpots || []).forEach((s, i) => {
+  (C3.v ? [] : S.fishSpots || []).forEach((s, i) => {      // v485: in 3-D the numbers stand up off the chart (c3Picks)
     const [x, y] = project(s.lat, s.lon);
     ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fillStyle = '#fbe36a'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
     ctx.fillStyle = '#000'; ctx.fillText(String(i + 1), x, y + 0.5);
@@ -11325,6 +11328,34 @@ function openDay(show = true) {
 }
 document.querySelectorAll('.day-open').forEach((b) => { b.onclick = () => openDay(); });
 if (store.get('dayPlan', null)) setTimeout(() => openDay(false), 1500);
+// ---------- v485: the whole chart in 3-D (chart3d.js, loaded the first time it's turned on) ----------
+// Tyler: "Is there a way to convert the whole screen to the 3D map in the app like Time Zero?"
+const c3Picks = () => (S.prod !== 'fish' && S.prod !== 'ana') || (PN_HOOK.askOn?.() && S.prod === 'fish') ? [] : [...(S.fishSpots || []).map((s, i) => ({ lat: s.lat, lon: s.lon, n: String(i + 1), col: '#fbe36a', r: 11 })), ...ownSpots().map(({ s, i, k }) => ({ lat: s.lat, lon: s.lon, n: String(i + 1), col: comboCol(k), r: 9 }))];
+function c3Paint() { const b = C3.btn, on = !!C3.v; if (!b) return; b.textContent = on ? '2D' : '3D'; b.classList.toggle('on', on); b.title = tx(on ? 'Back to the flat chart' : 'See the whole chart in 3-D'); b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on)); }
+const c3Load = () => (C3.js ||= new Promise((ok, no) => { const v = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', e = document.createElement('script'); e.src = `/chart3d.js${v ? `?${v}` : ''}`; e.onload = ok; e.onerror = () => { C3.js = null; e.remove(); no(new Error('3-D chart')); }; document.head.append(e); }));
+// preview: only Tyler sees the button until he says go (C3_ALL = true opens it to everyone)
+const C3_ALL = false, c3May = () => C3_ALL || /^(localhost|127\.)/.test(location.hostname) || (typeof ACCT !== 'undefined' && ACCT.user?.id === '7ca1903d-caa0-4bdc-8d08-190b9bd53aef');
+function c3Gate() { const ok = c3May(); if (C3.btn) C3.btn.hidden = !ok; if (ok && !C3.js) (window.requestIdleCallback || ((f) => setTimeout(f, 800)))(() => c3Load().catch(() => {})); }      // the code is on hand before the first tap
+setTimeout(c3Gate, 4000); setInterval(() => { if (C3.btn?.hidden) c3Gate(); }, 5000);
+async function c3Toggle() {
+  if (C3.v) { const v = C3.v; C3.v = null; v.stop(); return; }
+  if (C3.busy) return; C3.busy = true;
+  try {
+    await c3Load();
+    C3.grid = []; C3.v = { soon() {} };      // from here on the flat chart stops painting itself
+    C3.v = window.BLChart3D.start({ map, tx, store, depthAt, paint: drawChart, chart: () => chart?._c, picks: c3Picks, deep: load3D, me: () => ME.dot, grid: () => C3.grid || [], top: gridTop, fm: fmTxt,
+      look: () => ({ land: S.ov.nchart ? [0.95, 0.9, 0.74] : S.prod === 'bottom' ? [0.42, 0.39, 0.32] : [0.17, 0.185, 0.2], sea: S.ov.nchart ? [0.957, 0.973, 0.98] : null }),
+      bg: () => (S.ov.nchart ? '' : encOn() && map.getZoom() >= 10.5 ? '#0f2236' : ''),
+      step(range) { const u = DEPTH_UNIT === 'm' ? FATHOM : DEPTH_UNIT === 'ft' || (DEPTH_UNIT === 'auto' && range < 10) ? 6 : 1, r = range * u / 8, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p / u; },
+      onExit() { C3.v = null; c3Paint(); chart?.draw(); queueSonar(); } });
+    if (!C3.v) { chart?.draw(); status(tx("This device can't draw 3-D.")); setTimeout(() => status(''), 5000); }
+  } catch (e) { C3.v = null; chart?.draw(); console.warn(e); status(tx("Couldn't load the 3-D view. Check your signal and try again.")); setTimeout(() => status(''), 5000); } finally { C3.busy = false; c3Paint(); }
+}
+const Ctl3DChart = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() { const b = C3.btn = L.DomUtil.create('button', 'locate-btn c3d-btn'); b.type = 'button'; b.hidden = true; L.DomEvent.disableClickPropagation(b); b.onclick = c3Toggle; setTimeout(c3Paint, 0); return b; },
+});
+new Ctl3DChart().addTo(map);
 // ---------- v229: the bottom in 3-D (bottom3d.js, loaded the first time it's opened) ----------
 // Opens from the tap box (that spot) or the chart button (where you are if your location is on and in view, else the middle of the chart)
 let b3dJs = null;
@@ -15445,6 +15476,7 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     const L0 = items(); if (!L0.length) return;
     const h = homeOf(), pts = L0.map((p) => [p.lat, p.lon]); if (withHome && h) pts.push([h[1], h[2]]);
     const b = freeBox(), sz = map.getSize(), q = innerWidth <= 640 ? 15 : 22;
+    if (b.b - b.t < 180) b.b = Math.min(sz.y - 14, b.t + 180);      // v485: on a short window the fish card left 16 px to fit the spots in, so Florida picks zoomed out to South America
     if (ME.follow) { ME.follow = false; paintLocate(); }
     map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [b.l + q, b.t + q], paddingBottomRight: [sz.x - b.r + q, sz.y - b.b + q], maxZoom: SPECIES[S.species]?.inshore ? 13 : 9, animate: false });
   }
