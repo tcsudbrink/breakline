@@ -15494,7 +15494,8 @@ const PN = { ask: null, i: 0, off: false, fit: S.prod === 'fish', pins: L.layerG
     if (ME.follow) { ME.follow = false; paintLocate(); }
     map.setView(map.unproject(map.project([p.lat, p.lon], z).subtract(off), z), z, { animate: false });
   }
-  const key = () => [S.mix, S.mix === 'set' ? comboKeys().join() : '', S.meat, !!S.usOnly, S.skip.join(), S.anyway, S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc].join('|');
+  const key = () => [S.mix, S.mix === 'set' ? comboKeys().join() : '', S.meat, !!S.usOnly, S.skip.join(), S.anyway, S.species, S.home, S.maxRun, String(S.fishDepth), S.date, S.fc,
+    RPT.on && rptHere() ? (RPT.all?.key === rptKey() ? 2 : 1) : 0].join('|');      // v489: Historical Reports on or off (and its full ranking landing) is a new list, even after stepping through the old one
   // called before every re-score is shown. Same fish, port and run: keep the list being stepped through. Otherwise start over.
   function hold() {
     if (key() !== PN.key) { PN.key = key(); PN.kept = null; if (!PN.busy) { clearAsk(); PN.at = null; PN.i = 0; PN.fit = true; PN.off = false; } return; }

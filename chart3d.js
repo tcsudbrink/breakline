@@ -364,7 +364,7 @@ function start(api) {
   // ---------- on and off ----------
   let topY = 150; const under2 = () => { topY = api.top(); bar.style.top = `${topY - 4}px`; if (tip) tip.style.top = `${topY}px`; keyAt(); }, tick = setInterval(() => under2(), 1000);
   // phones: the depth key hangs under the last button, as tall as the chart left above the spot card; with no room there it steps aside
-  const keyAt = () => { const ph = phone(), kt = ph ? bar.offsetTop + bar.offsetHeight + 8 : topY - 4, rm = ph ? Math.min(h, api.foot()) - kt - 40 : 150; keyEl.style.top = `${kt}px`; keyEl.style.left = ph ? `${bar.offsetLeft}px` : ''; keyEl.style.visibility = rm < 58 ? 'hidden' : ''; keyEl.querySelector('i').style.height = `${clamp(rm, 58, 150)}px`; };
+  const keyAt = () => { const ph = phone(), kt = ph ? bar.offsetTop + bar.offsetHeight + 8 : topY - 4, rm = ph ? Math.min(h, api.foot()) - kt - 40 : 150; keyEl.style.top = `${kt}px`; keyEl.style.left = ph ? `${bar.offsetLeft}px` : ''; keyEl.style.visibility = rm < 58 || bar.classList.contains('fold') ? 'hidden' : ''; keyEl.querySelector('i').style.height = `${clamp(rm, 58, 150)}px`; };
   const fit = () => { const r = box.getBoundingClientRect(); w = Math.max(1, r.width); h = Math.max(1, r.height); dpr = Math.min(2, devicePixelRatio || 1); for (const c of [cv, ov]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); } if (G) relief(); widen(); needGround(); soon(); kick(); };
   const tiles = L.GridLayer.prototype, tpb = tiles._getTiledPixelBounds, adj = L.Popup.prototype._adjustPan, pads = new Map();
   // tiles and routes reach out to the whole painted square, not just the screen
