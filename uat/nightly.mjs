@@ -185,8 +185,9 @@ async function picks(zone) {
     if (sel) await sleep(MODE === 'picks' ? 3500 : 1500);              // its own layers (bottom temp, depth temps) land
     const r = await app(PICKS(k), 120000).catch((e) => ({ bad: [`scoring failed: ${e.message}`] })); out[k] = r;
     for (const b of (r.bad || []).slice(0, 3)) bad(zone, `${k}: pick ${b}`);
-    const shown = sel ? await app('({off:!!S.fishOff,n:(S.fishSpots||[]).length})') : null;
-    if (shown?.off && shown.n) bad(zone, `${k}: out of season but picks are showing`);
+    // Jan 2: since v492 an out-of-season or closed fish is scored on purpose, with a notice on top of its list. Picks without the notice are the fault now
+    const shown = sel ? await app(`({off:!!(shutNow('${k}')||seasonOff('${k}')),n:(S.fishSpots||[]).length,said:/Out of season|Season closed/.test(document.querySelector('#spotList li.off')?.textContent||'')})`) : null;
+    if (shown?.off && shown.n && !shown.said) bad(zone, `${k}: out of season, picks are showing without the notice`);
   }
   return out;
 }
@@ -344,7 +345,7 @@ if (MODE === 'arrive') {
       await open(); await sleep(3000);
       const t0 = Date.now(); await js(`(()=>{const s=document.getElementById('zone');s.value='${z}';s.dispatchEvent(new Event('change'));return 1})()`);
       let c = null, ms = null, seen = 0;
-      while (Date.now() - t0 < 36000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); const now = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse).catch(() => []); c.now = now.join('/'); const at = prod === 'goes' && c.prod === 'sst' ? 'sst' : prod; const pass = /\/(pmday|n21)$/.test(c.now) && c.drawn && c.pct > 3;   /* Dec 31: one satellite pass under cloud is patchy (NOAA-21 off San Diego was 12% clear, all of it drawn), not a missing chart */ if (c.prod === at && (pass || (GOOD[at] || ((x) => x.pct > 20))(c))) { if (++seen > 1) { ms = Date.now() - t0; break; } } else seen = 0; if (/only see the Americas|Clouds have covered/.test(c.status || '')) { ms = Date.now() - t0; break; } }
+      while (Date.now() - t0 < 36000) { await sleep(400); c = await app(COVER).catch((e) => ({ err: e.message })); const now = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse).catch(() => []); c.now = now.join('/'); const at = prod === 'goes' && c.prod === 'sst' ? 'sst' : prod; const pass = /\/(pmday|n21)$/.test(c.now) && c.drawn && c.pct > 3;   /* Dec 31: one satellite pass under cloud is patchy (NOAA-21 off San Diego was 12% clear, all of it drawn), not a missing chart */ if (c.prod === at && (pass || (GOOD[at] || ((x) => x.pct > 20))(c))) { if (++seen > 1) { ms = Date.now() - t0; break; } } else seen = 0; if (/only see the Americas|Clouds have covered|Clouds hid almost all/.test(c.status || '')) { ms = Date.now() - t0; break; } }
       runs.push({ z, prod, src, ms, pct: c?.pct, now: c?.now, status: c?.status }); console.log(z, prod, src, ms === null ? 'NEVER' : `${(ms / 1000).toFixed(1)} s`, `${c?.pct}%`, c?.now, (c?.status || c?.err || '').slice(0, 140));
       await js(`(()=>{const s=document.getElementById('zone');s.value='ma';s.dispatchEvent(new Event('change'));return 1})()`); await sleep(2500);
       const back = await app(`JSON.stringify([S.prod,S.src.${fam}])`).then(JSON.parse); const want = ['fish', 'ana'].includes(prod) ? 'mur' : src;   // v351: picks and Analysis always use the cloud-free map

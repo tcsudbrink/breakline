@@ -3563,6 +3563,19 @@ function cloudNote() {
   if ((ST.quiet[CLOUD_MSG] || 0) > Date.now()) { if (/^Loading/.test($('status').textContent)) status(''); return cloudNote.on = true; }      // just said it
   status(CLOUD_MSG, true, () => document.querySelector('.prod[data-prod="sst"]')?.click()); return cloudNote.on = true;
 }
+// v494 (overnight test, Jan 2): a single satellite color pass can be all cloud over the water on screen (NOAA-21 off San Diego, Jan 1:
+// 0.1% clear). That drew a blank chart and said nothing. Say it's clouds, and one tap goes to the gap-free color map.
+const PASS_MSG = 'Clouds hid almost all of this water on this satellite pass. Tap here for the gap-free color map.';
+function passNote() {
+  const g = S.data.chl; if (S.prod !== 'chl' || !curSrc('chl').own || !g?.v || S.fc > 0) return false;
+  const b = map.getBounds(); let w = 0, v = 0;
+  for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) {
+    const la = b.getSouth() + (b.getNorth() - b.getSouth()) * i / 16, lo = b.getWest() + (b.getEast() - b.getWest()) * j / 16;
+    if (!(depthAt(la, lo) < -3)) continue; w++; const x = sample(g, la, lo); if (x === x) v++;
+  }
+  if (w < 12 || v / w > 0.03) return false;
+  status(PASS_MSG, false, () => { S.src.chl = 'cm_l4'; store.set('src2', { ...S.src, ...HERE.src }); S.date = null; invalidateTimeData(); refresh(); }); return true;
+}
 const CLOUD_MSG = 'Clouds have covered this water for the last 24 hours, so no hourly temps. Tap here for the cloud-free daily map.';
 { let t = null; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { const was = cloudNote.on; cloudNote.on = cloudNote(); if (was && !cloudNote.on && $('status').textContent === CLOUD_MSG) status(''); if ($('status').textContent && $('status').textContent === hourNote.said) hourNote(); }, 600); }); }
 const VV = { v: null, k: '', out: null };      // v483: the last answer: one chart load asks for the same view several times
@@ -8323,6 +8336,7 @@ async function refresh() {
     else if (p.hourly && hourNote()) { /* v364: says which part is the daily map */ }
     else if (p.hourly && gg && gg.anyPct < 3) status('Clouds: GOES has had almost no clear view here in the last 24 hours. Use daily Temp.', true);
     else if (cloudNote()) { /* said it */ }
+    else if (passNote()) { /* said it */ }
     else if (p.hourly && gg) { let im = false; try { im = clsImgOn(); } catch (e) { /* */ } status(tx(im ? '{p}% clear this hour · the rest is the satellite picture of the cloud' : '{p}% clear this hour · black is cloud', { p: gg.clearPct })); }
     else if (S.prod === 'mld' && gg && !gg.via && viewValues(gg).length < 0.3 * gg.nx * gg.ny * 0.5) status('NOAA only computes mixed layer depth in warm (Gulf Stream) water; blank elsewhere.', true);
     else status('');
